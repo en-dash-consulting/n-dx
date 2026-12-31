@@ -324,7 +324,9 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
   /** Records every project server the running hub reports. */
   async function recordProjectPids() {
     expect((await getJson("/api/hub/projects")).status).toBe(200);
-    for (const server of await hubProjectServers(home, port)) recorded.set(server.pid, server);
+    const servers = await hubProjectServers(home, port);
+    expect(servers.length, "the hub's project servers were not recorded").toBeGreaterThan(0);
+    for (const server of servers) recorded.set(server.pid, server);
   }
 
   const fixtureView = async (query = "") =>

@@ -256,3 +256,146 @@ describe("exec when stopping the command fails", () => {
     expect(terminateProcessTree).not.toHaveBeenCalled();
   });
 });
+
+/** Hold the tree kill open until the test releases it. */
+function killHeldOpen(): { finishKill: (result: TreeKillResult) => void } {
+  const held = { finishKill: (_: TreeKillResult) => {} };
+  vi.mocked(terminateProcessTree).mockImplementation(() => new Promise((resolve) => { held.finishKill = resolve; }));
+  return held;
+}
+
+const OVERFLOW = { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", killed: true };
+
+describe("exec reports the first reason it stopped the command", () => {
+  it("keeps overflow when an abort lands during the overflow kill", async () => {
+    const spawned = fakeSpawn({ stdout: "x".repeat(32), hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpen();
+    const controller = new AbortController();
+
+    const pending = exec("yes", [], { cwd: "/tmp", timeout: 600_000, maxBuffer: 8, signal: controller.signal, _platform: "linux" });
+    await ticks();
+    controller.abort();
+    spawned.children[0]!.emit("close", null, "SIGTERM");
+    await ticks();
+    held.finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.error).toMatchObject(OVERFLOW);
+    expect(result.error?.message).toBe("stdout maxBuffer length exceeded");
+    expect(result.treeKill).toEqual(UNREAD);
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps overflow when the abort is sent from onData", async () => {
+    const spawned = fakeSpawn({ stdout: "x".repeat(32), hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpen();
+    const controller = new AbortController();
+
+    const pending = exec("yes", [], {
+      cwd: "/tmp", timeout: 600_000, maxBuffer: 4, signal: controller.signal, _platform: "linux",
+      onData: () => controller.abort(),
+    });
+    await ticks();
+    spawned.children[0]!.emit("close", null, "SIGTERM");
+    await ticks();
+    held.finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.error).toMatchObject(OVERFLOW);
+    expect(result.treeKill).toEqual(UNREAD);
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps overflow when the timeout fires during the overflow kill", async () => {
+    const spawned = fakeSpawn({ stdout: "x".repeat(32), hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpen();
+
+    vi.useFakeTimers();
+    try {
+      const pending = exec("yes", [], { cwd: "/tmp", timeout: 5000, maxBuffer: 8, _platform: "linux" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      spawned.children[0]!.emit("close", null, "SIGTERM");
+      await vi.advanceTimersByTimeAsync(0);
+      held.finishKill(UNREAD);
+      const result = await pending;
+
+      expect(result.error).toMatchObject(OVERFLOW);
+      expect(result.treeKill).toEqual(UNREAD);
+      expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles as overflow when the kill ends after an abort, even if the child never closes", async () => {
+    const spawned = fakeSpawn({ stdout: "x".repeat(32), hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpen();
+    const controller = new AbortController();
+
+    let settled = false;
+    const pending = exec("yes", [], { cwd: "/tmp", timeout: 600_000, maxBuffer: 8, signal: controller.signal, _platform: "linux" });
+    void pending.then(() => { settled = true; });
+    await ticks();
+    controller.abort();
+    await ticks();
+    expect(settled).toBe(false);
+
+    held.finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.launched).toBe(true);
+    expect(result.error).toMatchObject(OVERFLOW);
+    expect(result.treeKill).toEqual(UNREAD);
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a timeout that came first when output then passes maxBuffer", async () => {
+    const spawned = fakeSpawn({ hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpen();
+
+    vi.useFakeTimers();
+    try {
+      const pending = exec("sleep", ["600"], { cwd: "/tmp", timeout: 5000, maxBuffer: 8, _platform: "linux" });
+      await vi.advanceTimersByTimeAsync(5000);
+      spawned.children[0]!.stdout!.emit("data", Buffer.from("x".repeat(32)));
+      spawned.children[0]!.emit("close", null, "SIGTERM");
+      await vi.advanceTimersByTimeAsync(0);
+      held.finishKill(UNREAD);
+      const result = await pending;
+
+      expect(result.error).toMatchObject({ code: "ETIMEDOUT", killed: true });
+      expect(result.stdout).toBe("");
+      expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an abort that came first when output then passes maxBuffer", async () => {
+    const spawned = fakeSpawn({ hang: true });
+    vi.mocked(spawn).mockImplementation(spawned.impl);
+    const held = killHeldOpen();
+    const controller = new AbortController();
+
+    const pending = exec("sleep", ["600"], { cwd: "/tmp", timeout: 600_000, maxBuffer: 8, signal: controller.signal, _platform: "linux" });
+    await ticks();
+    controller.abort();
+    spawned.children[0]!.stdout!.emit("data", Buffer.from("x".repeat(32)));
+    spawned.children[0]!.emit("close", null, "SIGTERM");
+    await ticks();
+    held.finishKill(UNREAD);
+    const result = await pending;
+
+    expect(result.error).toMatchObject({ killed: true, signal: "SIGTERM" });
+    expect(result.error).not.toHaveProperty("code");
+    expect(result.stdout).toBe("");
+    expect(terminateProcessTree).toHaveBeenCalledTimes(1);
+  });
+});

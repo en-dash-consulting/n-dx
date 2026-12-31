@@ -3,7 +3,7 @@
  * to .sourcevision/zones/{zone-id}/.
  */
 
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   Inventory,
@@ -230,20 +230,42 @@ export function buildZoneSummary(
  * Emit per-zone output files to .sourcevision/zones/{zone-id}/.
  * Creates context.md and summary.json for each zone.
  * Recursively emits sub-zone outputs to nested directories.
+ *
+ * Returns the linked folders it skipped, each once: the `zones` folder, a zone
+ * folder or a nested `zones` folder that is a symlink or junction is never
+ * read, pruned or written through, and stays in place. `outputDir` itself may
+ * be a link.
  */
 export function emitZoneOutputs(
   outputDir: string,
   inventory: Inventory,
   imports: Imports,
   zones: Zones
-): void {
+): string[] {
   const zonesDir = join(outputDir, "zones");
+  const links = new Set<string>();
 
-  pruneStaleZoneFolders(zonesDir, zones);
+  pruneZoneLevel(zonesDir, zones.zones, links);
 
   for (const zone of zones.zones) {
-    emitSingleZoneOutput(zonesDir, zone, inventory, imports, zones);
+    emitSingleZoneOutput(zonesDir, zone, inventory, imports, zones, links);
   }
+  return [...links];
+}
+
+/**
+ * What is at `path`, without following a link: missing is a normal case, and
+ * a link (symlink or Windows junction) is recorded in `links` and never
+ * entered.
+ */
+function outputDirState(path: string, links: Set<string>): "missing" | "dir" | "link" | "other" {
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return "missing";
+  if (stat.isSymbolicLink()) {
+    links.add(path);
+    return "link";
+  }
+  return stat.isDirectory() ? "dir" : "other";
 }
 
 /**
@@ -260,20 +282,23 @@ export function zoneFolderName(zoneId: string): string {
  * level: a folder in `zones/` stays only when a top-level zone writes to it,
  * and a folder in `<zone>/zones/` only when a direct sub-zone of that zone
  * does. A zone with no sub-zones keeps no `zones/` folder. Entries that are
- * not directories are left alone.
+ * not directories are left alone, and a linked folder at any level is neither
+ * read nor removed. Returns the linked folders skipped.
  */
-export function pruneStaleZoneFolders(zonesDir: string, zones: Zones): void {
-  pruneZoneLevel(zonesDir, zones.zones);
+export function pruneStaleZoneFolders(zonesDir: string, zones: Zones): string[] {
+  const links = new Set<string>();
+  pruneZoneLevel(zonesDir, zones.zones, links);
+  return [...links];
 }
 
-function pruneZoneLevel(zonesDir: string, level: Zone[]): void {
-  if (!existsSync(zonesDir)) return;
+function pruneZoneLevel(zonesDir: string, level: Zone[], links: Set<string>): void {
+  if (outputDirState(zonesDir, links) !== "dir") return;
 
   const owners = groupBy(level, (zone) => zoneFolderName(zone.id));
 
   for (const entry of readdirSync(zonesDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
     const folder = join(zonesDir, entry.name);
+    if (outputDirState(folder, links) !== "dir") continue;
     const zonesHere = owners.get(entry.name);
     if (!zonesHere) {
       rmSync(folder, { recursive: true });
@@ -282,8 +307,8 @@ function pruneZoneLevel(zonesDir: string, level: Zone[]): void {
     const subZones = zonesHere.flatMap((zone) => zone.subZones ?? []);
     const nested = join(folder, "zones");
     if (subZones.length > 0) {
-      pruneZoneLevel(nested, subZones);
-    } else if (existsSync(nested) && statSync(nested).isDirectory()) {
+      pruneZoneLevel(nested, subZones, links);
+    } else if (outputDirState(nested, links) === "dir") {
       rmSync(nested, { recursive: true });
     }
   }
@@ -297,10 +322,11 @@ function emitSingleZoneOutput(
   zone: Zone,
   inventory: Inventory,
   imports: Imports,
-  zones: Zones
+  zones: Zones,
+  links: Set<string>
 ): void {
   const zoneDir = join(parentDir, zoneFolderName(zone.id));
-  mkdirSync(zoneDir, { recursive: true });
+  if (!ensureOutputDir(parentDir, links) || !ensureOutputDir(zoneDir, links)) return;
 
   const contextMd = generateZoneContext(zone, inventory, imports, zones);
   writeFileSync(join(zoneDir, "context.md"), contextMd);
@@ -312,9 +338,22 @@ function emitSingleZoneOutput(
   if (zone.subZones && zone.subZones.length > 0) {
     const subZonesDir = join(zoneDir, "zones");
     for (const subZone of zone.subZones) {
-      emitSingleZoneOutput(subZonesDir, subZone, inventory, imports, zones);
+      emitSingleZoneOutput(subZonesDir, subZone, inventory, imports, zones, links);
     }
   }
+}
+
+/**
+ * Make sure `dir` is a real directory to write into, creating it when missing.
+ * False for a link, which is left as it is. Callers check a parent before its
+ * child, so only `dir` itself (or, at the zones root, the output directory
+ * above it) can be created here.
+ */
+function ensureOutputDir(dir: string, links: Set<string>): boolean {
+  const state = outputDirState(dir, links);
+  if (state === "link") return false;
+  if (state !== "dir") mkdirSync(dir, { recursive: true });
+  return true;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

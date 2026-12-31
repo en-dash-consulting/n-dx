@@ -96,6 +96,56 @@ describe("findCouplingViolations", () => {
     };
     expect(findCouplingViolations(data)).toEqual([]);
   });
+
+  const SUGGESTIONS = "packages/hench/src/store/suggestions.ts";
+
+  it("takes the package from the importing file, not the zone's first file", () => {
+    const mixed = zone("graview", ["packages/graview/src/canonical.ts", SUGGESTIONS]);
+    const data = {
+      zones: [mixed, REX_CLI],
+      crossings: [crossing(SUGGESTIONS, REX_CLI.files[0], mixed.id, REX_CLI.id)],
+    };
+    expect(findCouplingViolations(data)).toEqual([
+      `graview → rex-cli (${SUGGESTIONS} → ${REX_CLI.files[0]})`,
+    ]);
+  });
+
+  it("allows an import from an allowed package in a zone whose first file is hench", () => {
+    const mixed = zone("hench-store", [SUGGESTIONS, "packages/graview/src/canonical.ts"]);
+    const data = {
+      zones: [mixed, REX_CLI],
+      crossings: [crossing("packages/graview/src/canonical.ts", REX_CLI.files[0], mixed.id, REX_CLI.id)],
+    };
+    expect(findCouplingViolations(data)).toEqual([]);
+  });
+
+  it("reports a crossing between packages that a pin puts in one zone", () => {
+    const data = {
+      zones: [HENCH, SV],
+      crossings: [crossing(HENCH.files[0], SV.files[0], HENCH.id, SV.id)],
+    };
+    const pins = { [SV.files[0]]: HENCH.id };
+    expect(findCouplingViolations(data, { pins })).toEqual([
+      `hench-agent → hench-agent (${HENCH.files[0]} → ${SV.files[0]})`,
+    ]);
+  });
+
+  it("leaves out test zones and uses pins for the zone exemption", () => {
+    const data = {
+      zones: [HENCH, SV, zone("tests", ["tests/e2e/a.test.js"])],
+      crossings: [crossing(HENCH.files[0], SV.files[0], HENCH.id, SV.id)],
+    };
+    expect(findCouplingViolations(data, { types: { "sv-analyzers": "test" } })).toEqual([]);
+    expect(findCouplingViolations(data, { types: { tests: "test" }, pins: { [SV.files[0]]: "tests" } })).toEqual([]);
+  });
+
+  it("falls back to the zone's package for a file outside packages/", () => {
+    const data = {
+      zones: [HENCH, SV],
+      crossings: [crossing("scripts/x.mjs", SV.files[0], HENCH.id, SV.id)],
+    };
+    expect(findCouplingViolations(data)).toEqual([`hench-agent → sv-analyzers (scripts/x.mjs → ${SV.files[0]})`]);
+  });
 });
 
 describe("findCohesionViolations", () => {
