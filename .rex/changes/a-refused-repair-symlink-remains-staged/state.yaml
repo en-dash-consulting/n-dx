@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "1e513948-24a6-4745-bd1f-d2fba1adf115":
+    status: "completed"
+    startedAt: "2026-12-31T04:31:02.542Z"
+    completedAt: "2026-12-31T04:31:02.542Z"
+    endedAt: "2026-12-31T04:31:02.542Z"
+    activeIntervals: [{"end":"2026-12-31T04:31:02.542Z","start":"2026-12-31T04:31:02.542Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Task 6040dd18: no fix session starts on a tree that was changed before the run, so a fix never meets a deletion the operator staged. The refusal code is gone."
+    appliedAt: "2026-12-31T04:31:02.542Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T04:13:23.178Z"
-    lastModified: "2026-12-31T04:13:28.514Z"
+    lastModified: "2026-12-31T04:31:17.046Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

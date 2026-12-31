@@ -7,9 +7,9 @@ items:
     endedAt: "2026-12-31T03:42:20.326Z"
     activeIntervals: [{"end":"2026-12-31T03:42:20.326Z","start":"2026-12-31T03:42:20.326Z"}]
     resolutionType: "code-change"
-    resolutionDetail: "Fixed in task 6040dd18: captureBaselineDirty records both sides of a staged rename or copy."
+    resolutionDetail: "Task 6040dd18: the partial task commit that split a staged rename was removed, and quick review starts no fix session on such a tree. The older general case is tracked in 30171eac."
     appliedAt: "2026-12-31T03:42:20.326Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T03:25:55.622Z"
-    lastModified: "2026-12-31T03:42:20.326Z"
+    lastModified: "2026-12-31T04:31:26.596Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
