@@ -27,6 +27,7 @@ import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, ren
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
+import { repoRelativePrefix } from "../store/artifacts.js";
 import { warn } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
@@ -35,6 +36,7 @@ import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
   changedUnsavedFiles, hashFile, hashRecorded, INTENT_TO_ADD, type RecordedEntry,
 } from "./unsaved-files.js";
+import { otherModes } from "./unsaved-modes.js";
 
 const GIT_TIMEOUT = 30_000;
 /** What a folder of ours that is still being written is called, before the id of the process that does. */
@@ -47,7 +49,7 @@ export type CopiedKind = "file" | "link" | "folder" | "missing";
 export interface CopiedFile extends UnsavedFile {
   /** `folder`: a repository of its own, or a plain folder. `missing`: there was no file, only an index entry. */
   kind: CopiedKind;
-  /** Permission bits; null for a link and a missing file. */
+  /** Permission bits, also of a folder; null for a link and a missing file. */
   mode: number | null;
   /** The person had staged it. One that was not has the index entry of whatever commit the folder is at. */
   staged: boolean;
@@ -66,6 +68,8 @@ export interface CopyList {
   worktree: string;
   /** The process that made it. */
   pid: number;
+  /** The project it was built in, below that worktree: its lock says whether the build still runs. Left out by older versions. */
+  project?: string;
   /** The commit the folder was at; left out before the first one. */
   head?: string;
   files: CopiedFile[];
@@ -212,9 +216,11 @@ export async function originOf(projectDir: string): Promise<CopyOrigin> {
 export async function createCopy(projectDir: string, run: string, entries: readonly RecordedEntry[]): Promise<CopyList> {
   const copies = copiesDir(projectDir);
   if (!copies) throw new UnsavedCopyError([], new Error("git could not say where its directory is"));
-  return createIn(copies, run, async (dir): Promise<CopyList> => (
-    { ...await originOf(projectDir), run, files: await writeCopies(projectDir, dir, entries) }
-  ));
+  return createIn(copies, run, async (dir): Promise<CopyList> => ({
+    ...await originOf(projectDir), run,
+    project: await repoRelativePrefix(projectDir),
+    files: await writeCopies(projectDir, dir, entries),
+  }));
 }
 
 /**
@@ -243,17 +249,6 @@ export async function copyRefusal(projectDir: string): Promise<string | undefine
   let at = copiesDir(projectDir);
   while (at && !(await lstat(at).then(() => true, () => false)) && dirname(at) !== at) at = dirname(at);
   return at ? access(at, constants.W_OK | constants.X_OK).then(() => undefined, (err: Error) => err.message) : undefined;
-}
-
-/** Copied files whose permission bits are no longer what they were. Their hash holds only the owner's execute bit. */
-export async function otherModes(root: string, files: readonly CopiedFile[]): Promise<Set<string>> {
-  const paths = new Set<string>();
-  for (const { path, kind, mode } of files) {
-    if (kind !== "file") continue;
-    const entry = await lstat(join(root, path)).catch(() => undefined);
-    if (entry?.isFile() && (entry.mode & 0o7777) !== mode) paths.add(path);
-  }
-  return paths;
 }
 
 /** {@link changedUnsavedFiles}, and those with other permission bits. */

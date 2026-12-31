@@ -6,16 +6,22 @@
  * @module hench/process/unsaved-commits
  */
 
-import { copyFile } from "node:fs/promises";
+import { copyFile, lstat, readlink } from "node:fs/promises";
+import { join } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
 import { resetEntries, withScratchIndex } from "./scratch-index.js";
-import { INTENT_TO_ADD, listDirtyEntries, pathsChangedFrom, recordedPaths, stagedPathsExcept } from "./unsaved-files.js";
+import { readTreeFacts } from "./tree-files.js";
+import {
+  INTENT_TO_ADD, listAllEntries, pathsChangedFrom, readCommitEntries, recordedPaths, stagedPathsExcept, type DirtyEntry,
+} from "./unsaved-files.js";
+import { objectId, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
 import { wasIgnored } from "./unsaved-ignored.js";
-import { commitTimeout, keepUnsavedStart } from "./unsaved-start.js";
+import { formatLeftStaged, sameAs } from "./unsaved-messages.js";
+import { commitTimeout, draftOf, keepUnsavedStart } from "./unsaved-start.js";
 
 const GIT_TIMEOUT = 30_000;
 
@@ -34,21 +40,43 @@ export async function stashedSinceStart(projectDir: string): Promise<boolean> {
 }
 
 /**
+ * Those of `paths` that hold in HEAD what an ignored file held, or what an
+ * unsaved one did and n-dx did not mean to commit (`own`), each with that file.
+ */
+async function copiesAmong(projectDir: string, paths: readonly string[], own: ReadonlySet<string>): Promise<Map<string, string>> {
+  const copies = new Map<string, string>();
+  const start = keepUnsavedStart(projectDir);
+  if (!start || paths.length === 0 || start.ignored.held.size + start.theirs.size === 0) return copies;
+  const { root } = await readTreeFacts(projectDir);
+  const entries = await readCommitEntries(root, getCurrentHead(root));
+  for (const path of paths) {
+    const object = entries.get(path)?.split(" ")[1];
+    if (object === undefined) continue;
+    const original = start.ignored.held.get(object) ?? (own.has(path) ? undefined : await draftOf(projectDir, object));
+    if (original !== undefined) copies.set(path, original);
+  }
+  return copies;
+}
+
+/**
  * Put right what a hook did to a commit n-dx just made. Called after each one.
  *
  * - A recorded file it holds (a hook ran `git add -u`), or one git ignored
  *   before, is taken out at once: the same commit again, with the file as it
- *   was in `before`, hooks off.
+ *   was in `before`, hooks off. So is what one of them held, under another name.
  * - The entries of its other files in the real index are set to what it holds.
  *   The commit was made from a temporary index, so a hook that formats and
  *   stages changed only that one. No recorded file's entry is touched.
  *
  * @param before What HEAD was before the commit; undefined when there was none.
+ * @param own Repository paths n-dx meant to commit. A copy of an unsaved file
+ *   among them is the build's work and stays; `KeepUnsavedChecks` names it.
  */
 export async function settleOwnCommit(
   projectDir: string,
   before: string | undefined,
   recorded: ReadonlyArray<Pick<UnsavedFile, "path"> & Partial<UnsavedFile>>,
+  own: readonly string[] = [],
 ): Promise<void> {
   const ignored = keepUnsavedStart(projectDir)?.ignored;
   if ((recorded.length === 0 && !ignored) || getCurrentHead(projectDir) === before) return;
@@ -60,7 +88,9 @@ export async function settleOwnCommit(
       ?? (await execCheckedGit(projectDir, ["hash-object", "-t", "tree", "--stdin"], GIT_TIMEOUT)).stdout.trim();
     const holds = await pathsChangedFrom(projectDir, tree);
     const kept = (path: string): boolean => !isTheirs(path) && !(ignored && wasIgnored(ignored, path));
-    const swept = holds.filter((path) => !kept(path));
+    const named = holds.filter((path) => !kept(path));
+    const copies = await copiesAmong(projectDir, holds.filter(kept), new Set(own));
+    const swept = [...named, ...copies.keys()];
     if (swept.length > 0) {
       await execGitMutation(projectDir, ["read-tree", "HEAD"], GIT_TIMEOUT, env, { hooksPath: noHooks });
       await resetEntries(projectDir, swept, scratch, { tree, env });
@@ -71,17 +101,18 @@ export async function settleOwnCommit(
         env,
         { hooksPath: noHooks },
       );
-      const theirs = swept.filter(isTheirs).length;
+      const theirs = named.filter(isTheirs).length;
       const what = [
         ...(theirs > 0 ? [`${theirs} file(s) that were unsaved before the build`] : []),
-        ...(swept.length > theirs ? [`${swept.length - theirs} file(s) that git ignored before the build`] : []),
+        ...(named.length > theirs ? [`${named.length - theirs} file(s) that git ignored before the build`] : []),
+        ...[...copies].map(([path, original]) => sameAs(path, original)),
       ].join(" and ");
       info(`⚠ A commit hook added files to n-dx's commit; n-dx took ${what} out of it.`);
     }
 
     // One git ignored goes out of the index as well, where the hook put it.
-    const own = new Set(holds.filter((path) => !isTheirs(path)));
-    const behind = (await stagedPathsExcept(projectDir, [])).filter((path) => own.has(path));
+    const settled = new Set(holds.filter((path) => !isTheirs(path)));
+    const behind = (await stagedPathsExcept(projectDir, [])).filter((path) => settled.has(path));
     if (behind.length === 0) return;
     try {
       await resetEntries(projectDir, behind, scratch);
@@ -110,6 +141,7 @@ export async function commitStagedWork(
   const before = getCurrentHead(projectDir);
   if (!recorded?.length) {
     await execGitMutation(projectDir, args, timeout);
+    keepUnsavedStart(projectDir)?.stagedOver.clear();
     return settleOwnCommit(projectDir, before, []);
   }
 
@@ -125,19 +157,100 @@ export async function commitStagedWork(
     await resetEntries(projectDir, recorded.map(({ path }) => path), scratch, { env: scratch.env });
     await execGitMutation(projectDir, args, timeout, scratch.env);
   });
-  await settleOwnCommit(projectDir, before, recorded);
+  // The commit holds what n-dx staged over them.
+  keepUnsavedStart(projectDir)?.stagedOver.clear();
+  await settleOwnCommit(projectDir, before, recorded, paths);
+}
+
+/** The objects a file would be committed as; undefined when there is none, and empty when it cannot be read. */
+async function objectsInFile(root: string, path: string, format: ObjectFormat): Promise<ReadonlySet<string> | undefined> {
+  const absPath = join(root, path);
+  const entry = await lstat(absPath).catch(() => undefined);
+  if (!entry) return undefined;
+  if (entry.isSymbolicLink()) return new Set([objectId(await readlink(absPath, { encoding: "buffer" }), format)]);
+  if (!entry.isFile()) return new Set();
+  return new Set(await objectsWhenCommitted(root, [path], format).then((objects) => objects.keys(), () => []));
+}
+
+/**
+ * Those of `staged` whose staged version is nowhere else: neither HEAD nor the
+ * file holds it, as when somebody staged a file while the build was running
+ * and went on editing it. A file that is staged as deleted is one when it is
+ * there again with something else than HEAD holds.
+ */
+async function heldByIndexOnly(root: string, staged: readonly DirtyEntry[]): Promise<Set<string>> {
+  const only = new Set<string>();
+  // What `git add -N` marks has no content, and a conflict's versions are in commits: three modes, then three objects.
+  const changed = staged.filter(({ unstaged, index }) => unstaged && index !== INTENT_TO_ADD && index.split(" ").length < 6);
+  if (changed.length === 0) return only;
+  const format = await readObjectFormat(root);
+  const committed = await readCommitEntries(root, getCurrentHead(root));
+  for (const { path, index } of changed) {
+    const object = index.split(" ")[1]!;
+    const inHead = committed.get(path)?.split(" ")[1];
+    const inFile = await objectsInFile(root, path, format);
+    const isLost = /^0+$/.test(object)
+      ? inFile !== undefined && !(inHead !== undefined && inFile.has(inHead))
+      : object !== inHead && !inFile?.has(object) && object !== objectId(Buffer.alloc(0), format);
+    if (isLost) only.add(path);
+  }
+  return only;
+}
+
+const isStaged = (entry: DirtyEntry): boolean => entry.staged || entry.index === INTENT_TO_ADD;
+
+/**
+ * Before n-dx stages what the run changed: remember the staged versions that
+ * takes the place of and that are nowhere else, for {@link unstageOwnWork}.
+ */
+export async function rememberStaged(projectDir: string): Promise<void> {
+  const start = keepUnsavedStart(projectDir);
+  if (!start) return;
+  const { root } = await readTreeFacts(projectDir);
+  const staged = (await listAllEntries(projectDir, root)).entries.filter((entry) => isStaged(entry) && !start.isPlanFile(entry.path));
+  const only = await heldByIndexOnly(root, staged);
+  for (const { path, index } of staged) if (only.has(path)) start.stagedOver.set(path, index);
+}
+
+/** Put the versions of {@link rememberStaged} back, but not over one that somebody staged since. */
+async function putStagedBack(root: string, staged: readonly DirtyEntry[], over: ReadonlyMap<string, string>): Promise<void> {
+  if (over.size === 0) return;
+  const newer = await heldByIndexOnly(root, staged.filter(({ path }) => over.has(path)));
+  const lines = [...over].filter(([path]) => !newer.has(path)).map(([path, index]) => {
+    const [mode, object] = index.split(" ");
+    // Mode 0 takes the entry out: the file was staged as deleted.
+    return `${mode === "000000" ? "0" : mode} ${object}\t${path}\0`;
+  });
+  if (lines.length === 0) return;
+  await execGitMutation(root, ["update-index", "-z", "--index-info"], GIT_TIMEOUT, undefined, { input: lines.join("") });
 }
 
 /**
  * Unstage what the run staged and did not commit. At the start the index held
  * nothing but the recorded files besides what HEAD holds, so every other entry
- * goes back to HEAD's. The files stay as they are.
+ * goes back to HEAD's. The files stay as they are. A staged version that would
+ * be lost stays, and is named: nobody can say who staged it. Of the plan's
+ * files n-dx can: it stages them itself, and writes the task's status after.
  */
 export async function unstageOwnWork(projectDir: string, recorded: readonly UnsavedFile[]): Promise<void> {
   const isTheirs = recordedPaths(recorded);
-  const staged = (await listDirtyEntries(projectDir))
-    .filter((entry) => (entry.staged || entry.index === INTENT_TO_ADD) && !isTheirs(entry.path))
-    .map((entry) => entry.path);
+  const { root } = await readTreeFacts(projectDir);
+  const start = keepUnsavedStart(projectDir);
+  const readStaged = async (): Promise<DirtyEntry[]> =>
+    (await listAllEntries(projectDir, root)).entries.filter((entry) => isStaged(entry) && !isTheirs(entry.path));
+  let staged = await readStaged();
+  if (start?.stagedOver.size) {
+    // A file that was unsaved at the start keeps what is staged of it now.
+    await putStagedBack(root, staged, new Map([...start.stagedOver].filter(([path]) => !isTheirs(path))));
+    start.stagedOver.clear();
+    staged = await readStaged();
+  }
   if (staged.length === 0) return;
-  await withScratchIndex(projectDir, (scratch) => resetEntries(projectDir, staged, scratch));
+  const only = await heldByIndexOnly(root, staged.filter(({ path }) => !start?.isPlanFile(path)));
+  const own = staged.map((entry) => entry.path).filter((path) => !only.has(path));
+  await withScratchIndex(projectDir, (scratch) => resetEntries(projectDir, own, scratch));
+  const untold = [...only].filter((path) => !start?.leftStaged.has(path)).sort();
+  if (untold.length === 0) return;
+  for (const path of untold) start?.leftStaged.add(path);
+  info(`\n${formatLeftStaged(untold)}`);
 }

@@ -79,7 +79,8 @@ export type RunRefusalCode =
   | "dirty-tree"
   | "git-in-progress"
   | "unsaved-unreadable"
-  | "unsaved-repository";
+  | "unsaved-repository"
+  | "unsaved-no-git";
 
 /**
  * A condition worth showing before the run that does not stop it.

@@ -167,7 +167,7 @@ export async function commitReviewRepairs(
     ],
     opts.timeout ?? commitTimeout(projectDir),
   );
-  await settleOwnCommit(projectDir, head || undefined, opts.unsavedBefore ?? []);
+  await settleOwnCommit(projectDir, head || undefined, opts.unsavedBefore ?? [], paths);
 
   const newHead = (
     await execStdout("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout })

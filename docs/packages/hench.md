@@ -263,7 +263,17 @@ passwords.
 
 - The run fails and names the file when one of them is not as it was, also when
   a commit hook changed it during a commit that went through. A loop ends there.
-- A run that ends without its commit unstages its own work; its files stay.
+- A file whose permissions alone changed gets its old ones back. The run says so
+  and stays completed.
+- A run that ends without its commit unstages its own work; its files stay. A
+  version that was staged while it ran and is neither in the last commit nor in
+  the file stays staged: the run names the file, and a loop ends there.
+- A new file that holds the same as one that was unsaved is part of the build's
+  work: it is committed, and the run names it and stays completed. Content git
+  had before the run does not count. One a commit hook adds is taken out of the
+  commit again.
+- What a commit hook adds of a file git ignored, also under another name, is
+  taken out of n-dx's commit at once, and the run says so.
 - A file git ignored before the run is never committed, moved or copied to
   another name included: the run fails and names it. When the agent committed
   one itself, the run fails and names the commit, also when a later commit took
@@ -282,7 +292,10 @@ passwords.
 - The run does not start when a file cannot be read or copied
   (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
   repository of its own, a submodule included: its branches, stash and ignored
-  files could not all be kept (`unsaved-repository`).
+  files could not all be kept (`unsaved-repository`). Nor does it start in a
+  folder that is not in a git repository (`unsaved-no-git`).
+- The run counts toward `guard.maxConcurrentProcesses` from before the copy is
+  made, also while it waits for free memory.
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:
@@ -294,11 +307,14 @@ hench unsaved done <run-id> .                     # delete the copy; --yes outsi
 ```
 
 `put-back` restores the content, mode and staged version, and first keeps what
-stands there under `replaced/` in the same copy. A file you had not staged is
+stands there under `replaced/` in the same copy, with every staged version it
+takes the place of when a file has become a folder or the reverse. When one of
+those cannot be kept, the file is not put back. A file you had not staged is
 not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
-takes `--format=json`, and none runs while a build runs in the folder.
+takes `--format=json`, and none runs while a build starts, runs or cleans up in
+the folder, or in another project of the same checkout that has a copy.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 

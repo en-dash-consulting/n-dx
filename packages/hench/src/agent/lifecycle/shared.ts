@@ -60,7 +60,7 @@ export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs } from "../analysis/review-repairs.js";
 import { repairPathspecs, repoPathspec } from "../../process/tree-files.js";
-import { commitStagedWork, settleOwnCommit } from "../../process/unsaved-commits.js";
+import { commitStagedWork, rememberStaged, settleOwnCommit } from "../../process/unsaved-commits.js";
 import { dirtyPathsExcept, listDirtyEntries, recordedPaths, stagedPathsExcept } from "../../process/unsaved-files.js";
 import { formatUnsavedFilesTouched, sayCopyKept, withPutBackHint } from "../../process/unsaved-messages.js";
 import { commitTimeout, keepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
@@ -1050,6 +1050,11 @@ export async function stageRunWork(
   unsavedBefore?: readonly UnsavedFile[],
 ): Promise<StageRunWorkResult> {
   if (baselineDirty === undefined) return { staged: [] };
+  try {
+    await rememberStaged(projectDir);
+  } catch (err) {
+    return { staged: [], error: err as Error };
+  }
   if (unsavedBefore?.length) return stageRunWorkBeside(projectDir, unsavedBefore);
 
   const dirtyNow = await excludeHenchRuntimeArtifacts(
@@ -4486,6 +4491,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // committed, and staging more here would hand the next commit files the
   // executor deliberately left out.
   // --keep-unsaved: not what git ignored before the build, which can hold a password.
+  await unsaved.putModesBack();
   await unsaved.refuseIgnored();
   if (run.status === "completed" && opts.autoCommit !== true) {
     const staged = await stageRunWork(projectDir, opts.baselineDirty, run.unsavedBefore);
