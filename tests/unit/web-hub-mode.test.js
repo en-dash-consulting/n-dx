@@ -413,9 +413,14 @@ describe("writeLandingRedirect", () => {
     }
   });
 
-  it("puts no part of the URL in the script unescaped", () => {
-    const html = landingRedirectHtml("http://127.0.0.1:1/?ndx_nonce=</script><script>alert(1)</script>");
-    expect(html.match(/<script>/g)).toHaveLength(1);
+  it.each([
+    "</script><script>alert(1)</script>",
+    "</SCRIPT><SCRIPT>alert(1)</SCRIPT>",
+  ])("puts no part of the URL in the script unescaped: %s", (payload) => {
+    const html = landingRedirectHtml(`http://127.0.0.1:1/?ndx_nonce=${payload}`).toLowerCase();
+    const count = (text) => html.split(text).length - 1;
+    expect(count("<script")).toBe(1);
+    expect(count("</script")).toBe(1);
   });
 });
 
