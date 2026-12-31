@@ -124,6 +124,53 @@ describe("WaitingWatch", () => {
     expect(counts.at(-1)).toBe(2);
   });
 
+  it("says the same sign-out once when the project that said it stops answering, and a later one again", async () => {
+    const { watch, hub, raised, next, settle } = setup();
+    for (const id of ["one", "two"]) hub.answers.set(id, OK(ai("connected")));
+    watch.follow(hub, [project("one"), project("two")], null);
+    await settle();
+    hub.answers.set("one", OK(ai("signed out")));
+    await next();
+    hub.answers.set("one", DOWN);
+    await next();
+    hub.answers.set("two", OK(ai("signed out")));
+    await next();
+    expect(raised).toEqual(["one signed-out claude"]);
+    // Signed in again, which only the project that is still read can tell. Then it is signed out once more.
+    hub.answers.set("two", OK(ai("connected")));
+    await next();
+    hub.answers.set("two", OK(ai("signed out")));
+    await next();
+    expect(raised).toEqual(["one signed-out claude", "two signed-out claude"]);
+  });
+
+  it("does not let a project that stopped long ago keep another from saying that an AI was signed out", async () => {
+    const { watch, hub, raised, next, settle } = setup();
+    for (const id of ["one", "two"]) hub.answers.set(id, OK(ai("connected")));
+    watch.follow(hub, [project("one"), project("two")], null);
+    await settle();
+    hub.answers.set("one", OK(ai("signed out")));
+    await next();
+    watch.follow(hub, [project("one", "stopped"), project("two")], null);
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    hub.answers.set("two", OK(ai("signed out")));
+    await next();
+    expect(raised).toEqual(["one signed-out claude", "two signed-out claude"]);
+  });
+
+  it("reads a copy that is opened during a round right after it, not a round later", async () => {
+    const { watch, hub, counts, settle } = setup();
+    let send = (_: HubResponse) => {};
+    hub.answers.set("shop", new Promise<HubResponse>((resolve) => (send = resolve)));
+    hub.answers.set("shop/k", OK(request("trying")));
+    watch.follow(hub, [project("shop")], null);
+    watch.follow(hub, [project("shop")], { projectId: "shop", worktreeKey: "k" });
+    send(OK());
+    await settle();
+    expect(hub.asked.map((a) => a.at)).toEqual(["shop", "shop/k"]);
+    expect(counts).toEqual([1]);
+  });
+
   it("clears the number and forgets everything when the look goes off, and then starts anew", async () => {
     const { watch, hub, raised, counts, next, settle } = setup();
     hub.answers.set("shop", OK(request("building"), { ...request("trying"), id: "b" }));

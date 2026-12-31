@@ -39,11 +39,14 @@ interface Followed {
   nextAt: number;
   /** Its server has no new pages (404): left alone until that server was away or the hub is another. */
   without: boolean;
-  /** The AIs it said are signed out, until any project tells that one was signed in again. */
-  signedOut: Set<string>;
+  /** The AIs it said are signed out, and when it said so, until any project tells that one was signed in again. */
+  signedOut: Map<string, number>;
 }
 
-const fresh = (at: Selection): Followed => ({ at, etag: null, known: null, failures: 0, nextAt: 0, without: false, signedOut: new Set() });
+/** How long what a project said counts after it stopped answering: another project may only now meet the same sign-out. */
+const SAME_SIGN_OUT_MS = 60 * 60_000;
+
+const fresh = (at: Selection): Followed => ({ at, etag: null, known: null, failures: 0, nextAt: 0, without: false, signedOut: new Map() });
 
 export class WaitingWatch {
   readonly #opts: WaitingOptions;
@@ -151,11 +154,16 @@ export class WaitingWatch {
     for (const notice of news) this.#opts.onNotice(one.at, notice);
   }
 
-  /** Another project that is being read said so already, and nobody signed in since. */
+  /**
+   * Another project said so already, and nobody signed in since. One that is
+   * no longer read can't tell of a sign-in, so what it said counts for a while.
+   */
   #saysSignedOut(except: Followed, ai: string): boolean {
-    return [...this.#followed.values()].some(
-      (one) => one !== except && one.signedOut.has(ai) && one.failures === 0 && this.#healthy.has(one.at.projectId),
-    );
+    return [...this.#followed.values()].some((one) => {
+      const at = one.signedOut.get(ai);
+      if (one === except || at === undefined) return false;
+      return (one.failures === 0 && this.#healthy.has(one.at.projectId)) || this.#now() - at < SAME_SIGN_OUT_MS;
+    });
   }
 
   /**
@@ -167,7 +175,7 @@ export class WaitingWatch {
     for (const [ai, state] of known.last?.ais ?? []) {
       const was = one.known?.last?.ais.get(ai);
       if (state === was) continue;
-      if (state === "signed out") one.signedOut.add(ai);
+      if (state === "signed out") one.signedOut.set(ai, this.#now());
       else if (was === "signed out") for (const other of this.#followed.values()) other.signedOut.delete(ai);
     }
   }

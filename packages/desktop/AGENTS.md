@@ -81,8 +81,8 @@ dashboard's `tokens.css` at build time; shell styles use only those tokens.
 
 New look: see README. `src/shared/waiting.ts` decides its notifications and Dock
 number (the pages' "Needs you", held by root `desktop-needs-parity.test.js`);
-`src/main/waiting-watch.ts` reads. Only `src/main/notifier.ts` touches
-`Notification` and the badge.
+`src/main/waiting-watch.ts` reads. Only `src/main/notifier.ts` shows
+them.
 
 ## App icon
 
@@ -148,7 +148,7 @@ earlier `--dir` run left, so the app can be stapled in between. macOS only, **no
 ## Updates
 
 - Electron's `autoUpdater` (Squirrel.Mac), no updater dependency. Feed rules:
-  `src/shared/update-model.ts`; flow: `src/main/updater.ts`.
+  `src/shared/update-model.ts`; flow: `src/main/updater.ts` (no Electron).
 - **Mac, at a quiet moment** (`src/shared/quiet-update.ts`, README
   "Updates"): `checkForUpdates()` only once held and quiet, `quitAndInstall()`
   only after `ndx hub stop --for-update`; call neither elsewhere. Only a hub

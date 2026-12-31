@@ -67,6 +67,18 @@ describe("what waits for the person", () => {
     expect(onDock(state)).toEqual(listed);
   });
 
+  it("has no build wait for an AI that nobody recorded for it", async () => {
+    const builds = [run("unknown", { state: "working", startedAt: "2026-06-17T09:39:00Z" })];
+    const limited = { claude: { state: "at its limit" } }, link = { kind: "run-of", from: "unknown", to: "photos" };
+    const state = changed(limited, builds, [link]), listed = await onPages(state);
+    expect(listed.map((n) => n.id)).not.toContain("claude");
+    expect(onDock(state)).toEqual(listed);
+    // A request that has no build yet will be built by the project's own AI.
+    const queued = { ...state, edges: state.edges.filter((e) => e.kind !== "run-of") }, waits = await onPages(queued);
+    expect(waits.map((n) => n.id)).toContain("claude");
+    expect(onDock(queued)).toEqual(waits);
+  });
+
   it("starts nothing that waits for another request, on either side", async () => {
     const done = { photos: { stage: "kept" }, claude: { used: 1 }, export: { stage: "kept" } };
     const state = changed(done, [], [{ kind: "after", from: "search", to: "distance" }]), listed = await onPages(state);

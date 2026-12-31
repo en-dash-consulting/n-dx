@@ -324,9 +324,6 @@ export class Desktop {
       event.preventDefault();
       this.#hide();
     });
-    this.#window.on("show", () => {
-      this.#hidden = false;
-    });
     // The Dock icon was pressed. It also comes at launch, before the window is ready to show.
     app.on("activate", () => {
       if (this.#hidden && !this.#window.isDestroyed()) this.focus();
@@ -354,6 +351,8 @@ export class Desktop {
   }
 
   focus(): void {
+    // Not on the window's own "show": leaving full screen says that too, on the way to being hidden.
+    this.#hidden = false;
     if (this.#window.isMinimized()) this.#window.restore();
     this.#window.show();
     this.#window.focus();

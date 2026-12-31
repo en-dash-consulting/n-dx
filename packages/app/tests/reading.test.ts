@@ -7,6 +7,7 @@ import { schema } from "../src/domain/schema.js";
 import { read } from "../src/ui/model.js";
 import { needs } from "../src/ui/needs.js";
 import { ago, comesAt, countText, count, machineLine, planLine, sentence, whereOf } from "../src/ui/words.js";
+import { buildOf, withAi } from "./builds.js";
 
 const shopOf = async (state: AppState = fixture) => read(await storeOf(state), { ...state, heardAt: 0 });
 /** The fixture with some fields of one record changed. */
@@ -183,4 +184,22 @@ it.each([
   ["2027-01-06T22:00:00Z", /^on Wednesday, January 6 at /], ["2027-03-03T22:00:00Z", /^on Wednesday, March 3, 2027 at /],
 ])("names the year of a day to come only when it is not close: %s", (iso, said) => {
   expect(comesAt(iso, "2026-12-31T18:00:00Z")).toMatch(said);
+});
+
+describe("the AI of a build", () => {
+  const out = { state: "signed out" }, working = [{ state: "working", stage: "building" }];
+  const one = async (state: AppState) => (await shopOf(state)).requests[0]!;
+
+  it("is the one its own record names, and nobody's when it names none", async () => {
+    expect((await one(buildOf({ steps: working, runs: [{ state: "working", by: "codex" }] }))).ai?.label).toBe("Codex");
+    const unknown = await one(withAi(out, buildOf({ steps: working, runs: [{ state: "working" }] })));
+    expect(unknown.ai).toBeUndefined();
+    expect(unknown.standing).toBe("building");
+  });
+
+  it("is the project's own while there is no build yet", async () => {
+    const waiting = await one(withAi(out, buildOf({ steps: [{}] })));
+    expect(waiting.ai?.label).toBe("Claude");
+    expect(waiting.standing).toBe("paused");
+  });
 });

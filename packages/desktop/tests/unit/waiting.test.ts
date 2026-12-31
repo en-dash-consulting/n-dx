@@ -101,6 +101,17 @@ describe("what is raised", () => {
     expect(takeAnswer(partly.known, answer([])).known.needs).toEqual([]);
   });
 
+  it("goes on counting what went wrong while the builds can't be read, unless the plan settles it", () => {
+    const count = (now: object, gap: string) =>
+      takeAnswer(takeAnswer(null, answer([FAILED, request("b", { question: "Which?" })])).known, answer([now], [gap])).known.needs.map((n) => n.id).sort();
+    // The request is there, and what its build came to is not.
+    expect(count(request("a", {}), "runs")).toEqual(["ask-b", "stuck-a"]);
+    expect(count(request("a", { stage: "out" }), "runs")).toEqual(["ask-b"]);
+    expect(count(request("b", {}), "runs")).toEqual(["stuck-a"]);
+    // With the builds read, a request that is there says itself how it stands.
+    expect(count(request("a", {}), "plan")).toEqual(["ask-b"]);
+  });
+
   it("is not held back by a gap about anything else", () => {
     expect(raised(answer([BUILDING], ["usage", "code", "logs"]), answer([TRYING], ["usage"]))).toEqual([[], ["ready a"]]);
   });

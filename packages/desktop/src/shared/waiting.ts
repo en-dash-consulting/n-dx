@@ -134,7 +134,8 @@ function readAnswer(answer: AppAnswer): { requests: Req[]; ais: Rec[]; builder: 
 
   const requests = nodes.filter((n) => n.kind === "request").map((rec): Req => {
     const run = [...into(rec.id, "run-of")].sort((a, b) => startOf(b).localeCompare(startOf(a)))[0];
-    const ai = (run && out(run.id, "run-by")[0]) ?? builder;
+    // A build whose AI isn't recorded waits for none: it may be another one than the project's.
+    const ai = run ? out(run.id, "run-by")[0] : builder;
     return { rec, ai, standing: standingOf(rec, run, ai, out) };
   });
   return { requests, builder, ais: nodes.filter((n) => n.kind === "assistant" && n.state !== "not here") };
