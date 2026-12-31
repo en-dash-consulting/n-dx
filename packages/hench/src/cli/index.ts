@@ -98,7 +98,7 @@ async function main(): Promise<void> {
   // `validate-tokens` and `cache` both dispatch below; omitting either here
   // makes the command unreachable, since an unlisted name is rejected as
   // unknown before the switch is ever reached.
-  const HENCH_COMMANDS = ["init", "run", "record", "usage", "status", "show", "config", "template", "review", "cache", "trust", "validate-tokens", "check-runs", "backfill-commits", "runs", "unsaved"];
+  const HENCH_COMMANDS = ["init", "run", "record", "usage", "status", "show", "config", "template", "review", "cache", "trust", "validate-tokens", "check-runs", "backfill-commits", "runs", "unsaved", "save-points"];
 
   // Orchestration commands that belong to ndx, not hench directly
   const NDX_ONLY_COMMANDS: Record<string, string> = {
@@ -162,6 +162,9 @@ async function main(): Promise<void> {
     const unsavedDir = command === "unsaved"
       ? (await import("./commands/unsaved.js")).parseUnsavedArgs(positional).dir
       : process.cwd();
+    const savePointsDir = command === "save-points"
+      ? (await import("./commands/save-points.js")).parseSavePointsArgs(positional).dir
+      : process.cwd();
 
     // Ensure .hench/ exists for all known commands except init and trust
     if (command !== "init" && command !== "trust") {
@@ -170,6 +173,7 @@ async function main(): Promise<void> {
         review: reviewDir,
         runs: reviewDir,
         unsaved: () => unsavedDir,
+        "save-points": () => savePointsDir,
         cache: cacheDir,
         config: configDir,
       };
@@ -246,6 +250,11 @@ async function main(): Promise<void> {
       case "unsaved": {
         const { cmdUnsaved } = await import("./commands/unsaved.js");
         await cmdUnsaved(positional, flags);
+        break;
+      }
+      case "save-points": {
+        const { cmdSavePoints } = await import("./commands/save-points.js");
+        await cmdSavePoints(positional, flags);
         break;
       }
       case "config": {

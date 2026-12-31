@@ -18,7 +18,7 @@ import {
   copyDir, copyTree, entryObjects, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
-  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readCommitEntries, readIndexEntries,
+  goesByOtherCase, hashFile, hashRecorded, INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, listInnerFiles, readCommitEntries, readIndexEntries,
   UnsavedFilesUnreadableError, type RecordedEntry,
 } from "./unsaved-files.js";
 
@@ -38,20 +38,20 @@ export interface CopyState {
 const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
 
 /** An index entry, `""` for none: git gives zeros for one while HEAD has the file. */
-const bareEntry = (index: string): string => (/^0+ 0+( S\S*)?$/.test(index) ? "" : index);
+export const bareEntry = (index: string): string => (/^0+ 0+( S\S*)?$/.test(index) ? "" : index);
 
 /**
  * The index entry a file goes back to. One the person had not staged had HEAD's,
  * so it gets HEAD's of now: with the old one it would look staged, and the next
  * commit would undo what others committed since.
  */
-function entryBack(file: CopiedFile, committed: ReadonlyMap<string, string>): string {
+export function entryBack(file: CopiedFile, committed: ReadonlyMap<string, string>): string {
   const now = committed.get(file.path) ?? "";
   if (file.staged || (file.index === INTENT_TO_ADD && now === "")) return bareEntry(file.index);
   return now;
 }
 
-const readHead = (root: string): Promise<Map<string, string>> => readCommitEntries(root, getCurrentHead(root));
+export const readHead = (root: string): Promise<Map<string, string>> => readCommitEntries(root, getCurrentHead(root));
 
 /** Instead of a hash: what stands there cannot be read. */
 const UNREAD = "unread";
@@ -67,17 +67,17 @@ async function ifReadable<T>(read: Promise<T>, otherwise: T): Promise<T> {
 }
 
 /** The records of `files` as they stand in the folder now. One that cannot be read does not keep the others from being told. */
-async function readNow(projectDir: string, files: readonly CopiedFile[]): Promise<Map<string, RecordedEntry>> {
+export async function readNow(projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file">>): Promise<Map<string, RecordedEntry>> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const dirty = new Map((await ifReadable(listDirtyEntries(projectDir), [])).map((entry) => [entry.path, entry]));
   const all = await readIndexEntries(root);
   const now = new Map<string, RecordedEntry>();
-  for (const { path } of files) {
+  for (const { path, file } of files) {
     const entry = dirty.get(path);
     const flag = all.get(path)?.flag;
     now.set(path, {
       path,
-      file: await ifReadable(hashUnsaved(join(root, path), trackMode), UNREAD),
+      file: await ifReadable(hashRecorded(root, { path, file }, trackMode), UNREAD),
       index: entry?.index ?? all.get(path)?.index ?? "",
       ...(flag ? { flag } : {}),
       staged: entry?.staged ?? false,
@@ -139,22 +139,31 @@ async function moveUnread(root: string, replaced: string, path: string): Promise
   await rename(join(root, path), to);
 }
 
-/** Put one file or link in place, whole: a reader sees the old one or the new one. */
-async function putLeaf(from: string, to: string, mode: number | null): Promise<void> {
+/** What {@link putLeaf} calls a file before it takes its place, less the process id. */
+export const besidePrefix = (path: string): string => `${path}.ndx-`;
+
+/** Put one file or link in place, whole: a reader sees the old one or the new one. `check` can still throw right before that. */
+export async function putLeaf(from: string, to: string, mode: number | null, check?: () => Promise<void>): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
-  const beside = `${to}.ndx-${process.pid}`;
+  const beside = `${besidePrefix(to)}${process.pid}`;
   await rm(beside, REMOVAL);
-  const entry = await lstat(from);
-  if (entry.isSymbolicLink()) await symlink(await readlink(from, { encoding: "buffer" }), beside);
-  else {
-    await copyFile(from, beside, constants.COPYFILE_FICLONE);
-    await chmod(beside, mode ?? entry.mode & 0o7777);
+  try {
+    const entry = await lstat(from);
+    if (entry.isSymbolicLink()) await symlink(await readlink(from, { encoding: "buffer" }), beside);
+    else {
+      await copyFile(from, beside, constants.COPYFILE_FICLONE);
+      await chmod(beside, mode ?? entry.mode & 0o7777);
+    }
+    await check?.();
+    await rename(beside, to);
+  } catch (err) {
+    await rm(beside, REMOVAL);
+    throw err;
   }
-  await rename(beside, to);
 }
 
 /** Run a git command that runs none of the repository's hooks. */
-async function withoutHooks<T>(use: (hooksPath: string) => Promise<T>): Promise<T> {
+export async function withoutHooks<T>(use: (hooksPath: string) => Promise<T>): Promise<T> {
   const empty = await mkdtemp(join(tmpdir(), "ndx-no-hooks-"));
   try {
     return await use(empty);
@@ -163,32 +172,50 @@ async function withoutHooks<T>(use: (hooksPath: string) => Promise<T>): Promise<
   }
 }
 
-/** Set a file's index entry to `index`, with the marks it had. */
-async function putIndexEntry(dir: string, root: string, file: CopiedFile, index: string): Promise<void> {
-  const { path, flag } = file;
+/** A file whose index entry goes back to `index`, with the marks it had. */
+export interface IndexChange {
+  file: Pick<CopiedFile, "path" | "flag" | "objects">;
+  index: string;
+}
+
+/** The lines `git update-index --index-info` reads for one entry. */
+function indexInfo({ file: { path }, index }: IndexChange): string[] {
+  const fields = index.split(" ");
+  if (index === INTENT_TO_ADD || index === "" || (fields.length !== 6 && /^0+ /.test(index))) return [];
+  if (fields.length !== 6) return [`${index} 0\t${path}\0`];
+  return [0, 1, 2].filter((i) => !/^0+$/.test(fields[i]!)).map((i) => `${fields[i]} ${fields[i + 3]} ${i + 1}\t${path}\0`);
+}
+
+/** Set index entries, in the index `env` names; `dir` is the copy the files are in. */
+export async function putEntries(dir: string, root: string, changes: readonly IndexChange[], env?: NodeJS.ProcessEnv): Promise<void> {
   await withoutHooks(async (hooksPath) => {
     const git = (args: string[], input?: string) =>
-      execCheckedGit(root, args, GIT_TIMEOUT, undefined, { hooksPath, ...(input === undefined ? {} : { input }) });
-    for (const id of entryObjects(index)) {
-      if (await git(["cat-file", "-e", id]).then(() => true, () => false)) continue;
+      execCheckedGit(root, args, GIT_TIMEOUT, env, { hooksPath, ...(input === undefined ? {} : { input, maxBuffer: LIST_BUFFER }) });
+    const forPaths = async (args: string[], of: readonly IndexChange[]): Promise<void> => {
+      if (of.length > 0) await git(["update-index", ...args, "-z", "--stdin"], of.map(({ file }) => `${file.path}\0`).join(""));
+    };
+    const needed = changes.flatMap(({ file, index }) => entryObjects(index).map((id) => ({ file, id })));
+    const known = needed.length > 0
+      ? (await git(["cat-file", "--batch-check"], needed.map(({ id }) => `${id}\n`).join(""))).stdout.split("\n") : [];
+    for (const [i, { file, id }] of needed.entries()) {
+      if (!known[i]!.endsWith(" missing")) continue;
       // Git may have dropped an object nothing named any more.
       const saved = file.objects?.includes(id);
       const again = saved
         ? await git(["hash-object", "-w", "--no-filters", "--", join(dir, "index", id)])
-        : await git(["hash-object", "-w", `--path=${path}`, "--", join(dir, "files", path)]);
+        : await git(["hash-object", "-w", `--path=${file.path}`, "--", join(dir, "files", file.path)]);
       if (again.stdout.trim() !== id) throw new Error("its staged version is no longer in git");
     }
-    await git(["update-index", "--force-remove", "-z", "--stdin"], `${path}\0`);
-    const fields = index.split(" ");
-    if (index === INTENT_TO_ADD) await git(["add", "-N", "-f", "--", repoPathspec(path)]);
-    else if (fields.length === 6) {
-      const stages = [0, 1, 2].filter((i) => !/^0+$/.test(fields[i]!)).map((i) => `${fields[i]} ${fields[i + 3]} ${i + 1}\t${path}\0`);
-      await git(["update-index", "-z", "--index-info"], stages.join(""));
-    } else if (index !== "" && !/^0+ /.test(index)) {
-      await git(["update-index", "--add", "--replace", "-z", "--index-info"], `${index} 0\t${path}\0`);
+    await forPaths(["--force-remove"], changes);
+    const lines = changes.flatMap(indexInfo);
+    if (lines.length > 0) await git(["update-index", "--add", "--replace", "-z", "--index-info"], lines.join(""));
+    for (const { file, index } of changes) {
+      if (index === INTENT_TO_ADD) await git(["add", "-N", "-f", "--", repoPathspec(file.path)]);
     }
-    if (flag && /[a-z]/.test(flag)) await git(["update-index", "--assume-unchanged", "-z", "--stdin"], `${path}\0`);
-    if (flag && /s/i.test(flag)) await git(["update-index", "--skip-worktree", "-z", "--stdin"], `${path}\0`);
+    // An entry that is gone has no marks.
+    const marked = changes.filter(({ file, index }) => file.flag && bareEntry(index) !== "");
+    await forPaths(["--assume-unchanged"], marked.filter(({ file }) => /[a-z]/.test(file.flag!)));
+    await forPaths(["--skip-worktree"], marked.filter(({ file }) => /s/i.test(file.flag!)));
   });
 }
 
@@ -212,7 +239,7 @@ export async function putIndexEntries(projectDir: string, list: CopyList, files:
   const committed = await readHead(root);
   for (const file of files) {
     if (sameEntry(file, now.get(file.path)!, committed)) continue;
-    await putIndexEntry(copyDir(projectDir, list.run), root, file, entryBack(file, committed));
+    await putEntries(copyDir(projectDir, list.run), root, [{ file, index: entryBack(file, committed) }]);
   }
 }
 
@@ -225,7 +252,7 @@ async function putFile(dir: string, root: string, replaced: string, file: Copied
   const stands = await lstat(to).catch(() => undefined);
   if (file.kind === "missing") {
     // A plain folder there is no file of theirs, and was there or does not matter.
-    if (stands && (!stands.isDirectory() || await listInnerFiles(to))) await rm(to, REMOVAL);
+    if (stands && !(await goesByOtherCase(root, file.path)) && (!stands.isDirectory() || await listInnerFiles(to))) await rm(to, REMOVAL);
   } else {
     if (stands?.isDirectory()) await moveAside(root, replaced, file.path);
     await putLeaf(join(dir, "files", file.path), to, file.mode);
@@ -289,11 +316,11 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
       const kept = now.get(file.path)!.file;
       if (kept === UNREAD) await moveUnread(root, replaced, file.path);
       // One that is gone by now was moved with the folder it was in, or holds nothing to lose.
-      else if (![kept, ABSENT].includes(await hashUnsaved(join(root, file.path), trackMode))) {
+      else if (![kept, ABSENT].includes(await hashRecorded(root, { path: file.path, file: kept }, trackMode))) {
         throw new Error("it changed while files were being put back");
       }
       if (!sameFile(file)) await putFile(dir, root, replaced, file);
-      if (!sameEntry(file, now.get(file.path)!, committed)) await putIndexEntry(dir, root, file, entryBack(file, committed));
+      if (!sameEntry(file, now.get(file.path)!, committed)) await putEntries(dir, root, [{ file, index: entryBack(file, committed) }]);
     } catch (err) {
       fail(file.path, err as Error);
     }

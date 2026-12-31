@@ -31,6 +31,7 @@ hench status .                       # show recent runs
 hench show <run-id> .                # detailed run transcript
 hench runs diagnose <run-id> .       # why a run failed, and what to do next
 hench unsaved list .                 # copies kept of files that were unsaved before a run
+hench save-points list .             # copies from before a build, and stopped steps set aside
 ```
 
 Or through the orchestrator:
@@ -288,6 +289,41 @@ not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
 takes `--format=json`, and none runs while a build runs in the folder.
+
+### Save points
+
+A save point is a copy of every unsaved file of the project, made before a
+build. What a build then leaves unsaved when it is stopped can be set aside in a
+save point of its own, and brought back:
+
+```sh
+hench save-points save --for=<request-id> .      # keep a copy; prints its id
+hench save-points set-aside <id> --run=<run-id> . # take what the step left out of the folder
+hench save-points bring-back <id> .              # put what was set aside in it again
+hench save-points list --for=<request-id> .
+hench save-points delete <id> --yes .
+```
+
+They are plain files in `<git common dir>/ndx/save-points/` that only you can
+read, in no commit or ref, so no push takes them along. Making one changes
+nothing. Files git ignores are not in it, and git repositories inside the project
+are not either: `notHeld` names those.
+
+- Every file that had nothing unsaved at the save point and has now counts as
+  the step's, also when you changed it meanwhile. The answer lists all of them,
+  and under `unnamed` those the run's record does not name.
+- They go back to what the newest commit has. Commits stay, and so do your own
+  unsaved files, ignored files and what the build recorded in the plan.
+- It is all or nothing. When one of your own unsaved files is different now, a
+  repository inside the project changed, another file is in the way, git is in
+  the middle of a merge or the like, or a build runs, nothing is changed.
+- Bringing back needs each file as setting aside left it.
+- After a crash halfway, the same command finishes it.
+- The newest 20 save points from before a build are kept. What was set aside is
+  never deleted by itself.
+
+With `--format=json` a refusal is an answer too: `ok: false`, a `code`, a
+sentence in `said` and the `files`; the exit code is 1.
 
 ### Run verdict
 

@@ -17,12 +17,12 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { copyFile, lstat, readlink } from "node:fs/promises";
+import { copyFile, lstat, readdir, readlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../store/artifacts.js";
 import { exec, getCurrentHead } from "./exec.js";
-import { execCheckedGit, execGitMutation } from "./git-mutation.js";
+import { execCheckedGit, execGitMutation, NO_HOOKS } from "./git-mutation.js";
 import { withScratchIndex } from "./scratch-index.js";
 import { ABSENT, readTreeFacts, repairPathspecs } from "./tree-files.js";
 
@@ -54,11 +54,14 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 }
 
 /** Run a git command that prints NUL-separated records, and split them. */
-async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
+export async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
   let result;
   try {
-    // Git's own words are read below, so not translated.
-    result = await execCheckedGit(cwd, args, GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C" }, { maxBuffer: LIST_BUFFER });
+    // Git's own words are read below, so not translated. Reading writes nothing, git's index included.
+    result = await execCheckedGit(
+      cwd, args, GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
+      { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER },
+    );
   } catch (err) {
     throw new UnsavedFilesUncheckedError(err);
   }
@@ -249,6 +252,37 @@ export async function hashUnsaved(absPath: string, trackMode: boolean): Promise<
   return `repo:${hash.digest("hex")}`;
 }
 
+/** A name as a disk that ignores case compares it. */
+export const fold = (path: string): string => path.normalize("NFC").toLowerCase();
+
+/**
+ * Whether what answers to `path` has another name. After a rename of case only,
+ * the old name still finds the file on a disk that ignores case.
+ */
+export async function goesByOtherCase(root: string, path: string): Promise<boolean> {
+  let at = root;
+  for (const part of path.split("/")) {
+    const names = await readdir(at).catch(() => []);
+    if (!names.some((name) => name.normalize("NFC") === part.normalize("NFC"))) return names.some((name) => fold(name) === fold(part));
+    at = join(at, part);
+  }
+  return false;
+}
+
+/** Whether a folder above `path` is a link: what answers to it is a file somewhere else, as git sees it too. */
+export async function isBehindLink(root: string, path: string): Promise<boolean> {
+  for (let at = dirname(path); at !== "."; at = dirname(at)) {
+    if ((await lstat(join(root, at)).catch(() => undefined))?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
+/** {@link hashUnsaved} of a file with a record: one recorded as missing still is when only something else answers to its name. */
+export async function hashRecorded(root: string, { path, file }: Pick<UnsavedFile, "path" | "file">, trackMode: boolean): Promise<string> {
+  const now = await hashUnsaved(join(root, path), trackMode);
+  return file === ABSENT && now !== ABSENT && (await isBehindLink(root, path) || await goesByOtherCase(root, path)) ? ABSENT : now;
+}
+
 /** Whether a record is of a folder that is a repository of its own. */
 export const isInnerRepository = (file: Partial<UnsavedFile>): boolean => file.file?.startsWith("repo:") ?? false;
 
@@ -295,15 +329,18 @@ function refuseUnansweredRepository(projectDir: string): void {
   }
 }
 
-/** {@link recordUnsavedFiles}, with what git said of each. */
-export async function recordUnsavedEntries(projectDir: string): Promise<RecordedEntry[]> {
+/** {@link recordUnsavedFiles}, with what git said of each. A path `wanted` refuses is not read. */
+export async function recordUnsavedEntries(
+  projectDir: string,
+  wanted: (path: string) => boolean = () => true,
+): Promise<RecordedEntry[]> {
   const { root, trackMode, inRepository } = await readTreeFacts(projectDir, GIT_TIMEOUT);
   if (!inRepository) {
     refuseUnansweredRepository(projectDir);
     return [];
   }
-  const entries = await listDirtyEntries(projectDir);
-  const marked = new Map([...await readIndexEntries(root)].filter(([, entry]) => entry.flag));
+  const entries = (await listDirtyEntries(projectDir)).filter((entry) => wanted(entry.path));
+  const marked = new Map([...await readIndexEntries(root)].filter(([path, entry]) => entry.flag && wanted(path)));
   const listed = new Map(entries.map((entry) => [entry.path, entry]));
   for (const hidden of await listHiddenEntries(projectDir, root, marked)) {
     // One that is staged is listed, without a word of its edits in the folder.
@@ -312,13 +349,17 @@ export async function recordUnsavedEntries(projectDir: string): Promise<Recorded
     else entries.push(hidden);
   }
 
+  const named = new Map<string, number>();
+  for (const { path } of entries) named.set(fold(path), (named.get(fold(path)) ?? 0) + 1);
   const recorded: RecordedEntry[] = [];
   const unreadable: string[] = [];
   let cause: unknown;
   for (const { path, index, staged, unstaged } of entries) {
     const flag = marked.get(path)?.flag;
     try {
-      recorded.push({ path, file: await hashUnsaved(join(root, path), trackMode), index, ...(flag ? { flag } : {}), staged, unstaged });
+      const isGone = await isBehindLink(root, path) || (named.get(fold(path))! > 1 && await goesByOtherCase(root, path));
+      const file = isGone ? ABSENT : await hashUnsaved(join(root, path), trackMode);
+      recorded.push({ path, file, index, ...(flag ? { flag } : {}), staged, unstaged });
     } catch (err) {
       if (!(err instanceof UnsavedFilesUnreadableError)) throw err;
       unreadable.push(path);
@@ -359,7 +400,7 @@ export async function changedUnsavedFiles(
     const entry = flag ? marked?.get(path) : now.get(path);
     const sameEntry = entry !== undefined && entry.index === index && entry.flag === flag;
     // One that can no longer be read is not known to be the same.
-    if (!sameEntry || (await hashUnsaved(join(root, path), trackMode).catch(() => "")) !== file) changed.push(path);
+    if (!sameEntry || (await hashRecorded(root, { path, file }, trackMode).catch(() => "")) !== file) changed.push(path);
   }
   return changed;
 }

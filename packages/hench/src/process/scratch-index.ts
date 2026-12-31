@@ -31,7 +31,7 @@ export interface ScratchIndex {
 }
 
 /** The real index of this worktree, absolute. */
-async function realIndexPath(projectDir: string): Promise<string> {
+export async function realIndexPath(projectDir: string): Promise<string> {
   const indexPath = (await execStdout("git", ["rev-parse", "--git-path", "index"], { cwd: projectDir, timeout: GIT_TIMEOUT })).trim();
   if (!indexPath) throw new Error("git could not say where its index is");
   return resolve(projectDir, indexPath);

@@ -1,5 +1,6 @@
 /** Checked Git mutations for lifecycle operations that must preserve failures. */
 
+import { devNull } from "node:os";
 import { exec } from "./exec.js";
 import type { ExecResult } from "./exec.js";
 import { prepareConfinedHooks } from "../guard/git-hooks.js";
@@ -27,6 +28,12 @@ function gitMutationError(result: ExecResult): Error {
   if (code !== undefined) Object.assign(wrapped, { code });
   return wrapped;
 }
+
+/**
+ * `hooksPath` for a command that only reads, and so runs no hook. Confining
+ * hooks for it would try the sandbox, which is logged in the project's folder.
+ */
+export const NO_HOOKS = devNull;
 
 export interface CheckedGitOptions {
   /** Hooks directory to use instead of the repository's; an empty one runs none. */

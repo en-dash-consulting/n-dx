@@ -16,6 +16,9 @@
  * (agent/lifecycle/keep-unsaved-start.ts). Nothing here deletes a finished copy
  * but {@link removeCopy}.
  *
+ * The save points (save-points.ts) are kept the same way in a folder of their
+ * own, so what is not about a run takes the folder to work in.
+ *
  * @module hench/process/unsaved-copy
  */
 
@@ -26,11 +29,11 @@ import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { warn } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
-import { execCheckedGit } from "./git-mutation.js";
+import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { isPidAlive } from "./run-liveness.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
-  changedUnsavedFiles, hashFile, hashUnsaved, INTENT_TO_ADD, type RecordedEntry,
+  changedUnsavedFiles, hashFile, hashRecorded, INTENT_TO_ADD, type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -119,7 +122,8 @@ export async function copyTree(from: string, to: string): Promise<void> {
 
 async function describe(absPath: string, file: UnsavedFile): Promise<Pick<CopiedFile, "kind" | "mode">> {
   const entry = await lstat(absPath).catch(() => undefined);
-  if (!entry || (file.file === ABSENT && entry.isDirectory())) return { kind: "missing", mode: null };
+  // What answers to the name of a missing file is a plain folder, or a file by its name in another case.
+  if (!entry || file.file === ABSENT) return { kind: "missing", mode: null };
   if (entry.isSymbolicLink()) return { kind: "link", mode: null };
   return { kind: entry.isDirectory() ? "folder" : "file", mode: entry.mode & 0o7777 };
 }
@@ -136,11 +140,13 @@ export function entryObjects(index: string): string[] {
 async function saveObject(gitDir: string, dir: string, id: string): Promise<void> {
   const into = join(dir, "index");
   await mkdir(into, { recursive: true });
+  const git = async (...args: string[]): Promise<string> => (await execCheckedGit(
+    into, args, GIT_TIMEOUT, { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: into }, { hooksPath: NO_HOOKS },
+  )).stdout.trim();
   // `cat-file` would come back as text. This writes a file in the directory it runs in.
-  const { stdout } = await execCheckedGit(into, ["unpack-file", id], GIT_TIMEOUT, { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: into });
-  await rename(join(into, stdout.trim()), join(into, id));
-  const again = await execCheckedGit(into, ["hash-object", "--no-filters", "--", id], GIT_TIMEOUT, { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: into });
-  if (again.stdout.trim() !== id) throw new Error("the copy of its staged version is not the same");
+  const written = await git("unpack-file", id);
+  await rename(join(into, written), join(into, id));
+  if (await git("hash-object", "--no-filters", "--", id) !== id) throw new Error("the copy of its staged version is not the same");
 }
 
 /**
@@ -167,7 +173,7 @@ export async function writeCopies(
       else if (facts.kind !== "missing") await copyLeaf(from, to);
       // A run does not start over a repository of its own, so a folder is one that stands in a file's place now.
       const isLeaf = facts.kind === "file" || facts.kind === "link";
-      const now = isLeaf ? await hashFile(to, trackMode) : await hashUnsaved(from, trackMode);
+      const now = isLeaf ? await hashFile(to, trackMode) : await hashRecorded(root, file, trackMode);
       if (now !== file.file) throw new Error("it changed while n-dx was copying it");
       const objects = staged && unstaged ? entryObjects(file.index) : [];
       for (const id of objects) await saveObject(gitDir, dir, id);
@@ -186,27 +192,44 @@ export async function writeList(dir: string, list: unknown): Promise<void> {
   await rename(`${file}.new`, file);
 }
 
-/** Make the copy for `run`. It appears under its name only once it is whole. */
+/** What the list of a copy says of where and when it was made. */
+export type CopyOrigin = Pick<CopyList, "version" | "createdAt" | "folder" | "worktree" | "pid" | "head">;
+
+export async function originOf(projectDir: string): Promise<CopyOrigin> {
+  const head = getCurrentHead(projectDir);
+  return {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    folder: (await readTreeFacts(projectDir)).root,
+    worktree: worktreeName(projectDir, await gitDirOf(projectDir)),
+    pid: process.pid,
+    ...(head ? { head } : {}),
+  };
+}
+
+/** Make the copy for `run`. */
 export async function createCopy(projectDir: string, run: string, entries: readonly RecordedEntry[]): Promise<CopyList> {
   const copies = copiesDir(projectDir);
   if (!copies) throw new UnsavedCopyError([], new Error("git could not say where its directory is"));
-  const partial = join(copies, `${PARTIAL_PREFIX}${process.pid}-${run}`);
-  const head = getCurrentHead(projectDir);
+  return createIn(copies, run, async (dir): Promise<CopyList> => (
+    { ...await originOf(projectDir), run, files: await writeCopies(projectDir, dir, entries) }
+  ));
+}
+
+/**
+ * Make one copy under `copies`: `fill` writes it and gives back its list. It
+ * appears under its name only once it is whole.
+ */
+export async function createIn<L>(copies: string, id: string, fill: (dir: string) => Promise<L>): Promise<L> {
+  const partial = join(copies, `${PARTIAL_PREFIX}${process.pid}-${id}`);
   try {
     await mkdir(copies, { recursive: true, mode: 0o700 });
     await chmod(copies, 0o700);
     await mkdir(partial, { mode: 0o700 });
-    const list: CopyList = {
-      version: 1, run, createdAt: new Date().toISOString(),
-      folder: (await readTreeFacts(projectDir)).root,
-      worktree: worktreeName(projectDir, await gitDirOf(projectDir)),
-      pid: process.pid,
-      ...(head ? { head } : {}),
-      files: await writeCopies(projectDir, partial, entries),
-    };
+    const list = await fill(partial);
     await writeList(partial, list);
     // Renaming onto a folder with files in it fails, so an older copy cannot be written over.
-    await rename(partial, join(copies, run));
+    await rename(partial, join(copies, id));
     return list;
   } catch (err) {
     await rm(partial, REMOVAL).catch(() => undefined);
@@ -241,19 +264,24 @@ export async function changedCopiedFiles(projectDir: string, files: readonly Cop
   return files.map((file) => file.path).filter((path) => changed.has(path));
 }
 
-/** Every finished copy of this repository, oldest first. One that cannot be read is named and left out. */
+/** Every finished copy of this repository, oldest first. */
 export async function readCopies(projectDir: string): Promise<CopyList[]> {
   const copies = copiesDir(projectDir);
-  const names = copies ? await readdir(copies).catch((err: NodeJS.ErrnoException) => {
+  return copies ? readLists<CopyList>(copies) : [];
+}
+
+/** The lists of the finished copies under `copies`, oldest first. One that cannot be read is named and left out. */
+export async function readLists<L extends { createdAt: string }>(copies: string): Promise<L[]> {
+  const names = await readdir(copies).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return [];
     throw err;
-  }) : [];
-  const lists: CopyList[] = [];
+  });
+  const lists: L[] = [];
   for (const name of names) {
     if (name.startsWith(".")) continue;
-    const dir = join(copies!, name);
+    const dir = join(copies, name);
     try {
-      lists.push(JSON.parse(await readFile(join(dir, LIST_FILE), "utf-8")) as CopyList);
+      lists.push(JSON.parse(await readFile(join(dir, LIST_FILE), "utf-8")) as L);
     } catch (err) {
       // A build in another worktree may have removed its copy just now.
       if (!(await lstat(dir).then(() => true, () => false))) continue;
@@ -266,10 +294,19 @@ export async function readCopies(projectDir: string): Promise<CopyList[]> {
 /** Remove what a process stopped while still copying left, its run had not begun, or while removing a copy. */
 export async function clearUnfinishedCopies(projectDir: string): Promise<void> {
   const copies = copiesDir(projectDir);
-  for (const name of copies ? await readdir(copies).catch(() => []) : []) {
+  if (copies) await clearUnfinishedIn(copies);
+}
+
+export async function clearUnfinishedIn(copies: string): Promise<void> {
+  for (const name of await readdir(copies).catch(() => [])) {
     const pid = name.startsWith(PARTIAL_PREFIX) ? Number.parseInt(name.slice(PARTIAL_PREFIX.length), 10) : 0;
-    if (pid && !isPidAlive(pid)) await rm(join(copies!, name), REMOVAL);
+    if (pid && !isPidAlive(pid)) await rm(join(copies, name), REMOVAL);
   }
+}
+
+/** Whether a copy still holds a file as it was made. */
+export async function isHeld(dir: string, file: Pick<CopiedFile, "path" | "kind" | "file">, trackMode: boolean): Promise<boolean> {
+  return file.kind === "missing" || await hashFile(join(dir, "files", file.path), trackMode).catch(() => "") === file.file;
 }
 
 /** Those of `paths` a copy was made of that it no longer holds as it was made: somebody changed or deleted it. */
@@ -281,16 +318,20 @@ export async function lostFromCopy(projectDir: string, run: string, paths: reado
   const lost: string[] = [];
   for (const path of paths) {
     const file = files?.get(path);
-    const holds = file && (file.kind === "missing" || await hashFile(join(dir, "files", path), trackMode).catch(() => "") === file.file);
-    if (!holds) lost.push(path);
+    if (!file || !(await isHeld(dir, file, trackMode))) lost.push(path);
   }
   return lost;
 }
 
 /** The folder of one copy. */
 export function copyDir(projectDir: string, run: string): string {
-  const dir = join(copiesDir(projectDir) ?? "", run);
-  if (!/^[\w-]+$/.test(run) || relative(dirname(dir), dir) !== run) throw new Error(`not a run id: ${run}`);
+  return dirIn(copiesDir(projectDir) ?? "", run);
+}
+
+/** The folder of the copy `id` under `copies`. */
+export function dirIn(copies: string, id: string): string {
+  const dir = join(copies, id);
+  if (!/^[\w-]+$/.test(id) || relative(dirname(dir), dir) !== id) throw new Error(`not an id: ${id}`);
   return dir;
 }
 
@@ -307,10 +348,15 @@ export async function dropFromCopy(projectDir: string, list: CopyList, paths: Re
   return left;
 }
 
-/** Delete a whole copy. It loses its name first, so one half deleted is never read, and {@link clearUnfinishedCopies} finds it. */
+/** Delete a whole copy. */
 export async function removeCopy(projectDir: string, run: string): Promise<void> {
-  const dir = copyDir(projectDir, run);
-  const partial = join(dirname(dir), `${PARTIAL_PREFIX}${process.pid}-${run}`);
+  await removeIn(copiesDir(projectDir) ?? "", run);
+}
+
+/** Delete the copy `id` under `copies`. It loses its name first, so one half deleted is never read, and {@link clearUnfinishedCopies} finds it. */
+export async function removeIn(copies: string, id: string): Promise<void> {
+  const dir = dirIn(copies, id);
+  const partial = join(copies, `${PARTIAL_PREFIX}${process.pid}-${id}`);
   try {
     await rename(dir, partial);
   } catch (err) {

@@ -1,0 +1,179 @@
+/**
+ * `hench save-points` — save points of the folder, and setting aside and
+ * bringing back what a stopped step left. The app reads the JSON; it starts
+ * hench and never imports it, so a refusal is an answer too:
+ * `{ ok: false, code, said, files }`, with exit code 1.
+ *
+ * @module hench/cli/commands/save-points
+ */
+
+import { realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import { readRunEvents } from "../../agent/lifecycle/run-diagnosis.js";
+import {
+  asRefusal, deleteSavePoint, makeSavePoint, readSavePoints, refuseDuringBuild, SavePointRefused, savePointsDir, worktreeOf, type SavePoint,
+} from "../../process/save-points.js";
+import { bringBack, setAside, type SetAsideOptions } from "../../process/set-aside.js";
+import { readTreeFacts } from "../../process/tree-files.js";
+import type { RunRecord } from "../../schema/index.js";
+import { repoRelativePrefix } from "../../store/artifacts.js";
+import { resolveHenchPaths } from "../../store/paths.js";
+import { runEventsPath } from "../../store/run-events.js";
+import { loadRun } from "../../store/runs.js";
+import { result } from "../output.js";
+import { judgeRunRecord } from "./check-runs.js";
+
+export const SAVE_POINTS_SUBCOMMANDS = ["save", "list", "set-aside", "bring-back", "delete"] as const;
+
+const USAGE = "Usage: hench save-points save|list|set-aside|bring-back|delete [id] [--for=<request-id>] [--run=<run-id>] [--yes] [--format=json] [dir]";
+
+/** One save point, as `hench save-points list --format=json` prints it. */
+export interface SavePointReport {
+  id: string;
+  kind: SavePoint["kind"];
+  request: string;
+  createdAt: string;
+  /** The commit the folder was at; null before the first one. */
+  head: string | null;
+  /** The folder it is of, and whether that is this one. */
+  folder: string;
+  here: boolean;
+  /** Its unsaved files; of a step that was set aside, the step's. */
+  files: string[];
+  /** Git repositories inside the project that it does not hold. */
+  notHeld: string[];
+  before?: string;
+  run?: string;
+  /** Files the run's own record does not name. */
+  unnamed?: string[];
+  /** Setting aside was stopped halfway; doing it again finishes it. */
+  unfinished?: boolean;
+  /** It could not be set aside, and stayed in the folder. */
+  undone?: boolean;
+}
+
+type Answer = Record<string, unknown> & { ok: true };
+
+/** The parts of `save-points <sub> [id] [dir]`. `save` and `list` take no id. */
+export function parseSavePointsArgs(positional: readonly string[]): { subcommand?: string; id?: string; dir: string } {
+  const [subcommand, ...rest] = positional;
+  const takesId = subcommand !== undefined && !["save", "list"].includes(subcommand);
+  const [id, dir] = takesId ? rest : [undefined, rest[0]];
+  return { ...(subcommand === undefined ? {} : { subcommand }), ...(id === undefined ? {} : { id }), dir: resolve(dir ?? ".") };
+}
+
+const filesOf = (point: SavePoint): string[] => (point.kind === "aside" ? point.left : point.files).map(({ path }) => path).sort();
+
+function describe(point: SavePoint, here: string): SavePointReport {
+  return {
+    id: point.id, kind: point.kind, request: point.request, createdAt: point.createdAt, head: point.head ?? null,
+    folder: point.folder, here: point.worktree === here, files: filesOf(point), notHeld: point.repositories.map(({ path }) => path),
+    ...(point.kind === "aside" ? {
+      before: point.before, ...(point.run ? { run: point.run } : {}), unnamed: point.unnamed,
+      ...(point.finished ? {} : { unfinished: true }), ...(point.undone ? { undone: true } : {}),
+    } : {}),
+  };
+}
+
+/** The files a run's record and its events name, repository-relative. */
+async function namedBy(dir: string, henchDir: string, run: RunRecord): Promise<string[]> {
+  const events = await readRunEvents(run.eventsPath ?? runEventsPath(henchDir, run.id));
+  const edited = events.flatMap(({ kind, detail }) => (kind === "file_edited" && detail ? [detail] : []));
+  const { root } = await readTreeFacts(dir);
+  const prefix = await repoRelativePrefix(dir);
+  // An agent names a file by the folder it was started in, or by the one behind a link to it.
+  const folders = [[root, ""], [realpathSync(root), ""], [dir, prefix], [realpathSync(dir), prefix]] as const;
+  const inRepository = (path: string): string[] => {
+    if (!isAbsolute(path)) return [path, prefix + path].map((name) => name.replace(/^\.\//, ""));
+    return folders.map(([folder, above]) => above + relative(folder, path).replaceAll("\\", "/"));
+  };
+  return [...run.structuredSummary?.filesChanged ?? [], ...edited].flatMap(inRepository);
+}
+
+/** The stopped run. Refuses while it may still be going. */
+async function readStoppedRun(dir: string, runId: string): Promise<SetAsideOptions["run"]> {
+  const { henchDir } = resolveHenchPaths(dir);
+  const run = await loadRun(henchDir, runId).catch((err: unknown) => {
+    throw new SavePointRefused("not-found", "The record of that build can't be read, so nothing was changed.", [], err);
+  });
+  if (run.status === "running") {
+    const { liveness } = judgeRunRecord(run, henchDir);
+    if (liveness !== "orphaned") {
+      throw new SavePointRefused("build-running", "The step may still be running. Stop it first, then try again.");
+    }
+  }
+  return { id: run.id, named: await namedBy(dir, henchDir, run) };
+}
+
+const usage = (message: string): SavePointRefused => new SavePointRefused("usage", `${message}\n${USAGE}`);
+
+async function act(positional: readonly string[], flags: Record<string, string>): Promise<Answer> {
+  const { subcommand, id, dir } = parseSavePointsArgs(positional);
+  const request = flags.for;
+  // Also says when this is no repository, before anything else is asked of git.
+  savePointsDir(dir);
+  if (subcommand === "list") {
+    const here = await worktreeOf(dir);
+    const points = (await readSavePoints(dir)).filter((point) => request === undefined || point.request === request);
+    return { ok: true, savePoints: points.map((point) => describe(point, here)) };
+  }
+  if (!(SAVE_POINTS_SUBCOMMANDS as readonly string[]).includes(subcommand ?? "")) {
+    throw usage(subcommand ? `Unknown save-points subcommand: ${subcommand}.` : "Missing subcommand.");
+  }
+  if (subcommand === "save") {
+    if (!request || request === "true") throw usage("Name the request the save point is for with --for.");
+    refuseDuringBuild(dir);
+    const point = await makeSavePoint(dir, request);
+    const { head, files, notHeld } = describe(point, point.worktree);
+    return { ok: true, id: point.id, request, head, files, notHeld };
+  }
+  if (!id) throw usage("Name the save point.");
+  refuseDuringBuild(dir);
+  if (subcommand === "delete") {
+    if (flags.yes !== "true") throw new SavePointRefused("needs-yes", "Deleting a save point can't be undone. Pass --yes to delete it.");
+    await deleteSavePoint(dir, id);
+    return { ok: true, id };
+  }
+  if (subcommand === "bring-back") return { ok: true, id, files: filesOf(await bringBack(dir, id)) };
+  const run = flags.run === undefined ? undefined : await readStoppedRun(dir, flags.run);
+  const aside = await setAside(dir, id, run ? { run } : {});
+  return aside
+    ? { ok: true, aside: aside.id, files: filesOf(aside), unnamed: aside.unnamed }
+    : { ok: true, aside: null, files: [], unnamed: [] };
+}
+
+function say(subcommand: string | undefined, answer: Answer): void {
+  const files = (answer.files ?? []) as string[];
+  if (subcommand === "list") {
+    const points = answer.savePoints as SavePointReport[];
+    if (points.length === 0) result("There are no save points.");
+    for (const point of points) {
+      const what = point.kind === "before" ? "before a build" : `a step set aside${point.unfinished ? ", not finished" : ""}${point.undone ? ", not done" : ""}`;
+      result(`${point.id}  ${point.createdAt}  ${what}, ${point.files.length} file(s), request ${point.request}${point.here ? "" : `, in ${point.folder}`}`);
+    }
+    return;
+  }
+  if (subcommand === "save") result(`Save point ${answer.id}: ${files.length} unsaved file(s).`);
+  else if (subcommand === "delete") result(`Deleted the save point ${answer.id}.`);
+  else if (subcommand === "bring-back") result(`Brought back ${files.length} file(s):`);
+  else result(answer.aside ? `Set aside ${files.length} file(s) in the save point ${answer.aside}:` : "The step left nothing unsaved. Nothing was changed.");
+  if (subcommand !== "save") for (const file of files) result(`  ${file}`);
+  for (const path of (answer.notHeld ?? []) as string[]) result(`  Not in it, because it is a git repository of its own: ${path}`);
+}
+
+export async function cmdSavePoints(positional: readonly string[], flags: Record<string, string>): Promise<void> {
+  const json = flags.format === "json";
+  let answer: Answer;
+  try {
+    answer = await act(positional, flags);
+  } catch (err) {
+    const { code, message, files } = asRefusal(err);
+    process.exitCode = 1;
+    if (json) return result(JSON.stringify({ ok: false, code, said: message, files }, null, 2));
+    result(message);
+    for (const file of files) result(`  ${file}`);
+    return;
+  }
+  if (json) result(JSON.stringify(answer, null, 2));
+  else say(positional[0], answer);
+}

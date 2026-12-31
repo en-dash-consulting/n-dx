@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
-import { execCheckedGit } from "./git-mutation.js";
+import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import { readIndexEntries } from "./unsaved-files.js";
 
@@ -56,7 +56,7 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
   // `matching`: a folder a pattern names is one line, a file a pattern names is its own.
   const { stdout } = await execCheckedGit(
     projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames"],
-    GIT_TIMEOUT, undefined, { maxBuffer: LIST_BUFFER },
+    GIT_TIMEOUT, { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER },
   );
   const prefix = await repoRelativePrefix(projectDir);
   const paths = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
@@ -79,7 +79,7 @@ async function listIgnoredInSubmodules(root: string): Promise<string[]> {
     if (!index.startsWith("160000 ") || !existsSync(join(dir, ".git"))) continue;
     const { stdout } = await execCheckedGit(
       dir, ["-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
-      GIT_TIMEOUT, undefined, { maxBuffer: LIST_BUFFER },
+      GIT_TIMEOUT, undefined, { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER },
     );
     found.push(...stdout.split("\0").filter(Boolean).map((inside) => `${path}/${inside}`));
   }
@@ -87,7 +87,7 @@ async function listIgnoredInSubmodules(root: string): Promise<string[]> {
 }
 
 /** Whether git ignored `path` at the start, itself or by the folder it is in. */
-export function wasIgnored(ignored: IgnoredAtStart, path: string): boolean {
+export function wasIgnored(ignored: Pick<IgnoredAtStart, "files" | "folders">, path: string): boolean {
   return ignored.files.has(path)
     || ignored.folders.some((folder) => path.startsWith(folder) || path === folder.slice(0, -1));
 }

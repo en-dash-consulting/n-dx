@@ -30,6 +30,10 @@ Rules:
 
 The rule: a person's file is byte for byte as it was, or the run stops and names it; when that cannot be told, it does not start. `cmdRun` calls `beginKeepUnsaved` (`agent/lifecycle/keep-unsaved-start.ts`) before its first write: record (`process/unsaved-files.ts`), copy (`process/unsaved-copy.ts`, `<git common dir>/ndx/unsaved/<run id>/`, never git objects or refs), what git ignored (`process/unsaved-ignored.ts`) and its stash, kept per project folder in `process/unsaved-start.ts`. `finalizeRun` holds the run to it after every commit it tries, through `agent/lifecycle/keep-unsaved-checks.ts`; a new commit there needs an `afterCommit()` after it, `commitTimeout()` as its timeout and `settleOwnCommit`. `endKeepUnsaved` runs last, and before any `process.exit` in `cmdRun`. `hench unsaved` (`cli/commands/unsaved.ts`) lists the copies, puts files back and deletes one. Ignored files are never copied, because they can hold passwords.
 
+### Save points
+
+`hench save-points` (`cli/commands/save-points.ts`) keeps a copy of the folder before a build (`process/save-points.ts`, `<git common dir>/ndx/save-points/<id>/`, the form of `unsaved-copy.ts` in a folder of its own) and sets aside or brings back what a stopped step left (`process/set-aside.ts`). Both ways are one walk between two recorded states, all or nothing: add a case to the states, not a second walk. An error there is a `SavePointRefused` with a code, a sentence and the files; web's `server/app/save-points.ts` reads them from the JSON. Only save points from before a build are pruned (newest 20); one of a stopped step never is.
+
 ### Review modes
 
 `hench.review.mode` is `off`, `self` or `pair`; `.vendor` names the pair reviewer (unset = the other CLI vendor) and `.rounds` (1-3, default 2) bounds fix rounds. Reviewer model: `llm.<vendor>.reviewModel`. Pair needs a CLI on both sides and a reviewer that is not the executor's vendor. The pair reviewer only reports; must-fix findings resume the executor's session (`agent/lifecycle/pair-review-rounds.ts`), lesser findings are captured to the PRD. User docs: `docs/guide/configuration.md`.
