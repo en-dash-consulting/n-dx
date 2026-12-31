@@ -2718,8 +2718,8 @@ Hench review settings (the review pass after a task validates):
                                      llm.reviewModel, then the vendor default.
   hench.quickReview.enabled boolean  Experimental: run the quick review step after a task
                                      validates and before any review pass: fresh reviewers read
-                                     the diff, one session fixes what they find, one reviewer
-                                     checks the fix (default: false). --quick-review /
+                                     the diff (default: false). For now their findings are
+                                     only reported, not fixed. --quick-review /
                                      --no-quick-review win for one run. Needs hench.provider
                                      "cli"; on the API provider it is skipped with a warning.
   hench.quickReview.reviews number   Reviewers a quick review starts at once, 1-5 (default: 3).

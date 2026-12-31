@@ -403,7 +403,9 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 ### Quick review (experimental)
 
-Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time, one fresh session fixes what they find, and one last reviewer checks that fix.
+Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out.
+
+**For now the findings are only reported, not fixed.** Must-fix and should-fix findings are recorded on the run as deferred, the rest as dropped, and the run summary prints the count. A later release adds the step that fixes them and checks the fix. A reviewer that fails or replies with no usable report is skipped; when none reports, the task still completes and the summary says the quick review did not run.
 
 ```sh
 ndx config hench.quickReview.enabled true .   # true or false (default false)

@@ -439,8 +439,12 @@ async function spawnOnce(
   const outputPath = join(dir, "last-message.txt");
   const usage = new CodexCliUsage();
 
+  const cwd = request.cwd ?? process.cwd();
   try {
-    const effectivePolicy = policy ?? DEFAULT_EXECUTION_POLICY;
+    if (request.signal?.aborted) {
+      throw new ClaudeClientError("codex exec aborted before it started", "unknown", false);
+    }
+    const effectivePolicy = request.policy ?? policy ?? DEFAULT_EXECUTION_POLICY;
     // Keep the CLI's result file outside the temp root granted to its commands.
     const scratchDir = effectivePolicy.sandbox === "workspace-write" ? join(dir, "tmp") : undefined;
     if (scratchDir) {
@@ -449,7 +453,7 @@ async function spawnOnce(
     }
     const policyFlags = compileCodexPolicyFlags(effectivePolicy, { scratchDir });
     const effort = await resolveCodexCliEffort(request.model || resolveCodexModel(codexConfig), request.effort,
-      { binary: cliBinary, env, cwd: process.cwd() }, request.taskClass);
+      { binary: cliBinary, env, cwd }, request.taskClass);
     const args = [
       "exec",
       "--json",
@@ -464,7 +468,7 @@ async function spawnOnce(
       "-",
     ];
     if (scratchDir) {
-      await assertCodexScratchEnvironment({ binary: cliBinary, args, cwd: process.cwd(), env, scratchDir });
+      await assertCodexScratchEnvironment({ binary: cliBinary, args, cwd, env, scratchDir });
     }
     debugLog(`spawn start cli="${cliBinary}" model="${request.model || resolveCodexModel(codexConfig)}" promptChars=${request.prompt.length}`);
     debugLog(`spawn args: ${JSON.stringify(args)}`);
@@ -475,6 +479,7 @@ async function spawnOnce(
       const proc = spawnCli(cliBinary, args, {
         stdio: ["pipe", "pipe", "pipe"],
         env,
+        ...(request.cwd !== undefined ? { cwd: request.cwd } : {}),
         searchPathOnly: true,
       });
 
@@ -492,6 +497,7 @@ async function spawnOnce(
       let stderr = "";
       let timeoutId: NodeJS.Timeout | undefined;
       let timedOut = false;
+      let aborted = false;
       const timeoutMs = request.timeoutMs;
       if (timeoutMs && timeoutMs > 0) {
         timeoutId = setTimeout(() => {
@@ -499,6 +505,11 @@ async function spawnOnce(
           proc.kill("SIGTERM");
         }, timeoutMs);
       }
+      const onAbort = () => {
+        aborted = true;
+        proc.kill("SIGTERM");
+      };
+      request.signal?.addEventListener("abort", onAbort, { once: true });
 
       proc.stderr!.on("data", (chunk: Buffer) => {
         stderr += chunk.toString();
@@ -506,6 +517,7 @@ async function spawnOnce(
 
       proc.on("error", (err) => {
         if (timeoutId) clearTimeout(timeoutId);
+        request.signal?.removeEventListener("abort", onAbort);
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           const diagnosis = diagnoseCliInvocation(cliBinary, "llm.codex.cli_path");
           reject(new ClaudeClientError(diagnosis.message, "not-found", false));
@@ -517,6 +529,11 @@ async function spawnOnce(
       proc.on("close", (code) => {
         usage.finish(); // Flush a final JSON event without a trailing newline.
         if (timeoutId) clearTimeout(timeoutId);
+        request.signal?.removeEventListener("abort", onAbort);
+        if (aborted) {
+          reject(new ClaudeClientError("codex exec aborted", "unknown", false));
+          return;
+        }
         if (timedOut) {
           reject(new ClaudeClientError(`codex exec timed out after ${timeoutMs}ms`, "timeout", true));
           return;
@@ -628,7 +645,7 @@ export function createCodexCliClient(options: CodexCliProviderOptions): ClaudeCl
           throw error;
         }
       };
-      const cliEnv = resolveVendorCliEnv({ vendor: "codex", codex: options.codexConfig });
+      const cliEnv = request.env ?? resolveVendorCliEnv({ vendor: "codex", codex: options.codexConfig });
       const finalRequest: CompletionRequest = {
         ...request,
         model: request.model || defaultModel,

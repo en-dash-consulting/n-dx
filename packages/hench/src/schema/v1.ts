@@ -368,8 +368,8 @@ export const DEFAULT_QUICK_REVIEWS = 3;
 
 /**
  * `hench.quickReview.*` — the experimental quick review step: several fresh
- * reviewers read a validated diff, one session fixes what they find, one
- * reviewer checks the fix. One rung below `--quick-review` /
+ * reviewers read a validated diff. For now their findings are only reported;
+ * the fix and its check come later. One rung below `--quick-review` /
  * `--no-quick-review`. No zod defaults, like `review`: the run-settings
  * resolver applies them so `--resolve` can tell a set value from an absent one.
  * The reviewers use the review model (`llm.<vendor>.reviewModel`, then
@@ -1701,6 +1701,45 @@ export interface RunReviewRound {
   reportPath?: string;
 }
 
+/** What happened to a quick review finding. */
+export type QuickReviewOutcome = "deferred" | "dropped";
+
+/** One quick reviewer's finding, as hench settled it. See {@link RunQuickReviewRecord}. */
+export interface RunQuickReviewFinding {
+  /** 1-based reviewer that reported it. */
+  reviewer: number;
+  title: string;
+  location?: string;
+  severity: string;
+  verdict: string;
+  scenario: string;
+  expected?: string;
+  /** Set by hench: the reviewer's reply carries no action. */
+  outcome: QuickReviewOutcome;
+  reason: string;
+}
+
+/**
+ * The quick review step (`hench.quickReview`). See {@link RunRecord.quickReview}.
+ * Findings are only reported for now: must-fix and should-fix ones are
+ * deferred, the rest dropped.
+ */
+export interface RunQuickReviewRecord {
+  /** Model the reviewers ran on. */
+  model: string;
+  /** Reviewers asked for. */
+  reviews: number;
+  /** Reviewers whose reply was a usable report. */
+  usable: number;
+  /** Why each failed reviewer gave no usable report, `reviewer N: detail`. */
+  failures?: string[];
+  /** Changed files left out of the reviewers' diff because it was too long. */
+  omittedFiles?: string[];
+  /** Set when no quick review ran at all: no reviewer started, or none reported. */
+  notRun?: string;
+  findings: RunQuickReviewFinding[];
+}
+
 /** Reviewer spend. See {@link RunRecord.reviewSpend}. */
 export interface RunReviewSpend {
   turns: number;
@@ -2042,6 +2081,13 @@ export interface RunRecord {
    * run's own token usage; the re-reviews to {@link reviewSpend}.
    */
   reviewRounds?: RunReviewRound[];
+  /**
+   * The quick review step, when it was on. Absent when it was off. A step
+   * that started no reviewer, or got no usable report, carries `notRun`.
+   *
+   * v1 additive field — records without it load normally.
+   */
+  quickReview?: RunQuickReviewRecord;
   /**
    * What the reviewer spent, accumulated as its spawns finish. Already
    * included in {@link tokenUsage}; kept apart so the review's share can be

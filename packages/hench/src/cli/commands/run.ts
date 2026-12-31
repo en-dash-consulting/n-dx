@@ -37,6 +37,7 @@ import { actionableV2Entries, findV2Entry, loadV2Tree, nextV2Entry, TaskNotFound
 import { getStuckTaskIds } from "../../agent/analysis/stuck.js";
 import { decideEscalation, isEscalationPending } from "../../agent/analysis/escalation.js";
 import { formatRunReviewStatus } from "../../agent/analysis/adversarial-review.js";
+import { formatRunQuickReviewStatus } from "../../agent/analysis/quick-review.js";
 import { safeParseInt } from "./constants.js";
 import { resolveHenchPaths, resolveHenchRexDir } from "../../store/paths.js";
 import { assertPrdFolderExists } from "./prd-folder.js";
@@ -1838,6 +1839,7 @@ async function runOne(
           : {}),
         reviewModel: reviewOpts.reviewModel,
         reviewOptional: reviewOpts.reviewOptional,
+        ...(settings?.quickReview.value ? { quickReview: { reviews: settings.quickReviews.value } } : {}),
         excludeTaskIds,
         epicId,
         tags,
@@ -1949,6 +1951,7 @@ async function runOne(
   // mid-run line is long gone behind the test gate and the commit prompt by
   // the time anyone reads the result, and "completed" with no review line
   // beneath it is precisely the ambiguity `--review` exists to remove.
+  for (const line of formatRunQuickReviewStatus(run.quickReview)) info(line);
   for (const line of formatRunReviewStatus(run.review, run.id)) info(line);
 
   // Change classification

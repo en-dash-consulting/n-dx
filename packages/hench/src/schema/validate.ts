@@ -523,6 +523,12 @@ export const RunRecordSchema = z.object({
   guardAudit: z.object({}).passthrough().optional(),
   // One entry per pair-review fix round; the fields ride along untouched.
   reviewRounds: z.array(z.object({ round: z.number() }).passthrough()).optional(),
+  // The quick review step. Passthrough and all-optional like `review`: the
+  // record gains fields as the step grows, and an older run must still load.
+  quickReview: z
+    .object({ notRun: z.string().optional(), omittedFiles: z.array(z.string()).optional() })
+    .passthrough()
+    .optional(),
   actor: z.string().optional(),
   host: z.string().optional(),
   logPath: z.string().optional(),

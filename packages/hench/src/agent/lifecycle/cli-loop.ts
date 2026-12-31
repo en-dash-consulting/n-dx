@@ -69,6 +69,9 @@ import {
 } from "../analysis/adversarial-review.js";
 import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
+import { runQuickReviewStep } from "./quick-review-step.js";
+import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
+import { collectQuickReviewDiff } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -229,6 +232,11 @@ export interface CliLoopOptions extends SharedLoopOptions {
    * `run.maxTurns`, `hench.maxTurns`). Falls back to `config.maxTurns`.
    */
   maxTurns?: number;
+  /**
+   * The quick review step (`hench.quickReview` / `--quick-review`), as the
+   * run resolved it: absent when it is off. See `quick-review-step.ts`.
+   */
+  quickReview?: { reviews: number };
 }
 
 export interface CliLoopResult {
@@ -2383,6 +2391,8 @@ interface SuccessContext {
   readOnlyRetryAvailable?: boolean;
   /** Task files earlier attempts already committed to the branch (#539). */
   priorAttemptWork?: PriorAttemptWork;
+  /** The quick review step, or undefined when it is off. Runs before the review pass. */
+  quickReview?: (run: RunRecord) => Promise<void>;
 }
 
 /**
@@ -2445,6 +2455,10 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
   }
 
   if (validation.valid) {
+    // Quick review first: fresh reviewers read the validated diff. It never
+    // fails the task; what it found is recorded on the run.
+    if (ctx.quickReview) await ctx.quickReview(run);
+
     // Adversarial review pass — runs BEFORE the diff gate and before the
     // commit prompt, so any must-fix repairs it makes are part of what the
     // human approves and part of the commit the run produces.
@@ -2986,6 +3000,38 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+
+  // Quick review: fresh reviewers of the executor's own vendor, on the review
+  // model, each one model call with no tools. Bounded like every other
+  // session of the run: its interrupt and time limit reach each call, and the
+  // cost limits are checked before the first.
+  const quickReviewOpts = opts.quickReview;
+  const quickReview = quickReviewOpts
+    ? (() => {
+        const model = resolveReviewModel(vendor, llmConfig, undefined);
+        const reviewer = quickReviewSupported(vendor)
+          ? createQuickReviewer({
+              vendor, llmConfig, cliBinary, cliEnv, model,
+              effort: resolveTaskModel("agent.review", llmConfig, { vendor }).effort,
+              timeoutMs: sessionTimeout,
+              ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+            })
+          : undefined;
+        return async (run: RunRecord) => {
+          await runQuickReviewStep({
+            run, reviews: quickReviewOpts.reviews, model,
+            taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base: startingHead,
+            preflight: async () => {
+              if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
+              if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
+              return (await spendGate?.())?.message;
+            },
+            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
+            review: (prompt) => reviewer!(prompt),
+          });
+        };
+      })()
+    : undefined;
 
   // The previous run failed only at the test gate with its work committed:
   // re-run the gate instead of an agent session (#539). No heartbeat, warm
@@ -3680,6 +3726,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           tokenBudget: config.tokenBudget,
           approveDiff: opts.approveDiff,
           reviewPass: reviewPassContext,
+          quickReview,
           selfHeal: config.selfHeal,
           rollbackOnFailure: opts.rollbackOnFailure,
           yes: opts.yes,

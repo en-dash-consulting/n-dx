@@ -1,0 +1,389 @@
+/**
+ * Quick review: what each reviewer is shown, and how its reply is read.
+ *
+ * A quick reviewer is one model call with no tools, no project settings and no
+ * history, so everything it judges has to be in its prompt: the trial prompt
+ * below, the task brief and the diff. New files the run has not committed are
+ * added to the diff with their contents, because a reviewer with no tools
+ * cannot open them. Changed test files are named, not shown, as in the trials.
+ * An over-long diff is cut between files, and the files left out are named.
+ *
+ * The sequencing (starting the reviewers together, settling what they found)
+ * is `agent/lifecycle/quick-review-step.ts`.
+ *
+ * @module hench/agent/analysis/quick-review
+ */
+
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { exec } from "../../process/exec.js";
+import { matchesProjectPath } from "../../store/artifacts.js";
+import { isTestFilePath } from "../../tools/cleanup-transformations.js";
+import type { RunQuickReviewFinding, RunQuickReviewRecord } from "../../schema/index.js";
+import { parseReviewReport } from "./adversarial-review.js";
+import type { ReviewFinding } from "./adversarial-review.js";
+import { listUntrackedPaths } from "./review.js";
+
+/**
+ * The reviewer prompt used in the trials (2026-12-29 to 2026-12-30). The
+ * results the step was chosen on depend on this wording: change it only with
+ * a reason, and re-run the trial replay after.
+ */
+export const QUICK_REVIEW_PROMPT = `You are running an adversarial review pass. You are a fresh reviewer: you did not write this change.
+
+Your job is to find what breaks. You are not summarizing the change or confirming it looks reasonable. Treat every completion claim, acceptance criterion and confident comment as an assertion under test.
+
+Two rules keep this pass honest:
+1. Every finding needs a concrete failure trigger: specific inputs or state, and the specific wrong output, crash or corruption that results. If you cannot construct one, drop the finding.
+2. Before writing a finding down, look for the guard, caller-side check or type that makes your scenario impossible. If you find it, drop the finding.
+
+Work these dimensions: inputs that were not imagined; failure paths, especially an error the caller reads as success; concurrency and ordering, including state that changes between a check and its use; platform differences; contract drift between caller and callee; and each acceptance criterion, one at a time.
+
+A short list of real defects is the goal. Invented findings cost a human triage each. Report only defects in this change or defects it exposes.
+
+Answer with one JSON object and nothing else:
+{"findings":[{"title":"the defect, stated as a defect","location":"path or path:function","severity":"critical|high|medium|low","verdict":"must-fix|should-fix|not-worth-fixing","scenario":"concrete trigger -> wrong result","expected":"what the code should do"}],"summary":"what you attacked"}`;
+
+/**
+ * Characters of diff the reviewers are shown. Past it, whole files are left
+ * out and named. About 50k tokens: the trial diffs fit well inside it.
+ */
+export const QUICK_REVIEW_DIFF_CHAR_LIMIT = 200_000;
+
+const GIT_TIMEOUT_MS = 30_000;
+/** Enough for any diff worth reviewing; a longer one fails rather than arriving cut mid-file. */
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+// ── The diff ─────────────────────────────────────────────────────────────
+
+/** One changed file, before the diff is assembled. */
+export interface QuickReviewDiffEntry {
+  /** Repository-relative path. */
+  path: string;
+  /** Test files are named, never shown. */
+  test: boolean;
+  /** The file's diff text; absent when it is too large to show at all. */
+  text?: string;
+}
+
+/** What the reviewers are shown of the change. */
+export interface QuickReviewDiff {
+  /** The diff text: whole files only. */
+  diff: string;
+  /** Files whose diff is in {@link diff}. */
+  files: string[];
+  /** Changed test files, named and left out. */
+  testFiles: string[];
+  /** Files left out because the diff would have run past the limit. */
+  omittedFiles: string[];
+}
+
+/**
+ * Put the diff together from whole files, in path order. A file that does not
+ * fit in what is left of `limit` is left out and named; later, smaller files
+ * may still fit. Nothing is ever cut inside a file.
+ */
+export function assembleQuickReviewDiff(
+  entries: readonly QuickReviewDiffEntry[],
+  limit = QUICK_REVIEW_DIFF_CHAR_LIMIT,
+): QuickReviewDiff {
+  const sorted = [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const parts: string[] = [];
+  const files: string[] = [];
+  const testFiles: string[] = [];
+  const omittedFiles: string[] = [];
+  let used = 0;
+  for (const entry of sorted) {
+    if (entry.test) {
+      testFiles.push(entry.path);
+      continue;
+    }
+    const text = entry.text?.endsWith("\n") ? entry.text : entry.text !== undefined ? `${entry.text}\n` : undefined;
+    if (text === undefined || used + text.length > limit) {
+      omittedFiles.push(entry.path);
+      continue;
+    }
+    parts.push(text);
+    files.push(entry.path);
+    used += text.length;
+  }
+  return { diff: parts.join(""), files, testFiles, omittedFiles };
+}
+
+/**
+ * Split `git diff` output into one entry per file. The path comes from the
+ * header lines before the first hunk (`rename to`, `+++ b/`, `--- a/`), so a
+ * content line can never be read as one.
+ */
+export function splitGitDiff(diff: string): Array<{ path: string; text: string }> {
+  const files: Array<{ path: string; text: string }> = [];
+  let current: string[] | undefined;
+  const flush = () => {
+    if (current) files.push({ path: diffFilePath(current), text: current.join("\n") });
+  };
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      flush();
+      current = [line];
+    } else if (current) {
+      current.push(line);
+    }
+  }
+  flush();
+  // The last file carries the output's trailing newline as an empty line.
+  for (const file of files) file.text = file.text.replace(/\n+$/, "\n");
+  return files;
+}
+
+function diffFilePath(lines: readonly string[]): string {
+  let minus: string | undefined;
+  for (const line of lines.slice(1)) {
+    if (line.startsWith("@@")) break;
+    if (line.startsWith("rename to ")) return line.slice("rename to ".length);
+    if (line.startsWith("+++ b/")) return line.slice("+++ b/".length);
+    if (line.startsWith("--- a/")) minus = line.slice("--- a/".length);
+  }
+  if (minus !== undefined) return minus;
+  // A binary or mode-only change has no ---/+++ lines: `diff --git a/P b/P`.
+  const rest = lines[0].slice("diff --git a/".length);
+  const half = (rest.length - 3) / 2;
+  if (Number.isInteger(half) && rest.slice(half, half + 3) === " b/") return rest.slice(0, half);
+  return rest;
+}
+
+/** A new file shown as a diff against nothing, so it reads like the rest. */
+function newFileDiff(path: string, content: string): string {
+  const lines = content.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return [
+    `diff --git a/${path} b/${path}`,
+    "new file (not committed yet)",
+    "--- /dev/null",
+    `+++ b/${path}`,
+    `@@ -0,0 +1,${lines.length} @@`,
+    ...lines.map((line) => `+${line}`),
+    "",
+  ].join("\n");
+}
+
+export interface CollectQuickReviewDiffOptions {
+  /** hench's and rex's own records: never the change under review. */
+  bookkeepingPaths: readonly string[];
+  /** Untracked files from before the run: the operator's, not the change. */
+  baselineUntracked?: readonly string[];
+  limit?: number;
+}
+
+/**
+ * Collect the change against `base` (the commit the run started at, else
+ * `HEAD`): tracked files from `git diff`, and the run's untracked files with
+ * their contents.
+ *
+ * @throws when git fails, so the caller can name why the reviewers saw nothing.
+ */
+export async function collectQuickReviewDiff(
+  projectDir: string,
+  base: string | undefined,
+  opts: CollectQuickReviewDiffOptions,
+): Promise<QuickReviewDiff> {
+  const limit = opts.limit ?? QUICK_REVIEW_DIFF_CHAR_LIMIT;
+  const git = async (args: string[]): Promise<string> => {
+    const result = await exec("git", args, { cwd: projectDir, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER });
+    if (result.exitCode !== 0) {
+      throw new Error(`git ${args[0] === "-c" ? args[2] : args[0]} failed: ${(result.stderr || result.error?.message || "").trim()}`);
+    }
+    return result.stdout;
+  };
+  const exclude = opts.bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
+  const [top, diff, untracked] = await Promise.all([
+    git(["rev-parse", "--show-toplevel"]),
+    git(["-c", "core.quotePath=false", "diff", base ?? "HEAD", "--", ".", ...exclude]),
+    listUntrackedPaths(projectDir, GIT_TIMEOUT_MS),
+  ]);
+  const root = top.trim();
+  const baseline = new Set(opts.baselineUntracked ?? []);
+
+  const entries: QuickReviewDiffEntry[] = splitGitDiff(diff).map(({ path, text }) => ({
+    path,
+    test: isTestFilePath(path),
+    text,
+  }));
+  for (const path of untracked) {
+    if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths)) continue;
+    if (isTestFilePath(path)) {
+      entries.push({ path, test: true });
+      continue;
+    }
+    entries.push({ path, test: false, text: await untrackedFileDiff(join(root, path), path, limit) });
+  }
+  return assembleQuickReviewDiff(entries, limit);
+}
+
+/** The diff for one untracked file, or undefined when it is too large to show. */
+async function untrackedFileDiff(abs: string, path: string, limit: number): Promise<string | undefined> {
+  try {
+    if ((await stat(abs)).size > limit) return undefined;
+    const bytes = await readFile(abs);
+    if (bytes.includes(0)) return `diff --git a/${path} b/${path}\nnew binary file (not committed yet), contents left out\n`;
+    return newFileDiff(path, bytes.toString("utf-8"));
+  } catch (err) {
+    return `diff --git a/${path} b/${path}\nnew file (not committed yet), could not be read: ${(err as Error).message}\n`;
+  }
+}
+
+// ── The prompt ───────────────────────────────────────────────────────────
+
+export interface QuickReviewPromptInput {
+  taskTitle: string;
+  /** The task's description and acceptance criteria. */
+  taskBrief: string;
+  /** What the diff is against, for the heading. */
+  base?: string;
+  scope: QuickReviewDiff;
+}
+
+/**
+ * The whole prompt one reviewer gets: the trial prompt, the task and the
+ * diff. Every reviewer gets the same text, and none of it is about the others.
+ */
+export function buildQuickReviewPrompt(input: QuickReviewPromptInput): string {
+  const { scope } = input;
+  const parts = [
+    QUICK_REVIEW_PROMPT,
+    "",
+    `## Task: ${input.taskTitle}`,
+    "",
+    input.taskBrief.trim() || "(no description)",
+    "",
+    `## The change${input.base ? ` (diff against ${input.base.slice(0, 12)})` : ""}`,
+  ];
+  if (scope.testFiles.length > 0) {
+    parts.push("", "Changed test files (contents left out):", ...scope.testFiles.map((p) => `- ${p}`));
+  }
+  if (scope.omittedFiles.length > 0) {
+    parts.push(
+      "",
+      "Changed files left out because the diff is too long (you cannot see them; do not guess at their contents):",
+      ...scope.omittedFiles.map((p) => `- ${p}`),
+    );
+  }
+  parts.push("", scope.diff.trim() || "(no changes to show)");
+  return `${parts.join("\n")}\n`;
+}
+
+// ── The reply ────────────────────────────────────────────────────────────
+
+/**
+ * The JSON object in a reply: the whole reply, a fenced block, or the span
+ * from the first `{` to the last `}`. Null when none of them parses.
+ */
+export function extractReplyJson(text: string): string | null {
+  const candidates: string[] = [text.trim()];
+  const fence = /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text);
+  if (fence) candidates.push(fence[1].trim());
+  const first = text.indexOf("{");
+  const last = text.lastIndexOf("}");
+  if (first !== -1 && last > first) candidates.push(text.slice(first, last + 1));
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return candidate;
+    } catch {
+      // Not this candidate; try the next.
+    }
+  }
+  return null;
+}
+
+/** Why findings are deferred while the step only reports. */
+export const QUICK_REVIEW_DEFERRED_REASON =
+  "quick review only reports findings for now; the fix step is not built yet";
+
+/**
+ * Read one reviewer's reply into findings with the outcome hench gives them.
+ * The reply has no `action`, so the parser's reading of it is discarded:
+ * must-fix and should-fix findings are deferred, the rest dropped.
+ *
+ * @returns null when the reply holds no usable report.
+ */
+export function readQuickReviewReply(text: string, reviewer: number): RunQuickReviewFinding[] | null {
+  const json = extractReplyJson(text);
+  const report = json === null ? null : parseReviewReport(json);
+  if (!report) return null;
+  return report.findings.map((f) => settleQuickFinding(f, reviewer));
+}
+
+function settleQuickFinding(f: ReviewFinding, reviewer: number): RunQuickReviewFinding {
+  const report = f.verdict === "must-fix" || f.verdict === "should-fix";
+  return {
+    reviewer,
+    title: f.title,
+    ...(f.location ? { location: f.location } : {}),
+    severity: f.severity,
+    verdict: f.verdict,
+    scenario: f.scenario,
+    ...(f.expected ? { expected: f.expected } : {}),
+    outcome: report ? "deferred" : "dropped",
+    reason: report ? QUICK_REVIEW_DEFERRED_REASON : `the reviewer judged it ${f.verdict}`,
+  };
+}
+
+// ── Output ───────────────────────────────────────────────────────────────
+
+function countOutcomes(record: RunQuickReviewRecord): { deferred: number; dropped: number } {
+  const deferred = record.findings.filter((f) => f.outcome === "deferred").length;
+  return { deferred, dropped: record.findings.length - deferred };
+}
+
+/**
+ * The lines printed when the step ends: every finding, then what went wrong.
+ * No truncation: a review that hides part of its result is what it exists
+ * to avoid.
+ */
+export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[] {
+  const lines: string[] = [];
+  if (record.omittedFiles?.length) {
+    lines.push(
+      `⚠ ${record.omittedFiles.length} file(s) left out of the reviewers' diff, which was too long: ` +
+        record.omittedFiles.join(", "),
+    );
+  }
+  if (record.notRun) {
+    lines.push(`⚠ Quick review did not run: ${record.notRun}.`);
+    for (const failure of record.failures ?? []) lines.push(`  ${failure}`);
+    lines.push("  The task's own validation still passed — continuing without quick review findings.");
+    return lines;
+  }
+  const { deferred, dropped } = countOutcomes(record);
+  lines.push(
+    `${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s): ` +
+      `${deferred} deferred, ${dropped} dropped`,
+  );
+  for (const f of record.findings) {
+    const where = f.location ? ` (${f.location})` : "";
+    lines.push(`• [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — reviewer ${f.reviewer}`);
+    lines.push(`    ${f.scenario}`);
+  }
+  for (const failure of record.failures ?? []) lines.push(`⚠ ${failure}`);
+  if (deferred > 0) lines.push("Quick review only reports findings for now: none of them was fixed.");
+  return lines;
+}
+
+/**
+ * The quick review line for the end-of-run summary, or `[]` when the step was
+ * off. A step that did not run says so, so it cannot read as one that found
+ * nothing.
+ */
+export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefined): string[] {
+  if (!record) return [];
+  if (record.notRun) return [`Quick review: ⚠ DID NOT RUN — ${record.notRun}`];
+  const { deferred, dropped } = countOutcomes(record);
+  const lines = [
+    `Quick review: ${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s) ` +
+      `(${record.model || "the loaded model"}) — ${deferred} deferred, ${dropped} dropped; reported only, not fixed`,
+  ];
+  if (record.omittedFiles?.length) {
+    lines.push(`        ${record.omittedFiles.length} file(s) left out of the diff: ${record.omittedFiles.join(", ")}`);
+  }
+  return lines;
+}

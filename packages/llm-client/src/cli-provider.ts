@@ -105,6 +105,10 @@ function spawnOnce(
   cwd?: string,
 ): Promise<CompletionResult> {
   return new Promise((resolve, reject) => {
+    if (request.signal?.aborted) {
+      reject(new ClaudeClientError("claude call aborted before it started", "unknown", false));
+      return;
+    }
     const format = request.outputFormat ?? "json";
     // `--effort` only when an `llm.effort` rule matched and the model accepts
     // one. Omitted otherwise so Claude Code applies its own per-model default
@@ -124,8 +128,8 @@ function spawnOnce(
     // with a self-quoted verbatim command line instead of shell:true+args.
     const proc = spawnCli(cliBinary, args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env,
-      cwd,
+      env: request.env ?? env,
+      cwd: request.cwd ?? cwd,
       searchPathOnly: true,
     });
     proc.stdin!.on("error", () => {/* handled by proc error/close */});
@@ -147,19 +151,37 @@ function spawnOnce(
     // calls mid-generation. 300s lets them complete; the graceful-degradation
     // fallback in zone enrichment still keeps algorithmic names if one does
     // exceed the cap.
+    // A caller's own limit (`request.timeoutMs`) replaces the default and is
+    // final: the call is not retried past it.
     const envTimeout = Number(process.env.NDX_CLAUDE_PER_CALL_TIMEOUT_MS);
-    const PER_CALL_TIMEOUT_MS =
-      Number.isFinite(envTimeout) && envTimeout >= 10_000 ? envTimeout : 300_000;
+    const callerTimeout = request.timeoutMs !== undefined && request.timeoutMs > 0 ? request.timeoutMs : undefined;
+    const PER_CALL_TIMEOUT_MS = callerTimeout ??
+      (Number.isFinite(envTimeout) && envTimeout >= 10_000 ? envTimeout : 300_000);
+    // Set when the caller's limit or signal ended the call, so close reports it.
+    let stopped: ClaudeClientError | undefined;
+    const kill = () => {
+      proc.kill("SIGTERM");
+      setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
+    };
     const killTimer = setTimeout(() => {
+      if (callerTimeout !== undefined) {
+        stopped = new ClaudeClientError(`claude call timed out after ${callerTimeout}ms`, "timeout", false);
+        kill();
+        return;
+      }
       // Always log — a hung CLI being force-killed is an exceptional event,
       // not per-call noise.
       process.stderr.write(
         `[ndx:llm:claude] claude hung past ${PER_CALL_TIMEOUT_MS / 1000}s — killing (stdout=${stdout.length}B, stderr=${stderr.length}B)\n`,
       );
-      proc.kill("SIGTERM");
-      setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
+      kill();
     }, PER_CALL_TIMEOUT_MS);
     killTimer.unref();
+    const onAbort = () => {
+      stopped ??= new ClaudeClientError("claude call aborted", "unknown", false);
+      kill();
+    };
+    request.signal?.addEventListener("abort", onAbort, { once: true });
 
     proc.stdout!.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
@@ -170,10 +192,13 @@ function spawnOnce(
 
     proc.on("close", () => {
       clearTimeout(killTimer);
+      request.signal?.removeEventListener("abort", onAbort);
       debugLog(`claude exited in ${Date.now() - spawnStart}ms (stdout=${stdout.length}B, stderr=${stderr.length}B)`);
     });
 
     proc.on("error", (err) => {
+      clearTimeout(killTimer);
+      request.signal?.removeEventListener("abort", onAbort);
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
         const diagnosis = diagnoseCliInvocation(cliBinary, "llm.claude.cli_path");
         reject(new ClaudeClientError(diagnosis.message, "not-found", false));
@@ -183,6 +208,10 @@ function spawnOnce(
     });
 
     proc.on("close", (code) => {
+      if (stopped) {
+        reject(stopped);
+        return;
+      }
       if (code === 0) {
         if (format === "json") {
           resolve(parseJsonOutput(stdout));

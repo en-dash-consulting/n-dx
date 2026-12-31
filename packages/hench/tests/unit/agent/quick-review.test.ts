@@ -1,0 +1,123 @@
+import { describe, it, expect } from "vitest";
+
+/** What a quick reviewer is shown, and how its reply is read. */
+
+import {
+  assembleQuickReviewDiff,
+  extractReplyJson,
+  formatRunQuickReviewStatus,
+  readQuickReviewReply,
+  splitGitDiff,
+} from "../../../src/agent/analysis/quick-review.js";
+import type { RunQuickReviewRecord } from "../../../src/schema/index.js";
+
+describe("splitGitDiff", () => {
+  it("splits per file and names each from its header, never from content", () => {
+    const diff = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "index 1..2 100644",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1 +1,2 @@",
+      " a",
+      "++++ b/not-a-file.ts",
+      "diff --git a/old.ts b/new.ts",
+      "similarity index 90%",
+      "rename from old.ts",
+      "rename to new.ts",
+      "diff --git a/gone.ts b/gone.ts",
+      "deleted file mode 100644",
+      "--- a/gone.ts",
+      "+++ /dev/null",
+      "@@ -1 +0,0 @@",
+      "-x",
+      "diff --git a/logo.png b/logo.png",
+      "Binary files a/logo.png and b/logo.png differ",
+      "",
+    ].join("\n");
+    const files = splitGitDiff(diff);
+    expect(files.map((f) => f.path)).toEqual(["src/a.ts", "new.ts", "gone.ts", "logo.png"]);
+    expect(files[0]!.text).toContain("++++ b/not-a-file.ts");
+    expect(files[3]!.text.endsWith("differ\n")).toBe(true);
+  });
+});
+
+describe("assembleQuickReviewDiff", () => {
+  it("names test files without their contents", () => {
+    const scope = assembleQuickReviewDiff([
+      { path: "tests/a.test.ts", test: true, text: "SECRET TEST BODY" },
+      { path: "src/a.ts", test: false, text: "diff a\n" },
+    ]);
+    expect(scope.testFiles).toEqual(["tests/a.test.ts"]);
+    expect(scope.diff).toBe("diff a\n");
+    expect(scope.diff).not.toContain("SECRET TEST BODY");
+  });
+
+  it("cuts an over-long diff between files and names what it left out", () => {
+    const scope = assembleQuickReviewDiff([
+      { path: "a.ts", test: false, text: "a".repeat(40) },
+      { path: "b.ts", test: false, text: "b".repeat(40) },
+      { path: "c.ts", test: false, text: "c".repeat(10) },
+      { path: "d.ts", test: false },
+    ], 60);
+    expect(scope.files).toEqual(["a.ts", "c.ts"]);
+    expect(scope.omittedFiles).toEqual(["b.ts", "d.ts"]);
+    // Whole files only: each file's text is either all there or absent.
+    expect(scope.diff).toBe(`${"a".repeat(40)}\n${"c".repeat(10)}\n`);
+  });
+});
+
+describe("extractReplyJson / readQuickReviewReply", () => {
+  const body = '{"findings":[{"title":"T","severity":"high","verdict":"should-fix","scenario":"s"}],"summary":"x"}';
+
+  it.each([
+    ["bare JSON", body],
+    ["a fenced block", `Here it is:\n\`\`\`json\n${body}\n\`\`\`\nDone.`],
+    ["prose around it", `My answer: ${body} -- end`],
+  ])("finds the object in %s", (_label, text) => {
+    expect(extractReplyJson(text)).not.toBeNull();
+    const findings = readQuickReviewReply(text, 2);
+    expect(findings).toEqual([
+      expect.objectContaining({ title: "T", reviewer: 2, verdict: "should-fix", outcome: "deferred" }),
+    ]);
+  });
+
+  it("refuses a reply with no report in it", () => {
+    expect(readQuickReviewReply("No findings, looks fine.", 1)).toBeNull();
+    expect(readQuickReviewReply('{"summary":"no findings array"}', 1)).toBeNull();
+  });
+
+  it("drops what the reviewer judged not worth fixing, and never carries an action", () => {
+    const [f] = readQuickReviewReply(
+      '{"findings":[{"title":"T","severity":"low","verdict":"not-worth-fixing","scenario":"s"}],"summary":"x"}', 1,
+    )!;
+    expect(f!.outcome).toBe("dropped");
+    expect(f).not.toHaveProperty("action");
+  });
+});
+
+describe("formatRunQuickReviewStatus", () => {
+  const base: RunQuickReviewRecord = { model: "m", reviews: 3, usable: 3, findings: [] };
+
+  it("prints nothing when the step was off", () => {
+    expect(formatRunQuickReviewStatus(undefined)).toEqual([]);
+  });
+
+  it("says the quick review did not run", () => {
+    expect(formatRunQuickReviewStatus({ ...base, usable: 0, notRun: "none of the 3 reviewer(s) returned a usable report" }))
+      .toEqual(["Quick review: ⚠ DID NOT RUN — none of the 3 reviewer(s) returned a usable report"]);
+  });
+
+  it("counts outcomes and says findings are reported only", () => {
+    const lines = formatRunQuickReviewStatus({
+      ...base,
+      omittedFiles: ["big.ts"],
+      findings: [
+        { reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "deferred", reason: "r" },
+        { reviewer: 2, title: "B", severity: "low", verdict: "not-worth-fixing", scenario: "s", outcome: "dropped", reason: "r" },
+      ],
+    });
+    expect(lines[0]).toMatch(/2 finding\(s\) from 3 of 3 reviewer\(s\) \(m\) — 1 deferred, 1 dropped; reported only, not fixed/);
+    expect(lines[1]).toMatch(/big\.ts/);
+  });
+});

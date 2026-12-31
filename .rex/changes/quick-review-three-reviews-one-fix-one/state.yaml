@@ -17,7 +17,14 @@ items:
     lastModified: "2026-12-31T00:26:06.878Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d89cf879-9011-4ad2-96eb-28f941ee256b":
-    lastModified: "2026-12-31T00:46:28.301Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:46:41.299Z"
+    completedAt: "2026-12-31T01:03:22.911Z"
+    endedAt: "2026-12-31T01:03:22.911Z"
+    activeIntervals: [{"end":"2026-12-31T01:03:22.911Z","start":"2026-12-31T00:46:41.299Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Quick reviewers run after validation and before the review pass; findings reported (deferred/dropped) on run.quickReview, not fixed."
+    lastModified: "2026-12-31T01:03:22.911Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
     lastModified: "2026-12-31T00:25:51.395Z"

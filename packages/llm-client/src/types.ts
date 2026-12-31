@@ -99,10 +99,34 @@ export interface CompletionRequest {
   outputFormat?: "json" | "stream-json";
   /** Additional CLI flags to pass (only used in CLI mode). */
   cliFlags?: string[];
-  /** Timeout in milliseconds (CLI mode and OpenAI blocking text completions). */
+  /**
+   * Timeout in milliseconds (CLI mode and OpenAI blocking text completions).
+   * The Claude CLI uses it in place of its per-call default and does not
+   * retry a call that runs past it.
+   */
   timeoutMs?: number;
-  /** Cancellation for OpenAI blocking text completions. */
+  /**
+   * Cancellation for CLI calls and OpenAI blocking text completions. A CLI
+   * provider kills the vendor process when it fires and does not retry.
+   */
   signal?: AbortSignal;
+  /**
+   * CLI mode: directory this call spawns the vendor binary in, over the
+   * client's own `cwd`. A caller that wants no project files in reach passes
+   * an empty folder.
+   */
+  cwd?: string;
+  /**
+   * CLI mode: the vendor binary's whole environment, in place of the one the
+   * provider resolves from its own config. For a caller that has already
+   * applied its own environment policy (hench's `guard.env`).
+   */
+  env?: NodeJS.ProcessEnv;
+  /**
+   * Codex CLI only: the execution policy for this call, over the client's own
+   * (`read-only` for a call that must not write).
+   */
+  policy?: import("./runtime-contract.js").ExecutionPolicy;
   /**
    * The `llm.effort` value matched for this call's task class
    * (`TaskModelResolution.effort`).
