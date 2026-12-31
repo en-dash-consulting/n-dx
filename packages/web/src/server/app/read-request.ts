@@ -57,15 +57,16 @@ export function factsOf({ product, requests: { requests } }: ReadPlan): ReadFact
 }
 
 /** Read it with one call, or answer with a question. Never throws for what a model did. */
-export async function readTyped({ said, answer }: AppActs["read"], facts: ReadFacts, ask: AskModel): Promise<Reading> {
-  const text = await ask(promptFor(said, answer, facts));
+export async function readTyped({ said, question, answer }: AppActs["read"], facts: ReadFacts, ask: AskModel): Promise<Reading> {
+  const text = await ask(promptFor(said, answer, facts, question));
   const reading = text === null ? null : readingFrom(text, said, facts);
   return reading ?? { of: "asking", asking: WHAT_WOULD_DIFFER };
 }
 
-export function promptFor(said: string, answer: string | undefined, facts: ReadFacts): string {
+export function promptFor(said: string, answer: string | undefined, facts: ReadFacts, question?: string): string {
   const data = {
     typed: said,
+    ...(answer && question ? { theyWereAsked: question } : {}),
     ...(answer ? { theyAlsoAnswered: answer } : {}),
     parts: facts.parts.map(({ label, one }, i) => ({ id: `P${i + 1}`, label, ...(one ? { about: one } : {}) })),
     rules: facts.rules,
@@ -135,10 +136,14 @@ export function readingFrom(text: string, said: string, facts: ReadFacts): Readi
   }
 }
 
-/** Handing the words back says nothing about how anybody would know it is finished. */
+/**
+ * Handing the words back says nothing about how anybody would know it is
+ * finished. One such line beside others is fine: what was typed can be an outcome.
+ */
 function echoes({ plain, done }: Draft, said: string): boolean {
   const bare = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  return [plain, ...done].some((text) => bare(text) === bare(said));
+  const isEcho = (text: string): boolean => bare(text) === bare(said);
+  return isEcho(plain) || done.every(isEcho);
 }
 
 /** The JSON object in `text`, which a model may have wrapped in a code fence or a sentence. */

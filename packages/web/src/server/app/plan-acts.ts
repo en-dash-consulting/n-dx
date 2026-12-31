@@ -31,7 +31,7 @@ type Request = RuleNode & ChangeNode;
 const TITLE_LENGTH = 120;
 
 /** Save a draft as one change, with a task for each step in the order they are built. */
-export function saveDraft(tree: V2Tree, { said, answer, draft }: AppActs["save"], now: Date): PlanEdit {
+export function saveDraft(tree: V2Tree, { said, question, answer, draft }: AppActs["save"], now: Date): PlanEdit {
   const title = clip(said, TITLE_LENGTH);
   // Two open requests cannot show one name. The new one then shows what was typed.
   const named = draft.label !== title && !findNameCollision(tree.changes, draft.label);
@@ -40,7 +40,7 @@ export function saveDraft(tree: V2Tree, { said, answer, draft }: AppActs["save"]
     title,
     ...(named ? { shortTitle: draft.label } : {}),
     summary: draft.plain,
-    description: answer ? `${said}\n\n${answer}` : said,
+    description: answer ? `${said}\n\n${question ? `${question}\n` : ""}${answer}` : said,
     acceptanceCriteria: draft.done,
     source: "app",
   }, { now });
@@ -58,7 +58,7 @@ export function saveDraft(tree: V2Tree, { said, answer, draft }: AppActs["save"]
   }
 
   const part = draft.part === undefined ? undefined : partNamed(planOf(next), draft.part);
-  if (part) next = placeIn(next, id, part, draft, now);
+  if (part) next = placeIn(next, id, part, draft, now) ?? next;
   return { tree: next, id, log: { event: "item_added", detail: `Added change: ${title} (via app)` } };
 }
 
@@ -72,7 +72,17 @@ export function agree(tree: V2Tree, { id, done, answer }: AppActs["agree"]): Pla
     request.intent = [textOf(request.intent), `${question}\n${answer}`].filter(Boolean).join("\n\n");
     delete request.question;
   }
-  if (done !== undefined) request.acceptanceCriteria = done;
+  if (done !== undefined) {
+    // An ability it adds that took its criteria from the old finish line takes them from the new one.
+    const before = JSON.stringify(request.acceptanceCriteria ?? []);
+    for (const amendment of request.amends ?? []) {
+      const { delta, criteria } = amendment;
+      if (delta === "added" && criteria?.add && JSON.stringify(criteria.add.map((c) => c.text)) === before) {
+        amendment.criteria = { ...criteria, add: criteriaOf(done) };
+      }
+    }
+    request.acceptanceCriteria = done;
+  }
   return { tree: next, id: request.id, log: { event: "item_edited", detail: "Agreed on what was asked (via app)" } };
 }
 
@@ -93,7 +103,15 @@ export function sortInto(tree: V2Tree, args: AppActs["sort-into"], now: Date): P
   delete request.amends;
   delete request.touches;
   request.needsPlacement = true;
-  if (own.length === 0) return edit(placeIn(next, id, part, draftOf(request), now));
+  if (own.length === 0) {
+    const placed = placeIn(next, id, part, draftOf(request), now);
+    if (!placed) {
+      throw new ActRefused(409, "This looks like a fix, and nothing in that part matches what it fixes.", [
+        { label: "Choose another part", open: `/ask/${id}` },
+      ]);
+    }
+    return edit(placed);
+  }
 
   // What it adds goes with it, in the words it already had. An edit of something that exists can't.
   let moved = next;
@@ -142,9 +160,12 @@ export function buildSooner(tree: V2Tree, { id: ref }: AppActs["build-sooner"]):
 
 /**
  * Place a request in `part`: on what it works on there when that is clear, and
- * otherwise as something new the part will do. A fix is never something new.
+ * otherwise as something new the part will do. A fix is never something new, so
+ * one with nothing to work on there has no place in it: undefined.
  */
-function placeIn(tree: V2Tree, id: string, part: RuleNode, { label, plain, done }: Omit<Draft, "plan">, now: Date): V2Tree {
+function placeIn(
+  tree: V2Tree, id: string, part: RuleNode, { label, plain, done }: Omit<Draft, "plan">, now: Date,
+): V2Tree | undefined {
   const plan = planOf(tree);
   const ranked = suggestPlacements(tree, [id], undefined, { area: part.id, now }).get(id)!;
   if ("error" in ranked) throw ranked.error;
@@ -154,14 +175,28 @@ function placeIn(tree: V2Tree, id: string, part: RuleNode, { label, plain, done 
   if (best && (relation === "touches" || (best.strength === "strong" && !tied))) {
     return recordPlacement(tree, id, { target: best.target, relation: "touches" }, now).tree;
   }
+  // Rex also says "touches" of any title without a verb it knows, so that alone does not make it a fix.
+  if (relation === "touches" && isFix(plan.index.resolve(id) as Request, label)) return undefined;
   return recordProposal(tree, id, {
     type: "capability",
     under: part.id,
     title: label,
     summary: plain,
     proposed: plain,
-    ...(done.length > 0 ? { criteria: { add: done.map((text, i) => ({ id: `c${i + 1}`, text })) } } : {}),
+    ...(done.length > 0 ? { criteria: { add: criteriaOf(done) } } : {}),
   }, now).tree;
+}
+
+/** A finish line as the criteria of the ability it is for. */
+function criteriaOf(done: string[]): Array<{ id: string; text: string }> {
+  return done.map((text, i) => ({ id: `c${i + 1}`, text }));
+}
+
+const FIX_WORDING = /^\s*(?:fix(?:es)?|hotfix|repair|patch)\b|\b(?:bugs?|bugfix|regressions?|broken|crash(?:es|ing)?|fails?|failing)\b/i;
+
+/** It is marked as a fix, or its words say something is wrong with what is there. */
+function isFix(request: Request, label: string): boolean {
+  return request.fix === true || FIX_WORDING.test(request.title) || FIX_WORDING.test(label);
 }
 
 /** What a request already in the plan would have been drafted as. */

@@ -137,10 +137,11 @@ describe("read", () => {
     ]);
   });
 
-  it("gives a Codex call a read-only policy and none of Claude's flags", async () => {
+  it("gives a Codex call a read-only policy, no shell and none of Claude's flags", async () => {
     writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "codex" } }));
     await act("read", { said: SAID });
-    expect(asked[0]!.cliFlags).toBeUndefined();
+    expect(asked[0]!.cliFlags).toContain("features.shell_tool=false");
+    expect(asked[0]!.cliFlags).not.toContain("--tools");
     expect(asked[0]!.policy).toMatchObject({ sandbox: "read-only", networkAccess: false, writableRoots: [] });
   });
 
@@ -196,11 +197,11 @@ describe("save", () => {
     expect(await about()).toEqual([{ kind: "about", from: id, to: AREA }]);
   });
 
-  it("says it is saved but not being built while this server can't build", async () => {
+  it("saves nothing when asked to build while this server can't, and offers to save it without", async () => {
     const { status, reply } = await act("save", { said: SAID, draft: DRAFT, build: true });
-    expect(status).toBe(200);
-    expect(reply).toMatchObject({ ok: false, ways: [{ label: "See your request" }, { open: "/pending" }] });
-    expect((await state()).nodes.filter((n) => n.kind === "request")).toHaveLength(2);
+    expect(status).toBe(409);
+    expect(reply).toMatchObject({ ok: false, ways: [{ act: "save", args: { said: SAID, draft: DRAFT } }, { open: "/pending" }] });
+    expect((await state()).nodes.filter((n) => n.kind === "request")).toHaveLength(1);
     expect((await state()).can).not.toContain("build-now");
   });
 

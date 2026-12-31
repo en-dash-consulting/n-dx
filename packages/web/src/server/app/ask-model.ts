@@ -4,9 +4,9 @@
  *
  * A vendor's command turns on its tools, the project's settings and its MCP
  * servers unless told otherwise. What was typed is somebody's words, so the
- * Claude call turns each off, the Codex call is read-only, and either runs in
- * an empty folder with nothing of the project in reach. A call to an API has
- * no tools to begin with.
+ * Claude call turns each off, the Codex call is read-only with its shell, apps
+ * and web search off, and either runs in an empty folder with nothing of the
+ * project in reach. A call to an API has no tools to begin with.
  *
  * @module web/server/app/ask-model
  */
@@ -47,6 +47,16 @@ const CODEX_READS_ONLY: ExecutionPolicy = {
   ...DEFAULT_EXECUTION_POLICY, sandbox: "read-only", approvals: "never", networkAccess: false, writableRoots: [], allowedCommands: [],
 };
 
+/**
+ * Read-only still lets a command read any file by its path, so Codex gets no
+ * shell. Its config is checked strictly: a version that does not know one of
+ * these fails the call, which ends in a question. The user's own config stays,
+ * since it can name the provider the text has to go to.
+ */
+const CODEX_WITHOUT_TOOLS = [
+  "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", 'web_search="disabled"',
+];
+
 /** Asks the project's own model. Null when there is none, it failed or it took too long; the reason is logged. */
 export function modelFor(projectDir: string, options: AskModelOptions = {}): AskModel {
   const { createClient = createLLMClient, timeoutMs = READ_TIMEOUT_MS } = options;
@@ -66,7 +76,7 @@ export function modelFor(projectDir: string, options: AskModelOptions = {}): Ask
       const request: CompletionRequest = {
         prompt, model, effort, taskClass: "app.read",
         ...(vendor === "claude" ? { cliFlags: CLAUDE_WITHOUT_TOOLS } : {}),
-        ...(vendor === "codex" ? { policy: CODEX_READS_ONLY } : {}),
+        ...(vendor === "codex" ? { policy: CODEX_READS_ONLY, cliFlags: CODEX_WITHOUT_TOOLS } : {}),
       };
       const result = await completeWithTimeout(inEmptyFolder(client), request, timeoutMs, "Reading a request",
         (late) => record(late.tokenUsage, "timeout", 0));

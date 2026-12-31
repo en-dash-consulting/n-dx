@@ -15,10 +15,11 @@
  * @module web/server/app/routes-app-act
  */
 
+import { rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { APP_ACT_PATH } from "../../shared/index.js";
 import type { ActReply, AppActs, WayOn } from "../../shared/index.js";
-import { refreshPRDCache } from "../prd-io.js";
+import { prdCopyPath, refreshPRDCache } from "../prd-io.js";
 import { errorMessage, jsonResponse, readJsonObject } from "../response-utils.js";
 import { resolveStore, withPrdModelTransaction } from "../rex-gateway.js";
 import type { V2Tree } from "../rex-gateway.js";
@@ -101,8 +102,14 @@ async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options:
     case "read":
       return { ok: true, reading: await readTyped(act.args, factsOf(plan), modelFor(ctx.projectDir, options.model)) };
     case "save": {
-      const id = await write((tree, now) => saveDraft(tree, act.args, now));
-      return act.args.build ? buildSaved(id) : { ok: true, id };
+      const { build, ...unbuilt } = act.args;
+      // Building is `build-now`, which this server does not have yet. Refused before the write, so sending it again saves it once.
+      if (build) {
+        throw new ActRefused(409, "This app can't build a request yet, so nothing was saved. You can save it without building it.", [
+          { label: "Save without building", act: "save", args: unbuilt }, SEE_PENDING,
+        ]);
+      }
+      return { ok: true, id: await write((tree, now) => saveDraft(tree, unbuilt, now)) };
     }
     case "agree":
       return { ok: true, id: await write((tree) => agree(tree, act.args)) };
@@ -114,18 +121,9 @@ async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options:
 }
 
 /**
- * Saving with `build` goes on to `build-now`. This server has no such act yet,
- * so it says what did happen: a build is never reported that did not start.
+ * Write one edit of the plan, then let the state answer, the log and the open
+ * dashboards have it. Once it is written the act is done, whatever fails after.
  */
-function buildSaved(id: string): ActReply {
-  return {
-    ok: false,
-    said: "Your request is saved, but it can't be built from this app yet.",
-    ways: [{ label: "See your request", open: `/ask/${id}` }, SEE_PENDING],
-  };
-}
-
-/** Write one edit of the plan, then let the state answer, the log and the open dashboards have it. */
 async function writePlan(
   ctx: ServerContext, { broadcast, lock }: AppActOptions, edit: (tree: V2Tree, now: Date) => PlanEdit,
 ): Promise<string> {
@@ -137,7 +135,13 @@ async function writePlan(
 
   const { id, log, product, unread } = result;
   const timestamp = now.toISOString();
-  refreshPRDCache(ctx.rexDir, { ...await (await resolveStore(ctx.rexDir)).loadDocument(), product, ...(unread > 0 ? { unread } : {}) });
+  try {
+    refreshPRDCache(ctx.rexDir, { ...await (await resolveStore(ctx.rexDir)).loadDocument(), product, ...(unread > 0 ? { unread } : {}) });
+  } catch (err) {
+    console.warn(`[app-act] saved, but the plan could not be read back: ${errorMessage(err)}`);
+    // Without the old copy, the next read of the state is from the plan's files.
+    await rm(prdCopyPath(ctx.rexDir), { force: true }).catch(() => {});
+  }
   appendLog(ctx, { timestamp, event: log.event, itemId: id, detail: log.detail });
   broadcast?.({ type: "rex:prd-changed", timestamp });
   return id;

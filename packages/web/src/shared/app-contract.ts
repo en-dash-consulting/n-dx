@@ -129,10 +129,10 @@ export type Reading =
 
 /** The arguments of every act. An act whose arguments are wrong is refused and changes nothing. */
 export interface AppActs {
-  /** Reads what somebody typed. Saves nothing. One model call. */
-  read: { said: string; answer?: string };
-  /** Saves a draft as a request, and starts it when `build` is true. */
-  save: { said: string; answer?: string; draft: Draft; build?: boolean };
+  /** Reads what somebody typed. Saves nothing. One model call. `question` is the one asked that `answer` answers. */
+  read: { said: string; question?: string; answer?: string };
+  /** Saves a draft as a request, and starts it when `build` is true. `question` and `answer` are as in `read`. */
+  save: { said: string; question?: string; answer?: string; draft: Draft; build?: boolean };
   /** Answers the open question, or says how anybody will know an idea is finished. */
   agree: { id: string; done?: string[]; answer?: string };
   "sort-into": { id: string; part: string };
