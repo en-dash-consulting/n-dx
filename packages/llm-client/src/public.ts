@@ -221,12 +221,16 @@ export {
   priceTokens,
   cacheWrite1hShare,
   addCacheWrite1h,
+  priceRunUsage,
+  uncoveredRunUsage,
   FALLBACK_MODEL_PRICING,
   FALLBACK_PRICING_MODEL,
 } from "./model-pricing.js";
 export type {
   ModelTokenPricing,
   ResolvedModelPricing,
+  RunUsageCounts,
+  PricedRun,
   BillableTokens,
   TokenCostBreakdown,
 } from "./model-pricing.js";

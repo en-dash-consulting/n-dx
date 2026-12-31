@@ -16,7 +16,7 @@
 
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { resolveModelPricing, priceTokens } from "../../prd/llm-gateway.js";
+import { priceRunUsage } from "../../prd/llm-gateway.js";
 import { RUNS_DIRNAME } from "../../store/paths.js";
 import { listRunsByIds } from "../../store/runs.js";
 import type { RunRecord, TokenUsage, TurnTokenUsage } from "../../schema/index.js";
@@ -29,53 +29,9 @@ export interface PricedUsage {
   model: string | undefined;
 }
 
-function priceBucket(usage: Partial<TokenUsage> | undefined, model: string | undefined): number {
-  if (!usage) return 0;
-  return priceTokens(
-    {
-      inputTokens: usage.input ?? 0,
-      outputTokens: usage.output ?? 0,
-      cacheCreationTokens: usage.cacheCreationInput ?? 0,
-      cacheCreation1hTokens: usage.cacheCreation1hInput ?? 0,
-      cacheReadTokens: usage.cacheReadInput ?? 0,
-    },
-    resolveModelPricing(model).pricing,
-  ).totalRaw;
-}
-
-/**
- * The USD cost of a run's usage.
- *
- * Per-turn entries are priced at their own model (a review on another model is
- * charged at that model's rates); whatever the run total holds beyond the
- * per-turn entries is priced at the run's model. An unknown model is priced at
- * llm-client's fallback rates rather than at zero, so an unrecognised id never
- * reads as free.
- */
+/** The USD cost of a run's usage, by the rule every cost surface shares ({@link priceRunUsage}). */
 export function priceRunUsd(run: PricedUsage): number {
-  const total = run.tokenUsage ?? { input: 0, output: 0 };
-  const turns = run.turnTokenUsage ?? [];
-  let cost = 0;
-  const covered = { input: 0, output: 0, cacheCreationInput: 0, cacheCreation1hInput: 0, cacheReadInput: 0 };
-  for (const turn of turns) {
-    cost += priceBucket(turn, turn.model ?? run.model);
-    covered.input += turn.input ?? 0;
-    covered.output += turn.output ?? 0;
-    covered.cacheCreationInput += turn.cacheCreationInput ?? 0;
-    covered.cacheCreation1hInput += turn.cacheCreation1hInput ?? 0;
-    covered.cacheReadInput += turn.cacheReadInput ?? 0;
-  }
-  cost += priceBucket(
-    {
-      input: Math.max(0, (total.input ?? 0) - covered.input),
-      output: Math.max(0, (total.output ?? 0) - covered.output),
-      cacheCreationInput: Math.max(0, (total.cacheCreationInput ?? 0) - covered.cacheCreationInput),
-      cacheCreation1hInput: Math.max(0, (total.cacheCreation1hInput ?? 0) - covered.cacheCreation1hInput),
-      cacheReadInput: Math.max(0, (total.cacheReadInput ?? 0) - covered.cacheReadInput),
-    },
-    run.model,
-  );
-  return cost;
+  return priceRunUsage(run).totalRaw;
 }
 
 /** Local midnight of the day `now` falls in — the start of the per-day window. */

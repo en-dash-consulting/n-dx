@@ -49,8 +49,8 @@ export interface RunEstimates {
   byTier: Record<string, RunEstimate>;
 }
 
-/** Prices one run's tokens for its model; returns a non-finite number when it cannot. */
-export type PriceRun = (run: EstimateRun) => number;
+/** What one run cost in USD; a non-finite number when it could not be priced. */
+export type PriceRun<R extends EstimateRun> = (run: R) => number;
 
 export function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -79,9 +79,9 @@ function estimateOf(samples: readonly Sample[]): RunEstimate | null {
  * Finished runs only: a run still going has no duration yet, and one with no
  * finish time or a finish before its start is a broken record, not a sample.
  */
-export function summarizeEstimates(
-  runs: readonly EstimateRun[],
-  price: PriceRun,
+export function summarizeEstimates<R extends EstimateRun>(
+  runs: readonly R[],
+  price: PriceRun<R>,
   now: Date = new Date(),
   windowDays: number = ESTIMATE_WINDOW_DAYS,
 ): RunEstimates {

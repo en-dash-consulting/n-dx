@@ -34,8 +34,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { exec, getWorktreeRoot, listWorktrees, resolveLayout } from "@n-dx/llm-client";
-import type { GitWorktree } from "@n-dx/llm-client";
+import { exec, getWorktreeRoot, listWorktrees, priceRunUsage, resolveLayout } from "@n-dx/llm-client";
+import type { GitWorktree, PricedRun } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { jsonResponse, readJsonObject, errorResponse } from "./response-utils.js";
 import { readDiagnosis } from "./run-diagnosis.js";
@@ -199,6 +199,8 @@ export interface RunDigest {
   model: string | null;
   vendor: string | null;
   tokens: RunDigestTokens;
+  /** USD, each part of the run priced at the model that used it. */
+  costUsd: number;
   /** Hench process pid, while running. */
   pid: number | null;
   /** Hostname of the machine that started the run. */
@@ -336,6 +338,7 @@ function digestRun(run: Record<string, unknown>): RunDigest {
       ...(cacheCreation1hInput ? { cacheCreation1hInput } : {}),
       cacheReadInput: num(usage.cacheReadInput) ?? 0,
     },
+    costUsd: priceRunUsage(run as PricedRun).totalRaw,
     pid: num(run.pid),
     host: str(run.host),
     branch: str(run.branch),

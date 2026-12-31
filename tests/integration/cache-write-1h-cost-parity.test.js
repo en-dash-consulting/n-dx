@@ -31,6 +31,19 @@ const SPLIT = { ...PLAIN, cacheCreation1hInput: 1_500_000 };
 const COST_PLAIN = 5 + 2.5 + 2 * 6.25 + 4 * 0.5;
 const COST_SPLIT = 5 + 2.5 + 0.5 * 6.25 + 1.5 * 10 + 4 * 0.5;
 
+// A claude-sonnet-4-6 run ($3 / $15, writes $3.75 and $6, reads $0.30) reviewed by
+// claude-opus-5, with usage in the total that no turn row covers.
+const EXECUTOR = { input: 1_000_000, output: 100_000, cacheCreationInput: 1_000_000, cacheCreation1hInput: 500_000, cacheReadInput: 2_000_000 };
+const REVIEWER = { input: 200_000, output: 40_000, cacheCreationInput: 1_000_000, cacheCreation1hInput: 1_000_000, cacheReadInput: 1_000_000 };
+const UNCOVERED = { input: 100_000, output: 20_000, cacheCreationInput: 400_000, cacheCreation1hInput: 300_000, cacheReadInput: 500_000 };
+const MIXED = Object.fromEntries(Object.keys(EXECUTOR).map((kind) => [kind, EXECUTOR[kind] + REVIEWER[kind] + UNCOVERED[kind]]));
+const COST_MIXED =
+  (3 + 1.5 + 0.5 * 3.75 + 0.5 * 6 + 2 * 0.3) +
+  (1 + 1 + 10 + 0.5) +
+  (0.3 + 0.3 + 0.1 * 3.75 + 0.3 * 6 + 0.5 * 0.3);
+
+const tokensOf = (u) => u.input + u.output + u.cacheCreationInput + u.cacheReadInput;
+
 let dir;
 let ctx;
 let server;
@@ -63,17 +76,23 @@ const getJson = async (path) => {
 };
 
 /** What each surface says one run costs, and how many tokens it says the run used. */
-async function readSurfaces(tokenUsage) {
+async function readSurfaces(
+  tokenUsage,
+  { model = "claude-opus-5", turnTokenUsage = [{ turn: 1, vendor: "claude", model, ...tokenUsage }] } = {},
+) {
   const now = Date.now();
   const at = new Date(now).toISOString();
   const runsDir = join(dir, ".hench", "runs");
   mkdirSync(runsDir, { recursive: true });
   const record = {
-    status: "completed", startedAt: at, finishedAt: at, lastActivityAt: at, turns: 1, model: "claude-opus-5",
+    status: "completed", startedAt: at, finishedAt: at, lastActivityAt: at, turns: 1, model,
     tokenUsage,
     // The shape hench saves: one combined cached count.
-    tokens: { input: PLAIN.input, output: PLAIN.output, cached: 6_000_000, total: TOTAL_TOKENS, cachedProvenance: "measured" },
-    turnTokenUsage: [{ turn: 1, vendor: "claude", model: "claude-opus-5", ...tokenUsage }],
+    tokens: {
+      input: tokenUsage.input, output: tokenUsage.output, cached: tokenUsage.cacheCreationInput + tokenUsage.cacheReadInput,
+      total: tokensOf(tokenUsage), cachedProvenance: "measured",
+    },
+    turnTokenUsage,
     toolCalls: [],
   };
   for (let i = 0; i < RUNS; i++) {
@@ -123,5 +142,28 @@ describe("a run's 1-hour cache writes", () => {
     const { cost, tokens } = await readSurfaces(tokenUsage);
     for (const [surface, usd] of Object.entries(cost)) expect(usd, surface).toBeCloseTo(expected, 8);
     for (const [surface, count] of Object.entries(tokens)) expect(count, surface).toBe(TOTAL_TOKENS);
+  });
+
+  it("cost the same on every surface for a run with no turn rows", async () => {
+    const { cost } = await readSurfaces(SPLIT, { turnTokenUsage: [] });
+    for (const [surface, usd] of Object.entries(cost)) expect(usd, surface).toBeCloseTo(COST_SPLIT, 8);
+  });
+});
+
+describe("a run reviewed by another model", () => {
+  it("costs the same on every surface: each turn at its own model, the rest at the run's", async () => {
+    const { cost, tokens } = await readSurfaces(MIXED, {
+      model: "claude-sonnet-4-6",
+      turnTokenUsage: [
+        // No model on the row: it is the run's own.
+        { turn: 1, vendor: "claude", ...EXECUTOR },
+        { turn: 2, vendor: "claude", model: "claude-opus-5", ...REVIEWER },
+      ],
+    });
+    for (const [surface, usd] of Object.entries(cost)) expect(usd, surface).toBeCloseTo(COST_MIXED, 8);
+    // Utilization counts turns, so it prices the uncovered usage without counting it.
+    const { "dashboard utilization": utilization, ...others } = tokens;
+    expect(utilization).toBe(tokensOf(EXECUTOR) + tokensOf(REVIEWER));
+    for (const [surface, count] of Object.entries(others)) expect(count, surface).toBe(tokensOf(MIXED));
   });
 });

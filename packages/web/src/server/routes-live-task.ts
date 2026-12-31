@@ -94,7 +94,7 @@ export interface LiveTaskRun {
   stale: boolean;
   turns: number | null;
   tokens: RunDigestTokens & { total: number };
-  /** USD, priced with the same table as `ndx usage`. */
+  /** USD, the review's share included, each part priced at the model that used it. */
   costUsd: number;
   /** From the dashboard's own stream, for runs it started; null otherwise. */
   tokensPerSecond: number | null;
@@ -273,7 +273,7 @@ export function buildLiveTaskSnapshot(
       stale: running && isRunStale(digest.lastActivityAt, now),
       turns: digest.turns,
       tokens,
-      costUsd: priceTokens(digest.tokens, digest.model),
+      costUsd: digest.costUsd,
       tokensPerSecond: ownExecution?.tokensPerSecond ?? null,
       model: digest.model,
       vendor: digest.vendor,

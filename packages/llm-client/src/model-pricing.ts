@@ -173,3 +173,106 @@ export function priceTokens(
     totalRaw: inputCost + outputCost + cacheWriteCost + cacheReadCost,
   };
 }
+
+/** Token counts as a hench run record saves them; a missing count is 0. */
+export interface RunUsageCounts {
+  input?: number;
+  output?: number;
+  cacheCreationInput?: number;
+  /** The part of `cacheCreationInput` kept for 1 hour; it only sets the price. */
+  cacheCreation1hInput?: number;
+  cacheReadInput?: number;
+}
+
+/** The fields of a run record that decide what the run cost. */
+export interface PricedRun {
+  /** The run's model: prices rows that name none, and usage no row covers. */
+  model?: string;
+  tokenUsage?: RunUsageCounts;
+  turnTokenUsage?: ReadonlyArray<RunUsageCounts & { model?: string }>;
+}
+
+// Run records are read from disk, some written by other versions, so a field
+// of the wrong type counts as missing here rather than failing the reader.
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function modelId(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function rowsOf(run: PricedRun): NonNullable<PricedRun["turnTokenUsage"]> {
+  return Array.isArray(run.turnTokenUsage) ? run.turnTokenUsage : [];
+}
+
+function toBillable(usage: RunUsageCounts | null | undefined): BillableTokens {
+  const cacheCreationTokens = count(usage?.cacheCreationInput);
+  return {
+    inputTokens: count(usage?.input),
+    outputTokens: count(usage?.output),
+    cacheCreationTokens,
+    ...cacheWrite1hShare(cacheCreationTokens, usage?.cacheCreation1hInput),
+    cacheReadTokens: count(usage?.cacheReadInput),
+  };
+}
+
+function isEmpty(tokens: BillableTokens): boolean {
+  return !tokens.inputTokens && !tokens.outputTokens && !tokens.cacheCreationTokens && !tokens.cacheReadTokens;
+}
+
+/**
+ * What a run's total holds beyond its `turnTokenUsage` rows, never below zero
+ * for each token kind. Undefined when the rows cover the total.
+ */
+export function uncoveredRunUsage(run: PricedRun): BillableTokens | undefined {
+  const rest = toBillable(run.tokenUsage);
+  let write1h = rest.cacheCreation1hTokens ?? 0;
+  for (const row of rowsOf(run)) {
+    const tokens = toBillable(row);
+    rest.inputTokens -= tokens.inputTokens;
+    rest.outputTokens -= tokens.outputTokens;
+    rest.cacheCreationTokens -= tokens.cacheCreationTokens;
+    write1h -= tokens.cacheCreation1hTokens ?? 0;
+    rest.cacheReadTokens -= tokens.cacheReadTokens;
+  }
+  const cacheCreationTokens = Math.max(0, rest.cacheCreationTokens);
+  const uncovered: BillableTokens = {
+    inputTokens: Math.max(0, rest.inputTokens),
+    outputTokens: Math.max(0, rest.outputTokens),
+    cacheCreationTokens,
+    ...cacheWrite1hShare(cacheCreationTokens, write1h),
+    cacheReadTokens: Math.max(0, rest.cacheReadTokens),
+  };
+  return isEmpty(uncovered) ? undefined : uncovered;
+}
+
+/**
+ * The USD cost of one run, for every surface that quotes one.
+ *
+ * Each `turnTokenUsage` row is priced at its own model, so a review on another
+ * model is charged at that model's rates; usage no row covers is priced at the
+ * run's model. An unknown model is priced at the fallback rates rather than at
+ * zero, and makes `known` false.
+ */
+export function priceRunUsage(run: PricedRun): { totalRaw: number; known: boolean } {
+  const runModel = modelId(run.model);
+  const parts = rowsOf(run)
+    .map((row) => ({ model: modelId(row?.model) ?? runModel, tokens: toBillable(row) }))
+    .filter((part) => !isEmpty(part.tokens));
+  const uncovered = uncoveredRunUsage(run);
+  // A run that used nothing still says whether its model has a price.
+  if (uncovered || parts.length === 0) {
+    parts.push({ model: runModel, tokens: uncovered ?? toBillable(undefined) });
+  }
+
+  let totalRaw = 0;
+  let known = true;
+  for (const { model, tokens } of parts) {
+    const resolved = resolveModelPricing(model);
+    totalRaw += priceTokens(tokens, resolved.pricing).totalRaw;
+    known &&= resolved.known;
+  }
+  return { totalRaw, known };
+}

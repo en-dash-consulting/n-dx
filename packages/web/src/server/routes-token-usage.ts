@@ -38,6 +38,7 @@ import {
   isLLMVendor,
   addCacheWrite1h,
   cacheWrite1hShare,
+  uncoveredRunUsage,
   type BillableTokens,
 } from "@n-dx/llm-client";
 import { extractRexTokenEvents, estimateCostFromTotals, type CostEstimate } from "./rex-gateway.js";
@@ -89,6 +90,8 @@ interface AggregateTokenUsage {
    * never bucketed under a made-up key that would read as a real model.
    */
   byModel?: Record<string, MeasuredTokens>;
+  /** Hench usage no turn covers, by the run's model: in the cost, but in no count above. */
+  uncoveredByModel?: Record<string, BillableTokens>;
 }
 
 interface TokenEvent {
@@ -105,6 +108,11 @@ interface TokenEvent {
   calls: number;
   vendor?: string;
   model?: string;
+  /**
+   * What the run's total holds beyond its turns, carried by the run's first
+   * event. Counts here come from turns, so this is priced and not counted.
+   */
+  uncovered?: BillableTokens & { model?: string };
 }
 
 type ToolBreakdown = Record<TokenPackage, PackageTokenUsage>;
@@ -207,14 +215,23 @@ function carryUsageStatus(target: { diagnosticStatus?: UsageStatus }, status?: U
   if (merged) target.diagnosticStatus = merged;
 }
 
+function emptyTokens(): BillableTokens {
+  return { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+}
+
+/** Add one bucket's token counts to another's. */
+function addTokens(target: BillableTokens, source: BillableTokens): void {
+  target.inputTokens += source.inputTokens;
+  target.outputTokens += source.outputTokens;
+  target.cacheCreationTokens += source.cacheCreationTokens;
+  addCacheWrite1h(target, source);
+  target.cacheReadTokens += source.cacheReadTokens;
+}
+
 /** Fold one event's counts into a package bucket. */
 function addEvent(target: PackageTokenUsage, ev: TokenEvent): void {
   carryUsageStatus(target, ev.diagnosticStatus);
-  target.inputTokens += ev.inputTokens;
-  target.outputTokens += ev.outputTokens;
-  target.cacheCreationTokens += ev.cacheCreationTokens;
-  addCacheWrite1h(target, ev);
-  target.cacheReadTokens += ev.cacheReadTokens;
+  addTokens(target, ev);
   target.calls += ev.calls;
 }
 
@@ -229,23 +246,14 @@ function addEvent(target: PackageTokenUsage, ev: TokenEvent): void {
  */
 function attributeToModel(
   target: Record<string, MeasuredTokens>,
-  ev: TokenEvent,
+  ev: MeasuredTokens & { model?: string },
 ): void {
   const key = ev.model?.trim();
   if (!key || key === "unknown") return;
 
-  const bucket = (target[key] ??= {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheCreationTokens: 0,
-    cacheReadTokens: 0,
-  });
+  const bucket = (target[key] ??= emptyTokens());
   carryUsageStatus(bucket, ev.diagnosticStatus);
-  bucket.inputTokens += ev.inputTokens;
-  bucket.outputTokens += ev.outputTokens;
-  bucket.cacheCreationTokens += ev.cacheCreationTokens;
-  addCacheWrite1h(bucket, ev);
-  bucket.cacheReadTokens += ev.cacheReadTokens;
+  addTokens(bucket, ev);
 }
 
 /** Sum one field across every package bucket. */
@@ -376,17 +384,20 @@ function normalizeWeeklyBudgetConfig(
  * `tests/unit/token-pricing-parity.test.js`.
  */
 function estimateCost(usage: AggregateTokenUsage): CostEstimate {
-  return estimateCostFromTotals(
-    {
-      inputTokens: usage.totalInputTokens,
-      outputTokens: usage.totalOutputTokens,
-      cacheCreationTokens: usage.totalCacheCreationTokens,
-      cacheCreation1hTokens: usage.totalCacheCreation1hTokens,
-      cacheReadTokens: usage.totalCacheReadTokens,
-      diagnosticStatus: usage.diagnosticStatus,
-    },
-    usage.byModel,
-  );
+  const totals: MeasuredTokens = {
+    inputTokens: usage.totalInputTokens,
+    outputTokens: usage.totalOutputTokens,
+    cacheCreationTokens: usage.totalCacheCreationTokens,
+    cacheCreation1hTokens: usage.totalCacheCreation1hTokens,
+    cacheReadTokens: usage.totalCacheReadTokens,
+    diagnosticStatus: usage.diagnosticStatus,
+  };
+  const byModel = structuredClone(usage.byModel ?? {});
+  for (const [model, tokens] of Object.entries(usage.uncoveredByModel ?? {})) {
+    addTokens(totals, tokens);
+    attributeToModel(byModel, { ...tokens, model });
+  }
+  return estimateCostFromTotals(totals, byModel);
 }
 
 // ---------------------------------------------------------------------------
@@ -459,7 +470,11 @@ function extractHenchEvents(projectDir: string, since?: string, until?: string):
           (t) => t.cacheCreationInput != null || t.cacheReadInput != null,
         );
         const measurement: { diagnosticStatus?: UsageStatus } = {};
-        for (const turn of run.turnTokenUsage) {
+        // Without per-turn cache, the run-level event below carries the cache.
+        const uncovered = uncoveredRunUsage(turnHasCacheFields
+          ? run
+          : { ...run, tokenUsage: { input: run.tokenUsage.input, output: run.tokenUsage.output } });
+        for (const [index, turn] of run.turnTokenUsage.entries()) {
           const diagnosticStatus = turn.diagnosticStatus ?? run.diagnostics?.tokenDiagnosticStatus;
           carryUsageStatus(measurement, diagnosticStatus);
           events.push({
@@ -475,6 +490,7 @@ function extractHenchEvents(projectDir: string, since?: string, until?: string):
             calls: 1,
             vendor: normalizeEventMetadata(turn.vendor),
             model: normalizeEventMetadata(turn.model) ?? normalizeEventMetadata(run.model),
+            ...(uncovered && index === 0 ? { uncovered: { ...uncovered, model: normalizeEventMetadata(run.model) } } : {}),
           });
         }
         // Preserve any run-only gap without assigning it to measured turns/models.
@@ -640,8 +656,11 @@ function eventsToAggregate(events: TokenEvent[]): AggregateTokenUsage {
   const byModel: Record<string, MeasuredTokens> = {};
   const measurement: { diagnosticStatus?: UsageStatus } = {};
   const share: Pick<BillableTokens, "cacheCreation1hTokens"> = {};
+  const uncoveredByModel: Record<string, BillableTokens> = {};
 
   for (const ev of events) {
+    // attributeToModel gives "unknown" no bucket, so it is priced as unattributed.
+    if (ev.uncovered) addTokens((uncoveredByModel[ev.uncovered.model ?? "unknown"] ??= emptyTokens()), ev.uncovered);
     addCacheWrite1h(share, ev);
     carryUsageStatus(measurement, ev.diagnosticStatus);
     addEvent(packages[ev.package], ev);
@@ -658,6 +677,7 @@ function eventsToAggregate(events: TokenEvent[]): AggregateTokenUsage {
     totalCacheReadTokens: sumPackages(packages, "cacheReadTokens"),
     totalCalls: sumPackages(packages, "calls"),
     byModel,
+    ...(Object.keys(uncoveredByModel).length > 0 ? { uncoveredByModel } : {}),
   };
 }
 

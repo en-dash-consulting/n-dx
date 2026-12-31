@@ -57,7 +57,7 @@ import { join } from "node:path";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { cacheWrite1hShare, priceTokens, resolveModelPricing } from "@n-dx/llm-client";
+import { priceRunUsage, type PricedRun } from "@n-dx/llm-client";
 import type { ItemRunTokens } from "../rex-gateway.js";
 import type { TaskUsageAccumulator } from "../shared-types.js";
 
@@ -111,15 +111,15 @@ interface FileContribution {
   cacheCreationTokens: number;
   cacheReadTokens: number;
   /**
-   * What this run cost, priced at the model the run recorded.
+   * What this run cost, each part priced at the model that used it.
    *
-   * Priced here, per file, because this is the last place the model is known:
+   * Priced here, per file, because this is the last place the models are known:
    * everything downstream aggregates across runs, and an item's runs can span
    * models whose output rates differ twelvefold. Pricing after the sum would
    * have to pick one rate for all of them.
    */
   costUsd: number;
-  /** False when the run's model was absent from the price table. */
+  /** False when a model the run used was absent from the price table. */
   costKnown: boolean;
 }
 
@@ -487,21 +487,10 @@ export class IncrementalTaskUsageAggregator {
       const cacheReadTokens = tokenUsage?.cacheReadInput ?? 0;
       const totalTokens = inputTokens + outputTokens + cacheCreationTokens + cacheReadTokens;
 
-      // The run record stamps the model it ran on. Pricing here — while that
-      // is still in hand — is what lets one item's Haiku and Opus runs be
+      // The run record stamps the models it used. Pricing here — while they
+      // are still in hand — is what lets one item's Haiku and Opus usage be
       // billed at their own rates instead of a single blended guess.
-      const model = typeof data.model === "string" ? data.model : undefined;
-      const { pricing, known } = resolveModelPricing(model);
-      const { totalRaw } = priceTokens(
-        {
-          inputTokens,
-          outputTokens,
-          cacheCreationTokens,
-          ...cacheWrite1hShare(cacheCreationTokens, tokenUsage?.cacheCreation1hInput),
-          cacheReadTokens,
-        },
-        pricing,
-      );
+      const { totalRaw, known } = priceRunUsage(data as PricedRun);
 
       return {
         taskId,

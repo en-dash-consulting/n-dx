@@ -17,6 +17,7 @@ import {
   priceTokens,
   resolveLayout,
   resolveModelPricing,
+  uncoveredRunUsage,
   type BillableTokens,
   type ModelTokenPricing,
 } from "@n-dx/llm-client";
@@ -80,8 +81,7 @@ export interface PackageTokenUsage extends TokenCounts {
    * The same tokens split by the model that spent them.
    *
    * Optional, and frequently a partial view: sourcevision's manifest records
-   * no model at all, and a hench run whose per-turn records are incomplete
-   * attributes less than its run-level total. Cost estimation therefore treats
+   * no model at all, and an older hench run may record none. Cost estimation therefore treats
    * the difference between these buckets and the flat counters above as
    * unattributed rather than assuming they agree.
    *
@@ -433,13 +433,15 @@ export async function extractHenchTokenUsage(
       // a single run can switch models mid-flight (light-tier routing, retry
       // escalation, vendor failover), so the run-level `model` field is only
       // the fallback. The flat counters above still come from the run-level
-      // total, so a run whose turns do not sum to it leaves a remainder that
-      // `estimateCost` reports as unattributed rather than silently absorbing.
+      // total; what the turns do not cover of it belongs to the run's model,
+      // as `priceRunUsage` prices it on the other surfaces.
       const buckets = modelBuckets(usage);
       if (Array.isArray(run.turnTokenUsage) && run.turnTokenUsage.length > 0) {
         for (const turn of run.turnTokenUsage) {
-          attributeToModel(buckets, turn.model ?? run.model, { ...henchBillable(turn), diagnosticStatus: turn.diagnosticStatus ?? run.diagnostics?.tokenDiagnosticStatus });
+          attributeToModel(buckets, turn.model?.trim() || run.model, { ...henchBillable(turn), diagnosticStatus: turn.diagnosticStatus ?? run.diagnostics?.tokenDiagnosticStatus });
         }
+        const uncovered = uncoveredRunUsage(run);
+        if (uncovered) attributeToModel(buckets, run.model, uncovered);
       } else {
         attributeToModel(buckets, run.model, { ...total, diagnosticStatus: run.diagnostics?.tokenDiagnosticStatus });
       }
@@ -633,7 +635,7 @@ export async function extractHenchTokenEvents(
             ...henchBillable(turn),
             calls: 1,
             vendor: turn.vendor,
-            model: turn.model ?? run.model,
+            model: turn.model?.trim() || run.model,
             runId,
           });
         }

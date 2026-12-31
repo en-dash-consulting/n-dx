@@ -382,6 +382,19 @@ describe("readRunTokensFromHench prices each run at the model it recorded", () =
     expect(row.tokens.costUsd).toBeGreaterThan(0);
   });
 
+  it("prices a review at the reviewer's model, not the run's", async () => {
+    const tokenUsage = { input: 0, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: 1_000_000 };
+    await writeRun("a.json", {
+      taskId: "t1", status: "completed", model: "claude-sonnet-4-6", tokenUsage,
+      turnTokenUsage: [{ turn: 1, model: "claude-opus-5", ...tokenUsage }],
+    });
+
+    const [row] = await readRunTokensFromHench(dir);
+
+    expect(row.tokens.costUsd).toBeCloseTo(10, 10);
+    expect(row.tokens.total).toBe(1_000_000);
+  });
+
   it("prices the cache tokens of a record hench saved, whose tokens block holds one combined count", async () => {
     const tokenUsage = { input: 1_000_000, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: 400_000, cacheReadInput: 2_000_000 };
     const tokens = { input: 1_000_000, output: 0, cached: 3_000_000, total: 4_000_000, cachedProvenance: "measured" };

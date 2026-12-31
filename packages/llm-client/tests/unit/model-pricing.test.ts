@@ -15,6 +15,9 @@ import {
   cacheWrite1hShare,
   resolveModelPricing,
   priceTokens,
+  priceRunUsage,
+  uncoveredRunUsage,
+  type PricedRun,
   FALLBACK_MODEL_PRICING,
   FALLBACK_PRICING_MODEL,
 } from "../../src/model-pricing.js";
@@ -233,6 +236,46 @@ describe("priceTokens", () => {
 
     it("uses the ordinary write rate for a model without a 1-hour rate", () => {
       expect(writes("gpt-6.2-sol", 1_000_000).cacheWriteCost).toBe(writes("gpt-6.2-sol").cacheWriteCost);
+    });
+  });
+
+  describe("priceRunUsage", () => {
+    const million = { input: 1_000_000, output: 0 };
+
+    it("prices each row at its own model and the uncovered rest at the run's", () => {
+      const run: PricedRun = {
+        model: "claude-sonnet-4-6",
+        tokenUsage: { input: 4_000_000, output: 0 },
+        turnTokenUsage: [million, { ...million, model: " " }, { ...million, model: "claude-opus-5" }],
+      };
+      expect(uncoveredRunUsage(run)).toMatchObject({ inputTokens: 1_000_000, outputTokens: 0 });
+      expect(priceRunUsage(run)).toEqual({ totalRaw: 3 + 3 + 5 + 3, known: true });
+    });
+
+    it("never refunds rows that exceed the total", () => {
+      const run = { model: "claude-sonnet-4-6", tokenUsage: { input: 0, output: 1_000_000 }, turnTokenUsage: [million] };
+      expect(priceRunUsage(run).totalRaw).toBe(3 + 15);
+    });
+
+    it("prices a run with no rows as its total at its model", () => {
+      expect(priceRunUsage({ model: "claude-opus-5", tokenUsage: million })).toEqual({ totalRaw: 5, known: true });
+      expect(priceRunUsage({ model: "claude-opus-5" })).toEqual({ totalRaw: 0, known: true });
+      expect(priceRunUsage({ model: "no-such-model" }).known).toBe(false);
+    });
+
+    it("is known only when every model it priced has a rate", () => {
+      const reviewed = (model: string, reviewer: string) =>
+        priceRunUsage({ model, tokenUsage: million, turnTokenUsage: [{ ...million, model: reviewer }] }).known;
+      expect(reviewed("claude-opus-5", "no-such-model")).toBe(false);
+      // Nothing was priced at the run's model.
+      expect(reviewed("no-such-model", "claude-opus-5")).toBe(true);
+    });
+
+    it("treats fields of the wrong type as missing", () => {
+      const broken = { model: 7, tokenUsage: { input: "x", output: 1_000_000 }, turnTokenUsage: { 0: null } };
+      expect(priceRunUsage(broken as unknown as PricedRun).known).toBe(false);
+      const nullRow = { model: "claude-opus-5", tokenUsage: million, turnTokenUsage: [null] };
+      expect(priceRunUsage(nullRow as unknown as PricedRun).totalRaw).toBe(5);
     });
   });
 

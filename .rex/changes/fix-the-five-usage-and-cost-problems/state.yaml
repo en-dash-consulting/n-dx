@@ -8,5 +8,12 @@ items:
     lastModified: "2026-12-31T21:56:03.113Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a054dbc9-3d7d-42d0-9939-9c038902373c":
-    lastModified: "2026-12-31T21:55:56.121Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:56:32.979Z"
+    completedAt: "2026-12-31T22:13:15.030Z"
+    endedAt: "2026-12-31T22:13:15.030Z"
+    activeIntervals: [{"end":"2026-12-31T22:13:15.030Z","start":"2026-12-31T21:56:32.979Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One shared priceRunUsage in llm-client now prices a run for the spend cap, item rollup and dashboard; ndx usage and utilization price uncovered usage at the run's model."
+    lastModified: "2026-12-31T22:13:15.030Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

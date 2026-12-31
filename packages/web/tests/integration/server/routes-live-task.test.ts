@@ -127,6 +127,24 @@ describe("buildLiveTaskSnapshot", () => {
     expect(split.tokens).toBe(plain.tokens);
   });
 
+  it("counts a review by another model once in the run's cost, at the reviewer's price", () => {
+    writePrd();
+    const work = { input: 1_000_000, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+    const review = { input: 0, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: 1_000_000, cacheReadInput: 0 };
+    writeRun("r1", {
+      model: "claude-sonnet-4-6",
+      tokenUsage: { ...review, input: work.input },
+      turnTokenUsage: [{ turn: 1, model: "claude-sonnet-4-6", ...work }, { turn: 2, model: "claude-opus-5", ...review }],
+      reviewPlan: { model: "claude-opus-5", modelSource: "flag", optional: true },
+      reviewSpend: { turns: 1, ...review },
+    });
+    const [run] = buildLiveTaskSnapshot(ctx(), "t1").runs;
+    expect(run!.reviewSpend!.costUsd).toBeCloseTo(10, 10);
+    // $3 of Sonnet input plus the $10 review.
+    expect(run!.costUsd).toBeCloseTo(13, 10);
+    expect(run!.tokens.total).toBe(2_000_000);
+  });
+
   it("carries the review a run was launched with, its spend and — once written — its report", () => {
     writePrd();
     writeRun("r1", {
