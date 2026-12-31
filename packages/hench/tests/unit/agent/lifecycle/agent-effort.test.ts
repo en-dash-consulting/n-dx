@@ -24,6 +24,9 @@ import { buildClaudeCliArgs } from "../../../../src/agent/lifecycle/adapters/cla
 import { buildCachedMessageRequest } from "../../../../src/agent/lifecycle/prompt-cache.js";
 
 const CASES: Array<{ name: string; model: string; config: LLMConfig }> = [
+  { name: "opus 5.6 default", model: "claude-opus-5-6", config: {} },
+  { name: "sonnet 5.6 default", model: "claude-sonnet-5-6", config: {} },
+  { name: "agent rule on sonnet 5.6", model: "claude-sonnet-5-6", config: { effort: { "agent.*": "xhigh" } } },
   { name: "opus 5.5 default", model: "claude-opus-5-5", config: {} },
   { name: "sonnet 5.5 default", model: "claude-sonnet-5-5", config: {} },
   { name: "agent rule", model: "claude-sonnet-5-5", config: { effort: { "agent.*": "xhigh" } } },
@@ -70,8 +73,10 @@ describe("hench API loop effort parity with the llm-client provider", () => {
     });
   }
 
-  it("sends high on Opus 5.5 and nothing on Haiku", () => {
+  it("sends high on Opus 5.6 and 5.5, and nothing on Sonnet 5.6 or Haiku", () => {
+    expect(agentRequest("claude-opus-5-6", {}).output_config).toEqual({ effort: "high" });
     expect(agentRequest("claude-opus-5-5", {}).output_config).toEqual({ effort: "high" });
+    expect(agentRequest("claude-sonnet-5-6", {})).not.toHaveProperty("output_config");
     expect(agentRequest("claude-haiku-4-5", { effort: { "*": "max" } })).not.toHaveProperty("output_config");
   });
 
