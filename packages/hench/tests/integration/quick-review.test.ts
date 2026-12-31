@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
@@ -115,6 +115,33 @@ describe("cliLoop — quick review", () => {
     // Which reviewer drew the unreadable reply depends on which prompt reached
     // the scripted CLI first: the calls run at the same time.
     expect(run.quickReview!.failures).toEqual([expect.stringMatching(/^reviewer [123]: the reply held no usable report/)]);
+  });
+
+  it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS), reviewerSays(FINDINGS));
+
+    const { run } = await runLoop({ quickReview: { reviews: 2 } });
+    const quick = run.quickReview!;
+
+    // The full findings, at .hench/reviews/<run-id>-quick.json.
+    expect(quick.reportPath).toBe(join(henchDir, "reviews", `${run.id}-quick.json`));
+    const report = JSON.parse(readFileSync(quick.reportPath!, "utf-8"));
+    expect(report.findings).toEqual(quick.findings);
+    expect(quick.findings.map((f) => f.id)).toEqual(["q1", "q2"]);
+    expect(quick.reviewersByFile).toEqual({ "feature.ts": 2 });
+    expect(quick.reviewersByTitle).toEqual({ "feature is a string": 2 });
+
+    // The step's share, and one turn per call on the review model.
+    expect(quick.spend).toEqual({ turns: 2, input: 100, output: 10, cacheCreationInput: 0, cacheReadInput: 0 });
+    expect(quick.costUsd).toBeGreaterThan(0);
+    expect(quick.durationMs).toBeGreaterThanOrEqual(0);
+    const quickTurns = run.turnTokenUsage!.filter((t) => t.model === quick.model);
+    expect(quickTurns.map((t) => [t.input, t.output])).toEqual([[50, 5], [50, 5]]);
+
+    // What `ndx usage` reads back from the saved run.
+    const { extractHenchTokenEvents } = await import("@n-dx/rex/dist/core/token-usage.js");
+    const events = (await extractHenchTokenEvents(projectDir)).filter((e) => e.model === quick.model);
+    expect(events.reduce((sum, e) => sum + e.outputTokens, 0)).toBe(10);
   });
 
   it("completes the task and records that the quick review did not run when every reviewer fails", async () => {

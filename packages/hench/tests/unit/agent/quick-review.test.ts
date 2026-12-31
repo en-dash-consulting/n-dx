@@ -113,11 +113,39 @@ describe("formatRunQuickReviewStatus", () => {
       ...base,
       omittedFiles: ["big.ts"],
       findings: [
-        { reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "deferred", reason: "r" },
-        { reviewer: 2, title: "B", severity: "low", verdict: "not-worth-fixing", scenario: "s", outcome: "dropped", reason: "r" },
+        { id: "q1", reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "deferred", reason: "r" },
+        { id: "q2", reviewer: 2, title: "B", severity: "low", verdict: "not-worth-fixing", scenario: "s", outcome: "dropped", reason: "r" },
       ],
     });
     expect(lines[0]).toMatch(/2 finding\(s\) from 3 of 3 reviewer\(s\) \(m\) — 1 deferred, 1 dropped; reported only, not fixed/);
     expect(lines[1]).toMatch(/big\.ts/);
+    expect(lines[2]).toMatch(/Deferred findings: hench review pending <run-id>/);
+  });
+
+  it("prints what the step cost, and where its deferred findings are listed", () => {
+    const lines = formatRunQuickReviewStatus({
+      ...base,
+      findings: [
+        { id: "q1", reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "deferred", reason: "r" },
+      ],
+      spend: { turns: 3, input: 30_000, output: 2_400, cacheCreationInput: 0, cacheReadInput: 1_000 },
+      costUsd: 0.4567,
+      durationMs: 42_310,
+    }, "run-9");
+    expect(lines).toEqual([
+      expect.stringMatching(/^Quick review: 1 finding\(s\) from 3 of 3 reviewer\(s\) \(m\) — 1 deferred, 0 dropped/),
+      "        Cost: $0.46, 3 call(s), 31000 in / 2400 out tokens, 42.3s",
+      "        Deferred findings: hench review pending run-9",
+    ]);
+  });
+
+  it("prints the cost of a step whose reviewers spent tokens but reported nothing usable", () => {
+    expect(formatRunQuickReviewStatus({
+      ...base, usable: 0, notRun: "none of the 3 reviewer(s) returned a usable report",
+      spend: { turns: 3, input: 300, output: 30, cacheCreationInput: 0, cacheReadInput: 0 }, costUsd: 0.01, durationMs: 1000,
+    })).toEqual([
+      "Quick review: ⚠ DID NOT RUN — none of the 3 reviewer(s) returned a usable report",
+      "        Cost: $0.01, 3 call(s), 300 in / 30 out tokens, 1.0s",
+    ]);
   });
 });

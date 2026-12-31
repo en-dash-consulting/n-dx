@@ -159,3 +159,68 @@ describe("runQuickReviewStep", () => {
     expect(record.notRun).toBe("could not collect the diff: git diff failed: bad revision");
   });
 });
+
+describe("runQuickReviewStep — what it records", () => {
+  it("numbers the findings q1, q2, … and counts the reviewers behind each file and title", async () => {
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 3,
+      review: async (_prompt, reviewer) => reply(reviewer === 3
+        ? [{ ...finding("Other", "should-fix"), location: "src/b.ts" }]
+        : [{ ...finding("A breaks", "must-fix"), location: "src/a.ts:run" }, finding(" a BREAKS ", "must-fix")]),
+    }));
+    expect(record.findings.map((f) => f.id)).toEqual(["q1", "q2", "q3", "q4", "q5"]);
+    // Reviewer 1 reported src/a.ts twice: one reviewer, not two.
+    expect(record.reviewersByFile).toEqual({ "src/a.ts": 2, "src/b.ts": 1 });
+    expect(record.reviewersByTitle).toEqual({ "a breaks": 2, other: 1 });
+  });
+
+  it("charges each call as it returns and records the step's tokens, cost and time", async () => {
+    const run = newRun();
+    const charged: object[] = [];
+    let clock = 1_000;
+    let spendSeenByLastCharge: unknown;
+    const { record } = await runQuickReviewStep(deps({
+      run,
+      reviews: 2,
+      now: () => (clock += 500),
+      review: async () => ({ ...reply([]), tokenUsage: { input: 100, output: 10, cacheReadInput: 40 } }),
+      charge: (usage) => {
+        charged.push(usage);
+        // The record is on the run before the charge, so a spend gate reading
+        // the run sees the step's tokens.
+        spendSeenByLastCharge = run.quickReview?.spend;
+      },
+      price: (spend) => spend.output / 100,
+    }));
+    expect(charged).toHaveLength(2);
+    expect(spendSeenByLastCharge).toEqual({ turns: 2, input: 200, output: 20, cacheCreationInput: 0, cacheReadInput: 80 });
+    expect(record.spend).toEqual({ turns: 2, input: 200, output: 20, cacheCreationInput: 0, cacheReadInput: 80 });
+    expect(record.costUsd).toBeCloseTo(0.2);
+    expect(record.durationMs).toBe(500);
+  });
+
+  it("writes the findings in full and records where", async () => {
+    const written: unknown[] = [];
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      writeReport: async (findings) => { written.push(findings); return "/p/.hench/reviews/run-1-quick.json"; },
+    }));
+    expect(written).toEqual([record.findings]);
+    expect(record.reportPath).toBe("/p/.hench/reviews/run-1-quick.json");
+  });
+
+  it("keeps the findings on the run when the report cannot be written, and writes none for no findings", async () => {
+    const failing = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      writeReport: async () => { throw new Error("EACCES"); },
+    }));
+    expect(failing.record.reportPath).toBeUndefined();
+    expect(failing.record.findings).toHaveLength(1);
+
+    const writeReport = vi.fn(async () => "x");
+    await runQuickReviewStep(deps({ reviews: 1, writeReport }));
+    expect(writeReport).not.toHaveBeenCalled();
+  });
+});

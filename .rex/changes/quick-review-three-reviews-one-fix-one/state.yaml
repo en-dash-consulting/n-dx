@@ -49,5 +49,12 @@ items:
     lastModified: "2026-12-31T00:26:09.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
-    lastModified: "2026-12-31T00:25:45.227Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:04:15.200Z"
+    completedAt: "2026-12-31T01:12:31.806Z"
+    endedAt: "2026-12-31T01:12:31.806Z"
+    activeIntervals: [{"end":"2026-12-31T01:12:31.806Z","start":"2026-12-31T01:04:15.200Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "run.quickReview gains q ids, reviewer counts per file/title, duration, spend, cost, reportPath; findings written to .hench/reviews/<run-id>-quick.json; hench review pending lists q findings; calls charged per turn and in total; spend gate counts quick spend; summary prints cost."
+    lastModified: "2026-12-31T01:12:31.806Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -524,9 +524,24 @@ export const RunRecordSchema = z.object({
   // One entry per pair-review fix round; the fields ride along untouched.
   reviewRounds: z.array(z.object({ round: z.number() }).passthrough()).optional(),
   // The quick review step. Passthrough and all-optional like `review`: the
-  // record gains fields as the step grows, and an older run must still load.
+  // record gains fields as the step grows (the fix and its check), and an
+  // older run must still load.
   quickReview: z
-    .object({ notRun: z.string().optional(), omittedFiles: z.array(z.string()).optional() })
+    .object({
+      model: z.string().optional(),
+      reviews: z.number().optional(),
+      usable: z.number().optional(),
+      failures: z.array(z.string()).optional(),
+      omittedFiles: z.array(z.string()).optional(),
+      notRun: z.string().optional(),
+      findings: z.array(z.object({}).passthrough()).optional(),
+      reviewersByFile: z.record(z.string(), z.number()).optional(),
+      reviewersByTitle: z.record(z.string(), z.number()).optional(),
+      durationMs: z.number().optional(),
+      spend: z.object({}).passthrough().optional(),
+      costUsd: z.number().optional(),
+      reportPath: z.string().optional(),
+    })
     .passthrough()
     .optional(),
   actor: z.string().optional(),

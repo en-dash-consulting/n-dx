@@ -14,13 +14,13 @@
  * @module hench/agent/analysis/quick-review
  */
 
-import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
 import { matchesProjectPath } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
 import type { RunQuickReviewFinding, RunQuickReviewRecord } from "../../schema/index.js";
-import { parseReviewReport } from "./adversarial-review.js";
+import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
 import { listUntrackedPaths } from "./review.js";
 
@@ -299,6 +299,9 @@ export function extractReplyJson(text: string): string | null {
 export const QUICK_REVIEW_DEFERRED_REASON =
   "quick review only reports findings for now; the fix step is not built yet";
 
+/** A settled finding before the step numbers it. */
+export type UnnumberedQuickFinding = Omit<RunQuickReviewFinding, "id">;
+
 /**
  * Read one reviewer's reply into findings with the outcome hench gives them.
  * The reply has no `action`, so the parser's reading of it is discarded:
@@ -306,14 +309,14 @@ export const QUICK_REVIEW_DEFERRED_REASON =
  *
  * @returns null when the reply holds no usable report.
  */
-export function readQuickReviewReply(text: string, reviewer: number): RunQuickReviewFinding[] | null {
+export function readQuickReviewReply(text: string, reviewer: number): UnnumberedQuickFinding[] | null {
   const json = extractReplyJson(text);
   const report = json === null ? null : parseReviewReport(json);
   if (!report) return null;
   return report.findings.map((f) => settleQuickFinding(f, reviewer));
 }
 
-function settleQuickFinding(f: ReviewFinding, reviewer: number): RunQuickReviewFinding {
+function settleQuickFinding(f: ReviewFinding, reviewer: number): UnnumberedQuickFinding {
   const report = f.verdict === "must-fix" || f.verdict === "should-fix";
   return {
     reviewer,
@@ -326,6 +329,93 @@ function settleQuickFinding(f: ReviewFinding, reviewer: number): RunQuickReviewF
     outcome: report ? "deferred" : "dropped",
     reason: report ? QUICK_REVIEW_DEFERRED_REASON : `the reviewer judged it ${f.verdict}`,
   };
+}
+
+/** Give the findings their `q` ids, in order. */
+export function numberQuickFindings(findings: readonly UnnumberedQuickFinding[]): RunQuickReviewFinding[] {
+  return findings.map((f, index) => ({ id: `q${index + 1}`, ...f }));
+}
+
+/** The file part of a finding's location: what comes before `:`, trimmed. */
+function locationFile(location: string | undefined): string | undefined {
+  const file = location?.split(":")[0]?.trim();
+  return file || undefined;
+}
+
+function countDistinct(pairs: ReadonlyArray<[string, number]>): Record<string, number> {
+  const seen = new Map<string, Set<number>>();
+  for (const [key, reviewer] of pairs) {
+    const set = seen.get(key) ?? new Set<number>();
+    set.add(reviewer);
+    seen.set(key, set);
+  }
+  return Object.fromEntries([...seen].map(([key, set]) => [key, set.size]));
+}
+
+/**
+ * How many distinct reviewers reported a finding in each file, and with each
+ * title. Titles are compared trimmed and in lower case; any other rewording
+ * counts as a different title.
+ */
+export function countQuickReviewers(findings: readonly UnnumberedQuickFinding[]): {
+  byFile: Record<string, number>;
+  byTitle: Record<string, number>;
+} {
+  const byFile: Array<[string, number]> = [];
+  const byTitle: Array<[string, number]> = [];
+  for (const f of findings) {
+    const file = locationFile(f.location);
+    if (file) byFile.push([file, f.reviewer]);
+    const title = f.title.trim().toLowerCase();
+    if (title) byTitle.push([title, f.reviewer]);
+  }
+  return { byFile: countDistinct(byFile), byTitle: countDistinct(byTitle) };
+}
+
+// ── The report file ──────────────────────────────────────────────────────
+
+/** `.hench/reviews/<run-id>-quick.json`, beside the review pass's reports. */
+export function quickReviewReportPath(henchDir: string, runId: string): string {
+  return join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick.json`);
+}
+
+/** What `.hench/reviews/<run-id>-quick.json` holds. */
+export interface QuickReviewReport {
+  runId: string;
+  taskId?: string;
+  model: string;
+  findings: RunQuickReviewFinding[];
+}
+
+/** Write the step's findings in full. Returns the path written. */
+export async function writeQuickReviewReport(henchDir: string, report: QuickReviewReport): Promise<string> {
+  const path = quickReviewReportPath(henchDir, report.runId);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
+  return path;
+}
+
+/** Read a quick review report, or say why it cannot be read. */
+export async function readQuickReviewReport(
+  path: string,
+): Promise<{ ok: true; report: QuickReviewReport } | { ok: false; detail: string }> {
+  let raw: string;
+  try {
+    raw = await readFile(path, "utf-8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? (err as Error).message;
+    return { ok: false, detail: `No quick review report at ${path} (${code}).` };
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch (err) {
+    return { ok: false, detail: `The quick review report at ${path} is not JSON: ${(err as Error).message}.` };
+  }
+  if (!data || typeof data !== "object" || !Array.isArray((data as { findings?: unknown }).findings)) {
+    return { ok: false, detail: `The quick review report at ${path} has no findings array.` };
+  }
+  return { ok: true, report: data as QuickReviewReport };
 }
 
 // ── Output ───────────────────────────────────────────────────────────────
@@ -361,11 +451,13 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
   );
   for (const f of record.findings) {
     const where = f.location ? ` (${f.location})` : "";
-    lines.push(`• [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — reviewer ${f.reviewer}`);
+    lines.push(`• ${f.id} [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — reviewer ${f.reviewer}`);
     lines.push(`    ${f.scenario}`);
   }
   for (const failure of record.failures ?? []) lines.push(`⚠ ${failure}`);
   if (deferred > 0) lines.push("Quick review only reports findings for now: none of them was fixed.");
+  const cost = formatQuickReviewCost(record);
+  if (cost) lines.push(cost);
   return lines;
 }
 
@@ -374,16 +466,68 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
  * off. A step that did not run says so, so it cannot read as one that found
  * nothing.
  */
-export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefined): string[] {
+export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefined, runId?: string): string[] {
   if (!record) return [];
-  if (record.notRun) return [`Quick review: ⚠ DID NOT RUN — ${record.notRun}`];
+  const cost = formatQuickReviewCost(record);
+  if (record.notRun) {
+    return [`Quick review: ⚠ DID NOT RUN — ${record.notRun}`, ...(cost ? [`        ${cost}`] : [])];
+  }
   const { deferred, dropped } = countOutcomes(record);
   const lines = [
     `Quick review: ${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s) ` +
       `(${record.model || "the loaded model"}) — ${deferred} deferred, ${dropped} dropped; reported only, not fixed`,
   ];
+  if (cost) lines.push(`        ${cost}`);
   if (record.omittedFiles?.length) {
     lines.push(`        ${record.omittedFiles.length} file(s) left out of the diff: ${record.omittedFiles.join(", ")}`);
   }
+  if (deferred > 0) {
+    lines.push(`        Deferred findings: hench review pending ${runId ?? "<run-id>"}`);
+  }
+  return lines;
+}
+
+/** What the step cost: USD, tokens and time. Empty when nothing was measured. */
+export function formatQuickReviewCost(record: RunQuickReviewRecord): string {
+  const parts: string[] = [];
+  if (record.costUsd !== undefined) parts.push(`$${record.costUsd.toFixed(2)}`);
+  if (record.spend) {
+    const s = record.spend;
+    const input = s.input + s.cacheCreationInput + s.cacheReadInput;
+    parts.push(`${s.turns} call(s), ${input} in / ${s.output} out tokens`);
+  }
+  if (record.durationMs !== undefined) parts.push(`${(record.durationMs / 1000).toFixed(1)}s`);
+  return parts.length > 0 ? `Cost: ${parts.join(", ")}` : "";
+}
+
+/**
+ * Render a run's deferred quick findings for `hench review pending`. The ids
+ * are the record's `q` ids, which the capture step takes as they are.
+ */
+export function formatDeferredQuickFindings(
+  runId: string,
+  reportPath: string,
+  findings: readonly RunQuickReviewFinding[],
+): string[] {
+  const deferred = findings.filter((f) => f.outcome === "deferred");
+  if (deferred.length === 0) {
+    return [`No deferred quick review findings for run ${runId}.`, `Quick review record: ${reportPath}`];
+  }
+  const lines = [
+    `${deferred.length} deferred quick review finding(s) from run ${runId}:`,
+    `Quick review record: ${reportPath}`,
+    "",
+  ];
+  for (const f of deferred) {
+    lines.push(`  ${f.id}  [${f.severity}/${f.verdict}] ${f.title}`);
+    if (f.location) lines.push(`      ${f.location}`);
+    lines.push(`      ${f.scenario}`);
+    if (f.expected) lines.push(`      expected: ${f.expected}`);
+    lines.push(`      reason: ${f.reason}`, "");
+  }
+  lines.push(
+    "Capture what is worth tracking with the /ndx-adversarial-review skill,",
+    `naming the run and the ids above (e.g. "capture ${deferred[0]!.id} from run ${runId}").`,
+  );
   return lines;
 }

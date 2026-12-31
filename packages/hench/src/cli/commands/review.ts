@@ -3,7 +3,8 @@
  *
  * Today it has one subcommand, `pending`, which lists the findings a
  * reviewed run parked instead of dropping — autonomous or attended, since the
- * reviewer is headless either way. The command exists because the
+ * reviewer is headless either way. The review pass's findings carry `f` ids;
+ * the quick review step's (`.hench/reviews/<run-id>-quick.json`) carry `q` ids. The command exists because the
  * review pass's own output is mid-run: by the time a `--loop` batch finishes,
  * the findings from run three are several test gates and two commit prompts up
  * the scrollback, and before the deferral mechanism they existed nowhere else
@@ -21,13 +22,19 @@
 import { loadRun } from "../../store/runs.js";
 import { resolveHenchPaths } from "../../store/paths.js";
 import { CLIError } from "../errors.js";
-import { result } from "../output.js";
+import { result, warn } from "../output.js";
 import {
   readReviewReport,
   reviewReportPath,
   deferredFindings,
   formatDeferredFindings,
 } from "../../agent/analysis/adversarial-review.js";
+import {
+  formatDeferredQuickFindings,
+  quickReviewReportPath,
+  readQuickReviewReport,
+} from "../../agent/analysis/quick-review.js";
+import type { RunQuickReviewFinding, RunQuickReviewRecord, RunRecord } from "../../schema/index.js";
 
 /** Subcommands `hench review` understands. */
 const REVIEW_SUBCOMMANDS = ["pending"] as const;
@@ -74,19 +81,124 @@ async function cmdReviewPending(
   // the reviewer ran clean. Reporting all three as an empty list would let a
   // review that never happened read as a review that found nothing — the exact
   // ambiguity `--review` exists to remove.
-  if (!run.review) {
+  if (!run.review && !run.quickReview) {
     throw new CLIError(
       `Run ${run.id} was not reviewed.`,
-      "Only runs started with --review have findings to defer.",
+      "Only runs started with --review or --quick-review have findings to defer.",
     );
   }
+
+  const quick = run.quickReview ? await readQuickPending(henchDir, run.id, run.quickReview) : undefined;
+  if (!run.review) {
+    // Quick review alone: its section is the whole answer.
+    if (flags.format === "json") {
+      result(JSON.stringify({ runId: run.id, taskId: run.taskId, quick: quick!.json }, null, 2));
+      return;
+    }
+    for (const line of quick!.lines) result(line);
+    return;
+  }
+
+  // A review pass that cannot be listed still leaves the quick findings worth
+  // showing; without a quick review its error is the answer.
+  let pass: ReviewPending;
+  try {
+    pass = await readReviewPending(henchDir, run.id, run.review);
+  } catch (err) {
+    if (!quick || !(err instanceof CLIError)) throw err;
+    if (flags.format === "json") {
+      result(JSON.stringify({
+        runId: run.id, taskId: run.taskId, reviewError: err.message, quick: quick.json,
+      }, null, 2));
+      return;
+    }
+    warn(`${err.message}${err.suggestion ? ` ${err.suggestion}` : ""}`);
+    for (const line of quick.lines) result(line);
+    return;
+  }
+
+  if (flags.format === "json") {
+    result(
+      JSON.stringify(
+        {
+          runId: run.id,
+          taskId: run.taskId,
+          reportPath: pass.reportPath,
+          deferred: pass.deferred.map(({ id, finding }) => ({ id, ...finding })),
+          ...(quick ? { quick: quick.json } : {}),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  for (const line of formatDeferredFindings(run.id, pass.reportPath, pass.deferred)) result(line);
+  if (quick) {
+    result("");
+    for (const line of quick.lines) result(line);
+  }
+}
+
+interface ReviewPending {
+  reportPath: string;
+  deferred: ReturnType<typeof deferredFindings>;
+}
+
+interface QuickPending {
+  lines: string[];
+  json: { reportPath: string; notRun?: string; source: "report" | "run-record"; deferred: RunQuickReviewFinding[] };
+}
+
+/**
+ * The quick review's deferred findings: from its report file, or from the run
+ * record when the file cannot be read (the record holds the same findings).
+ */
+async function readQuickPending(
+  henchDir: string,
+  runId: string,
+  record: RunQuickReviewRecord,
+): Promise<QuickPending> {
+  const canonicalPath = quickReviewReportPath(henchDir, runId);
+  let reportPath = canonicalPath;
+  let outcome = await readQuickReviewReport(canonicalPath);
+  if (!outcome.ok && record.reportPath && record.reportPath !== canonicalPath) {
+    const stored = await readQuickReviewReport(record.reportPath);
+    if (stored.ok) {
+      reportPath = record.reportPath;
+      outcome = stored;
+    }
+  }
+  const findings = outcome.ok ? outcome.report.findings : record.findings ?? [];
+  const deferred = findings.filter((f) => f.outcome === "deferred");
+  const json: QuickPending["json"] = {
+    reportPath,
+    ...(record.notRun ? { notRun: record.notRun } : {}),
+    source: outcome.ok ? "report" : "run-record",
+    deferred,
+  };
+  if (record.notRun && findings.length === 0) {
+    return { json, lines: [`Quick review for run ${runId} did not run: ${record.notRun}.`] };
+  }
+  const lines = formatDeferredQuickFindings(runId, reportPath, findings);
+  // Only worth saying when there was something to read: a step that found
+  // nothing writes no report.
+  if (!outcome.ok && findings.length > 0) {
+    lines.splice(1, 1, `Quick review record: the run record (${outcome.detail})`);
+  }
+  return { json, lines };
+}
+
+async function readReviewPending(
+  henchDir: string,
+  runId: string,
+  review: NonNullable<RunRecord["review"]>,
+): Promise<ReviewPending> {
   // A failed review that kept its report (a pair review that ended with must-fix
   // findings open) still has findings to list.
-  if (run.review.failed !== undefined && !run.review.reportPath) {
-    throw new CLIError(
-      `Run ${run.id} has no review report (${run.review.failed}).`,
-      run.review.detail,
-    );
+  if (review.failed !== undefined && !review.reportPath) {
+    throw new CLIError(`Run ${runId} has no review report (${review.failed}).`, review.detail);
   }
 
   // Resolve from the project in hand first, and use the path the run recorded
@@ -103,7 +215,7 @@ async function cmdReviewPending(
   // The stored path is still worth a fallback: it is the only way to find a
   // report a future layout or an operator moved somewhere else, and it costs
   // one `readFile` on a path that was going to be read anyway.
-  const canonicalPath = reviewReportPath(henchDir, run.id);
+  const canonicalPath = reviewReportPath(henchDir, runId);
   let reportPath = canonicalPath;
   let outcome = await readReviewReport(reportPath);
   // Why both details are kept: the canonical read is tried first, so when it
@@ -112,10 +224,10 @@ async function cmdReviewPending(
   // that is sitting right there, unusable. The two reads fail for different
   // reasons at different paths, and only naming both says which is which.
   let storedDetail: string | undefined;
-  if (!outcome.ok && run.review.reportPath && run.review.reportPath !== canonicalPath) {
-    const stored = await readReviewReport(run.review.reportPath);
+  if (!outcome.ok && review.reportPath && review.reportPath !== canonicalPath) {
+    const stored = await readReviewReport(review.reportPath);
     if (stored.ok) {
-      reportPath = run.review.reportPath;
+      reportPath = review.reportPath;
       outcome = stored;
     } else {
       storedDetail = stored.detail;
@@ -124,30 +236,12 @@ async function cmdReviewPending(
 
   if (!outcome.ok) {
     throw new CLIError(
-      `Could not read the review report for run ${run.id}.`,
+      `Could not read the review report for run ${runId}.`,
       // Each detail already names its own path and reason, so the two read as
       // one account of what was tried.
       storedDetail ? `${outcome.detail} ${storedDetail}` : outcome.detail,
     );
   }
 
-  const deferred = deferredFindings(outcome.report);
-
-  if (flags.format === "json") {
-    result(
-      JSON.stringify(
-        {
-          runId: run.id,
-          taskId: run.taskId,
-          reportPath,
-          deferred: deferred.map(({ id, finding }) => ({ id, ...finding })),
-        },
-        null,
-        2,
-      ),
-    );
-    return;
-  }
-
-  for (const line of formatDeferredFindings(run.id, reportPath, deferred)) result(line);
+  return { reportPath, deferred: deferredFindings(outcome.report) };
 }

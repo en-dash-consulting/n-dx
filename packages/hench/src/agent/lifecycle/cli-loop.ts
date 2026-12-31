@@ -71,7 +71,7 @@ import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
-import { collectQuickReviewDiff } from "../analysis/quick-review.js";
+import { collectQuickReviewDiff, writeQuickReviewReport } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -1773,6 +1773,43 @@ export function chargeReviewToRun(
   chargeSpawnToRun(run, result, reviewModel);
 }
 
+/**
+ * Charge one quick reviewer call to the run, per turn and in total. A call is
+ * one `complete()` with no tools, so its usage is one measured turn, tagged
+ * with the review model so `ndx usage` prices it there. The step's own share
+ * is kept on `run.quickReview.spend` by the step.
+ *
+ * @internal Exported for testing.
+ */
+export function chargeQuickReviewToRun(run: RunRecord, usage: TokenUsage, model: string, vendor: string): void {
+  chargeSpawnToRun(run, {
+    tokenUsage: usage,
+    turnTokenUsage: [{ turn: 1, ...usage, vendor, model }],
+  }, model);
+}
+
+/**
+ * The run's spend so far, as the spend gate sees it: the executor's attempts
+ * (`accumulated`), plus what reviewer, fix and quick reviewer calls charged
+ * straight to the record, each at its own model's price. Those never pass
+ * through `accumulated`.
+ *
+ * @internal Exported for testing.
+ */
+export function currentRunSpendUsd(opts: {
+  accumulated: Pick<AccumulatedState, "tokenUsage" | "turnTokenUsage">;
+  run: Pick<RunRecord, "reviewSpend" | "quickReview">;
+  model: string | undefined;
+  reviewModel: string | undefined;
+}): number {
+  const { accumulated, run, model, reviewModel } = opts;
+  return priceRunUsd({ tokenUsage: accumulated.tokenUsage, turnTokenUsage: accumulated.turnTokenUsage, model })
+    + (run.reviewSpend ? priceRunUsd({ tokenUsage: run.reviewSpend, model: reviewModel ?? model }) : 0)
+    + (run.quickReview?.spend
+      ? priceRunUsd({ tokenUsage: run.quickReview.spend, model: run.quickReview.model || model })
+      : 0);
+}
+
 function noteUsageDiagnostics(run: RunRecord, result: Pick<SpawnResult, "usageNotes">): void {
   if (!result.usageNotes?.length) return;
   run.diagnostics ??= { tokenDiagnosticStatus: "unavailable", parseMode: "json", notes: [] };
@@ -2908,17 +2945,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     limits: { maxCostUsdPerRun: config.maxCostUsdPerRun, maxCostUsdPerDay: config.maxCostUsdPerDay },
     henchDir,
     runId: run.id,
-    // Executor attempts so far, plus whatever reviewer and fix spawns have
-    // charged straight to the record (those never pass through `accumulated`).
-    currentRunUsd: () =>
-      priceRunUsd({
-        tokenUsage: accumulated.tokenUsage,
-        turnTokenUsage: accumulated.turnTokenUsage,
-        model: eventModel,
-      }) + (run.reviewSpend ? priceRunUsd({
-        tokenUsage: run.reviewSpend,
-        model: reviewModel ?? eventModel,
-      }) : 0),
+    currentRunUsd: () => currentRunSpendUsd({ accumulated, run, model: eventModel, reviewModel }),
   });
   const spawnBounds: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate"> = {
     ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
@@ -3028,6 +3055,10 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             },
             collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
             review: (prompt) => reviewer!(prompt),
+            charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
+            price: (spend) => priceRunUsd({ tokenUsage: spend, model }),
+            writeReport: (findings) =>
+              writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
           });
         };
       })()

@@ -16,10 +16,22 @@
  * @module hench/agent/lifecycle/quick-review-step
  */
 
-import { buildQuickReviewPrompt, formatQuickReviewFindings, readQuickReviewReply } from "../analysis/quick-review.js";
-import type { QuickReviewDiff } from "../analysis/quick-review.js";
-import type { RunQuickReviewFinding, RunQuickReviewRecord, RunRecord, TokenUsage } from "../../schema/index.js";
-import { info, subsection } from "../../types/output.js";
+import {
+  buildQuickReviewPrompt,
+  countQuickReviewers,
+  formatQuickReviewFindings,
+  numberQuickFindings,
+  readQuickReviewReply,
+} from "../analysis/quick-review.js";
+import type { QuickReviewDiff, UnnumberedQuickFinding } from "../analysis/quick-review.js";
+import type {
+  RunQuickReviewFinding,
+  RunQuickReviewRecord,
+  RunRecord,
+  RunReviewSpend,
+  TokenUsage,
+} from "../../schema/index.js";
+import { info, subsection, warn } from "../../types/output.js";
 
 /** One reviewer's reply. */
 export interface QuickReviewReply {
@@ -50,6 +62,20 @@ export interface QuickReviewStepDeps {
    * the same prompt, and nothing about the other reviewers.
    */
   review: (prompt: string, reviewer: number) => Promise<QuickReviewReply>;
+  /**
+   * Charge one returned call's tokens to the run, as it returns, so the cost
+   * limits see it before anything else is spent.
+   */
+  charge?: (usage: TokenUsage) => void;
+  /** The step's spend in USD at the review model's price. */
+  price?: (spend: RunReviewSpend) => number;
+  /**
+   * Write the findings in full (`.hench/reviews/<run-id>-quick.json`) and
+   * return the path. A throw is printed; the findings stay on the run.
+   */
+  writeReport?: (findings: RunQuickReviewFinding[]) => Promise<string>;
+  /** Clock for the step's duration. */
+  now?: () => number;
 }
 
 export interface QuickReviewStepResult {
@@ -64,13 +90,38 @@ export interface QuickReviewStepResult {
  */
 export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<QuickReviewStepResult> {
   const { run, reviews, model } = deps;
+  const now = deps.now ?? Date.now;
+  const startedAt = now();
   subsection(`Quick review (${reviews} reviewer${reviews === 1 ? "" : "s"}, ${model || "the loaded model"})`);
   const record: RunQuickReviewRecord = { model, reviews, usable: 0, findings: [] };
+  // On the run from the start, so the spend gate prices the reviewers' tokens
+  // as they are charged.
+  run.quickReview = record;
   const usage: TokenUsage[] = [];
-  const done = (): QuickReviewStepResult => {
-    run.quickReview = record;
+  const done = async (): Promise<QuickReviewStepResult> => {
+    if (record.findings.length > 0 && deps.writeReport) {
+      try {
+        record.reportPath = await deps.writeReport(record.findings);
+      } catch (err) {
+        warn(`Could not write the quick review report: ${(err as Error).message}. The findings are on the run record.`);
+      }
+    }
+    if (record.spend && deps.price) record.costUsd = deps.price(record.spend);
+    record.durationMs = Math.max(0, now() - startedAt);
     for (const line of formatQuickReviewFindings(record)) info(line);
     return { record, usage };
+  };
+  const chargeCall = (tokens: TokenUsage): void => {
+    usage.push(tokens);
+    const spend = record.spend ?? { turns: 0, input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+    record.spend = {
+      turns: spend.turns + 1,
+      input: spend.input + (tokens.input ?? 0),
+      output: spend.output + (tokens.output ?? 0),
+      cacheCreationInput: spend.cacheCreationInput + (tokens.cacheCreationInput ?? 0),
+      cacheReadInput: spend.cacheReadInput + (tokens.cacheReadInput ?? 0),
+    };
+    deps.charge?.(tokens);
   };
 
   const refused = await deps.preflight?.();
@@ -102,11 +153,16 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
   });
 
   // Every call starts before any is awaited: the reviewers run at the same time.
-  const calls = Array.from({ length: reviews }, (_, index) => deps.review(prompt, index + 1));
+  // Each call is charged the moment it returns.
+  const calls = Array.from({ length: reviews }, (_, index) =>
+    deps.review(prompt, index + 1).then((reply) => {
+      if (reply.tokenUsage) chargeCall(reply.tokenUsage);
+      return reply;
+    }));
   const settled = await Promise.allSettled(calls);
 
   const failures: string[] = [];
-  const findings: RunQuickReviewFinding[] = [];
+  const findings: UnnumberedQuickFinding[] = [];
   settled.forEach((outcome, index) => {
     const reviewer = index + 1;
     if (outcome.status === "rejected") {
@@ -114,7 +170,6 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
       failures.push(`reviewer ${reviewer}: ${typeof reason?.message === "string" ? reason.message : String(outcome.reason)}`);
       return;
     }
-    if (outcome.value.tokenUsage) usage.push(outcome.value.tokenUsage);
     const read = readQuickReviewReply(outcome.value.text, reviewer);
     if (!read) {
       failures.push(`reviewer ${reviewer}: the reply held no usable report (expected one JSON object with a findings array)`);
@@ -123,7 +178,12 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     record.usable++;
     findings.push(...read);
   });
-  record.findings = findings;
+  record.findings = numberQuickFindings(findings);
+  if (findings.length > 0) {
+    const counts = countQuickReviewers(findings);
+    record.reviewersByFile = counts.byFile;
+    record.reviewersByTitle = counts.byTitle;
+  }
   if (failures.length > 0) record.failures = failures;
   if (record.usable === 0) record.notRun = `none of the ${reviews} reviewer(s) returned a usable report`;
   return done();

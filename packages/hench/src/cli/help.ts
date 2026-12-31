@@ -373,7 +373,8 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       "The reviewer runs headless, so nobody is at its capture prompt even\n" +
       "on an attended run: a finding it would have offered is parked with a\n" +
       "`deferred` disposition and an id rather than being dropped into\n" +
-      "scrollback.\n" +
+      "scrollback. A `--quick-review` run's deferred findings are listed\n" +
+      "too, under `q` ids (review pass findings have `f` ids).\n" +
       "\n" +
       "Each finding is listed with its id, severity, verdict and failure\n" +
       "scenario. To capture one, run the /ndx-adversarial-review skill and\n" +

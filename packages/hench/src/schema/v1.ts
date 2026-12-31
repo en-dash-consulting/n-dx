@@ -1706,6 +1706,11 @@ export type QuickReviewOutcome = "deferred" | "dropped";
 
 /** One quick reviewer's finding, as hench settled it. See {@link RunQuickReviewRecord}. */
 export interface RunQuickReviewFinding {
+  /**
+   * `q1`, `q2`, … in record order: the id `hench review pending` lists it
+   * under, apart from the review pass's `f` ids.
+   */
+  id: string;
   /** 1-based reviewer that reported it. */
   reviewer: number;
   title: string;
@@ -1738,6 +1743,25 @@ export interface RunQuickReviewRecord {
   /** Set when no quick review ran at all: no reviewer started, or none reported. */
   notRun?: string;
   findings: RunQuickReviewFinding[];
+  /**
+   * Distinct reviewers that reported a finding in each file (the location
+   * before any `:`), and with each title (trimmed, lower case). A count above
+   * one is reviewers agreeing.
+   */
+  reviewersByFile?: Record<string, number>;
+  reviewersByTitle?: Record<string, number>;
+  /** Wall-clock time of the step, from its start to its record. */
+  durationMs?: number;
+  /**
+   * The reviewers' tokens, one turn per call that returned. Already charged
+   * to the run's `tokenUsage` and `turnTokenUsage`; kept apart so the step's
+   * share can be shown and the spend gate can price it at the review model.
+   */
+  spend?: RunReviewSpend;
+  /** {@link spend} priced at {@link model}, in USD. */
+  costUsd?: number;
+  /** `.hench/reviews/<run-id>-quick.json`: every finding in full. Absent when no finding was written. */
+  reportPath?: string;
 }
 
 /** Reviewer spend. See {@link RunRecord.reviewSpend}. */
