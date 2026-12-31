@@ -48,6 +48,9 @@ describe("a question that changed while it was answered", () => {
     await pressKey("Answer");
     expect(agreed().at(-1)).toEqual({ id: "sharing", question: NEW, answer: "Anybody" });
     expect(fields()).toEqual([[OLD, "After a month"]]);
+    // Still not that this one was answered: the answer that was saved is to the other.
+    expect(main().textContent).toContain("This question isn't open anymore. What you typed here may not be saved.");
+    expect(main().textContent).not.toContain("This was answered");
   });
 
   it("sends finish lines alone without a question", async () => {

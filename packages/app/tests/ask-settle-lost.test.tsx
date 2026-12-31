@@ -67,7 +67,7 @@ describe("what a saved request still lacks", () => {
     const field = document.activeElement;
     drawn.server.change({ nodes: answeredElsewhere() });
     await drawn.look();
-    expect(text()).toContain("This was answered in the meantime. What you typed isn't in it.");
+    expect(text()).toContain("This question isn't open anymore. What you typed here may not be saved.");
     expect(document.activeElement).toBe(field);
     expect(button("Answer")).toBeUndefined();
     await write(QUESTION, "After a month");
@@ -96,7 +96,7 @@ describe("what a saved request still lacks", () => {
     await drawn.press("Answer");
     expect(main().querySelector('[role="alert"]')!.textContent).toContain(said);
     expect(fields()).toContain("After a month");
-    expect(text()).toContain("This was answered in the meantime.");
+    expect(text()).toContain("This question isn't open anymore.");
   });
 
   it("keeps what was typed when the request leaves the list", async () => {
@@ -189,7 +189,7 @@ describe("what the record has as it was typed", () => {
     await write(QUESTION, "After a month");
     drawn.server.change({ nodes: changed("sharing", { question: undefined }, unfinished).nodes });
     await drawn.look();
-    expect(text()).toContain("This was answered in the meantime. What you typed may not be in it.");
+    expect(text()).toContain("This question isn't open anymore. What you typed here may not be saved.");
     expect(await listed()).toContain("After a month");
   });
 });
