@@ -534,12 +534,33 @@ async function describeWorktree(worktree: GitWorktree, servedRoot: string | null
   };
 }
 
+/**
+ * How many worktrees are looked at together. Starting git holds this server's
+ * only thread for a moment, so with sixty at once nothing else was answered
+ * for seconds.
+ */
+const WORKTREES_AT_ONCE = 4;
+
+/** What runs in a worktree now, read again without asking git about its files. */
+export function withRunsNow(entry: WorktreeEntry): WorktreeEntry {
+  return { ...entry, runs: summariseRuns(entry.path), server: readServerPresence(entry.path) };
+}
+
 /** Build the full answer for one served project. Exported for tests. */
 export async function collectWorktrees(projectDir: string): Promise<WorktreeEntry[]> {
   const worktrees = await listWorktrees(projectDir);
   if (worktrees.length === 0) return [];
   const servedRoot = getWorktreeRoot(projectDir);
-  return Promise.all(worktrees.map((wt) => describeWorktree(wt, servedRoot)));
+  const entries = new Array<WorktreeEntry>(worktrees.length);
+  let next = 0;
+  const look = async (): Promise<void> => {
+    while (next < worktrees.length) {
+      const at = next++;
+      entries[at] = await describeWorktree(worktrees[at]!, servedRoot);
+    }
+  };
+  await Promise.all(Array.from({ length: WORKTREES_AT_ONCE }, look));
+  return entries;
 }
 
 // ---------------------------------------------------------------------------

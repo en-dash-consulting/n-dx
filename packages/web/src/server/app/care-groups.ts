@@ -6,15 +6,15 @@
  * @module web/server/app/care-groups
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   DEFAULT_LLM_VENDOR, isBareCommandName, parseLLMConfig, resolveCommandOnPath, resolveLayout, resolveVendorAuth, type LLMConfig,
 } from "@n-dx/llm-client";
 import { hubPidPath, loadRegistry, readHubPidFile, registryPath, resolveHubHome } from "../../hub/index.js";
 import { readEffectiveNdxConfig } from "../effective-agent-config.js";
 import { dashboardExecutionsFor } from "../routes-hench.js";
-import { readRunDigests, readWorktrees, removalRefusal, type WorktreeEntry } from "../routes-worktrees.js";
+import { readRunDigests, readWorktrees, removalRefusal, withRunsNow, type WorktreeEntry } from "../routes-worktrees.js";
 import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf } from "../run-liveness.js";
 import { isPidAlive } from "../run-staleness.js";
 import type { ServerContext } from "../types.js";
@@ -34,6 +34,8 @@ import { Reading } from "./reading.js";
 
 /** What no file tells of, such as a program that was installed, is looked at this often. */
 const LOOK_AGAIN_MS = 60_000;
+/** Whether a copy has changes that are not saved. Asking git about sixty copies takes it seconds. */
+const ASK_GIT_AGAIN_MS = 600_000;
 
 /** One workspace's readings of its code. */
 export class CodeGroup {
@@ -123,17 +125,19 @@ interface CopiesFacts {
 /** What n-dx runs on this computer, and the project's copies on its disk. */
 export class ComputerGroup {
   private readonly hub = new Reading<HubFacts>("the hub's records", { limitMs: 500 });
-  // It asks git about every copy.
-  private readonly copies = new Reading<CopiesFacts>("the copies of the project", { limitMs: 500, staleMs: LOOK_AGAIN_MS });
+  private readonly listed = new Reading<WorktreeEntry[]>("the copies of the project", { limitMs: 500, staleMs: ASK_GIT_AGAIN_MS });
+  private readonly copies = new Reading<CopiesFacts>("what runs in the copies of the project", { limitMs: 500, staleMs: LOOK_AGAIN_MS });
   private readonly memory = new MemoryInUse();
   private readonly group = new Kept<Group>();
 
   async get(ctx: ServerContext, name: string, runs: readonly JudgedRun[], now: number): Promise<Group> {
     const home = resolveHubHome();
-    const [hub, copies] = await Promise.all([
+    const [hub, listed] = await Promise.all([
       this.hub.get(home, now, (files) => readHub(home, files)),
-      this.copies.get(ctx.projectDir, now, () => readCopies(ctx.projectDir)),
+      this.listed.get(ctx.projectDir, now, (files) => listCopies(ctx.projectDir, files)),
     ]);
+    const copies = listed.value ? await this.copies.get(listed.id, now, () => copiesIn(listed.value!))
+      : { value: null, missing: listed.missing };
     const registered = (hub.value?.servers ?? []).filter((s) => isPidAlive(s.pid));
     const known = new Set([process.pid, ...registered.map((s) => s.pid)]);
     const mine = new Set(dashboardExecutionsFor(ctx.projectDir).filter((e) => e.status === "running").map((e) => e.taskId));
@@ -186,10 +190,18 @@ function readHub(home: string, files: ReadFiles): HubFacts {
   };
 }
 
-async function readCopies(projectDir: string): Promise<CopiesFacts> {
+async function listCopies(projectDir: string, files: ReadFiles): Promise<WorktreeEntry[]> {
+  const kept = whereCopiesAreKept(projectDir);
+  // A copy that is made or removed changes this folder.
+  if (kept) files.watch(kept);
   const entries = await readWorktrees(projectDir);
   // The reader answers with none both outside a repository and when git fails.
-  if (entries.length === 0 && isInRepository(projectDir)) throw new Error("git did not list them");
+  if (entries.length === 0 && kept) throw new Error("git did not list them");
+  return entries;
+}
+
+function copiesIn(listed: readonly WorktreeEntry[]): CopiesFacts {
+  const entries = listed.map(withRunsNow);
   const others = entries.filter((e) => !e.bare && !e.isServed);
   const running = buildsIn(others.filter((e) => e.runs.running > 0).flatMap(runningIn), new Set());
   return {
@@ -209,6 +221,12 @@ function runningIn(entry: WorktreeEntry): SeenRun[] {
     : []));
 }
 
-function isInRepository(dir: string): boolean {
-  return existsSync(join(dir, ".git")) || (dirname(dir) !== dir && isInRepository(dirname(dir)));
+/** The folder where git keeps one entry for each copy. Null outside a repository. */
+function whereCopiesAreKept(dir: string): string | null {
+  const git = join(dir, ".git");
+  if (!existsSync(git)) return dirname(dir) === dir ? null : whereCopiesAreKept(dirname(dir));
+  if (statSync(git).isDirectory()) return join(git, "worktrees");
+  // In a copy it is a file that names the copy's own entry.
+  const own = /^gitdir:\s*(.+)$/m.exec(readFileSync(git, "utf-8"))?.[1];
+  return own ? dirname(resolve(dir, own.trim())) : git;
 }

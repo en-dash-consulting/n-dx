@@ -153,22 +153,58 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     expect(nodes(await answer(), "code")).toEqual(nodes(read, "code"));
   });
 
-  it("sends the project's other copies by whether they can go", async () => {
-    const git = (...args: string[]): string => execFileSync(
-      "git", ["-c", "user.email=t@example.com", "-c", "user.name=T", "-c", "commit.gpgsign=false", ...args],
-      { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
-    );
+  const git = (...args: string[]): string => execFileSync(
+    "git", ["-c", "user.email=t@example.com", "-c", "user.name=T", "-c", "commit.gpgsign=false", ...args],
+    { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+  );
+  function makeCopies(): void {
     git("init", "--quiet", "--initial-branch=main");
     git("commit", "--quiet", "--allow-empty", "-m", "start");
     for (const name of ["one", "two"]) git("worktree", "add", "--quiet", "-b", name, join(home, name));
     writeFileSync(join(home, "two", "new.txt"), "x");
-    await vi.waitFor(async () => {
-      expect(nodes(await answer(), "leftover").map((n) => [n.tier, n.examples])).toEqual([["your call", ["one"]], ["left alone", ["two"]]]);
-    }, { timeout: 10_000, interval: 50 });
+  }
+  const copiesAre = (rows: Array<[string, string[]]>) => vi.waitFor(async () => {
+    expect(nodes(await answer(), "leftover").map((n) => [n.tier, n.examples])).toEqual(rows);
+  }, { timeout: 10_000, interval: 50 });
+
+  it("sends the project's other copies by whether they can go", async () => {
+    makeCopies();
+    await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
     const state = await answer();
     expect(JSON.stringify(nodes(state, "leftover"))).not.toContain(home);
     expect(said(state, "computer")).toEqual([]);
     rmSync(join(home, "one"), { recursive: true });
+  }, 30_000);
+
+  it("sees a build in another copy within a minute, a new copy at once, and asks git about the rest every ten minutes", async () => {
+    makeCopies();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const from = Date.now();
+    await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
+
+    const runs = join(home, "two", ".hench", "runs");
+    mkdirSync(runs, { recursive: true });
+    writeFileSync(join(runs, "r1.json"), JSON.stringify({
+      id: "r1", taskId: "t1", taskTitle: "Send a receipt", status: "running", pid: process.pid, startedAt: new Date(from).toISOString(),
+      lastActivityAt: new Date(from).toISOString(),
+    }));
+    writeFileSync(join(home, "one", "new.txt"), "x");
+    vi.setSystemTime(from + 61_000);
+    await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
+    await vi.waitFor(async () => {
+      expect(nodes(await answer(), "running").map((n) => n.id)).toEqual(["running:server", "running:build-r1"]);
+    }, { timeout: 10_000, interval: 50 });
+    expect(nodes(await answer(), "leftover").map((n) => n.id)).toEqual(["leftover:saved", "leftover:in-use"]);
+
+    vi.setSystemTime(from + 601_000);
+    await vi.waitFor(async () => {
+      expect(nodes(await answer(), "leftover").map((n) => n.id)).toEqual(["leftover:unsaved", "leftover:in-use"]);
+    }, { timeout: 10_000, interval: 50 });
+
+    // Past the few seconds for which the list itself is kept.
+    vi.setSystemTime(from + 640_000);
+    git("worktree", "add", "--quiet", "-b", "three", join(home, "three"));
+    await copiesAre([["your call", ["three"]], ["left alone", ["one"]], ["left alone", ["two"]]]);
   }, 30_000);
 });
 
