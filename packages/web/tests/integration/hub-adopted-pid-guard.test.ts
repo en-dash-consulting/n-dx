@@ -23,7 +23,7 @@ import type { Server as NetServer, Socket } from "node:net";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isPidAlive, NO_NDX_BIN, ProjectSupervisor, registryPath, startHub } from "../../src/hub/index.js";
 import type { HubHandle } from "../../src/hub/index.js";
 import { readProcessIdentity } from "../../src/hub/process-identity.js";
@@ -42,6 +42,22 @@ vi.mock("../../src/hub/process-identity.js", async (importOriginal) => {
     ...actual,
     readProcessIdentity: (pid: number) => (identityStub.read ? identityStub.read(pid) : actual.readProcessIdentity(pid)),
   };
+});
+
+/**
+ * Set to answer `ps -o lstart=` with a fixed start time, for a case that needs
+ * a real macOS identity where the sandbox refuses to run `ps`
+ * ({@link psExecRefused}). lsof, whose answer such a case is about, stays real.
+ */
+const startTimeStub = vi.hoisted(() => ({ value: null as string | null }));
+
+vi.mock("../../src/hub/exec-gateway.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/hub/exec-gateway.js")>();
+  const exec: typeof actual.exec = async (cmd, args, opts) =>
+    cmd === "/bin/ps" && startTimeStub.value !== null
+      ? { stdout: startTimeStub.value, stderr: "", exitCode: 0, error: null, launched: true }
+      : actual.exec(cmd, args, opts);
+  return { ...actual, exec };
 });
 
 /**
@@ -176,6 +192,7 @@ const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   identityStub.read = null;
+  startTimeStub.value = null;
   while (cleanups.length) await cleanups.pop()!();
 });
 
@@ -1003,6 +1020,80 @@ describe("hub handover of a child still starting", () => {
     const serving = second.status().pid;
     expect(second.status()).toMatchObject({ state: "healthy", attached: false });
     expect(started.filter((pid) => isPidAlive(pid))).toEqual([serving]);
+  });
+});
+
+interface FetchingServer {
+  pid: number;
+  port: number;
+  /** Make the process's first outgoing fetch (to itself, on loopback); resolves once it has been answered. */
+  fetchOnce(): Promise<void>;
+}
+
+/** A real project server stand-in, in its own process, that answers `/api/status` for `dir` and fetches on request. */
+async function fetchingServerIn(dir: string): Promise<FetchingServer> {
+  const script = `
+    const server = require("node:http").createServer((req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ projectDir: ${JSON.stringify(dir)}, server: { pid: process.pid } }));
+    });
+    server.listen(0, "127.0.0.1", () => process.stdout.write(server.address().port + "\\n"));
+    process.stdin.once("data", async () => {
+      await (await fetch("http://127.0.0.1:" + server.address().port)).text();
+      process.stdout.write("fetched\\n");
+    });
+  `;
+  const child = spawn(process.execPath, ["-e", script], { cwd: dir, stdio: ["pipe", "pipe", "inherit"] });
+  cleanups.push(() => killAndWait(child));
+  const nextLine = () =>
+    new Promise<string>((resolve, reject) => {
+      const onExit = () => reject(new Error("fetching server exited early"));
+      child.once("exit", onExit);
+      child.stdout!.once("data", (chunk: Buffer) => {
+        child.off("exit", onExit);
+        resolve(chunk.toString().trim());
+      });
+    });
+  const port = Number(await nextLine());
+  return {
+    pid: child.pid!,
+    port,
+    async fetchOnce() {
+      const answered = nextLine();
+      child.stdin!.write("fetch\n");
+      expect(await answered).toBe("fetched");
+    },
+  };
+}
+
+// On macOS a process maps more files (ICU data, system caches) on its first
+// outgoing fetch, which once changed its identity: the hub then reported a
+// running server stopped, and a later start could run a second one beside it.
+describe("a process that loads more files while it runs", () => {
+  beforeEach(() => {
+    if (psExecRefused()) startTimeStub.value = "Thu Dec 31 05:00:01 2026";
+  });
+
+  it("keeps its identity across its first outgoing fetch", async () => {
+    const server = await fetchingServerIn(scratchDir("hub-pid-identity-fetch-"));
+    const before = await readProcessIdentity(server.pid);
+    expect(before).not.toBeNull();
+    await server.fetchOnce();
+    expect(await readProcessIdentity(server.pid)).toBe(before);
+  });
+
+  it("is stopped, not forgotten, when it was adopted before that fetch", async () => {
+    const repo = scratchDir("hub-pid-guard-repo-");
+    const server = await fetchingServerIn(repo);
+    const sup = new ProjectSupervisor(adoptedRecord("fetching", repo, server.pid, server.port), {});
+    await sup.attach();
+    expect(sup.status()).toMatchObject({ state: "healthy", attached: true, pid: server.pid });
+
+    await server.fetchOnce();
+
+    expect(await sup.stop()).toEqual({ stopped: true });
+    expect(isPidAlive(server.pid)).toBe(false);
+    expect(sup.status()).toMatchObject({ state: "stopped", pid: null, port: null });
   });
 });
 
