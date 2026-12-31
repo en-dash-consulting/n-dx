@@ -69,6 +69,13 @@ const DIRTY_TREE_REFUSAL = /Refusing to mark this task completed: .*uncommitted/
 /** The local loop's brief-too-large refusal (agent/lifecycle/loop.ts). */
 const OVERSIZED = /Brief too large for configured context window/;
 
+/**
+ * A failed test command, as `validateCompletion` (validation/completion.ts)
+ * words it. Never a vendor error, though the command it names may read like
+ * one (`vitest run tests/login`).
+ */
+const TESTS_FAILED = /^Tests failed: /;
+
 /** Vendor failure categories that mean "the vendor, not the task". */
 const VENDOR_CATEGORIES = new Set(["auth", "rate_limit", "transient_exhausted"]);
 
@@ -143,7 +150,7 @@ function isTestFile(path: string): boolean {
  */
 function vendorFailureCategories(run: RunRecord): string[] {
   const categories = (run.events ?? []).map((e) => e.failure?.category);
-  if (run.error) {
+  if (run.error && !TESTS_FAILED.test(run.error)) {
     const line = run.error.split("\n")[0];
     categories.push(isAuthError(line) ? "auth" : classifyVendorError(line));
   }

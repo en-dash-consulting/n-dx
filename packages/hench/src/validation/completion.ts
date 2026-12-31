@@ -1,6 +1,6 @@
 import { exec } from "../process/exec.js";
 import { execRepoShellCmd } from "../guard/sandbox.js";
-import { repoCommandEnv } from "../prd/llm-gateway.js";
+import { redactSecrets, repoCommandEnv } from "../prd/llm-gateway.js";
 import { withTestMaxWorkers } from "../process/test-workers.js";
 import { runInValidationSlot, type ValidationSlotRunOptions } from "../process/validation-run.js";
 import { BOOKKEEPING_PATHS } from "../store/paths.js";
@@ -46,6 +46,49 @@ export interface CompletionValidationOptions {
 }
 
 const DEFAULT_TIMEOUT = 30_000;
+
+/** How much of each output stream a failure reason keeps, from the end. */
+const MAX_STREAM_CHARS = 4_000;
+
+/** How the test command ended, from the error `exec` attaches to a launched command. */
+function describeEnding(error: Error, timeoutMs: number): string {
+  const { code, signal } = error as { code?: string | number; signal?: string };
+  if (code === "ETIMEDOUT") return `timed out: it was stopped at the ${timeoutMs / 1000}s time limit`;
+  if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return "was stopped for exceeding the output limit";
+  if (signal) return `was killed by ${signal}`;
+  return typeof code === "number" ? `exited with code ${code}` : "ended abnormally";
+}
+
+/** One labelled stream, cut to its end; empty when nothing was printed. */
+function streamSection(label: string, output: string): string[] {
+  // Redacted before the cut, which could leave half a secret no pattern matches.
+  const text = redactSecrets(output).trim();
+  if (!text) return [];
+  if (text.length <= MAX_STREAM_CHARS) return [`${label}:`, text];
+  // A cut inside a surrogate pair leaves its second half at the start.
+  const tail = text.slice(-MAX_STREAM_CHARS).replace(/^[\uDC00-\uDFFF]/, "");
+  return [`${label} (cut to the last ${MAX_STREAM_CHARS} characters):`, tail];
+}
+
+/**
+ * Why a launched test command failed: one fixed line, then both streams.
+ *
+ * The first line never holds printed text or `error.message`, which embeds the
+ * sandbox argv. The run verdict (agent/analysis/run-verdict.ts) recognises the
+ * line by its "Tests failed: " prefix.
+ */
+function describeTestFailure(
+  command: string,
+  timeoutMs: number,
+  result: { error: Error; stdout: string; stderr: string },
+): string {
+  const name = redactSecrets(command).trim().replace(/\s+/g, " ");
+  return [
+    `Tests failed: \`${name}\` ${describeEnding(result.error, timeoutMs)}.`,
+    ...streamSection("stdout", result.stdout),
+    ...streamSection("stderr", result.stderr),
+  ].join("\n");
+}
 
 /**
  * Git pathspec excludes for the human-readable diff summary.
@@ -164,7 +207,7 @@ export async function validateCompletion(
         reason: `Tests did not run: ${slotRun.error}`,
       };
     }
-    const { error: testError, stderr: testStderr, launched } = slotRun.value;
+    const { error: testError, stdout, stderr, launched } = slotRun.value;
 
     // A command that never launched also arrives here with a non-null `error`,
     // and reporting it as `testsRan: true` / "Tests failed" claimed a verdict on
@@ -190,7 +233,7 @@ export async function validateCompletion(
         diffSummary,
         testsRan: true,
         testsPassed: false,
-        reason: `Tests failed: ${testStderr.trim() || testError.message}`,
+        reason: describeTestFailure(testCommand, timeout, { error: testError, stdout, stderr }),
       };
     }
 
