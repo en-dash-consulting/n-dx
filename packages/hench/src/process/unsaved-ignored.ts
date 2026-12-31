@@ -13,44 +13,68 @@ import { existsSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
+import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
-import { readIndexEntries } from "./unsaved-files.js";
+import { readCommitEntries, readIndexEntries, readList } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 60_000;
 const LIST_BUFFER = 64 * 1024 * 1024;
 /** Files up to this size are told apart by their bytes, larger ones by size and time. */
 const HASH_LIMIT = 1024 * 1024;
-const EMPTY = createHash("sha256").digest("hex");
+/** Shorter contents, such as `{}`, are in many files and say nothing about where they come from. */
+const SHORTEST_KNOWN = 8;
+
+type ObjectFormat = "sha1" | "sha256";
 
 export interface IgnoredAtStart {
   /** Ignored files outside ignored folders, each with a print of what it held. */
   files: Map<string, string>;
-  /** The same prints, never brought up to date, to know a renamed one by. */
-  atStart: ReadonlyMap<string, string>;
+  /**
+   * The ignored file a git object holds the content of, to know one by that was
+   * moved, copied or committed. Never brought up to date. What the project had
+   * committed already is left out: `.env` may be the same as `.env.example`.
+   */
+  held: ReadonlyMap<string, string>;
+  /** How git names objects here. */
+  format: ObjectFormat;
   /** Ignored folders, with a trailing slash. What is in them is not listed. */
   folders: string[];
   /** Those of {@link folders} already told as gone. */
   gone: Set<string>;
 }
 
-/** What a file holds, for telling later whether it changed. Memory only. */
-async function print(absPath: string): Promise<string> {
+/** The id git gives an object that holds `content`. */
+const objectId = (content: Buffer, format: ObjectFormat): string =>
+  createHash(format).update(`blob ${content.length}\0`).update(content).digest("hex");
+
+/** What a file holds, as the bytes of a small one, or words that are the same for as long as it does not change. */
+async function readContent(absPath: string): Promise<Buffer | string> {
   try {
     const entry = await lstat(absPath);
-    if (entry.isFile() && entry.size <= HASH_LIMIT) {
-      return createHash("sha256").update(await readFile(absPath)).digest("hex");
-    }
-    return `${entry.size}:${entry.mtimeMs}`;
+    return entry.isFile() && entry.size <= HASH_LIMIT ? await readFile(absPath) : `${entry.size}:${entry.mtimeMs}`;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? ABSENT : "unread";
   }
 }
 
+/** For telling later whether a file changed: the object id of a small one. */
+async function print(absPath: string, format: ObjectFormat): Promise<string> {
+  const content = await readContent(absPath);
+  return typeof content === "string" ? content : objectId(content, format);
+}
+
+/** The objects a commit of `content` can become: git may change its line ends. */
+function objectsOf(content: Buffer, format: ObjectFormat): string[] {
+  const plain = Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+  return [...new Set([objectId(content, format), objectId(plain, format)])];
+}
+
 /** Read what git ignores now, n-dx's own files (`isOwn` among them) left out. */
 export async function readIgnored(projectDir: string, isOwn: (path: string) => boolean): Promise<IgnoredAtStart> {
   const files = new Map<string, string>();
-  const ignored: IgnoredAtStart = { files, atStart: files, folders: [], gone: new Set() };
+  const held = new Map<string, string>();
+  const ignored: IgnoredAtStart = { files, held, format: "sha1", folders: [], gone: new Set() };
   const { root, inRepository } = await readTreeFacts(projectDir);
   if (!inRepository) return ignored;
   // `matching`: a folder a pattern names is one line, a file a pattern names is its own.
@@ -59,13 +83,22 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
     GIT_TIMEOUT, undefined, { maxBuffer: LIST_BUFFER },
   );
   const prefix = await repoRelativePrefix(projectDir);
+  if ((await execCheckedGit(root, ["rev-parse", "--show-object-format"], GIT_TIMEOUT)).stdout.trim() === "sha256") ignored.format = "sha256";
   const paths = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
+  const committed = new Set([...(await readCommitEntries(root, getCurrentHead(root))).values()].map((entry) => entry.split(" ")[1]!));
   for (const path of [...paths, ...await listIgnoredInSubmodules(root)]) {
     if (isHenchRuntimeArtifact(path, prefix) || isOwn(path)) continue;
     if (path.endsWith("/")) ignored.folders.push(path);
-    else files.set(path, await print(join(root, path)));
+    else {
+      const content = await readContent(join(root, path));
+      files.set(path, typeof content === "string" ? content : objectId(content, ignored.format));
+      if (typeof content === "string" || content.length < SHORTEST_KNOWN) continue;
+      const objects = objectsOf(content, ignored.format);
+      if (objects.some((object) => committed.has(object))) continue;
+      for (const object of objects) if (!held.has(object)) held.set(object, path);
+    }
   }
-  return { ...ignored, atStart: new Map(files) };
+  return ignored;
 }
 
 /**
@@ -92,16 +125,39 @@ export function wasIgnored(ignored: IgnoredAtStart, path: string): boolean {
     || ignored.folders.some((folder) => path.startsWith(folder) || path === folder.slice(0, -1));
 }
 
-/**
- * The ignored file whose content `path` holds now, as a rename or a copy of it
- * does; undefined for none, and for an empty file, which many are.
- */
+/** The ignored file whose content `path` holds now, as a rename or a copy of it does; undefined for none. */
 export async function sameAsIgnored(root: string, ignored: IgnoredAtStart, path: string): Promise<string | undefined> {
-  if (ignored.files.size === 0) return undefined;
-  const now = await print(join(root, path));
-  if (now === ABSENT || now === "unread" || now === EMPTY) return undefined;
-  for (const [original, before] of ignored.atStart) if (before === now) return original;
-  return undefined;
+  return ignored.held.size === 0 ? undefined : ignored.held.get(await print(join(root, path), ignored.format));
+}
+
+/** A path a commit gave another content, the object with it, and the commit. */
+export interface CommittedObject {
+  commit: string;
+  path: string;
+  object: string;
+}
+
+/**
+ * Everything the commits since `startHead` hold, also what a later one took out
+ * again: it stays in the history, and goes along with a push.
+ */
+export async function objectsCommittedSince(projectDir: string, startHead: string | undefined): Promise<CommittedObject[]> {
+  const head = getCurrentHead(projectDir);
+  if (!head || head === startHead) return [];
+  const found: CommittedObject[] = [];
+  let commit = "";
+  let object: string | undefined;
+  for (const token of await readList(projectDir, [
+    "log", "--format=%H", "--raw", "-z", "--no-abbrev", "--no-renames", "-m", "--root", startHead ? `${startHead}..HEAD` : "HEAD",
+  ])) {
+    // Each change is `:<mode> <mode> <object> <object> <letter>` and then its path.
+    if (object !== undefined) {
+      if (!/^0+$/.test(object)) found.push({ commit, path: token, object });
+      object = undefined;
+    } else if (/^\s*:/.test(token)) object = token.trim().split(" ")[3];
+    else commit = token.trim();
+  }
+  return found;
 }
 
 /** The ignored files that are not as they were and the ignored folders that are gone, each told once. */
@@ -110,7 +166,7 @@ export async function takeChangedIgnored(projectDir: string, ignored: IgnoredAtS
   const { root } = await readTreeFacts(projectDir);
   const changed: string[] = [];
   for (const [path, before] of ignored.files) {
-    const now = await print(join(root, path));
+    const now = await print(join(root, path), ignored.format);
     if (now === before) continue;
     changed.push(path);
     ignored.files.set(path, now);

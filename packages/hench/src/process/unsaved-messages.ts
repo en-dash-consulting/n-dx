@@ -80,7 +80,7 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
   if (committed.length > 0) {
     parts.push(
       "⚠ Git ignored these before the build, and they were committed while it was running:\n" +
-        `${list(committed)}\nThe commit was left as it is. Look at it before you share it: such a file can hold a password.`,
+        `${list(committed)}\nThe commit was left as it is. Look at it before you share it: such a file can hold a password. Taking the file out in a later commit leaves it in the history.`,
     );
   }
   if (uncommitted.length > 0) {

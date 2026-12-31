@@ -9,9 +9,9 @@
 import type { RunRecord } from "../../schema/index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import {
-  committedUnsavedFiles, listDirtyEntries, pathsCommittedSince, recordedPaths, UnsavedFilesUncheckedError,
+  committedUnsavedFiles, listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError,
 } from "../../process/unsaved-files.js";
-import { sameAsIgnored, takeChangedIgnored, wasIgnored, type IgnoredAtStart } from "../../process/unsaved-ignored.js";
+import { objectsCommittedSince, sameAsIgnored, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
 import {
   formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint,
 } from "../../process/unsaved-messages.js";
@@ -95,34 +95,39 @@ export class KeepUnsavedChecks {
     if (!ignored || run.status !== "completed") return;
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
     const entries = await this.read(() => listDirtyEntries(projectDir));
-    const found = await this.named(ignored, (entries ?? []).map((entry) => entry.path).filter((path) => !isTheirs(path)));
+    const { root } = await readTreeFacts(projectDir);
+    const found: string[] = [];
+    for (const { path } of entries ?? []) {
+      if (isTheirs(path)) continue;
+      const original = wasIgnored(ignored, path) ? path : await sameAsIgnored(root, ignored, path);
+      if (original !== undefined) found.push(original === path ? path : `${path} (it holds the same as ${original})`);
+    }
     const committed = await this.committedIgnored();
     if (found.length > 0 || committed.length > 0) {
       await this.fail(formatIgnoredFilesRefusal(found.filter((path) => !committed.includes(path)), committed));
     }
   }
 
-  /** Those of `paths` git ignored at the start, and those that hold what one of them held, with its name. */
-  private async named(ignored: IgnoredAtStart, paths: readonly string[]): Promise<string[]> {
-    const { root } = await readTreeFacts(this.opts.projectDir);
-    const names: string[] = [];
-    for (const path of paths) {
-      const original = wasIgnored(ignored, path) ? path : await sameAsIgnored(root, ignored, path);
-      if (original !== undefined) names.push(original === path ? path : `${path} (it holds the same as ${original})`);
-    }
-    return names;
-  }
-
-  /** Files git ignored at the start that a commit of this run holds, each told once. */
+  /**
+   * Files git ignored at the start that a commit of this run holds, and what one
+   * of them held under another name, each told once. The commits are read, not
+   * the folder: the agent may have changed or deleted the file since.
+   */
   private async committedIgnored(): Promise<string[]> {
     const { run, projectDir } = this.opts;
     const ignored = keepUnsavedStart(projectDir)?.ignored;
     if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
-    const committed = ((await this.read(() => pathsCommittedSince(projectDir, run.startHead))) ?? []).filter((path) => !isTheirs(path));
-    const found = (await this.named(ignored, committed)).filter((name) => !this.toldIgnored.has(name));
-    for (const name of found) this.toldIgnored.add(name);
-    return found;
+    const found = new Set<string>();
+    for (const { commit, path, object } of (await this.read(() => objectsCommittedSince(projectDir, run.startHead))) ?? []) {
+      if (isTheirs(path)) continue;
+      const original = ignored.held.get(object);
+      if (wasIgnored(ignored, path)) found.add(path);
+      else if (original !== undefined) found.add(`${path} in commit ${commit.slice(0, 8)} (it holds the same as ${original})`);
+    }
+    const untold = [...found].filter((name) => !this.toldIgnored.has(name));
+    for (const name of untold) this.toldIgnored.add(name);
+    return untold;
   }
 
   /**

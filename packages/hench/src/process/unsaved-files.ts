@@ -54,7 +54,7 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 }
 
 /** Run a git command that prints NUL-separated records, and split them. */
-async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
+export async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
   let result;
   try {
     // Git's own words are read below, so not translated.

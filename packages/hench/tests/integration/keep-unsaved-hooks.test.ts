@@ -180,7 +180,62 @@ describe("files git ignored at the start", () => {
     const run = await p.run({ keepUnsaved: true });
 
     expect(run.status).toBe("failed");
-    expect(run.error).toMatch(/were committed while it was running:\n {2}settings\.env \(it holds the same as secret\.env\)/);
+    expect(run.error).toMatch(/were committed while it was running:\n {2}settings\.env in commit [0-9a-f]{8} \(it holds the same as secret\.env\)/);
+  });
+
+  const commits = (message: string) => p.git("commit", "-qm", message);
+
+  it("are named when the agent committed a copy and took it out in a later commit", async () => {
+    p.cli.script(p.agent(() => {
+      p.put("conf.env", p.read("secret.env"));
+      p.git("add", "conf.env");
+      commits("wip");
+      p.git("rm", "-q", "conf.env");
+      commits("clean up");
+    }, null));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    const [wip] = p.git("log", "--format=%h", "--abbrev=8", "--grep=wip").split("\n");
+    expect(run.error).toContain(`  conf.env in commit ${wip} (it holds the same as secret.env)`);
+  });
+
+  it("are named when the agent committed one it moved, with other line ends, and wrote over it", async () => {
+    p.put(".gitattributes", "*.env text\n");
+    p.git("add", ".gitattributes");
+    commits("line ends");
+    p.put("secret.env", "USER=me\r\nPASSWORD=1\r\n");
+    p.cli.script(p.agent(() => {
+      p.put("settings.env", p.read("secret.env"));
+      p.remove("secret.env");
+      p.git("add", "settings.env");
+      commits("wip");
+      p.put("settings.env", "PASSWORD=yours\n");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/ {2}settings\.env in commit [0-9a-f]{8} \(it holds the same as secret\.env\)/);
+  });
+
+  it("do not stand in the way of a copy of what the project has committed already, or of a few common bytes", async () => {
+    p.put("example.env", "PASSWORD=change me\n");
+    p.put(".gitignore", `${p.read(".gitignore")}settings.json\n`);
+    p.git("add", "example.env", ".gitignore");
+    commits("an example");
+    p.put("secret.env", p.read("example.env"));
+    p.put("settings.json", "{}\n");
+    p.cli.script(p.agent(() => {
+      p.put("app/example.env", p.read("example.env"));
+      p.put("app/data.json", "{}\n");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status, run.error).toBe("completed");
+    expect(p.git("show", "--name-only", "--format=", "HEAD")).toContain("app/example.env");
   });
 
   it("are named when a whole ignored folder is gone, or one inside a clean submodule is, each once", async () => {
