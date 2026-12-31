@@ -6,15 +6,15 @@
 <architecture>
 
 Project: n-dx
-Git: chore/100-migrate-this-repository @ 77aa2d7
-Files: 3137, Lines: 839371
-Languages: TypeScript(2676) JavaScript(334) Python(41) Java(37) Go(32)
-Zones: 62, Described: 62
-Weighted avg cohesion: 0.99, coupling: 0.00 (55 zones with ≥5 files)
-Unweighted avg cohesion: 0.97, coupling: 0.01
-Small zones excluded from averages: 7 (<5 files, unreliable metrics)
-Import edges: 9814, External packages: 52
-Circulars: 27
+Git: feat/fresh-scan-zone-checks @ 7681e36
+Files: 4777, Lines: 1135210
+Languages: TypeScript(3766) JavaScript(544) PHP(333) Python(41) Java(37)
+Zones: 73, Described: 73
+Weighted avg cohesion: 0.99, coupling: 0.01 (68 zones with ≥5 files)
+Unweighted avg cohesion: 0.99, coupling: 0.01
+Small zones excluded from averages: 5 (<5 files, unreliable metrics)
+Import edges: 15122, External packages: 58
+Circulars: 50
 
 </architecture>
 
@@ -23,90 +23,105 @@ Circulars: 27
 [.claude] .Claude Scripts (2 files, coh=0.00 coup=0.00)
   Build, packaging, and CI scripts: iso-map.mjs, config.ts
   files: .claude/skills/iso-map/scripts/iso-map.mjs, docs/.vitepress/config.ts
-[core] CLI Orchestration Hub (52 files, coh=1.00 coup=0.00)
-  52 files, mostly utilities and entry points; entry points assistant-assets.js, assistant-integration.js, child-lifecycle.js; imported by Tests and Tests.
-  files: packages/core/assistant-assets.js [utility], packages/core/assistant-integration.js [utility], packages/core/bin/hench.js [utility], packages/core/bin/rex.js [utility], packages/core/bin/sourcevision.js [utility], packages/core/child-lifecycle.js [utility], packages/core/ci.js [utility], packages/core/claude-integration.js [utility], packages/core/cli-brand.js [utility], packages/core/cli-identity.js [utility] +42
-[go-language-pack] Lang Go (8 files, coh=1.00 coup=0.00)
+[desktop-shell] Desktop Shell (55 files, coh=1.00 coup=0.00)
+  Electron desktop application that connects to the local ndx hub, renders monitor, sidebar, setup and update views, and packages the sealed app for macOS and Windows.
+  files: packages/desktop/scripts/copy-assets.mjs, packages/desktop/scripts/electron-fuses.d.mts, packages/desktop/scripts/electron-fuses.mjs, packages/desktop/scripts/ensure-electron.d.mts, packages/desktop/scripts/ensure-electron.mjs, packages/desktop/scripts/fixture-workspace.d.mts, packages/desktop/scripts/fixture-workspace.mjs, packages/desktop/scripts/make-icon.d.mts, packages/desktop/scripts/make-icon.mjs, packages/desktop/scripts/package-mac-model.d.mts +45
+[go-language-pack] Go Language Pack (8 files, coh=1.00 coup=0.00)
   8 files, mostly utilities and entry points; entry points go-pack.ts, go-resolver.ts, go-sql.ts; imports Tests; imported by Packages and Packages.
-  files: packages/lang-go/src/go-pack.ts [gateway], packages/lang-go/src/go-resolver.ts [utility], packages/lang-go/src/go-sql.ts [utility], packages/lang-go/src/index.ts [entrypoint], packages/lang-go/src/pack.ts [entrypoint], packages/lang-go/src/package-paths.ts [utility], packages/lang-go/vitest.config.ts, packages/lang-java/vitest.config.ts
-[graview] Graview (20 files, coh=1.00 coup=0.00)
+  files: packages/lang-go/src/go-pack.ts [entrypoint], packages/lang-go/src/go-resolver.ts [utility], packages/lang-go/src/go-sql.ts [utility], packages/lang-go/src/index.ts [entrypoint], packages/lang-go/src/pack.ts [entrypoint], packages/lang-go/src/package-paths.ts [utility], packages/lang-go/vitest.config.ts, packages/lang-java/vitest.config.ts
+[graview] Graview (23 files, coh=1.00 coup=0.00)
   20 files, mostly services and gateways; entry points canonical.ts, document.ts, emit.ts; imports Tests; imported by Packages and Packages.
-  files: packages/graview/src/canonical.ts [utility], packages/graview/src/cli/index.ts [entrypoint], packages/graview/src/document.ts [model], packages/graview/src/emit.ts [service], packages/graview/src/graview-bin.ts [entrypoint], packages/graview/src/hench-gateway.ts [gateway], packages/graview/src/hub.ts [config], packages/graview/src/llm-gateway.ts [gateway], packages/graview/src/public.ts [entrypoint], packages/graview/src/rex-gateway.ts [gateway] +10
-[graview-face] Graview Face (35 files, coh=1.00 coup=0.00)
+  files: packages/graview/src/canonical.ts [utility], packages/graview/src/cli/index.ts [entrypoint], packages/graview/src/document.ts [model], packages/graview/src/emit.ts [service], packages/graview/src/error-message.ts [utility], packages/graview/src/face.ts [service], packages/graview/src/fit.ts, packages/graview/src/graview-bin.ts [service], packages/graview/src/hench-gateway.ts [gateway], packages/graview/src/hub.ts [service] +13
+[graview-face] Graview Face (40 files, coh=1.00 coup=0.00)
   35 files, mostly components and models; entry points ndx-door.ts, app.ts, spend.ts; imports Tests; imported by Packages.
-  files: packages/graview-face/bin/serve.js [entrypoint], packages/graview-face/dev/ndx-door.ts, packages/graview-face/scripts/a11y.mjs, packages/graview-face/scripts/graview.mjs, packages/graview-face/scripts/make-fixture.mjs, packages/graview-face/scripts/sync-data.mjs, packages/graview-face/src/app.ts [entrypoint], packages/graview-face/src/faces/pages.tsx [component], packages/graview-face/src/faces/scene.tsx [component], packages/graview-face/src/main.tsx [entrypoint] +25
-[hench] Hench (166 files, coh=1.00 coup=0.00)
+  files: packages/graview-face/bin/serve.js [entrypoint], packages/graview-face/dev/hub-mount.ts [entrypoint], packages/graview-face/dev/ndx-door.ts [test-helper], packages/graview-face/scripts/a11y.mjs, packages/graview-face/scripts/graview.mjs, packages/graview-face/scripts/make-fixture.mjs, packages/graview-face/scripts/sync-data.mjs, packages/graview-face/src/app.ts [entrypoint], packages/graview-face/src/base.ts, packages/graview-face/src/faces/pages.tsx [component] +30
+[hench] Hench (200 files, coh=1.00 coup=0.00)
   166 files, mostly utilities and cli commands; entry points adaptive.ts, adversarial-review.ts, change-magnitude.ts; imports Packages and Tests; imported by Packages and Packages.
-  files: packages/hench/src/agent/analysis/adaptive.ts [service], packages/hench/src/agent/analysis/adversarial-review.ts [service], packages/hench/src/agent/analysis/change-magnitude.ts [utility], packages/hench/src/agent/analysis/git-changed-files.ts [utility], packages/hench/src/agent/analysis/index.ts [entrypoint], packages/hench/src/agent/analysis/livelock.ts [utility], packages/hench/src/agent/analysis/plan-only-detection.ts [utility], packages/hench/src/agent/analysis/review-repairs.ts [service], packages/hench/src/agent/analysis/review.ts [service], packages/hench/src/agent/analysis/spin.ts [utility] +156
-[java-language-pack] Lang Java (8 files, coh=1.00 coup=0.00)
+  files: packages/hench/src/agent/analysis/adaptive.ts [service], packages/hench/src/agent/analysis/adversarial-review.ts [service], packages/hench/src/agent/analysis/change-magnitude.ts [utility], packages/hench/src/agent/analysis/escalation.ts [service], packages/hench/src/agent/analysis/gate-failure-reason.ts [utility], packages/hench/src/agent/analysis/git-changed-files.ts [utility], packages/hench/src/agent/analysis/index.ts [entrypoint], packages/hench/src/agent/analysis/livelock.ts [utility], packages/hench/src/agent/analysis/plan-only-detection.ts [utility], packages/hench/src/agent/analysis/review-repairs.ts [service] +190
+[hub-live-console] Hub Live Console (29 files, coh=0.69 coup=0.31)
+  Groups the machine-wide hub surfaces (registry, proxy, admission, home) with the live-work and sidecar UI, but also absorbs shared and some server route modules that Louvain placed here.
+  files: packages/web/src/hub/admission.ts [middleware], packages/web/src/hub/build-identity.ts [utility], packages/web/src/hub/children.ts, packages/web/src/hub/exec-gateway.ts [gateway], packages/web/src/hub/extensions.ts [service], packages/web/src/hub/frame-keys.ts [types], packages/web/src/hub/held-runs.ts [store], packages/web/src/hub/home.ts [page], packages/web/src/hub/hub-host.ts [service], packages/web/src/hub/hub.ts [entrypoint] +19
+[java-language-pack] Java Language Pack (8 files, coh=1.00 coup=0.00)
   8 files, mostly utilities and entry points; entry points index.ts, java-pack.ts, java-resolver.ts; imported by Packages and Packages.
-  files: packages/lang-java/src/index.ts [entrypoint], packages/lang-java/src/java-pack.ts [gateway], packages/lang-java/src/java-resolver.ts [utility], packages/lang-java/src/java-sql.ts [utility], packages/lang-java/src/java-test-artifacts.ts [utility], packages/lang-java/src/pack.ts [entrypoint], packages/lang-java/src/package-paths.ts [utility], packages/lang-java/src/spring-boot.ts [utility]
-[lang-python] Python Language Pack (15 files, coh=1.00 coup=0.00)
+  files: packages/lang-java/src/index.ts [entrypoint], packages/lang-java/src/java-pack.ts [entrypoint], packages/lang-java/src/java-resolver.ts [utility], packages/lang-java/src/java-sql.ts [utility], packages/lang-java/src/java-test-artifacts.ts [utility], packages/lang-java/src/pack.ts [entrypoint], packages/lang-java/src/package-paths.ts [utility], packages/lang-java/src/spring-boot.ts [utility]
+[lang-python] Lang Python (15 files, coh=1.00 coup=0.00)
   15 files, mostly utilities and entry points; entry points django.ts, fastapi.ts, flask.ts; imported by Packages and Packages.
-  files: packages/lang-python/src/django.ts, packages/lang-python/src/fastapi.ts, packages/lang-python/src/flask.ts, packages/lang-python/src/index.ts [entrypoint], packages/lang-python/src/pack.ts [entrypoint], packages/lang-python/src/package-paths.ts [utility], packages/lang-python/src/python-clients.ts [service], packages/lang-python/src/python-imports.ts [utility], packages/lang-python/src/python-notices.ts, packages/lang-python/src/python-pack.ts [entrypoint] +5
-[lang-runtime] Language Pack Runtime (13 files, coh=1.00 coup=0.00)
+  files: packages/lang-python/src/django.ts [utility], packages/lang-python/src/fastapi.ts [utility], packages/lang-python/src/flask.ts [utility], packages/lang-python/src/index.ts [entrypoint], packages/lang-python/src/pack.ts [entrypoint], packages/lang-python/src/package-paths.ts [utility], packages/lang-python/src/python-clients.ts [utility], packages/lang-python/src/python-imports.ts [utility], packages/lang-python/src/python-notices.ts [utility], packages/lang-python/src/python-pack.ts [entrypoint] +5
+[lang-runtime] Lang Runtime (13 files, coh=1.00 coup=0.00)
   13 files, mostly utilities and entry points; entry points build-grammars.mjs, index.ts, pack-calls.ts; imports Tests; imported by Packages and Packages.
   files: packages/lang-runtime/scripts/build-grammars.mjs, packages/lang-runtime/scripts/update-pack-goldens.mjs, packages/lang-runtime/src/index.ts [entrypoint], packages/lang-runtime/src/pack-calls.ts [utility], packages/lang-runtime/src/pack-entry.ts [entrypoint], packages/lang-runtime/src/pack-facts.ts [utility], packages/lang-runtime/src/pack-package.ts [utility], packages/lang-runtime/src/pack.ts [entrypoint], packages/lang-runtime/src/runner.ts [utility], packages/lang-runtime/src/testing/grammar.ts [test-helper] +3
 [lang-sql] Lang Sql (6 files, coh=1.00 coup=0.00)
   6 files, mostly utilities and entry points; entry points index.ts, sql-facts.ts, sql-pack.ts; imported by Packages.
-  files: packages/lang-sql/src/index.ts [entrypoint], packages/lang-sql/src/pack.ts [entrypoint], packages/lang-sql/src/package-paths.ts [utility], packages/lang-sql/src/sql-facts.ts [utility], packages/lang-sql/src/sql-pack.ts [utility], packages/lang-sql/src/sql-schema.ts [model]
+  files: packages/lang-sql/src/index.ts [entrypoint], packages/lang-sql/src/pack.ts [entrypoint], packages/lang-sql/src/package-paths.ts [utility], packages/lang-sql/src/sql-facts.ts [utility], packages/lang-sql/src/sql-pack.ts [entrypoint], packages/lang-sql/src/sql-schema.ts [schema]
 [lang-terraform] Lang Terraform (9 files, coh=1.00 coup=0.00)
   9 files, mostly utilities and entry points; entry points index.ts; imports Tests; imported by Packages.
-  files: packages/lang-terraform/src/index.ts [entrypoint], packages/lang-terraform/src/pack.ts [entrypoint], packages/lang-terraform/src/package-paths.ts [utility], packages/lang-terraform/src/terraform-facts.ts [utility], packages/lang-terraform/src/terraform-model.ts [model], packages/lang-terraform/src/terraform-pack.ts [utility], packages/lang-terraform/src/terraform-resolve.ts [utility], packages/lang-terraform/vitest.config.ts, packages/sourcevision/scripts/update-pack-goldens.mjs
-[language-pack-foundation] Lang Kit (33 files, coh=1.00 coup=0.00)
+  files: packages/lang-terraform/src/index.ts [entrypoint], packages/lang-terraform/src/pack.ts [entrypoint], packages/lang-terraform/src/package-paths.ts [utility], packages/lang-terraform/src/terraform-facts.ts [types], packages/lang-terraform/src/terraform-model.ts [model], packages/lang-terraform/src/terraform-pack.ts [entrypoint], packages/lang-terraform/src/terraform-resolve.ts [service], packages/lang-terraform/vitest.config.ts, packages/sourcevision/scripts/update-pack-goldens.mjs
+[language-pack-foundation] Language Pack Foundation (37 files, coh=1.00 coup=0.00)
   33 files, mostly utilities and configuration; entry points build-file.ts, detect.ts, go-build.ts; imports Tests; imported by Packages.
-  files: packages/lang-kit/src/build-file.ts [model], packages/lang-kit/src/build-model.ts [model], packages/lang-kit/src/csharp.ts, packages/lang-kit/src/detect.ts [utility], packages/lang-kit/src/dir-glob.ts [utility], packages/lang-kit/src/go-build.ts [utility], packages/lang-kit/src/go.ts [config], packages/lang-kit/src/gradle-catalog.ts [utility], packages/lang-kit/src/gradle-script.ts [utility], packages/lang-kit/src/iac-kinds.ts [types] +23
-[llm-client] Llm Client (58 files, coh=1.00 coup=0.00)
+  files: packages/lang-kit/src/build-file.ts [utility], packages/lang-kit/src/build-model.ts [model], packages/lang-kit/src/csharp.ts [types], packages/lang-kit/src/detect.ts [utility], packages/lang-kit/src/dir-glob.ts [utility], packages/lang-kit/src/go-build.ts [utility], packages/lang-kit/src/go.ts [types], packages/lang-kit/src/gradle-catalog.ts [utility], packages/lang-kit/src/gradle-script.ts [utility], packages/lang-kit/src/iac-kinds.ts [types] +27
+[llm-client] Llm Client (88 files, coh=1.00 coup=0.00)
   58 files, mostly utilities and services; entry points api-provider.ts, auth-guidance.ts, auth-token.ts; imports Tests; imported by Packages and Packages.
-  files: packages/llm-client/src/api-provider.ts [service], packages/llm-client/src/auth-guidance.ts [service], packages/llm-client/src/auth-token.ts [utility], packages/llm-client/src/auth.ts [utility], packages/llm-client/src/budget-preflight.ts [utility], packages/llm-client/src/child-env.ts [utility], packages/llm-client/src/claude-effort.ts [service], packages/llm-client/src/cli-brand.ts [utility], packages/llm-client/src/cli-log.ts [utility], packages/llm-client/src/cli-provider.ts [service] +48
-[rex-cli] Rex (261 files, coh=0.99 coup=0.01)
+  files: packages/llm-client/src/agent-prompt.ts [utility], packages/llm-client/src/anthropic-client-options.ts [config], packages/llm-client/src/api-provider.ts [service], packages/llm-client/src/auth-guidance.ts [utility], packages/llm-client/src/auth-token.ts [utility], packages/llm-client/src/auth.ts [service], packages/llm-client/src/budget-preflight.ts [service], packages/llm-client/src/child-env.ts [utility], packages/llm-client/src/claude-effort.ts [utility], packages/llm-client/src/cli-brand.ts [types] +78
+[orchestration-core] Orchestration Core (106 files, coh=1.00 coup=0.00)
+  Spawns the rex, hench, sourcevision and web CLIs and holds the shared init, config, child-lifecycle and assistant-integration logic behind the ndx entry points.
+  files: packages/core/assistant-assets.js [utility], packages/core/assistant-integration.js [utility], packages/core/bin/hench.js [utility], packages/core/bin/rex.js [utility], packages/core/bin/sourcevision.js [utility], packages/core/build-identity.mjs [utility], packages/core/child-lifecycle.js [utility], packages/core/ci.js [utility], packages/core/claude-integration.js [utility], packages/core/cli-brand.js [utility] +96
+[php-pack] Php Pack (31 files, coh=1.00 coup=0.00)
+  Language pack that resolves PHP includes, autoloaders, Composer packages and legacy syntax so sourcevision can analyse PHP projects at run time.
+  files: packages/lang-php/scripts/php-parse-errors.mjs, packages/lang-php/src/index.ts [entrypoint], packages/lang-php/src/pack.ts [entrypoint], packages/lang-php/src/package-paths.ts [types], packages/lang-php/src/php-assignments.ts [utility], packages/lang-php/src/php-autoloaders.ts [utility], packages/lang-php/src/php-builtins.ts [types], packages/lang-php/src/php-compat.ts [utility], packages/lang-php/src/php-config.ts [config], packages/lang-php/src/php-cron.ts [utility] +21
+[rex-cli] Rex CLI (287 files, coh=0.99 coup=0.01)
   261 files, mostly utilities and cli commands; entry points acknowledge.ts, analyze-shared.ts, consolidation-guard.ts; imports Rex Migrations; imported by Packages and Packages.
-  files: packages/rex/src/analyze/acknowledge.ts, packages/rex/src/analyze/analyze-shared.ts [utility], packages/rex/src/analyze/batch-types.ts [types], packages/rex/src/analyze/consolidation-guard.ts [utility], packages/rex/src/analyze/decompose.ts [utility], packages/rex/src/analyze/dedupe.ts [utility], packages/rex/src/analyze/diff.ts [utility], packages/rex/src/analyze/escalate.ts [service], packages/rex/src/analyze/extract.ts [utility], packages/rex/src/analyze/file-validation.ts [utility] +251
-[rex-core] Rex Core (1 files, coh=0.47 coup=0.53)
-  1 file, mostly entry points; entry points backfill-commit-attribution.ts, export.ts, health-warning.ts; imports Rex and Rex Migrations; imported by Packages and Packages.
-  files: packages/rex/src/public.ts [entrypoint]
-[rex-migrations] Rex Migrations (16 files, coh=0.56 coup=0.44)
-  16 files, mostly services and models; entry points migration.ts, pipeline.ts, plan-file.ts; imports Rex; imported by Packages and Rex.
-  files: packages/rex/src/migrations/migration.ts [model], packages/rex/src/migrations/pipeline.ts [service], packages/rex/src/migrations/plan-file.ts [model], packages/rex/src/migrations/registry.ts [entrypoint], packages/rex/src/migrations/v1-to-v2/apply.ts, packages/rex/src/migrations/v1-to-v2/capability-spec.ts [types], packages/rex/src/migrations/v1-to-v2/code-files.ts, packages/rex/src/migrations/v1-to-v2/index.ts [entrypoint], packages/rex/src/migrations/v1-to-v2/jev-review-pass.ts, packages/rex/src/migrations/v1-to-v2/migration-plan-data.ts [service] +6
-[root] Test Helpers (4 files, coh=0.00 coup=0.00)
-  4 files, mostly test helpers; imports Tests.
-  files: pr-check.js, scan_transcripts.py, test-token-format.js [test-helper], vitest.config.js
-[scripts] Build & CI Scripts (16 files, coh=0.00 coup=0.00)
-  Build, packaging, and CI scripts: backfill-release-tags.mjs, build-iso-skill.mjs, check-dependency-drift.mjs (+13 more)
-  files: scripts/backfill-release-tags.mjs, scripts/build-iso-skill.mjs, scripts/check-dependency-drift.mjs, scripts/check-lockfile-integrity.mjs, scripts/check-obfuscated-code.mjs, scripts/cli-smoke-parity.mjs, scripts/export-preview-demo.mjs, scripts/grammar-suites.mjs, scripts/hench-callgraph-analysis.mjs, scripts/lib/stale-dist.d.mts +6
-[sourcevision] Sourcevision (149 files, coh=1.00 coup=0.00)
+  files: packages/rex/src/analyze/acknowledge.ts [service], packages/rex/src/analyze/analyze-shared.ts [utility], packages/rex/src/analyze/batch-types.ts [types], packages/rex/src/analyze/consolidation-guard.ts [utility], packages/rex/src/analyze/decompose.ts [service], packages/rex/src/analyze/dedupe.ts [service], packages/rex/src/analyze/diff.ts [utility], packages/rex/src/analyze/escalate.ts [service], packages/rex/src/analyze/extract.ts [service], packages/rex/src/analyze/file-validation.ts [utility] +277
+[rex-migrations] Rex Migrations (17 files, coh=0.56 coup=0.44)
+  Declared zone anchor (17 files).
+  files: packages/rex/src/migrations/migration.ts [types], packages/rex/src/migrations/pipeline.ts [service], packages/rex/src/migrations/plan-diff.ts [utility], packages/rex/src/migrations/plan-file.ts [service], packages/rex/src/migrations/registry.ts [utility], packages/rex/src/migrations/v1-to-v2/apply.ts [service], packages/rex/src/migrations/v1-to-v2/capability-spec.ts [types], packages/rex/src/migrations/v1-to-v2/code-files.ts [utility], packages/rex/src/migrations/v1-to-v2/index.ts [entrypoint], packages/rex/src/migrations/v1-to-v2/jev-review-pass.ts [service] +7
+[scripts] Build & CI Scripts (1 files, coh=1.00 coup=0.00)
+  Build, packaging, and CI scripts: launcher.cjs
+  files: scripts/exe/launcher.cjs
+[sourcevision] Sourcevision (171 files, coh=1.00 coup=0.00)
   149 files, mostly utilities and services; entry points java-scip.mjs, workspace-pack.mjs, analysis-outcome.ts; imports Tests; imported by Packages and Packages.
-  files: packages/sourcevision/scripts/bench-java-parse.mjs, packages/sourcevision/scripts/corpus-sample.mjs, packages/sourcevision/scripts/database-corpus-report.mjs, packages/sourcevision/scripts/go-corpus-clone.mjs, packages/sourcevision/scripts/go-corpus-report.mjs, packages/sourcevision/scripts/go-corpus.mjs, packages/sourcevision/scripts/java-corpus-clone.mjs, packages/sourcevision/scripts/java-corpus-report.mjs, packages/sourcevision/scripts/java-corpus.mjs, packages/sourcevision/scripts/java-scip-compare.mjs +139
-[tests] Tests (4 files, coh=1.00 coup=0.00)
+  files: packages/sourcevision/scripts/bench-java-parse.mjs, packages/sourcevision/scripts/corpus-sample.mjs, packages/sourcevision/scripts/database-corpus-report.mjs, packages/sourcevision/scripts/go-corpus-clone.mjs, packages/sourcevision/scripts/go-corpus-report.mjs, packages/sourcevision/scripts/go-corpus.mjs, packages/sourcevision/scripts/java-corpus-clone.mjs, packages/sourcevision/scripts/java-corpus-report.mjs, packages/sourcevision/scripts/java-corpus.mjs, packages/sourcevision/scripts/java-scip-compare.mjs +161
+[tests] Tests (6 files, coh=1.00 coup=0.00)
   Non-source files in packages: door.test.ts, places.test.ts, sync.test.ts (+1 more)
-  files: packages/graview-face/tests/door.test.ts, packages/graview-face/tests/places.test.ts, packages/graview-face/tests/sync.test.ts, packages/sourcevision/tests/setup-ndx-home.ts
-[tests-2] Tests 2 (13 files, coh=1.00 coup=0.00)
-  Non-source files in tests: evals.test.js, record-goldens.js, score.js (+10 more)
-  files: tests/gauntlet/sourcevision-evals/evals.test.js, tests/gauntlet/sourcevision-evals/record-goldens.js, tests/gauntlet/sourcevision-evals/score.js, tests/gauntlet/sourcevision-evals/score.test.js, tests/hidden-child-process-alias.d.mts, tests/hidden-child-process-alias.mjs, tests/hidden-child-process.js, tests/setup-color-env.js, tests/setup-judgment-env.js, tests/setup-ndx-home.js +3
-[tests-e2e] Tests (109 files, coh=1.00 coup=0.00)
+  files: packages/graview-face/tests/door.test.ts, packages/graview-face/tests/marks.test.ts, packages/graview-face/tests/places.test.ts, packages/graview-face/tests/serve.test.ts, packages/graview-face/tests/sync.test.ts, packages/graview-face/tests/work.test.ts
+[tests-2] Tests 2 (24 files, coh=1.00 coup=0.00)
+  Non-source files in tests: evals.test.js, record-goldens.js, score.js (+21 more)
+  files: tests/gauntlet/sourcevision-evals/evals.test.js, tests/gauntlet/sourcevision-evals/record-goldens.js, tests/gauntlet/sourcevision-evals/score.js, tests/gauntlet/sourcevision-evals/score.test.js, tests/hermetic-harness.d.mts, tests/hermetic-harness.mjs, tests/hidden-child-process-alias.d.mts, tests/hidden-child-process-alias.mjs, tests/hidden-child-process.js, tests/per-test-coverage-provider.mjs +14
+[tests-desktop] Tests Desktop (7 files, coh=1.00 coup=0.00)
+  Non-source files in packages: hub-fixtures.ts, temp-scripts.ts, hub-connection.test.ts (+4 more)
+  files: packages/desktop/tests/helpers/hub-fixtures.ts, packages/desktop/tests/helpers/temp-scripts.ts, packages/desktop/tests/integration/hub-connection.test.ts, packages/desktop/tests/integration/ndx-locate-probes.test.ts, packages/desktop/tests/integration/sealed-app.test.ts, packages/desktop/tests/integration/update-hub.test.ts, packages/desktop/tests/smoke/desktop.smoke.mjs
+[tests-desktop-unit] Tests Desktop Unit (28 files, coh=1.00 coup=0.00)
+  Non-source files in packages: addresses.test.ts, app-icon.test.ts, bundled-ndx.test.ts (+25 more)
+  files: packages/desktop/tests/unit/addresses.test.ts, packages/desktop/tests/unit/app-icon.test.ts, packages/desktop/tests/unit/bundled-ndx.test.ts, packages/desktop/tests/unit/electron-fuses.test.ts, packages/desktop/tests/unit/ensure-electron.test.ts, packages/desktop/tests/unit/entitlements.test.ts, packages/desktop/tests/unit/fixture-workspace.test.ts, packages/desktop/tests/unit/home-and-launch.test.ts, packages/desktop/tests/unit/hub-connection.test.ts, packages/desktop/tests/unit/ipc-and-preloads.test.ts +18
+[tests-e2e] Tests (145 files, coh=1.00 coup=0.00)
   Non-source files in tests: agents-md-size-budget.test.js, architecture-policy.test.js, assistant-body-drift.test.js (+106 more)
-  files: tests/e2e/agents-md-size-budget.test.js, tests/e2e/architecture-policy.test.js, tests/e2e/assistant-body-drift.test.js, tests/e2e/assistant-integration.test.js, tests/e2e/assistant-parity-smoke.test.js, tests/e2e/build-stamp-unpublished.test.js, tests/e2e/catalog-runtime-contract.test.js, tests/e2e/ci-draft-pr-gate.test.js, tests/e2e/ci-grammar-steps.test.js, tests/e2e/ci-merge-queue-trigger.test.js +99
-[tests-fixtures] Tests Fixtures (49 files, coh=1.00 coup=0.00)
+  files: tests/e2e/agents-md-size-budget.test.js, tests/e2e/architecture-policy.test.js, tests/e2e/assistant-body-drift.test.js, tests/e2e/assistant-integration.test.js, tests/e2e/assistant-parity-smoke.test.js, tests/e2e/build-stamp-unpublished.test.js, tests/e2e/catalog-runtime-contract.test.js, tests/e2e/changeset-body-policy.test.js, tests/e2e/ci-audit-gate.test.js, tests/e2e/ci-draft-pr-gate.test.js +135
+[tests-fixtures] Tests Fixtures (78 files, coh=1.00 coup=0.00)
   Non-source files in tests: child-double.mjs, spawn-preload.mjs, ci-child-double.mjs (+46 more)
-  files: tests/fixtures/agent-run-env/child-double.mjs, tests/fixtures/agent-run-env/spawn-preload.mjs, tests/fixtures/ci-child-cleanup/ci-child-double.mjs, tests/fixtures/ci-child-cleanup/ci-spawn-preload.mjs, tests/fixtures/ci-child-cleanup/docs-build-stub.mjs, tests/fixtures/orphan-child-cleanup/orphan-child-double.mjs, tests/fixtures/orphan-child-cleanup/orphan-grandchild.mjs, tests/fixtures/orphan-child-cleanup/orphan-spawn-preload.mjs, tests/fixtures/sourcevision-child-cleanup/sourcevision-child-double.mjs, tests/fixtures/sourcevision-child-cleanup/sourcevision-spawn-preload.mjs +39
-[tests-graview-unit] Tests Graview Unit (6 files, coh=1.00 coup=0.00)
+  files: tests/fixtures/agent-run-env/child-double.mjs, tests/fixtures/agent-run-env/spawn-preload.mjs, tests/fixtures/ci-child-cleanup/ci-child-double.mjs, tests/fixtures/ci-child-cleanup/ci-spawn-preload.mjs, tests/fixtures/ci-child-cleanup/docs-build-stub.mjs, tests/fixtures/exit-trace/dies.fixture.js, tests/fixtures/exit-trace/vitest.config.mjs, tests/fixtures/hermetic/network-leak.fixture.js, tests/fixtures/hermetic/report-env.mjs, tests/fixtures/hermetic/shared-tmpdir-worker.mjs +68
+[tests-graview-integration] Tests Graview Integration (8 files, coh=1.00 coup=0.00)
+  Non-source files in packages: cli-args.test.ts, emit.test.ts, fit-check.test.ts (+5 more)
+  files: packages/graview/tests/integration/cli-args.test.ts, packages/graview/tests/integration/emit.test.ts, packages/graview/tests/integration/fit-check.test.ts, packages/graview/tests/integration/graview-app-trust.test.ts, packages/graview/tests/integration/graview-bin-trust.test.ts, packages/graview/tests/integration/graview-child-env.test.ts, packages/graview/tests/integration/graview-none.test.ts, packages/graview/tests/integration/graview-npx-cwd.test.ts
+[tests-graview-unit] Tests Graview Unit (9 files, coh=1.00 coup=0.00)
   Non-source files in packages: declaration.test.ts, document.test.ts, graview-bin.test.ts (+3 more)
-  files: packages/graview/tests/unit/declaration.test.ts, packages/graview/tests/unit/document.test.ts, packages/graview/tests/unit/graview-bin.test.ts, packages/graview/tests/unit/hub.test.ts, packages/graview/tests/unit/snapshot-file.test.ts, packages/graview/tests/unit/snapshot.test.ts
-[tests-helpers] Tests Helpers (5 files, coh=1.00 coup=0.00)
+  files: packages/graview/tests/unit/code.test.ts, packages/graview/tests/unit/declaration.test.ts, packages/graview/tests/unit/document.test.ts, packages/graview/tests/unit/face.test.ts, packages/graview/tests/unit/fit.test.ts, packages/graview/tests/unit/graview-bin.test.ts, packages/graview/tests/unit/hub.test.ts, packages/graview/tests/unit/snapshot-file.test.ts, packages/graview/tests/unit/snapshot.test.ts
+[tests-helpers] Tests Helpers (9 files, coh=1.00 coup=0.00)
   Non-source files in tests: all-skills.js, posix-shell.js, real-process-tree.js (+2 more)
-  files: tests/helpers/all-skills.js, tests/helpers/posix-shell.js, tests/helpers/real-process-tree.js, tests/helpers/slug-drift-message.js, tests/helpers/symlink-support.js
-[tests-hench] Tests Hench (8 files, coh=1.00 coup=0.00)
+  files: tests/helpers/all-skills.js, tests/helpers/github-workflow.js, tests/helpers/hench-mcp-contract.js, tests/helpers/listen-loopback.js, tests/helpers/posix-shell.js, tests/helpers/real-process-tree.js, tests/helpers/slug-drift-message.js, tests/helpers/symlink-support.js, tests/helpers/zone-type.js
+[tests-hench] Tests Hench (6 files, coh=1.00 coup=0.00)
   Non-source files in packages: cli-hints.test.ts, cli-init.test.ts, cross-vendor-run-record-smoke.test.ts (+5 more)
-  files: packages/hench/tests/e2e/cli-hints.test.ts, packages/hench/tests/e2e/cli-init.test.ts, packages/hench/tests/e2e/cross-vendor-run-record-smoke.test.ts, packages/hench/tests/e2e/run-flag-conflicts.test.ts, packages/hench/tests/fixtures/cross-vendor-runtime.ts, packages/hench/tests/helpers/index.ts, packages/hench/tests/helpers/posix-shell.ts, packages/hench/tests/helpers/scripted-claude-cli.ts
-[tests-hench-integration] Tests Hench Integration (100 files, coh=1.00 coup=0.00)
+  files: packages/hench/tests/e2e/cli-hints.test.ts, packages/hench/tests/e2e/cli-init.test.ts, packages/hench/tests/e2e/cross-vendor-run-record-smoke.test.ts, packages/hench/tests/e2e/run-flag-conflicts.test.ts, packages/hench/tests/e2e/validation-slot-crash.test.ts, packages/hench/tests/e2e/validation-slot-sandbox.test.ts
+[tests-hench-helpers] Tests Hench Helpers (7 files, coh=1.00 coup=0.00)
+  Non-source files in packages: cli-process-fixtures.ts, index.ts, posix-shell.ts (+4 more)
+  files: packages/hench/tests/helpers/cli-process-fixtures.ts, packages/hench/tests/helpers/index.ts, packages/hench/tests/helpers/posix-shell.ts, packages/hench/tests/helpers/run-lifecycle.ts, packages/hench/tests/helpers/scripted-claude-cli.ts, packages/hench/tests/helpers/symlinks.ts, packages/hench/tests/helpers/until-started.ts
+[tests-hench-integration] Tests Hench Integration (141 files, coh=1.00 coup=0.00)
   Non-source files in packages: agent-commit-item-trailer-cli-loop.test.ts, agent-commit-item-trailer.test.ts, agent-model-override.test.ts (+97 more)
-  files: packages/hench/tests/integration/agent-commit-item-trailer-cli-loop.test.ts, packages/hench/tests/integration/agent-commit-item-trailer.test.ts, packages/hench/tests/integration/agent-model-override.test.ts, packages/hench/tests/integration/background-wait-codex.test.ts, packages/hench/tests/integration/background-wait-resume.test.ts, packages/hench/tests/integration/background-wait-spawn.test.ts, packages/hench/tests/integration/between-task-uncommitted-guard.test.ts, packages/hench/tests/integration/cascade-containment.test.ts, packages/hench/tests/integration/changed-files-capture.test.ts, packages/hench/tests/integration/cli-name-propagation.test.ts +90
-[tests-hench-unit] Tests Hench Unit (201 files, coh=1.00 coup=0.00)
+  files: packages/hench/tests/integration/agent-commit-item-trailer-cli-loop.test.ts, packages/hench/tests/integration/agent-commit-item-trailer.test.ts, packages/hench/tests/integration/agent-model-override.test.ts, packages/hench/tests/integration/api-spend-cap.test.ts, packages/hench/tests/integration/background-wait-codex.test.ts, packages/hench/tests/integration/background-wait-resume.test.ts, packages/hench/tests/integration/background-wait-spawn.test.ts, packages/hench/tests/integration/between-task-uncommitted-guard.test.ts, packages/hench/tests/integration/cascade-containment.test.ts, packages/hench/tests/integration/changed-files-capture.test.ts +131
+[tests-hench-unit] Tests Hench Unit (248 files, coh=1.00 coup=0.00)
   Non-source files in packages: adaptive.test.ts, adversarial-review.test.ts, change-magnitude.test.ts (+198 more)
-  files: packages/hench/tests/unit/agent/adaptive.test.ts, packages/hench/tests/unit/agent/adversarial-review.test.ts, packages/hench/tests/unit/agent/analysis/change-magnitude.test.ts, packages/hench/tests/unit/agent/analysis/livelock.test.ts, packages/hench/tests/unit/agent/api-auth.test.ts, packages/hench/tests/unit/agent/atomic-transition.test.ts, packages/hench/tests/unit/agent/batch-chain.test.ts, packages/hench/tests/unit/agent/batch-divider.test.ts, packages/hench/tests/unit/agent/brief.test.ts, packages/hench/tests/unit/agent/cache-inventory.test.ts +191
-[tests-integration] Tests Integration (31 files, coh=1.00 coup=0.00)
+  files: packages/hench/tests/unit/agent/adaptive.test.ts, packages/hench/tests/unit/agent/adversarial-review.test.ts, packages/hench/tests/unit/agent/agent-prompt.test.ts, packages/hench/tests/unit/agent/analysis/change-magnitude.test.ts, packages/hench/tests/unit/agent/analysis/escalation.test.ts, packages/hench/tests/unit/agent/analysis/gate-failure-reason.test.ts, packages/hench/tests/unit/agent/analysis/livelock.test.ts, packages/hench/tests/unit/agent/api-auth.test.ts, packages/hench/tests/unit/agent/atomic-transition.test.ts, packages/hench/tests/unit/agent/batch-chain.test.ts +238
+[tests-integration] Tests Integration (56 files, coh=1.00 coup=0.00)
   Non-source files in tests: assistant-integration.test.js, ci-structure-health.test.js, claude-config-validation.test.js (+28 more)
-  files: tests/integration/assistant-integration.test.js, tests/integration/ci-structure-health.test.js, tests/integration/claude-config-validation.test.js, tests/integration/codex-config-validation.test.js, tests/integration/command-effects-manifest-contract.test.js, tests/integration/cross-package-contracts.test.js, tests/integration/effective-agent-config-contract.test.js, tests/integration/exec-interrupt-forwarding.test.js, tests/integration/gateway-pipeline.test.js, tests/integration/google-config-validation.test.js +21
+  files: tests/integration/analyze-fresh-repo.test.js, tests/integration/analyze-help-parity.test.js, tests/integration/assistant-integration.test.js, tests/integration/bind-aware-exclude-env.test.js, tests/integration/check-analysis-age.test.js, tests/integration/ci-docs-build-env.test.js, tests/integration/ci-structure-health.test.js, tests/integration/ci-unlistable-exclude-dirs.test.js, tests/integration/claude-config-validation.test.js, tests/integration/codex-config-validation.test.js +46
 [tests-lang-go-fixtures] Tests Lang Go Fixtures (12 files, coh=1.00 coup=0.00)
   Non-source files in packages: api.go, main.go, store.go (+9 more)
   files: packages/lang-go/tests/fixtures/go-resolver/api/api.go, packages/lang-go/tests/fixtures/go-resolver/api/cmd/server/main.go, packages/lang-go/tests/fixtures/go-resolver/api/internal/store/store.go, packages/lang-go/tests/fixtures/go-resolver/kit/log/log.go, packages/lang-go/tests/fixtures/go-resolver/lib/greet/greet.go, packages/lang-go/tests/fixtures/go-resolver/plain/main.go, packages/lang-go/tests/fixtures/go-resolver/plain/util/util.go, packages/lang-go/tests/fixtures/go-resolver/shared/shared.go, packages/lang-go/tests/fixtures/go-resolver/tools/internal/x/x.go, packages/lang-go/tests/fixtures/go-resolver/tools/main.go +2
@@ -122,9 +137,18 @@ Circulars: 27
 [tests-lang-java-unit] Tests Lang Java Unit (5 files, coh=1.00 coup=0.00)
   Non-source files in packages: dotted-segments.test.ts, index.test.ts, java-grammar-pin.test.ts (+2 more)
   files: packages/lang-java/tests/unit/dotted-segments.test.ts, packages/lang-java/tests/unit/index.test.ts, packages/lang-java/tests/unit/java-grammar-pin.test.ts, packages/lang-java/tests/unit/java-resolver-scale.test.ts, packages/lang-java/tests/unit/spring-boot-names.test.ts
-[tests-lang-kit-unit] Tests Lang Kit Unit (18 files, coh=1.00 coup=0.00)
+[tests-lang-kit-unit] Tests Lang Kit Unit (23 files, coh=1.00 coup=0.00)
   Non-source files in packages: call-within-budget.test.ts, detect.test.ts, go-build.test.ts (+15 more)
-  files: packages/lang-kit/tests/unit/call-within-budget.test.ts, packages/lang-kit/tests/unit/detect.test.ts, packages/lang-kit/tests/unit/go-build.test.ts, packages/lang-kit/tests/unit/iac-kinds.test.ts, packages/lang-kit/tests/unit/index.test.ts, packages/lang-kit/tests/unit/ini-lite.test.ts, packages/lang-kit/tests/unit/java-maven-build.test.ts, packages/lang-kit/tests/unit/java-modules.test.ts, packages/lang-kit/tests/unit/language-registry.test.ts, packages/lang-kit/tests/unit/maven-properties.test.ts +8
+  files: packages/lang-kit/tests/unit/call-within-budget.test.ts, packages/lang-kit/tests/unit/detect.test.ts, packages/lang-kit/tests/unit/go-build.test.ts, packages/lang-kit/tests/unit/gradle-project-accessors.test.ts, packages/lang-kit/tests/unit/iac-kinds.test.ts, packages/lang-kit/tests/unit/index.test.ts, packages/lang-kit/tests/unit/ini-lite.test.ts, packages/lang-kit/tests/unit/java-maven-build.test.ts, packages/lang-kit/tests/unit/java-modules.test.ts, packages/lang-kit/tests/unit/language-registry.test.ts +13
+[tests-lang-php-fixtures] Tests Lang Php Fixtures (326 files, coh=1.00 coup=0.00)
+  Non-source files in packages: index.php, Cart.php, Order.php (+323 more)
+  files: packages/lang-php/tests/fixtures/language-packs/php/php52/index.php, packages/lang-php/tests/fixtures/language-packs/php/php52/lib/Shop/Cart.php, packages/lang-php/tests/fixtures/language-packs/php/php53/src/Shop/Order.php, packages/lang-php/tests/fixtures/language-packs/php/php53/src/Shop/braced.php, packages/lang-php/tests/fixtures/language-packs/php/php8/src/Orders/OrderService.php, packages/lang-php/tests/fixtures/php-classmap-exclude-slash/app.php, packages/lang-php/tests/fixtures/php-classmap-exclude-slash/src/Tests/Widget.php, packages/lang-php/tests/fixtures/php-classmap-exclude-slash/src/Widget.php, packages/lang-php/tests/fixtures/php-compat-reserved-names/applications/legacy/app/helper.php, packages/lang-php/tests/fixtures/php-compat-reserved-names/applications/legacy/lib/object.php +316
+[tests-lang-php-integration] Tests Lang Php Integration (27 files, coh=1.00 coup=0.00)
+  Non-source files in packages: pack-facts.test.ts, pack-golden.test.ts, php-assign-call-append.test.ts (+24 more)
+  files: packages/lang-php/tests/integration/pack-facts.test.ts, packages/lang-php/tests/integration/pack-golden.test.ts, packages/lang-php/tests/integration/php-assign-call-append.test.ts, packages/lang-php/tests/integration/php-autoloaders.test.ts, packages/lang-php/tests/integration/php-compat.test.ts, packages/lang-php/tests/integration/php-concat-chain-scale.test.ts, packages/lang-php/tests/integration/php-config.test.ts, packages/lang-php/tests/integration/php-cron-files.test.ts, packages/lang-php/tests/integration/php-data-access.test.ts, packages/lang-php/tests/integration/php-database-flow.test.ts +17
+[tests-lang-php-unit] Tests Lang Php Unit (16 files, coh=1.00 coup=0.00)
+  Non-source files in packages: index.test.ts, php-assignments.test.ts, php-builtins.test.ts (+13 more)
+  files: packages/lang-php/tests/unit/index.test.ts, packages/lang-php/tests/unit/php-assignments.test.ts, packages/lang-php/tests/unit/php-builtins.test.ts, packages/lang-php/tests/unit/php-compat.test.ts, packages/lang-php/tests/unit/php-config.test.ts, packages/lang-php/tests/unit/php-cron.test.ts, packages/lang-php/tests/unit/php-docroot.test.ts, packages/lang-php/tests/unit/php-grammar-pin.test.ts, packages/lang-php/tests/unit/php-include-config.test.ts, packages/lang-php/tests/unit/php-legacy-syntax.test.ts +6
 [tests-lang-python-fixtures] Tests Lang Python Fixtures (40 files, coh=1.00 coup=0.00)
   Non-source files in packages: __init__.py, urls.py, __init__.py (+37 more)
   files: packages/lang-python/tests/fixtures/django/blog/__init__.py, packages/lang-python/tests/fixtures/django/blog/urls.py, packages/lang-python/tests/fixtures/django/mysite/__init__.py, packages/lang-python/tests/fixtures/django/mysite/devices.py, packages/lang-python/tests/fixtures/django/mysite/extra.py, packages/lang-python/tests/fixtures/django/mysite/routers.py, packages/lang-python/tests/fixtures/django/mysite/settings.py, packages/lang-python/tests/fixtures/django/mysite/urls.py, packages/lang-python/tests/fixtures/django/oldapp/__init__.py, packages/lang-python/tests/fixtures/django/oldapp/urls.py +30
@@ -134,78 +158,87 @@ Circulars: 27
 [tests-lang-python-unit] Tests Lang Python Unit (6 files, coh=1.00 coup=0.00)
   Non-source files in packages: index.test.ts, python-clients.test.ts, python-grammar-pin.test.ts (+3 more)
   files: packages/lang-python/tests/unit/index.test.ts, packages/lang-python/tests/unit/python-clients.test.ts, packages/lang-python/tests/unit/python-grammar-pin.test.ts, packages/lang-python/tests/unit/python-helpers-linear.test.ts, packages/lang-python/tests/unit/python-notices.test.ts, packages/lang-python/tests/unit/python-web.test.ts
-[tests-lang-runtime-unit] Tests Lang Runtime Unit (8 files, coh=1.00 coup=0.00)
+[tests-lang-runtime-unit] Tests Lang Runtime Unit (9 files, coh=1.00 coup=0.00)
   Non-source files in packages: build-grammars.test.ts, index.test.ts, pack-calls.test.ts (+5 more)
-  files: packages/lang-runtime/tests/unit/build-grammars.test.ts, packages/lang-runtime/tests/unit/index.test.ts, packages/lang-runtime/tests/unit/pack-calls.test.ts, packages/lang-runtime/tests/unit/pack-entry.test.ts, packages/lang-runtime/tests/unit/pack.test.ts, packages/lang-runtime/tests/unit/runner.test.ts, packages/lang-runtime/tests/unit/testing/grammar.test.ts, packages/lang-runtime/tests/unit/testing/pack-golden.test.ts
+  files: packages/lang-runtime/tests/unit/build-grammars.test.ts, packages/lang-runtime/tests/unit/index.test.ts, packages/lang-runtime/tests/unit/pack-calls.test.ts, packages/lang-runtime/tests/unit/pack-entry.test.ts, packages/lang-runtime/tests/unit/pack.test.ts, packages/lang-runtime/tests/unit/runner.test.ts, packages/lang-runtime/tests/unit/testing/grammar.test.ts, packages/lang-runtime/tests/unit/testing/pack-golden.test.ts, packages/lang-runtime/tests/unit/toolchain-cache.test.ts
 [tests-lang-terraform] Tests Lang Terraform (6 files, coh=1.00 coup=0.00)
   Non-source files in packages: pack-fixtures.ts, grammar.test.ts, module-instances.test.ts (+3 more)
   files: packages/lang-terraform/tests/helpers/pack-fixtures.ts, packages/lang-terraform/tests/integration/grammar.test.ts, packages/lang-terraform/tests/integration/module-instances.test.ts, packages/lang-terraform/tests/integration/pack-golden.test.ts, packages/lang-terraform/tests/unit/index.test.ts, packages/lang-terraform/tests/unit/terraform-model.test.ts
-[tests-llm-client-integration] Tests Llm Client Integration (6 files, coh=1.00 coup=0.00)
-  Non-source files in packages: exec-shell-windows.test.ts, exec-stdin-input.test.ts, exec-timeout-tree-kill.test.ts (+3 more)
-  files: packages/llm-client/tests/integration/exec-shell-windows.test.ts, packages/llm-client/tests/integration/exec-stdin-input.test.ts, packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts, packages/llm-client/tests/integration/git-worktree-helpers.test.ts, packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts, packages/llm-client/tests/integration/workspace-roots.test.ts
-[tests-llm-client-unit] Tests Llm Client Unit (61 files, coh=1.00 coup=0.00)
+[tests-llm-client] Tests Llm Client (6 files, coh=1.00 coup=0.00)
+  Non-source files in packages: config-write-lock.test.ts, credential-store-writers.test.ts, fake-cli.ts (+3 more)
+  files: packages/llm-client/tests/e2e/config-write-lock.test.ts, packages/llm-client/tests/e2e/credential-store-writers.test.ts, packages/llm-client/tests/helpers/fake-cli.ts, packages/llm-client/tests/helpers/fake-spawn.ts, packages/llm-client/tests/helpers/posix-shell.ts, packages/llm-client/tests/helpers/until-started.ts
+[tests-llm-client-integration] Tests Llm Client Integration (15 files, coh=1.00 coup=0.00)
+  Non-source files in packages: codex-resume-live.test.ts, codex-shell-env-policy.test.ts, exec-exited-child-output-open-windows.test.ts (+12 more)
+  files: packages/llm-client/tests/integration/codex-resume-live.test.ts, packages/llm-client/tests/integration/codex-shell-env-policy.test.ts, packages/llm-client/tests/integration/exec-exited-child-output-open-windows.test.ts, packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts, packages/llm-client/tests/integration/exec-shell-windows.test.ts, packages/llm-client/tests/integration/exec-stdin-input.test.ts, packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts, packages/llm-client/tests/integration/git-worktree-helpers.test.ts, packages/llm-client/tests/integration/process-tree-freeze-detached.test.ts, packages/llm-client/tests/integration/process-tree-ps-refused.test.ts +5
+[tests-llm-client-unit] Tests Llm Client Unit (101 files, coh=1.00 coup=0.00)
   Non-source files in packages: ansi-reset-regression.test.ts, api-provider.test.ts, auth-guidance.test.ts (+58 more)
-  files: packages/llm-client/tests/unit/ansi-reset-regression.test.ts, packages/llm-client/tests/unit/api-provider.test.ts, packages/llm-client/tests/unit/auth-guidance.test.ts, packages/llm-client/tests/unit/auth-token.test.ts, packages/llm-client/tests/unit/auth.test.ts, packages/llm-client/tests/unit/budget-preflight.test.ts, packages/llm-client/tests/unit/child-env.test.ts, packages/llm-client/tests/unit/claude-effort.test.ts, packages/llm-client/tests/unit/claude-legacy-fields.test.ts, packages/llm-client/tests/unit/cli-provider-cwd.test.ts +51
-[tests-packages] Tests Packages (26 files, coh=1.00 coup=0.00)
+  files: packages/llm-client/tests/unit/agent-prompt.test.ts, packages/llm-client/tests/unit/ansi-reset-regression.test.ts, packages/llm-client/tests/unit/anthropic-client-options.test.ts, packages/llm-client/tests/unit/api-provider.test.ts, packages/llm-client/tests/unit/auth-guidance.test.ts, packages/llm-client/tests/unit/auth-token.test.ts, packages/llm-client/tests/unit/auth.test.ts, packages/llm-client/tests/unit/budget-preflight.test.ts, packages/llm-client/tests/unit/child-env.test.ts, packages/llm-client/tests/unit/claude-effort.test.ts +91
+[tests-packages] Tests Packages (32 files, coh=1.00 coup=0.00)
   Non-source files in packages: project.ts, emit.test.ts, pack-fixtures.ts (+23 more)
-  files: packages/graview/tests/helpers/project.ts, packages/graview/tests/integration/emit.test.ts, packages/lang-go/tests/helpers/pack-fixtures.ts, packages/lang-go/tests/unit/index.test.ts, packages/lang-java/tests/helpers/pack-fixtures.ts, packages/lang-kit/tests/fixtures/budget-subjects.mjs, packages/lang-kit/tests/helpers/bounded-worker.mjs, packages/lang-kit/tests/helpers/call-within-budget.ts, packages/lang-kit/tests/helpers/ts-source-hooks.mjs, packages/lang-python/tests/helpers/pack-fixtures.ts +16
-[tests-rex-e2e] Tests Rex E2e (23 files, coh=1.00 coup=0.00)
+  files: packages/graview/tests/e2e/serve-face.test.ts, packages/graview/tests/helpers/project.ts, packages/hench/tests/fixtures/cross-vendor-runtime.ts, packages/hench/tests/fixtures/run-file-guard/run-files.fixture.ts, packages/hench/tests/fixtures/run-file-guard/vitest.config.mjs, packages/lang-go/tests/helpers/pack-fixtures.ts, packages/lang-go/tests/unit/go-grammar-pin.test.ts, packages/lang-go/tests/unit/index.test.ts, packages/lang-java/tests/helpers/pack-fixtures.ts, packages/lang-kit/tests/fixtures/budget-subjects.mjs +22
+[tests-rex-e2e] Tests Rex E2e (25 files, coh=1.00 coup=0.00)
   Non-source files in packages: add-stdin-hang.test.ts, cli-add-path-regression.test.ts, cli-analyze.test.ts (+20 more)
-  files: packages/rex/tests/e2e/add-stdin-hang.test.ts, packages/rex/tests/e2e/cli-add-path-regression.test.ts, packages/rex/tests/e2e/cli-analyze.test.ts, packages/rex/tests/e2e/cli-fix.test.ts, packages/rex/tests/e2e/cli-folder-tree.test.ts, packages/rex/tests/e2e/cli-hints.test.ts, packages/rex/tests/e2e/cli-import.test.ts, packages/rex/tests/e2e/cli-init.test.ts, packages/rex/tests/e2e/cli-legacy-layout-notice.test.ts, packages/rex/tests/e2e/cli-migrate-plan.test.ts +13
-[tests-rex-integration] Tests Rex Integration (70 files, coh=1.00 coup=0.00)
+  files: packages/rex/tests/e2e/add-stdin-hang.test.ts, packages/rex/tests/e2e/cli-add-path-regression.test.ts, packages/rex/tests/e2e/cli-analyze.test.ts, packages/rex/tests/e2e/cli-blocked-by.test.ts, packages/rex/tests/e2e/cli-fix.test.ts, packages/rex/tests/e2e/cli-folder-tree.test.ts, packages/rex/tests/e2e/cli-hints.test.ts, packages/rex/tests/e2e/cli-import.test.ts, packages/rex/tests/e2e/cli-init.test.ts, packages/rex/tests/e2e/cli-legacy-layout-notice.test.ts +15
+[tests-rex-integration] Tests Rex Integration (81 files, coh=1.00 coup=0.00)
   Non-source files in packages: accept-keeps-loe.test.ts, add-auto-reshape.test.ts, add-collision-routing.test.ts (+67 more)
-  files: packages/rex/tests/integration/accept-keeps-loe.test.ts, packages/rex/tests/integration/add-auto-reshape.test.ts, packages/rex/tests/integration/add-collision-routing.test.ts, packages/rex/tests/integration/add-sibling-rename.test.ts, packages/rex/tests/integration/add-with-folder-per-task-migration.test.ts, packages/rex/tests/integration/append-log-parity.test.ts, packages/rex/tests/integration/backfill-commit-attribution.test.ts, packages/rex/tests/integration/backup-snapshots.test.ts, packages/rex/tests/integration/branch-guard.test.ts, packages/rex/tests/integration/change-commits.test.ts +60
-[tests-rex-unit] Tests Rex Unit (260 files, coh=1.00 coup=0.00)
+  files: packages/rex/tests/integration/accept-keeps-loe.test.ts, packages/rex/tests/integration/add-auto-reshape.test.ts, packages/rex/tests/integration/add-collision-routing.test.ts, packages/rex/tests/integration/add-sibling-rename.test.ts, packages/rex/tests/integration/add-with-folder-per-task-migration.test.ts, packages/rex/tests/integration/analyze-usage-window.test.ts, packages/rex/tests/integration/append-log-parity.test.ts, packages/rex/tests/integration/backfill-commit-attribution.test.ts, packages/rex/tests/integration/backup-snapshots.test.ts, packages/rex/tests/integration/branch-guard.test.ts +71
+[tests-rex-unit] Tests Rex Unit (284 files, coh=1.00 coup=0.00)
   Non-source files in packages: prompt-surfaces.ts, accept-single-transaction.test.ts, acknowledge.test.ts (+257 more)
-  files: packages/rex/tests/unit/analyze/__fixtures__/prompt-surfaces.ts, packages/rex/tests/unit/analyze/accept-single-transaction.test.ts, packages/rex/tests/unit/analyze/acknowledge.test.ts, packages/rex/tests/unit/analyze/analyze-cost-pricing.test.ts, packages/rex/tests/unit/analyze/body-merge-contract.test.ts, packages/rex/tests/unit/analyze/consolidation-guard.test.ts, packages/rex/tests/unit/analyze/decompose.test.ts, packages/rex/tests/unit/analyze/dedupe.test.ts, packages/rex/tests/unit/analyze/diff.test.ts, packages/rex/tests/unit/analyze/escalate.test.ts +250
-[tests-sourcevision-e2e] Tests Sourcevision E2e (7 files, coh=1.00 coup=0.00)
-  Non-source files in packages: cli-analyze.test.ts, cli-hints.test.ts, cli-iso.test.ts (+4 more)
-  files: packages/sourcevision/tests/e2e/cli-analyze.test.ts, packages/sourcevision/tests/e2e/cli-hints.test.ts, packages/sourcevision/tests/e2e/cli-iso.test.ts, packages/sourcevision/tests/e2e/cli-pack.test.ts, packages/sourcevision/tests/e2e/cli-serve.test.ts, packages/sourcevision/tests/e2e/packed-tarball.test.ts, packages/sourcevision/tests/e2e/prd-epic-resolver-contract.test.ts
-[tests-sourcevision-fixtures] Tests Sourcevision Fixtures (68 files, coh=1.00 coup=0.00)
+  files: packages/rex/tests/unit/analyze/__fixtures__/prompt-surfaces.ts, packages/rex/tests/unit/analyze/accept-single-transaction.test.ts, packages/rex/tests/unit/analyze/acknowledge.test.ts, packages/rex/tests/unit/analyze/analyze-cost-pricing.test.ts, packages/rex/tests/unit/analyze/body-merge-contract.test.ts, packages/rex/tests/unit/analyze/consolidation-guard.test.ts, packages/rex/tests/unit/analyze/decompose.test.ts, packages/rex/tests/unit/analyze/dedupe.test.ts, packages/rex/tests/unit/analyze/diff.test.ts, packages/rex/tests/unit/analyze/escalate.test.ts +274
+[tests-sourcevision-e2e] Tests Sourcevision E2e (16 files, coh=1.00 coup=0.00)
+  Non-source files in packages: cli-analyze-credentials.test.ts, cli-analyze-manifest-packs.test.ts, cli-analyze-parse-issues.test.ts (+13 more)
+  files: packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts, packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts, packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts, packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts, packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts, packages/sourcevision/tests/e2e/cli-analyze-third-party.test.ts, packages/sourcevision/tests/e2e/cli-analyze.test.ts, packages/sourcevision/tests/e2e/cli-hints.test.ts, packages/sourcevision/tests/e2e/cli-iso.test.ts, packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts +6
+[tests-sourcevision-fixtures] Tests Sourcevision Fixtures (82 files, coh=1.00 coup=0.00)
   Non-source files in packages: main.go, router.go, setup.go (+65 more)
-  files: packages/sourcevision/tests/fixtures/go-project/cmd/api/main.go, packages/sourcevision/tests/fixtures/go-project/cmd/api/router.go, packages/sourcevision/tests/fixtures/go-project/cmd/api/setup.go, packages/sourcevision/tests/fixtures/go-project/internal/config/config.go, packages/sourcevision/tests/fixtures/go-project/internal/handler/user.go, packages/sourcevision/tests/fixtures/go-project/internal/handler/user_test.go, packages/sourcevision/tests/fixtures/go-project/internal/middleware/auth.go, packages/sourcevision/tests/fixtures/go-project/internal/middleware/logging.go, packages/sourcevision/tests/fixtures/go-project/internal/repository/db.go, packages/sourcevision/tests/fixtures/go-project/internal/repository/drivers.go +58
-[tests-sourcevision-integration] Tests Sourcevision Integration (32 files, coh=1.00 coup=0.00)
+  files: packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Billing/Pricing.cs, packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Notifications/Mailer.cs, packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/Order.cs, packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/OrderProcessor.cs, packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Reports/ReportFormatter.cs, packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Stock/Inventory.cs, packages/sourcevision/tests/fixtures/go-project/cmd/api/main.go, packages/sourcevision/tests/fixtures/go-project/cmd/api/router.go, packages/sourcevision/tests/fixtures/go-project/cmd/api/setup.go, packages/sourcevision/tests/fixtures/go-project/internal/config/config.go +72
+[tests-sourcevision-integration] Tests Sourcevision Integration (47 files, coh=1.00 coup=0.00)
   Non-source files in packages: analyze-model-resolution.test.ts, claude-config.test.ts, context.test.ts (+29 more)
-  files: packages/sourcevision/tests/integration/analyze-model-resolution.test.ts, packages/sourcevision/tests/integration/claude-config.test.ts, packages/sourcevision/tests/integration/context.test.ts, packages/sourcevision/tests/integration/embedded-sql.test.ts, packages/sourcevision/tests/integration/go-pack-regex-parity.test.ts, packages/sourcevision/tests/integration/go-zones.test.ts, packages/sourcevision/tests/integration/imports-go-incremental-carryover.test.ts, packages/sourcevision/tests/integration/imports-go-incremental.test.ts, packages/sourcevision/tests/integration/imports-go.test.ts, packages/sourcevision/tests/integration/inventory-cache-fingerprint.test.ts +22
-[tests-sourcevision-unit] Tests Sourcevision Unit (141 files, coh=1.00 coup=0.00)
+  files: packages/sourcevision/tests/integration/analyze-deep-root-settings.test.ts, packages/sourcevision/tests/integration/analyze-exclude-dir.test.ts, packages/sourcevision/tests/integration/analyze-fast-static-only.test.ts, packages/sourcevision/tests/integration/analyze-model-resolution.test.ts, packages/sourcevision/tests/integration/claude-config.test.ts, packages/sourcevision/tests/integration/context.test.ts, packages/sourcevision/tests/integration/csharp-callgraph.test.ts, packages/sourcevision/tests/integration/embedded-sql.test.ts, packages/sourcevision/tests/integration/go-pack-regex-parity.test.ts, packages/sourcevision/tests/integration/go-zones.test.ts +37
+[tests-sourcevision-unit] Tests Sourcevision Unit (163 files, coh=1.00 coup=0.00)
   Non-source files in packages: analysis-outcome.test.ts, analyze-progress.test.ts, archetypes.test.ts (+138 more)
-  files: packages/sourcevision/tests/unit/analyzers/analysis-outcome.test.ts, packages/sourcevision/tests/unit/analyzers/analyze-progress.test.ts, packages/sourcevision/tests/unit/analyzers/archetypes.test.ts, packages/sourcevision/tests/unit/analyzers/area-naming.test.ts, packages/sourcevision/tests/unit/analyzers/artifact-caps.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-classifier.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-collector.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-filter.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-store.test.ts, packages/sourcevision/tests/unit/analyzers/callgraph-findings.test.ts +131
-[tests-unit] Tests Unit (59 files, coh=1.00 coup=0.00)
+  files: packages/sourcevision/tests/unit/analyzers/adversarial-review.test.ts, packages/sourcevision/tests/unit/analyzers/analysis-outcome.test.ts, packages/sourcevision/tests/unit/analyzers/analyze-progress.test.ts, packages/sourcevision/tests/unit/analyzers/archetypes.test.ts, packages/sourcevision/tests/unit/analyzers/area-naming.test.ts, packages/sourcevision/tests/unit/analyzers/artifact-caps.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-classifier.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-collector.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-filter.test.ts, packages/sourcevision/tests/unit/analyzers/branch-work-store.test.ts +153
+[tests-unit] Tests Unit (104 files, coh=1.00 coup=0.00)
   Non-source files in tests: architecture-gate-reporting.test.js, check-dependency-drift.test.js, check-lockfile-integrity.test.js (+56 more)
-  files: tests/unit/architecture-gate-reporting.test.js, tests/unit/check-dependency-drift.test.js, tests/unit/check-lockfile-integrity.test.js, tests/unit/child-lifecycle.test.js, tests/unit/claude-discovery.test.js, tests/unit/claude-mcp-pinned-registration.test.js, tests/unit/claude-mcp-scope-flag.test.js, tests/unit/cli-identity.test.js, tests/unit/cli-log.test.js, tests/unit/cli-smoke-parity.test.js +49
-[tests-web-e2e-ui] Tests Web E2e Ui (9 files, coh=1.00 coup=0.00)
-  Non-source files in packages: console-errors.ts, fixture-project.ts, hench-runs-workflow.spec.ts (+6 more)
-  files: packages/web/tests/e2e-ui/helpers/console-errors.ts, packages/web/tests/e2e-ui/helpers/fixture-project.ts, packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts, packages/web/tests/e2e-ui/navigation.spec.ts, packages/web/tests/e2e-ui/prd-workflow.spec.ts, packages/web/tests/e2e-ui/preview-demo.spec.ts, packages/web/tests/e2e-ui/preview-editor.spec.ts, packages/web/tests/e2e-ui/preview-export.spec.ts, packages/web/tests/e2e-ui/setup-wizard.spec.ts
-[tests-web-helpers] Tests Web Helpers (8 files, coh=1.00 coup=0.00)
+  files: tests/unit/architecture-gate-reporting.test.js, tests/unit/assistant-guidance-selection.test.js, tests/unit/assistant-managed-block.test.js, tests/unit/build-exe.test.js, tests/unit/check-analysis-age.test.js, tests/unit/check-dependency-drift.test.js, tests/unit/check-lockfile-integrity.test.js, tests/unit/child-lifecycle.test.js, tests/unit/claude-discovery-hench-migration.test.js, tests/unit/claude-discovery-tracked-local.test.js +94
+[tests-web-e2e-ui] Tests Web E2e Ui (24 files, coh=1.00 coup=0.00)
+  Non-source files in packages: bottombar-width.spec.ts, density.spec.ts, click-policy.ts (+21 more)
+  files: packages/web/tests/e2e-ui/bottombar-width.spec.ts, packages/web/tests/e2e-ui/density.spec.ts, packages/web/tests/e2e-ui/happy-click/helpers/click-policy.ts, packages/web/tests/e2e-ui/happy-click/helpers/settings.ts, packages/web/tests/e2e-ui/happy-click/helpers/sweep.ts, packages/web/tests/e2e-ui/happy-click/hench.spec.ts, packages/web/tests/e2e-ui/happy-click/live.spec.ts, packages/web/tests/e2e-ui/happy-click/rex.spec.ts, packages/web/tests/e2e-ui/happy-click/settings.spec.ts, packages/web/tests/e2e-ui/happy-click/shell.spec.ts +14
+[tests-web-e2e-ui-manual] Tests Web E2e Ui Manual (8 files, coh=1.00 coup=0.00)
+  Non-source files in packages: analyze-add-complete.spec.ts, caption.ts, preconditions.ts (+5 more)
+  files: packages/web/tests/e2e-ui-manual/analyze-add-complete.spec.ts, packages/web/tests/e2e-ui-manual/helpers/caption.ts, packages/web/tests/e2e-ui-manual/helpers/preconditions.ts, packages/web/tests/e2e-ui-manual/helpers/real-vendor-project.ts, packages/web/tests/e2e-ui-manual/helpers/run-watch.ts, packages/web/tests/e2e-ui-manual/helpers/stop-dashboard.ts, packages/web/tests/e2e-ui-manual/prompt-to-completion.spec.ts, packages/web/tests/e2e-ui-manual/vendor-switch-iterations.spec.ts
+[tests-web-fixtures] Tests Web Fixtures (8 files, coh=1.00 coup=0.00)
+  Non-source files in packages: fake-mcp-tools.d.mts, fake-mcp-tools.mjs, fake-stdio-mcp-server.mjs (+5 more)
+  files: packages/web/tests/fixtures/connections/fake-mcp-tools.d.mts, packages/web/tests/fixtures/connections/fake-mcp-tools.mjs, packages/web/tests/fixtures/connections/fake-stdio-mcp-server.mjs, packages/web/tests/fixtures/orphan-tree/leaf.mjs, packages/web/tests/fixtures/orphan-tree/leaf.sh, packages/web/tests/fixtures/orphan-tree/preload.mjs, packages/web/tests/fixtures/orphan-tree/report.mjs, packages/web/tests/fixtures/v2-product-map.ts
+[tests-web-helpers] Tests Web Helpers (15 files, coh=1.00 coup=0.00)
   Non-source files in packages: built-server-guard.ts, crash-detector-test-support.ts, job-tray.ts (+5 more)
-  files: packages/web/tests/helpers/built-server-guard.ts, packages/web/tests/helpers/crash-detector-test-support.ts, packages/web/tests/helpers/job-tray.ts, packages/web/tests/helpers/prep-fixture.ts, packages/web/tests/helpers/temp-dir.ts, packages/web/tests/helpers/tree-work-count.ts, packages/web/tests/helpers/viewer-boot.ts, packages/web/tests/helpers/visibility-test-support.ts
-[tests-web-integration] Tests Web Integration (43 files, coh=1.00 coup=0.00)
-  Non-source files in packages: background-suspension-recovery.test.ts, boundary-check.test.ts, build-output-contract.test.ts (+40 more)
-  files: packages/web/tests/integration/background-suspension-recovery.test.ts, packages/web/tests/integration/boundary-check.test.ts, packages/web/tests/integration/build-output-contract.test.ts, packages/web/tests/integration/commits-surfacing.test.ts, packages/web/tests/integration/feature-gate-enforcement.test.ts, packages/web/tests/integration/hench-runs-dashboard.test.ts, packages/web/tests/integration/hub-admission-auth.test.ts, packages/web/tests/integration/hub-admission.test.ts, packages/web/tests/integration/hub-auth-token.test.ts, packages/web/tests/integration/hub-cards.test.ts +33
-[tests-web-unit] Packages (352 files, coh=1.00 coup=0.00)
+  files: packages/web/tests/helpers/built-server-guard.ts, packages/web/tests/helpers/crash-detector-test-support.ts, packages/web/tests/helpers/fake-mcp-http-server.ts, packages/web/tests/helpers/fake-oauth-mcp-server.ts, packages/web/tests/helpers/job-tray.ts, packages/web/tests/helpers/prep-fixture.ts, packages/web/tests/helpers/ps-refused.ts, packages/web/tests/helpers/sidecar-codex-inventory.ts, packages/web/tests/helpers/sidecar-codex-shell.ts, packages/web/tests/helpers/stand-in-liveness.ts +5
+[tests-web-integration] Tests Web Integration (218 files, coh=1.00 coup=0.00)
+  Non-source files in packages: auth-context-isolation.test.ts, background-suspension-recovery.test.ts, boundary-check.test.ts (+215 more)
+  files: packages/web/tests/integration/auth-context-isolation.test.ts, packages/web/tests/integration/background-suspension-recovery.test.ts, packages/web/tests/integration/boundary-check.test.ts, packages/web/tests/integration/branch-health-collect.test.ts, packages/web/tests/integration/branch-health-conflicts.test.ts, packages/web/tests/integration/build-output-contract.test.ts, packages/web/tests/integration/codex-catalog-validation.test.ts, packages/web/tests/integration/codex-hub-candidate.test.ts, packages/web/tests/integration/codex-usage-rollup.test.ts, packages/web/tests/integration/commits-surfacing.test.ts +208
+[tests-web-unit] Packages (451 files, coh=1.00 coup=0.00)
   Non-source files in packages: built-server-guard.test.ts, admission.test.ts, home.test.ts (+349 more)
-  files: packages/web/tests/unit/helpers/built-server-guard.test.ts, packages/web/tests/unit/hub/admission.test.ts, packages/web/tests/unit/hub/home.test.ts, packages/web/tests/unit/hub/ndx-bin-identity.test.ts, packages/web/tests/unit/hub/new-project-form.test.ts, packages/web/tests/unit/hub/new-project-route.test.ts, packages/web/tests/unit/hub/new-project.test.ts, packages/web/tests/unit/hub/overview.test.ts, packages/web/tests/unit/hub/proxy-decide.test.ts, packages/web/tests/unit/hub/proxy-match.test.ts +342
-[viewer-message-pipeline] Message Pipeline (7 files, coh=1.00 coup=0.00)
+  files: packages/web/tests/unit/helpers/built-server-guard.test.ts, packages/web/tests/unit/helpers/happy-click-policy.test.ts, packages/web/tests/unit/helpers/manual-dashboard-cleanup.test.ts, packages/web/tests/unit/helpers/manual-run-watch.test.ts, packages/web/tests/unit/helpers/manual-work-commits.test.ts, packages/web/tests/unit/helpers/stop-dashboard-and-wait.test.ts, packages/web/tests/unit/hub/admission.test.ts, packages/web/tests/unit/hub/frame-keys.test.ts, packages/web/tests/unit/hub/home.test.ts, packages/web/tests/unit/hub/init-card.test.ts +441
+[viewer-message-pipeline] Viewer Message Pipeline (7 files, coh=1.00 coup=0.00)
   7 files, mostly utilities and services; entry points call-rate-limiter.ts, fetch-pipeline.ts, index.ts; imported by Packages and Packages.
-  files: packages/web/src/viewer/messaging/call-rate-limiter.ts [utility], packages/web/src/viewer/messaging/fetch-pipeline.ts [service], packages/web/src/viewer/messaging/index.ts [entrypoint], packages/web/src/viewer/messaging/message-coalescer.ts [utility], packages/web/src/viewer/messaging/message-throttle.ts [utility], packages/web/src/viewer/messaging/request-dedup.ts [utility], packages/web/src/viewer/messaging/ws-pipeline.ts [utility]
-[vitest-bench-config] REX Store State (2 files, coh=1.00 coup=0.00)
-  Project configuration and manifest files: vitest.bench.config.ts, vitest.config.ts
-  files: packages/rex/vitest.bench.config.ts, packages/rex/vitest.config.ts
-[web] Web (3 files, coh=0.00 coup=0.00)
+  files: packages/web/src/viewer/messaging/call-rate-limiter.ts [utility], packages/web/src/viewer/messaging/fetch-pipeline.ts [service], packages/web/src/viewer/messaging/index.ts [entrypoint], packages/web/src/viewer/messaging/message-coalescer.ts [utility], packages/web/src/viewer/messaging/message-throttle.ts [utility], packages/web/src/viewer/messaging/request-dedup.ts [utility], packages/web/src/viewer/messaging/ws-pipeline.ts [service]
+[web] Web (4 files, coh=0.00 coup=0.00)
   3 files, mostly configuration and entry points.
-  files: packages/web/build.js [config], packages/web/dev.js [entrypoint], packages/web/playwright.config.ts
-[web-hub] Web Hub (11 files, coh=0.89 coup=0.11)
-  11 files, mostly services and pages; entry points admission.ts, home.ts, hub.ts; imports Web Server; imported by Packages and Packages.
-  files: packages/web/src/hub/admission.ts [service], packages/web/src/hub/children.ts [service], packages/web/src/hub/exec-gateway.ts [gateway], packages/web/src/hub/home.ts [page], packages/web/src/hub/hub.ts [service], packages/web/src/hub/index.ts [entrypoint], packages/web/src/hub/new-project.ts [page], packages/web/src/hub/overview.ts [page], packages/web/src/hub/proxy.ts [service], packages/web/src/hub/registry.ts [service] +1
-[web-landing] Landing Page (2 files, coh=0.00 coup=0.00)
+  files: packages/web/build.js [config], packages/web/dev.js [entrypoint], packages/web/playwright.config.ts, packages/web/playwright.manual.config.ts
+[web-landing] Web Landing (2 files, coh=0.00 coup=0.00)
   2 files, mostly pages; entry points landing.ts; imports Tests; imported by Packages.
   files: packages/web/src/landing/landing.ts [page], packages/web/vitest.config.ts
-[web-server] Dashboard API (117 files, coh=1.00 coup=0.00)
+[web-scripts] Packages Scripts (2 files, coh=1.00 coup=0.00)
+  Build, packaging, and CI scripts: probe-sidecar-custom-provider.mjs, sidecar-provider-probe-checks.mjs
+  files: packages/web/scripts/probe-sidecar-custom-provider.mjs, packages/web/scripts/sidecar-provider-probe-checks.mjs
+[web-server] Web Server (202 files, coh=0.91 coup=0.09)
   117 files, mostly route handlers and utilities; entry points request-guard.ts, aggregation-cache.ts, analysis-changes.ts; imports Web Hub and Packages; imported by Packages and Packages.
-  files: packages/web/src/hub/request-guard.ts [middleware], packages/web/src/public.ts [entrypoint], packages/web/src/server/aggregation-cache.ts [utility], packages/web/src/server/analysis-changes.ts [service], packages/web/src/server/analyze-progress-watcher.ts [utility], packages/web/src/server/cli-name.ts [utility], packages/web/src/server/concurrent-execution-metrics.ts [utility], packages/web/src/server/dashboard-usage.ts [service], packages/web/src/server/domain-gateway.ts [gateway], packages/web/src/server/effective-agent-config.ts [config] +107
-[web-viewer] Dashboard Viewer (284 files, coh=0.99 coup=0.01)
+  files: packages/web/src/server/aggregation-cache.ts [utility], packages/web/src/server/analysis-changes.ts [service], packages/web/src/server/analyze-progress-watcher.ts [service], packages/web/src/server/branch-health/checks.ts [service], packages/web/src/server/branch-health/collect.ts [service], packages/web/src/server/branch-health/conflicts.ts [service], packages/web/src/server/branch-health/diff-cache.ts [utility], packages/web/src/server/branch-health/index.ts [entrypoint], packages/web/src/server/branch-health/types.ts [types], packages/web/src/server/branch-health/unified-diff.ts [utility] +192
+[web-shared] Web Shared (19 files, coh=1.00 coup=0.00)
+  Declared zone anchor (19 files).
+  files: packages/web/src/shared/auth.ts [utility], packages/web/src/shared/base-path.ts [utility], packages/web/src/shared/browser-session.ts [utility], packages/web/src/shared/data-files.ts [utility], packages/web/src/shared/features.ts [config], packages/web/src/shared/hub-admission.ts [utility], packages/web/src/shared/index.ts [entrypoint], packages/web/src/shared/is-record.ts [utility], packages/web/src/shared/item-type.ts [types], packages/web/src/shared/oauth-callback.ts [utility] +9
+[web-viewer] Web Viewer (419 files, coh=0.99 coup=0.01)
   284 files, mostly components and pages; entry points v1.ts, base-path.ts, active-operations-tray.ts; imports Web Server and Viewer Message Pipeline; imported by Packages and Packages.
-  files: packages/web/src/cli/index.ts [entrypoint], packages/web/src/schema/v1.ts [schema], packages/web/src/viewer/api.ts [service], packages/web/src/viewer/base-path.ts [utility], packages/web/src/viewer/bootstrap.ts [entrypoint], packages/web/src/viewer/components/action-icon.ts [component], packages/web/src/viewer/components/active-operations-tray.ts [component], packages/web/src/viewer/components/active-tasks-panel.ts [component], packages/web/src/viewer/components/analyze-controls.ts [component], packages/web/src/viewer/components/body-portal.ts [component] +274
+  files: packages/web/src/cli/index.ts [entrypoint], packages/web/src/viewer/api.ts [gateway], packages/web/src/viewer/base-path.ts [utility], packages/web/src/viewer/bootstrap.ts [entrypoint], packages/web/src/viewer/components/action-icon.ts [component], packages/web/src/viewer/components/active-operations-tray.ts [component], packages/web/src/viewer/components/active-tasks-panel.ts [component], packages/web/src/viewer/components/analyze-controls.ts [component], packages/web/src/viewer/components/area-scan-hint.ts [component], packages/web/src/viewer/components/ask-in-sidecar.ts [component] +409
 
 Detailed zone context: .sourcevision/zones/{id}/context.md
 
@@ -214,39 +247,45 @@ Detailed zone context: .sourcevision/zones/{id}/context.md
 <imports>
 
 Most imported:
-  packages/rex/src/store/index.ts ← packages/rex/src/analyze/scanners.ts, packages/rex/src/cli/commands/add-change.ts, packages/rex/src/cli/commands/add-reshape.ts, packages/rex/src/cli/commands/add-reshape.ts, packages/rex/src/cli/commands/add.ts +180
-  packages/hench/tests/helpers/index.ts ← packages/hench/tests/helpers/scripted-claude-cli.ts, packages/hench/tests/integration/agent-commit-item-trailer-cli-loop.test.ts, packages/hench/tests/integration/agent-commit-item-trailer.test.ts, packages/hench/tests/integration/background-wait-codex.test.ts, packages/hench/tests/integration/background-wait-resume.test.ts +104
-  packages/hench/src/prd/llm-gateway.ts ← packages/hench/src/agent/lifecycle/adapters/claude-cli-adapter.ts, packages/hench/src/agent/lifecycle/adapters/claude-cli-adapter.ts, packages/hench/src/agent/lifecycle/adapters/codex-cli-adapter.ts, packages/hench/src/agent/lifecycle/adapters/codex-cli-adapter.ts, packages/hench/src/agent/lifecycle/adapters/index.ts +142
-  packages/rex/src/schema/index.ts ← packages/rex/src/analyze/analyze-shared.ts, packages/rex/src/analyze/consolidation-guard.ts, packages/rex/src/analyze/consolidation-guard.ts, packages/rex/src/analyze/decompose.ts, packages/rex/src/analyze/decompose.ts +329
-  packages/hench/src/store/config.ts ← packages/hench/src/cli/commands/cache.ts, packages/hench/src/cli/commands/config.ts, packages/hench/src/cli/commands/init.ts, packages/hench/src/cli/commands/record.ts, packages/hench/src/cli/commands/run-resolve.ts +80
-  packages/web/tests/helpers/server-route-test-support.ts ← packages/web/tests/integration/hub-cards.test.ts, packages/web/tests/integration/live-analyze-route.test.ts, packages/web/tests/integration/live-analyze-route.test.ts, packages/web/tests/integration/live-route.test.ts, packages/web/tests/integration/live-route.test.ts +90
-  packages/rex/src/core/tree.ts ← packages/rex/src/analyze/diff.ts, packages/rex/src/analyze/reason.ts, packages/rex/src/analyze/reconcile.ts, packages/rex/src/analyze/reshape-reason.ts, packages/rex/src/cli/commands/add-reshape.ts +64
-  packages/hench/src/agent/lifecycle/shared.ts ← packages/hench/src/agent/lifecycle/background-wait.ts, packages/hench/src/agent/lifecycle/cli-loop.ts, packages/hench/src/agent/lifecycle/cli-loop.ts, packages/hench/src/agent/lifecycle/fail-forward.ts, packages/hench/src/agent/lifecycle/gate-only-retry.ts +57
-  packages/web/src/viewer/hooks/index.ts ← packages/web/src/viewer/api.ts, packages/web/src/viewer/components/active-operations-tray.ts, packages/web/src/viewer/components/active-operations-tray.ts, packages/web/src/viewer/components/active-tasks-panel.ts, packages/web/src/viewer/components/active-tasks-panel.ts +81
-  packages/rex/src/cli/output.ts ← packages/rex/src/analyze/guided.ts, packages/rex/src/cli/commands/add-change.ts, packages/rex/src/cli/commands/add.ts, packages/rex/src/cli/commands/analyze.ts, packages/rex/src/cli/commands/backfill-commit-attribution.ts +49
+  packages/rex/src/store/index.ts ← packages/rex/src/analyze/llm-bridge.ts, packages/rex/src/analyze/scanners.ts, packages/rex/src/analyze/short-title-generate.ts, packages/rex/src/cli/commands/add-change.ts, packages/rex/src/cli/commands/add-reshape.ts +193
+  packages/web/tests/helpers/server-route-test-support.ts ← packages/web/tests/integration/connections-manage-routes.test.ts, packages/web/tests/integration/connections-manage-routes.test.ts, packages/web/tests/integration/connections-routes.test.ts, packages/web/tests/integration/connections-routes.test.ts, packages/web/tests/integration/execute-save-run.test.ts +192
+  packages/hench/src/prd/llm-gateway.ts ← packages/hench/src/agent/analysis/adversarial-review.ts, packages/hench/src/agent/analysis/run-verdict.ts, packages/hench/src/agent/lifecycle/adapters/claude-cli-adapter.ts, packages/hench/src/agent/lifecycle/adapters/claude-cli-adapter.ts, packages/hench/src/agent/lifecycle/adapters/claude-cli-adapter.ts +210
+  packages/web/src/shared/index.ts ← packages/web/src/cli/index.ts, packages/web/src/hub/admission.ts, packages/web/src/hub/held-runs.ts, packages/web/src/hub/held-runs.ts, packages/web/src/hub/home.ts +180
+  packages/hench/tests/helpers/index.ts ← packages/hench/tests/helpers/scripted-claude-cli.ts, packages/hench/tests/integration/agent-commit-item-trailer-cli-loop.test.ts, packages/hench/tests/integration/agent-commit-item-trailer.test.ts, packages/hench/tests/integration/api-spend-cap.test.ts, packages/hench/tests/integration/background-wait-codex.test.ts +135
+  packages/hench/src/store/config.ts ← packages/hench/src/cli/commands/cache.ts, packages/hench/src/cli/commands/config.ts, packages/hench/src/cli/commands/init.ts, packages/hench/src/cli/commands/plan-queue.ts, packages/hench/src/cli/commands/record.ts +101
+  packages/rex/src/schema/index.ts ← packages/rex/src/analyze/analyze-shared.ts, packages/rex/src/analyze/consolidation-guard.ts, packages/rex/src/analyze/consolidation-guard.ts, packages/rex/src/analyze/decompose.ts, packages/rex/src/analyze/decompose.ts +343
+  packages/web/src/server/response-utils.ts ← packages/web/src/server/branch-health/collect.ts, packages/web/src/server/config-write-gate.ts, packages/web/src/server/connections/connection-service.ts, packages/web/src/server/connections/oauth-provider.ts, packages/web/src/server/hench-templates.ts +79
+  packages/web/src/viewer/hooks/index.ts ← packages/web/src/viewer/api.ts, packages/web/src/viewer/components/active-operations-tray.ts, packages/web/src/viewer/components/active-operations-tray.ts, packages/web/src/viewer/components/active-tasks-panel.ts, packages/web/src/viewer/components/active-tasks-panel.ts +117
+  tests/hermetic-harness.mjs ← packages/graview/tests/e2e/serve-face.test.ts, packages/hench/tests/e2e/cli-hints.test.ts, packages/hench/tests/e2e/cli-init.test.ts, packages/hench/tests/e2e/run-flag-conflicts.test.ts, packages/llm-client/tests/e2e/credential-store-writers.test.ts +70
 
 Circular chains:
-  packages/llm-client/src/jev-client.ts → packages/llm-client/src/judgment-cache.ts
-  packages/llm-client/src/runtime-contract.ts → packages/llm-client/src/token-usage.ts
-  packages/rex/src/store/file-adapter.ts → packages/rex/src/store/prd-md-migration.ts
+  packages/lang-php/src/php-dynamic-code.ts → packages/lang-php/src/php-database-flow.ts
+  packages/llm-client/src/config.ts → packages/llm-client/src/openai-model-metadata.ts
+  packages/web/src/server/tracker/sync-engine.ts → packages/web/src/server/tracker/item-state.ts
 
 </imports>
 
 <routes>
 
-Server routes: 152 endpoints in 32 handler(s)
+Server routes: 227 endpoints in 44 handler(s)
 
 /api/hub (handleHubRoute) — packages/web/src/hub/routes.ts
+  DELETE  /api/hub/hold
   DELETE  /api/hub/projects/:id
   DELETE  /api/hub/projects/:id/worktrees/:path
+  GET     /api/hub/extensions[?project=<id>]
   GET     /api/hub/health
+  GET     /api/hub/live-work
   GET     /api/hub/new-project
   GET     /api/hub/new-project[?parent=&name=]
   GET     /api/hub/overview
   GET     /api/hub/projects
   GET     /api/hub/queue
-  POST    /api/hub/projects
-  POST    /api/hub/projects/new
+  POST    /api/hub/extensions/:name/frame?project=<id>
+  POST    /api/hub/extensions/:name/stop
+  POST    /api/hub/handover
+  POST    /api/hub/hold
+  … 3 more route(s) in this handler not listed
 /api/hench/adaptive/ (handleAdaptiveRoute) — packages/web/src/server/routes-adaptive.ts
   DELETE  /api/hench/adaptive/override/:key
   GET     /api/hench/adaptive/analysis
@@ -258,11 +297,18 @@ Server routes: 152 endpoints in 32 handler(s)
   POST    /api/hench/adaptive/override
   POST    /api/hench/adaptive/settings
   POST    /api/hench/adaptive/unlock/:key
+/api/ (handleAgentPromptRoute) — packages/web/src/server/routes-agent-prompt.ts
+  GET     /api/agent-prompt
+  PUT     /api/agent-prompt
+/api/ (handleBranchHealthRoute) — packages/web/src/server/routes-branch-health.ts
+  GET     /api/branch-health
+/api/ (handleChangesetsRoute) — packages/web/src/server/routes-changesets.ts
+  GET     /api/changesets
 /api/cli/timeouts (handleCliTimeoutRoute) — packages/web/src/server/routes-cli-timeout.ts
   GET     /api/cli/timeouts
   PUT     /api/cli/timeouts
 /api/commands/ (handleCommandsRoute) — packages/web/src/server/routes-commands.ts
-  GET     /api/commands/auth
+  GET     /api/commands/auth/cached
   GET     /api/commands/ci/status
   GET     /api/commands/init/preflight
   GET     /api/commands/init/status
@@ -271,15 +317,32 @@ Server routes: 152 endpoints in 32 handler(s)
   GET     /api/commands/refresh/status
   GET     /api/commands/reshape/status
   GET     /api/commands/self-heal/status
+  GET     /api/commands/sidecar-command/status
   GET     /api/commands/sv-analyze/status
   GET     /api/commands/sv-analyze/status.
+  POST    /api/commands/auth
   POST    /api/commands/ci
   POST    /api/commands/ci/stop
-  POST    /api/commands/export
-  POST    /api/commands/export-pdf
-  … 13 more route(s) in this handler not listed
+  … 18 more route(s) in this handler not listed
 /api/ndx-config (handleConfigRoute) — packages/web/src/server/routes-config.ts
   GET     /api/ndx-config
+/api/connections (signInRoute) — packages/web/src/server/routes-connections.ts
+  DELETE  /api/connections/:id[?credential=REDACTED
+  DELETE  /api/connections/credentials/:name
+  GET     /api/connections
+  GET     /api/connections/:id/tools
+  GET     /api/connections/credentials
+  GET     /api/connections/profiles
+  GET     /api/connections/sync
+  GET     /api/connections/tracker
+  POST    /api/connections
+  POST    /api/connections/:id/oauth/finish
+  POST    /api/connections/:id/oauth/start
+  POST    /api/connections/:id/sign-out
+  POST    /api/connections/:id/test
+  POST    /api/connections/credentials/delete-unused
+  POST    /api/connections/test
+  … 4 more route(s) in this handler not listed
 /api/features (handleFeaturesRoute) — packages/web/src/server/routes-features.ts
   GET     /api/features
   PUT     /api/features
@@ -291,14 +354,18 @@ Server routes: 152 endpoints in 32 handler(s)
   POST    /api/git/ignore
 /api/hench/ (handleHenchPrepRoute) — packages/web/src/server/routes-hench-prep.ts
   GET     /api/hench/prep/:taskId
-  GET     /api/hench/ready?limit=N
+  GET     /api/hench/ready?limit=N&offset=M
   POST    /api/hench/prep/:taskId/preview
   PUT     /api/hench/prep/:taskId
+/api/hench/ (handleHenchQueueRoute) — packages/web/src/server/routes-hench-queue.ts
+  GET     /api/hench/queue
+  PUT     /api/hench/queue
 /api/hench/ (handleHenchRoute) — packages/web/src/server/routes-hench.ts
   DELETE  /api/hench/templates/:id
   GET     /api/hench/audit
   GET     /api/hench/concurrency
   GET     /api/hench/config
+  GET     /api/hench/estimates
   GET     /api/hench/execute/status
   GET     /api/hench/execute/status/:taskId
   GET     /api/hench/memory
@@ -307,94 +374,79 @@ Server routes: 152 endpoints in 32 handler(s)
   GET     /api/hench/memory/leaks
   GET     /api/hench/metrics
   GET     /api/hench/metrics/snapshots
+  GET     /api/hench/plan-queue
   GET     /api/hench/prep/:taskId,
-  GET     /api/hench/runs
-  GET     /api/hench/runs?scope=repo
-  … 20 more route(s) in this handler not listed
+  … 27 more route(s) in this handler not listed
 /api/hub/ (handleHubAbsentRoute) — packages/web/src/server/routes-hub-absent.ts
   GET     /api/hub/projects
-/api/ (handleIsoMapRoute) — packages/web/src/server/routes-iso-map.ts
-  GET     /api/iso-map[?source=…&maxNodes=…&externals=…]
-/api/live/ (handleLiveAnalyzeRoute) — packages/web/src/server/routes-live-analyze.ts
-  GET     /api/live/analyze
-  POST    /api/live/analyze/stop
-/api/live/task/ (handleLiveTaskRoute) — packages/web/src/server/routes-live-task.ts
-  GET     /api/live/task/:taskId
-/api/ (handleLiveRoute) — packages/web/src/server/routes-live.ts
-  GET     /api/live
-/api/llm/config (handleLlmRoute) — packages/web/src/server/routes-llm.ts
-  GET     /api/llm/catalog
-  GET     /api/llm/config
-  POST    /api/llm/config/preview
-  PUT     /api/llm/config
 
-… 17 more handler(s) not listed (capped at 15). Use the sourcevision `get_route_tree` tool for the full route surface.
+… 29 more handler(s) not listed (capped at 15). Use the sourcevision `get_route_tree` tool for the full route surface.
 
 </routes>
 
 <findings>
 
-[warning] 27 circular dependency chains detected — see imports.json for details
-[warning] Bidirectional coupling: "rex-cli" ↔ "rex-migrations" (16+48 crossings) — consider extracting shared interface
-[warning] Fan-in hotspot: packages/web/src/viewer/hooks/index.ts receives calls from 54 files — high-impact module, changes may have wide ripple effects
+[warning] 50 circular dependency chains detected — see imports.json for details
+[warning] Bidirectional coupling: "hub-live-console" ↔ "web-server" (7+7 crossings) — consider extracting shared interface
+[warning] Bidirectional coupling: "rex-cli" ↔ "rex-migrations" (22+50 crossings) — consider extracting shared interface
+[warning] Fan-in hotspot: packages/web/src/viewer/hooks/index.ts receives calls from 78 files — high-impact module, changes may have wide ripple effects
 [warning] Generic zone name "Tests 2" — enrichment did not assign a meaningful name reflecting this zone's domain purpose [tests-2]
-[warning] Zone pin target "rex-prd-engine" did not form this analysis run — 12 pin(s) skipped and those files fell back to their Louvain zone. Single-target consolidations to "rex-prd-engine" are non-deterministic until it is a stable anchor. Skipped: packages/rex/src/analyze/batch-types.ts, packages/rex/src/cli/commands/fix.ts, packages/rex/src/core/keywords.ts, packages/rex/src/core/tree.ts, packages/rex/src/core/verify.ts, packages/rex/src/schema/index.ts, packages/rex/src/schema/levels.ts, packages/rex/src/schema/v1.ts, +4 more.
-[critical] God function: Graph in packages/web/src/viewer/views/graph.ts calls 245 unique functions — consider decomposing into smaller, focused functions
-[warning] God function: cliLoop in packages/hench/src/agent/lifecycle/cli-loop.ts calls 88 unique functions — consider decomposing into smaller, focused functions
-[warning] God function: buildZoneIsoModel in .claude/skills/iso-map/scripts/iso-map.mjs calls 73 unique functions — consider decomposing into smaller, focused functions
-[warning] 5 potentially unused exports in packages/core/assistant-assets.js have no incoming calls: getRegistry, getAllSkillBodies, getMcpServer, renderClaudeSkill, renderAllClaudeSkills
-[warning] 5 potentially unused exports in packages/web/src/viewer/components/prd-tree/index-md-sections.ts have no incoming calls: ProgressTable, ChangesList, InfoSection, SummarySection, SubtasksList
+[warning] Zone pin target "core" did not form this analysis run — 4 pin(s) skipped and those files fell back to their Louvain zone. Single-target consolidations to "core" are non-deterministic until it is a stable anchor. Skipped: packages/core/assistant-assets.js, packages/core/assistant-integration.js, packages/core/claude-integration.js, packages/core/codex-integration.js.
+[warning] No zone pin covers per-package scripts/ directories or vitest.config.* files, so Louvain places them in whichever production zone they touch: lang-runtime, lang-terraform and orchestration-core. Production zone metrics then count tooling. Add glob pins for that tooling in .n-dx.json.
+[warning] The 'tests' and 'tests-2' zone ids are unstable Louvain overflow names, and tests-2 has two-way edges with tests-fixtures and orchestration-core. Pin both to stable names in .n-dx.json so governance and findings survive re-analysis.
+[warning] The developer zone guidance in the analysis context names zones (hench-token-usage, rex-unit, web-sv-view-tests) that the current analysis does not produce. Drift checks that compare against this list will report missing zones on every run until the guidance or the pins are corrected.
+[critical] God function: Graph in packages/web/src/viewer/views/graph.ts calls 246 unique functions — consider decomposing into smaller, focused functions
+[critical] God function: <module> in packages/desktop/src/main/desktop.ts calls 142 unique functions — consider decomposing into smaller, focused functions
+[critical] God function: cliLoop in packages/hench/src/agent/lifecycle/cli-loop.ts calls 111 unique functions — consider decomposing into smaller, focused functions
+[warning] Hub function: isRecord in packages/web/src/shared/index.ts is called from 39 files — changes here have wide impact, consider if responsibilities can be narrowed
 [warning] 5 potentially unused exports in packages/web/src/viewer/hooks/use-live.ts have no incoming calls: isAnalysisJob, isDeadRun, countsAsLive, livenessBadge, asLiveSnapshot
-[warning] Zone "tests-2" has a numeric suffix indicating an overflow community — pin its files to a named zone or merge with the base zone to eliminate the ambiguous ID [tests-2]
-[warning] File "packages/hench/src/store/json.ts" is pinned to zone "Hench" but lives in packages/hench/src/store/ — consider moving to packages/hench/src/agent/lifecycle/ to align physical location with architectural zone [hench]
-[warning] File "packages/web/src/landing/landing.ts" is pinned to zone "Web Landing" but lives in packages/web/src/landing/ — consider moving to packages/web/ to align physical location with architectural zone [web-landing]
-[warning] File "packages/web/src/server/routes-rex/index-markdown.ts" is pinned to zone "Web Server" but lives in packages/web/src/server/routes-rex/ — consider moving to packages/web/src/server/ to align physical location with architectural zone [web-server]
-... +32 more
+[warning] Add graview's three gateway files to the CLAUDE.md gateway table and to docs/architecture/gateways.md, with export inventories. Their re-export-only rule and export ceiling are then enforced like those of the hench and web gateways, not just followed by convention. [graview]
+... +43 more
 
 </findings>
 
 <next-steps>
 
-[high] 3 related findings: Zone pin target "rex-prd-engine" did not form this analysis…
+[high] 2 related findings: "Tests 2" imports "Orchestration Core" on 1 edge(s) while t…
+  files: tests/gauntlet/sourcevision-evals/evals.test.js, tests/gauntlet/sourcevision-evals/record-goldens.js, tests/gauntlet/sourcevision-evals/score.js
   category: refactor
-[high] 3 related findings: "Rex CLI" imports "Rex Migrations" on 16 edge(s) while the …
+[high] 4 related findings: "Rex CLI" imports "Rex Migrations" on 22 edge(s) while the …
   files: packages/rex/src/analyze/acknowledge.ts, packages/rex/src/analyze/analyze-shared.ts, packages/rex/src/analyze/batch-types.ts
   category: refactor
-[high] 2 related findings: "Web Server" imports "Web Hub" on 1 edge(s) while the 5 edg…
-  files: packages/web/src/hub/request-guard.ts, packages/web/src/public.ts, packages/web/src/server/aggregation-cache.ts
+[high] 4 related findings: Zone pin target "core" did not form this analysis run
   category: refactor
-[high] Fan-in hotspot: packages/web/src/viewer/hooks/index.ts receives calls from 54 f…
-  category: refactor
-[high] Graph in packages/web/src/viewer/views/graph.ts calls 245 unique functions
-  category: fix
-[medium] 2 related findings: "packages/hench/src/agent/completion.ts" is production code…
+[high] 4 related findings: "Hench" imports "Tests Hench Helpers" on 3 edge(s) while th…
   files: packages/hench/src/agent/analysis/adaptive.ts, packages/hench/src/agent/analysis/adversarial-review.ts, packages/hench/src/agent/analysis/change-magnitude.ts
   category: refactor
+[high] "packages/web/src/shared/index.ts" is imported from 5 zones (hub-live-console, …
+  files: packages/web/src/shared/auth.ts, packages/web/src/shared/base-path.ts, packages/web/src/shared/browser-session.ts
+  category: refactor
+[high] "packages/web/src/hub/index.ts" is imported from 4 zones (tests-web-integration…
+  files: packages/web/src/hub/admission.ts, packages/web/src/hub/build-identity.ts, packages/web/src/hub/children.ts
+  category: refactor
+[high] IsRecord in packages/web/src/shared/index.ts is called from 39 files
+  category: refactor
+[high] Fan-in hotspot: packages/web/src/viewer/hooks/index.ts receives calls from 78 f…
+  category: refactor
+[high] 3 related findings: Graph in packages/web/src/viewer/views/graph.ts calls 246 u…
+  category: fix
+[high] Hooks/use-active-operations.ts imports the components/index.ts barrel. Importin…
+  files: packages/web/src/cli/index.ts, packages/web/src/viewer/api.ts, packages/web/src/viewer/base-path.ts
+  category: fix
+[medium] "packages/web/src/server/types.ts" is imported from 3 zones (hub-live-console, …
+  files: packages/web/src/server/aggregation-cache.ts, packages/web/src/server/analysis-changes.ts, packages/web/src/server/analyze-progress-watcher.ts
+  category: refactor
 [medium] "packages/hench/tests/helpers/index.ts" is imported from 3 zones (hench, tests-…
-  files: packages/hench/tests/e2e/cli-hints.test.ts, packages/hench/tests/e2e/cli-init.test.ts, packages/hench/tests/e2e/cross-vendor-run-record-smoke.test.ts
-  category: refactor
-[medium] "packages/rex/tests/helpers/v2-fixture.ts" is imported from 3 zones (tests-rex-…
-  files: packages/graview/tests/helpers/project.ts, packages/graview/tests/integration/emit.test.ts, packages/lang-go/tests/helpers/pack-fixtures.ts
-  category: refactor
-[medium] "Build & CI Scripts" imports "Tests" on 1 edge(s) while the 4 edge(s) between t…
-  files: scripts/backfill-release-tags.mjs, scripts/build-iso-skill.mjs, scripts/check-dependency-drift.mjs
+  files: packages/hench/tests/helpers/cli-process-fixtures.ts, packages/hench/tests/helpers/index.ts, packages/hench/tests/helpers/posix-shell.ts
   category: refactor
 [medium] File "packages/web/src/landing/landing.ts" is pinned to zone "Web Landing" but …
   files: packages/web/src/landing/landing.ts, packages/web/vitest.config.ts
   category: refactor
-[medium] "packages/rex/src/public.ts" is production code imported only by tests (8 impor…
-  files: packages/rex/src/public.ts
+[medium] File "packages/web/src/server/routes-rex/index-markdown.ts" is pinned to zone "…
+  files: packages/web/src/server/aggregation-cache.ts, packages/web/src/server/analysis-changes.ts, packages/web/src/server/analyze-progress-watcher.ts
   category: refactor
-[medium] info: public.ts is the package's only '.' export and the target of the hench an…
-  files: packages/rex/src/public.ts
-  category: extract
 [medium] File "packages/web/src/viewer/hooks/use-gateway.ts" is pinned to zone "Web View…
-  files: packages/web/src/cli/index.ts, packages/web/src/schema/v1.ts, packages/web/src/viewer/api.ts
-  category: refactor
-[medium] "pr-check.js" exports 1 declaration(s) (runPRCheck) that no file in the project…
-  files: pr-check.js, scan_transcripts.py, test-token-format.js
-  category: refactor
-[medium] 5 potentially unused exports in packages/core/assistant-assets.js have no incom…
+  files: packages/web/src/cli/index.ts, packages/web/src/viewer/api.ts, packages/web/src/viewer/base-path.ts
   category: refactor
 
 </next-steps>

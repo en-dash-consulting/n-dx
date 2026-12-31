@@ -1,0 +1,22 @@
+{
+  "id": "graview-face/dev",
+  "name": "Dev",
+  "description": "5 files, primarily TypeScript",
+  "files": [
+    "packages/graview-face/dev/hub-mount.ts",
+    "packages/graview-face/dev/ndx-door.ts",
+    "packages/graview-face/src/sync/door.ts",
+    "packages/graview-face/src/sync/ndx-system.ts",
+    "packages/graview-face/vite.config.ts"
+  ],
+  "entryPoints": [
+    "packages/graview-face/dev/hub-mount.ts",
+    "packages/graview-face/dev/ndx-door.ts",
+    "packages/graview-face/src/sync/door.ts",
+    "packages/graview-face/src/sync/ndx-system.ts"
+  ],
+  "cohesion": 0.67,
+  "coupling": 0.33,
+  "fileCount": 5,
+  "lineCount": 518
+}

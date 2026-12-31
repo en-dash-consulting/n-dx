@@ -7,21 +7,14 @@
     "packages/hench/tests/e2e/cli-init.test.ts",
     "packages/hench/tests/e2e/cross-vendor-run-record-smoke.test.ts",
     "packages/hench/tests/e2e/run-flag-conflicts.test.ts",
-    "packages/hench/tests/fixtures/cross-vendor-runtime.ts",
-    "packages/hench/tests/helpers/index.ts",
-    "packages/hench/tests/helpers/posix-shell.ts",
-    "packages/hench/tests/helpers/scripted-claude-cli.ts"
+    "packages/hench/tests/e2e/validation-slot-crash.test.ts",
+    "packages/hench/tests/e2e/validation-slot-sandbox.test.ts"
   ],
-  "entryPoints": [
-    "packages/hench/tests/fixtures/cross-vendor-runtime.ts",
-    "packages/hench/tests/helpers/index.ts",
-    "packages/hench/tests/helpers/posix-shell.ts",
-    "packages/hench/tests/helpers/scripted-claude-cli.ts"
-  ],
+  "entryPoints": [],
   "cohesion": 1,
   "coupling": 0,
-  "fileCount": 8,
-  "lineCount": 2421,
+  "fileCount": 6,
+  "lineCount": 1454,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

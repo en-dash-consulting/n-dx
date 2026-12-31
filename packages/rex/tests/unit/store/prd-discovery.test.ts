@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile, readFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,7 @@ import {
   resolvePRDFile,
 } from "../../../src/store/prd-discovery.js";
 import { SCHEMA_VERSION } from "../../../src/schema/v1.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // Pure-function tests (no filesystem)
@@ -91,7 +92,7 @@ describe("discoverPRDFiles", () => {
   });
 
   afterEach(async () => {
-    await rm(join(rexDir, ".."), { recursive: true, force: true });
+    await removeTempDir(join(rexDir, ".."));
   });
 
   it("returns empty array when no prd_*.json files exist", async () => {
@@ -159,7 +160,7 @@ describe("findPRDFileForBranch", () => {
   });
 
   afterEach(async () => {
-    await rm(join(rexDir, ".."), { recursive: true, force: true });
+    await removeTempDir(join(rexDir, ".."));
   });
 
   it("returns matching filename for exact branch match", async () => {
@@ -222,7 +223,7 @@ describe("resolvePRDFile", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns existing file path when a match exists", async () => {

@@ -1,0 +1,19 @@
+{
+  "id": "viewer/web-components/status",
+  "name": "Status",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/prd-tree/inline-status-picker.ts",
+    "packages/web/src/viewer/components/prd-tree/status-display.ts",
+    "packages/web/src/viewer/components/search-overlay.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/prd-tree/inline-status-picker.ts",
+    "packages/web/src/viewer/components/prd-tree/status-display.ts",
+    "packages/web/src/viewer/components/search-overlay.ts"
+  ],
+  "cohesion": 0.31,
+  "coupling": 0.69,
+  "fileCount": 3,
+  "lineCount": 786
+}

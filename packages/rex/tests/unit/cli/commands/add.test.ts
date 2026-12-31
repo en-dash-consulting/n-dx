@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { join } from "node:path";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, existsSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { CLIError } from "../../../../src/cli/errors.js";
@@ -9,6 +9,7 @@ import { readPRD, writePRD } from "../../../helpers/rex-dir-test-support.js";
 import { parseDocument } from "../../../../src/store/markdown-parser.js";
 import type { PRDDocument, PRDItem } from "../../../../src/schema/index.js";
 import { PRD_TREE_DIRNAME } from "../../../../src/store/index.js";
+import { removeTempDirSync } from "../../../../../../tests/temp-dir.mjs";
 
 function makePrd(items: PRDItem[] = []): PRDDocument {
   return { schema: "rex/v1", title: "test", items } as PRDDocument;
@@ -32,7 +33,7 @@ describe("cmdAdd", () => {
   });
 
   afterEach(() => {
-    rmSync(tmp, { recursive: true });
+    removeTempDirSync(tmp);
   });
 
   it("throws CLIError for invalid level", async () => {
@@ -180,7 +181,7 @@ describe("cmdAdd – level inference (no explicit level)", () => {
   });
 
   afterEach(() => {
-    rmSync(tmp, { recursive: true });
+    removeTempDirSync(tmp);
   });
 
   it("defaults to epic when no level and no parent", async () => {
@@ -297,7 +298,7 @@ describe("cmdAdd – flexible hierarchy (tasks under epics)", () => {
   });
 
   afterEach(() => {
-    rmSync(tmp, { recursive: true });
+    removeTempDirSync(tmp);
   });
 
   // The folder-tree serializer only emits depth-2 directories for items whose
@@ -395,7 +396,7 @@ describe("cmdAdd – blockedBy support", () => {
   });
 
   afterEach(() => {
-    rmSync(tmp, { recursive: true });
+    removeTempDirSync(tmp);
   });
 
   it("accepts --blockedBy as comma-separated IDs", async () => {

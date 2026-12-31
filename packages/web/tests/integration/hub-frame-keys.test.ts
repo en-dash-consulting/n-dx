@@ -26,7 +26,9 @@ const MINUTE = 60_000;
 const SIDECAR = [
   `const http = require("node:http");`,
   `process.stdin.resume(); process.stdin.on("end", () => process.exit(0));`,
+  `const admitted = (req) => req.headers["x-ndx-sidecar-secret"] === process.env.NDX_SIDECAR_SECRET;`,
   `const server = http.createServer((req, res) => {`,
+  `  if (!admitted(req)) { res.writeHead(403); res.end("Forbidden"); return; }`,
   `  if (req.url === "/healthz") { res.writeHead(200); res.end("ok"); return; }`,
   `  const own = req.url.startsWith("/own-csp") ? { "Content-Security-Policy": "default-src 'self'", "Referrer-Policy": "unsafe-url" } : {};`,
   `  if (req.url.startsWith("/own-cors")) Object.assign(own, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Credentials": "true", "Vary": "Accept-Encoding" });`,
@@ -36,6 +38,7 @@ const SIDECAR = [
   `  res.end(JSON.stringify({ path: req.url, name: process.env.NDX_EXTENSION_NAME, headers: req.headers }));`,
   `});`,
   `server.on("upgrade", (req, socket) => {`,
+  `  if (!admitted(req)) { socket.end("HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n"); return; }`,
   `  socket.end("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n" + JSON.stringify({ path: req.url, headers: req.headers }));`,
   `});`,
   `server.listen(Number(process.env.PORT), "127.0.0.1");`,

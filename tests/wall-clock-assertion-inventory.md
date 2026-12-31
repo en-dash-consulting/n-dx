@@ -288,6 +288,12 @@ instead.
 |---|---|---|
 | `tests/e2e/cli-ci-child-cleanup.test.js` — `waitForPidRecords` | `while (Date.now() < deadline)` re-reading `ci-child-pids.jsonl` until the required records appeared, first at a raw 3000ms and then at `3000 * BUDGET_MULTIPLIER`. Failed at 9277ms under full-suite load on 2026-09-28 with "Timed out waiting for required CI child records", on a run where the product worked. | A promise gate with no deadline: it ends when the records arrive, or when the CLI parent exits without them. Both outcomes are events. The failure path gained the parent's exit code, the records written so far and its stderr. Falsification recorded in the narrative above. The file still matches this detector, by design — `waitForPidExit` bounds the product's own 5s force-kill timer and is a genuine guardrail. |
 
+### Scaled — still a deadline, now with the load allowance
+
+| Site | Was | Now |
+|---|---|---|
+| `tests/e2e/mcp-transport.test.js` — `waitForServer` | A fixed 8000ms poll of the port file and `/`, inside a 15000ms `beforeAll`. Failed twice on the Intel Mac CI job (159576714083, 162141524665) with no server output and no early exit, while other tests in those jobs started the same server; the passing file takes up to 7.3s there. | `SERVER_START_TIMEOUT_MS = 2_000 * BUDGET_MULTIPLIER` (40s at the default); the hook's limit is that plus 10s. Still a hang guardrail: an early exit fails at once. Either failure carries stdout, stderr and the last poll state (no port file, or the port it named and why the fetch failed). |
+
 ### Registered baseline — not reviewed one by one
 
 Captured mechanically when the detector was added, exactly as the sleep list
@@ -314,7 +320,6 @@ Waiting on a server, hub or daemon:
 
 - `tests/e2e/cli-start-hub.test.js`
 - `tests/e2e/cli-start-two-projects.test.js`
-- `tests/e2e/mcp-transport.test.js`
 - `tests/e2e/mcp-transport-hub.test.js`
 - `packages/web/tests/integration/hub-admission.test.ts`
 - `packages/web/tests/integration/hub-admission-auth.test.ts`

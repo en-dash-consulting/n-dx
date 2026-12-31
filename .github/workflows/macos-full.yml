@@ -50,10 +50,11 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          package-manager-cache: false
 
+      # Restores the pnpm store; saves it only from main (see ci.yml's `build`).
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       - name: Build
         run: pnpm build
@@ -67,9 +68,10 @@ jobs:
           case "$build" in true|false) ;; *) echo "grammar-suites.mjs printed '$build'"; exit 1 ;; esac
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
-      - name: Cache grammar build downloads
+      - name: Restore grammar build downloads
+        id: grammar-cache
         if: steps.grammars.outputs.build == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/lang-runtime/build/cache
           key: grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
@@ -77,6 +79,13 @@ jobs:
       - name: Build tree-sitter grammars
         if: steps.grammars.outputs.build == 'true'
         run: pnpm -r --workspace-concurrency=1 run build:grammars
+
+      - name: Save grammar build downloads
+        if: steps.grammars.outputs.build == 'true' && github.ref == 'refs/heads/main' && steps.grammar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/lang-runtime/build/cache
+          key: ${{ steps.grammar-cache.outputs.cache-primary-key }}
 
       - name: Require built grammars in tests
         if: steps.grammars.outputs.build == 'true'

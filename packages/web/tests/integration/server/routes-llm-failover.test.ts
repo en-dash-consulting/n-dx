@@ -167,7 +167,7 @@ describe("GET /api/llm/config — failover block", () => {
     expect(info.chain[2]).toContain("claude");
   });
 
-  describe.each(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-sol-2026-11-01", "gpt-6-astra-2026-11-01"])("Codex API model %s", (model) => {
+  describe.each(["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-sol-2026-11-01", "gpt-6-astra-2026-11-01"])("Codex API model %s", (model) => {
     it.each([false, true])("applies independently of autoFailover=%s", async (enabled) => {
       const ndx = { llm: { vendor: "codex", autoFailover: enabled, codex: { model, auth: "api" } } };
       await writeNdxConfig(ndx);

@@ -82,8 +82,9 @@ approval and the extension environment stay core's. With the face enabled,
 `NDX_GRAVIEW_DIR` pointing at the fresh files, instead of the bare
 `graview serve` (which is the store's HTTP and WebSocket wire and draws
 nothing). An unapproved face is refused with exit 2; a disabled or missing
-one gets the bare store. `graview.app` is retired and only warned about. The declaration's `views` (home, per-kind card/row/page blocks),
-`glance`, `page` groups, `computed` fields, `brand` and titled `lenses` are
+one gets the bare store. `graview.app` is retired and only warned about. The declaration's `views` (home, per-kind card/row/page blocks,
+and the titled views in `views.items`, format 1's lenses),
+`glance`, `page` groups, `computed` fields and `brand` are
 what that face draws; keep the data there, and React only in the product.
 
 ### Two-way writes live in the product face

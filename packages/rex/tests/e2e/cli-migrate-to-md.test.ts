@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
-import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -8,6 +8,7 @@ import { parseDocument } from "../../src/store/markdown-parser.js";
 import { SCHEMA_VERSION, type PRDDocument } from "../../src/schema/index.js";
 import { toCanonicalJSON } from "../../src/core/canonical.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -38,7 +39,7 @@ describe("rex migrate-to-md", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("creates prd.md from prd.json and leaves prd.json untouched", async () => {

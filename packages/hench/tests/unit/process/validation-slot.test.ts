@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, readlinkSync } from "node:fs";
-import { chmod, mkdtemp, mkdir, readFile, rm, symlink, unlink, writeFile, access } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, symlink, unlink, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +21,7 @@ import {
   type ValidationSlotHolder,
   type ValidationSlotWait,
 } from "../../../src/process/validation-slot.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 const MODULE_URL = pathToFileURL(
   fileURLToPath(new URL("../../../src/process/validation-slot.ts", import.meta.url)),
@@ -39,7 +40,7 @@ afterEach(async () => {
   for (const child of spawned.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   }
-  await rm(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 /**

@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const REPO_ROOT = join(import.meta.dirname, "../../../..");
 const CORE_CLI = join(REPO_ROOT, "packages/core/cli.js");
@@ -109,7 +110,7 @@ describe("ndx init --no-llm + ndx analyze --fast over an invented legacy PHP est
   });
 
   afterAll(() => {
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    if (scratch) removeTempDirSync(scratch);
   });
 
   it("exits 0 from both commands", (ctx) => {

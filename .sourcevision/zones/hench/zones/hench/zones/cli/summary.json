@@ -1,0 +1,30 @@
+{
+  "id": "hench/hench/cli",
+  "name": "Cli",
+  "description": "9 files, primarily TypeScript",
+  "files": [
+    "packages/hench/src/agent/lifecycle/task-completion-gate.ts",
+    "packages/hench/src/cli/commands/consecutive-failures.ts",
+    "packages/hench/src/cli/commands/run.ts",
+    "packages/hench/src/cli/slug-migration-offer.ts",
+    "packages/hench/src/guard/config-backstop.ts",
+    "packages/hench/src/process/agent-mcp-config.ts",
+    "packages/hench/src/process/claude-mcp-registration.ts",
+    "packages/hench/src/process/update-hold.ts",
+    "packages/hench/src/store/file-classifier.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/src/agent/lifecycle/task-completion-gate.ts",
+    "packages/hench/src/cli/commands/consecutive-failures.ts",
+    "packages/hench/src/cli/commands/run.ts",
+    "packages/hench/src/cli/slug-migration-offer.ts",
+    "packages/hench/src/guard/config-backstop.ts",
+    "packages/hench/src/process/agent-mcp-config.ts",
+    "packages/hench/src/process/claude-mcp-registration.ts",
+    "packages/hench/src/store/file-classifier.ts"
+  ],
+  "cohesion": 0.51,
+  "coupling": 0.49,
+  "fileCount": 9,
+  "lineCount": 5531
+}

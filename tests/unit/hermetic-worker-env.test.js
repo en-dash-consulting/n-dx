@@ -7,10 +7,11 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { RUN_ID_ENV, claudeConfigDir, installWorkerEnv, workerCodexHome } from "../hermetic-harness.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 // Location values must be paths that do not exist, so nothing can act on a
 // real repository if the setup failed to clear them.
@@ -58,7 +59,7 @@ describe("installWorkerEnv", () => {
       git("init", "-q");
       expect(git("status", "--porcelain")).toContain("?? .env");
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTempDirSync(root);
     }
   });
 

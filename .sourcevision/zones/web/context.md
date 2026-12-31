@@ -5,31 +5,39 @@
 <zone>
 
 Zone: Web (`web`)
-Files: 3, Cohesion: 0.00, Coupling: 0.00
+Files: 4, Cohesion: 0.00, Coupling: 0.00
 Risk: at-risk (score: 0.50)
 Description: 3 files, mostly configuration and entry points.
-Lines: 407
+Lines: 494
 
 </zone>
 
 <files>
 
-packages/web/build.js (JavaScript, 268 lines, source)
+packages/web/build.js (JavaScript, 307 lines, source)
 packages/web/dev.js (JavaScript, 114 lines, source)
 packages/web/playwright.config.ts (TypeScript, 25 lines, config)
+packages/web/playwright.manual.config.ts (TypeScript, 48 lines, config)
 
 </files>
 
 <findings>
 
-[observation] [info] Isolated files — no import edges between 3 files, cohesion is unmeasurable (reported as 0)
-[suggestion] [info] Zone "Web" has an unreliable risk reading: only 3 files tracked (minimum 5 needed for reliable metrics) — cohesion: 0.00, coupling: 0.00 (risk score: 0.50)
+[observation] [info] Isolated files — no import edges between 4 files, cohesion is unmeasurable (reported as 0)
+[anti-pattern] [warning] The web zone (4 config files, cohesion 0), web-scripts (2 files) and the vitest.config.ts placed in web-landing together form one web tooling group split across three zones. Pin them to a single infrastructure-type zone, as done for project-scaffold, so cohesion 0 is not reported as structural decay.
+[suggestion] [info] Give packages/web/build.js and dev.js the same archetype, either both config or both script, so classification does not treat dev.js as a production entry point that the dead-code and entry-point counts then include.
+[suggestion] [info] Zone "Web" has an unreliable risk reading: only 4 files tracked (minimum 5 needed for reliable metrics) — cohesion: 0.00, coupling: 0.00 (risk score: 0.50)
 
 </findings>
 
 <insights>
 
-- Isolated files — no import edges between 3 files, cohesion is unmeasurable (reported as 0)
-- [call graph] 26 internal calls, 0 outgoing, 0 incoming (cohesion: 1, coupling: 0)
+- Isolated files — no import edges between 4 files, cohesion is unmeasurable (reported as 0)
+- Isolated files — no import edges between 4 files, cohesion is unmeasurable (reported as 0)
+- This zone holds only build and test configuration (build.js, dev.js, two Playwright configs), with no import edges between the files. It is a tooling grouping, not a code module.
+- The web zone (4 config files, cohesion 0), web-scripts (2 files) and the vitest.config.ts placed in web-landing together form one web tooling group split across three zones. Pin them to a single infrastructure-type zone, as done for project-scaffold, so cohesion 0 is not reported as structural decay.
+- dev.js is classified as an entrypoint and build.js as config, yet they play the same role as package-level tooling scripts. The archetype labels disagree for sibling files that do the same job.
+- Give packages/web/build.js and dev.js the same archetype, either both config or both script, so classification does not treat dev.js as a production entry point that the dead-code and entry-point counts then include.
+- [call graph] 41 internal calls, 0 outgoing, 0 incoming (cohesion: 1, coupling: 0)
 
 </insights>

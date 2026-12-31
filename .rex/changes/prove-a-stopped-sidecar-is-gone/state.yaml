@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "af374c93-48ba-484e-b2dc-ae0c8aedd306":
+    status: "completed"
+    startedAt: "2026-12-31T19:48:07.568Z"
+    completedAt: "2026-12-31T19:53:32.299Z"
+    endedAt: "2026-12-31T19:53:32.299Z"
+    activeIntervals: [{"end":"2026-12-31T19:53:32.299Z","start":"2026-12-31T19:48:07.568Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The 0.0.0.0, :: and wrong-secret tests prove the sidecar's exit by the close of a lifeline connection it held, not by its pid."
+    appliedAt: "2026-12-31T19:53:32.299Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T19:45:40.923Z"
+    lastModified: "2026-12-31T19:53:32.299Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -1,0 +1,41 @@
+{
+  "id": "graview-face/ui",
+  "name": "Ui",
+  "description": "21 files, primarily TypeScript, JavaScript",
+  "files": [
+    "packages/graview-face/bin/serve.js",
+    "packages/graview-face/src/model/code.ts",
+    "packages/graview-face/src/model/graph.ts",
+    "packages/graview-face/src/model/spend.ts",
+    "packages/graview-face/src/model/types.ts",
+    "packages/graview-face/src/model/work.ts",
+    "packages/graview-face/src/ui/css.ts",
+    "packages/graview-face/src/ui/declared.tsx",
+    "packages/graview-face/src/ui/iso-frame.tsx",
+    "packages/graview-face/src/ui/kit.tsx",
+    "packages/graview-face/src/ui/pages.tsx",
+    "packages/graview-face/src/ui/screens/attention.tsx",
+    "packages/graview-face/src/ui/screens/capability.tsx",
+    "packages/graview-face/src/ui/screens/change.tsx",
+    "packages/graview-face/src/ui/screens/code-map.tsx",
+    "packages/graview-face/src/ui/screens/generic.tsx",
+    "packages/graview-face/src/ui/screens/home.tsx",
+    "packages/graview-face/src/ui/screens/run.tsx",
+    "packages/graview-face/src/ui/screens/zone.tsx",
+    "packages/graview-face/src/ui/shell.tsx",
+    "packages/graview-face/vitest.config.ts"
+  ],
+  "entryPoints": [
+    "packages/graview-face/src/model/code.ts",
+    "packages/graview-face/src/model/graph.ts",
+    "packages/graview-face/src/model/spend.ts",
+    "packages/graview-face/src/model/work.ts",
+    "packages/graview-face/src/ui/kit.tsx",
+    "packages/graview-face/src/ui/pages.tsx",
+    "packages/graview-face/src/ui/screens/zone.tsx"
+  ],
+  "cohesion": 0.88,
+  "coupling": 0.12,
+  "fileCount": 21,
+  "lineCount": 2653
+}

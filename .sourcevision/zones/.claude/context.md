@@ -8,14 +8,14 @@ Zone: .Claude Scripts (`.claude`)
 Files: 2, Cohesion: 0.00, Coupling: 0.00
 Risk: at-risk (score: 0.50)
 Description: Build, packaging, and CI scripts: iso-map.mjs, config.ts
-Lines: 3732
+Lines: 3934
 
 </zone>
 
 <files>
 
-.claude/skills/iso-map/scripts/iso-map.mjs (JavaScript, 3549 lines, build)
-docs/.vitepress/config.ts (TypeScript, 183 lines, docs)
+.claude/skills/iso-map/scripts/iso-map.mjs (JavaScript, 3725 lines, build)
+docs/.vitepress/config.ts (TypeScript, 209 lines, docs)
 
 </files>
 

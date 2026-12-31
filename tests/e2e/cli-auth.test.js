@@ -7,12 +7,13 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile, readFile, chmod } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, chmod } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const isWin = process.platform === "win32";
 
@@ -78,7 +79,7 @@ describe("ndx auth", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("exits 0 and reports vendor, model, and 'credentials valid' when the claude preflight passes", async () => {

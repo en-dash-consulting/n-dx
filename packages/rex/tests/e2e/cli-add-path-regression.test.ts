@@ -13,13 +13,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const PRD_TREE_PATH_PREFIX = new RegExp(`^\\.rex\\/${PRD_TREE_DIRNAME}\\/`);
 
@@ -66,7 +67,7 @@ describe("ndx add 'Added to:' path regression tests", { timeout: 30000 }, () => 
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("prints workspace-relative path for epic creation", async () => {

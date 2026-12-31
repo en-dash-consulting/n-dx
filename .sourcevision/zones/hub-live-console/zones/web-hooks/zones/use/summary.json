@@ -1,0 +1,25 @@
+{
+  "id": "viewer/web-hooks/use",
+  "name": "Use",
+  "description": "6 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/hooks/use-active-operations.ts",
+    "packages/web/src/viewer/hooks/use-auto-commit-generated.ts",
+    "packages/web/src/viewer/hooks/use-git-status.ts",
+    "packages/web/src/viewer/hooks/use-hub-queue.ts",
+    "packages/web/src/viewer/hooks/use-polling.ts",
+    "packages/web/src/viewer/hooks/use-project-metadata.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/hooks/use-active-operations.ts",
+    "packages/web/src/viewer/hooks/use-auto-commit-generated.ts",
+    "packages/web/src/viewer/hooks/use-git-status.ts",
+    "packages/web/src/viewer/hooks/use-hub-queue.ts",
+    "packages/web/src/viewer/hooks/use-polling.ts",
+    "packages/web/src/viewer/hooks/use-project-metadata.ts"
+  ],
+  "cohesion": 0.59,
+  "coupling": 0.41,
+  "fileCount": 6,
+  "lineCount": 940
+}

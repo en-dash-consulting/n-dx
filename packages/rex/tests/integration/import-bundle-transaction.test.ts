@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -26,6 +26,7 @@ import { prdLockPath } from "../../src/store/index.js";
 import { SCHEMA_VERSION } from "../../src/schema/index.js";
 import { readPRD } from "../helpers/rex-dir-test-support.js";
 import type { PRDItem } from "../../src/schema/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -80,7 +81,7 @@ describe("rex import-bundle transaction discipline", { timeout: 120_000 }, () =>
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("does not lose either writer's items when two imports run concurrently", async () => {

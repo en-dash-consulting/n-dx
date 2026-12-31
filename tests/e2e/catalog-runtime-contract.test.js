@@ -81,7 +81,7 @@ describe("catalog-runtime default alignment", () => {
 
 describe("Codex catalog, template and dashboard upgrade contract", () => {
   it("offers every execution and review default in the init picker", () => {
-    expect(TIER_MODELS.codex).toEqual({ light: "gpt-6-luna", standard: "gpt-6.2-sol", heavy: "gpt-6.2-astra" });
+    expect(TIER_MODELS.codex).toEqual({ light: "gpt-6-luna", standard: "gpt-6.2-sol", heavy: "gpt-6.3-astra" });
     const ids = LLM_MODEL_CATALOG.codex.map((m) => m.id);
     for (const model of [...Object.values(TIER_MODELS.codex), REVIEW_MODELS.codex]) expect(ids).toContain(model);
     expect(LLM_MODEL_CATALOG.codex.find((m) => m.id === "gpt-5.5")).toMatchObject({

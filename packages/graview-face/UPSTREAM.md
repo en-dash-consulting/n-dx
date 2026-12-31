@@ -20,3 +20,4 @@ remains:
 |---|------|-----------------|------|
 | 3 | A `timeline` lays spans out in numbers, so it never drew runs, which span dates; Graview 0.1.63 says so (`lens-cannot-draw`). | Runs are a `calendar`, "When runs ran", spanning `startedAt` to `finishedAt`. | — (declaration choice, not a framework defect) |
 | 4 | `brand.typography` takes a face name from a fixed list, not a CSS stack. | Manrope / Inter / JetBrains Mono, loaded in index.html. | — |
+| 5 | Graview 0.2.18 folds a `message` kind into every app for its rooms, and the pages route a Messages list and record for it even with chat off (`chat: false`). n-dx keeps no rooms. | `declaredKinds` (src/model/graph.ts) leaves framework kinds (`isFrameworkKind`) out of the rail and the registry, which answers their list and record addresses with the not-found page (`tests/places.test.ts`). | — |

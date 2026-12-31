@@ -31,6 +31,10 @@ import {
   itNeedsPosixShell,
   describeShellStartupFailure,
 } from "../helpers/posix-shell.js";
+import { exitOnStopFile, stopHelpers } from "../helpers/stop-file.js";
+
+/** How often the grandchild writes a tick file and checks for its stop file. */
+const TICK_MS = 100;
 
 /**
  * An absolute path a POSIX shell can execute on either platform.
@@ -63,9 +67,10 @@ describe("stopping a detached server takes its children with it", () => {
         "fs.writeFileSync(path.join(__dirname, 'child.ready'), JSON.stringify({ pid: process.pid }));",
         "let n = 0;",
         "setInterval(() => {",
+        `  ${exitOnStopFile()}`,
         "  n++;",
         "  fs.writeFileSync(path.join(__dirname, `tick-${n}.txt`), 'x');",
-        "}, 100);",
+        `}, ${TICK_MS});`,
       ].join("\n"),
       "utf-8",
     );
@@ -110,7 +115,6 @@ describe("stopping a detached server takes its children with it", () => {
         "const child = spawn('sh', ['-c', shellCommand], { cwd: __dirname, stdio: ['ignore', 'ignore', 'pipe'] });",
         "const launchErrorPath = path.join(__dirname, 'launch-error.txt');",
         "const stderrPath = path.join(__dirname, 'shell-stderr.txt');",
-        "if (child.pid !== undefined) fs.writeFileSync(path.join(__dirname, 'shell.pid'), String(child.pid));",
         "child.stderr.setEncoding('utf8');",
         "child.stderr.on('data', (chunk) => { fs.appendFileSync(stderrPath, chunk); });",
         "child.on('error', (err) => {",
@@ -126,27 +130,23 @@ describe("stopping a detached server takes its children with it", () => {
   });
 
   afterEach(async () => {
-    // Reap every known member individually as a backstop. The assertion itself
-    // exercises tree termination from the server PID; teardown must also handle a
-    // failure before child.ready exists, when only the shell PID was recorded.
-    // Waiting for disappearance before rm is necessary on Windows, where a process
-    // with cwd or an open file in this directory prevents its removal.
-    const pids = [...new Set([server?.pid, readShellPid(), readChildPid()])]
-      .filter((pid) => typeof pid === "number");
+    // Stop whatever the test left running before removing the directory, which
+    // on Windows a process with its cwd or an open file there would block. No
+    // recorded pid is signalled after the test expects it dead: Windows can hand
+    // a freed pid to a parallel test's process. The server is signalled only
+    // while its exit is unseen, when its ChildProcess handle still holds the
+    // pid; that tree kill also takes the shell and grandchild beneath it. The
+    // grandchild stops through its stop file, and the shell exits with it.
+    const live = server !== null && server.exitCode === null && server.signalCode === null ? server : null;
     server = null;
     try {
-      await Promise.allSettled(
-        pids.map((pid) => terminateTreeByPid(pid, { forceKillTimeoutMs: 500 })),
-      );
-      for (const pid of pids) {
-        if (!isAlive(pid)) continue;
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch (error) {
-          if (isAlive(pid)) throw error;
-        }
+      if (live !== null) {
+        let exited = false;
+        live.once("exit", () => { exited = true; });
+        await terminateTreeByPid(live.pid, { forceKillTimeoutMs: 500 });
+        expect(await waitFor(() => exited || live.exitCode !== null || live.signalCode !== null), "the stand-in server survived teardown").toBe(true);
       }
-      expect(await waitFor(() => pids.every((pid) => !isAlive(pid)))).toBe(true);
+      await stopHelpers(dir, tickCount, { quietMs: 3 * TICK_MS });
     } finally {
       // Unconditional: a survivor that fails the check above must not also leak a
       // temp directory into every later run. Removal is still attempted after the
@@ -200,10 +200,6 @@ describe("stopping a detached server takes its children with it", () => {
 
   function readChildPid() {
     return readRecordedPid("child.pid");
-  }
-
-  function readShellPid() {
-    return readRecordedPid("shell.pid");
   }
 
   /** The detached server owns this record; it separates its startup from its child's. */
@@ -340,11 +336,11 @@ describe("stopping a detached server takes its children with it", () => {
 
   it("reports success for a pid that is already gone", async () => {
     // Stale pid files are the common case — the server crashed and nobody cleaned
-    // up. The primitive must not treat that as a failure to stop.
-    const shortLived = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-    const pid = shortLived.pid;
-    await new Promise((resolve) => shortLived.once("exit", resolve));
-
-    expect(await terminateTreeByPid(pid, { forceKillTimeoutMs: 500 })).toBe(true);
+    // up. The primitive must not treat that as a failure to stop. Not the pid of
+    // a child that has exited: Windows can reuse it at once, and this would then
+    // run `taskkill /T` on a parallel test's process. No process holds 2^30: it
+    // is above Linux's pid_max ceiling (2^22), macOS's 99999 and any pid Windows
+    // hands out.
+    expect(await terminateTreeByPid(2 ** 30, { forceKillTimeoutMs: 500 })).toBe(true);
   });
 });

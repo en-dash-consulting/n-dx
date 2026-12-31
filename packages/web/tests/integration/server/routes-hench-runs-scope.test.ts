@@ -8,12 +8,13 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleHenchRoute, closeWorktreeRunWatchers, resolveRunTargets } from "../../../src/server/routes-hench.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync(
@@ -62,7 +63,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (tmpRoot) rmSync(tmpRoot, { recursive: true, force: true });
+  if (tmpRoot) removeTempDirSync(tmpRoot);
 });
 
 describe("GET /api/hench/runs scope", () => {

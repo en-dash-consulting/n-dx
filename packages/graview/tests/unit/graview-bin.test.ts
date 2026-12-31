@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { evaluateRepoTrust, recordRepoTrust } from "@n-dx/llm-client";
 import { resolveLayout } from "../../src/llm-gateway.js";
 import { resolveGraviewCommand, readGraviewConfig, GRAVIEW_BIN_ENV, GRAVIEW_NPX_ENV } from "../../src/graview-bin.js";
 import { GRAVIEW_VERSION } from "../../src/document.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 let root: string;
 let home: string;
@@ -20,8 +21,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  rmSync(root, { recursive: true, force: true });
-  rmSync(home, { recursive: true, force: true });
+  removeTempDirSync(root);
+  removeTempDirSync(home);
 });
 
 const noPath = { PATH: "" };
@@ -90,7 +91,7 @@ describe("resolveGraviewCommand", () => {
       expect(resolveGraviewCommand(resolveLayout(root), { env, platform: "linux" })).toMatchObject({ cmd: "/elsewhere/graview", source: "env" });
       expect(resolveGraviewCommand(resolveLayout(root), { env: { PATH: bin }, platform: "linux" })).toMatchObject({ cmd: join(bin, "graview"), source: "path" });
     } finally {
-      rmSync(bin, { recursive: true, force: true });
+      removeTempDirSync(bin);
     }
   });
 
@@ -106,7 +107,7 @@ describe("resolveGraviewCommand", () => {
     try {
       expect(resolveGraviewCommand(layout, { env: { PATH: bin }, platform: "linux", face }).source).toBe("path");
     } finally {
-      rmSync(bin, { recursive: true, force: true });
+      removeTempDirSync(bin);
     }
   });
 
