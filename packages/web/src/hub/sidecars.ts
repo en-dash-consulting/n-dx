@@ -14,11 +14,13 @@
  * - **Lazy start.** The first request starts the bin on an ephemeral loopback
  *   port (`PORT`) and holds until `health` answers 200, up to
  *   {@link SIDECAR_START_TIMEOUT_MS}; then 503 naming the log file. A 200
- *   counts only from a server that also refuses a wrong launch secret, as the
- *   contract requires of every sidecar: another server on the port, however
- *   slow the bin is to bind it, answers both alike. That catches a port taken
- *   by accident, not a program written to imitate a sidecar. A bin that exits
- *   within {@link SIDECAR_SETTLE_MS} of a counted 200 is never running.
+ *   counts only from a server that also answers a wrong launch secret with 401
+ *   or 403, as the contract requires of every sidecar: another server on the
+ *   port, however slow the bin is to bind it, does not. Any other status, or a
+ *   closed connection, is no rejection. That catches a port taken by accident,
+ *   not a program written to imitate a sidecar. A bin that exits within
+ *   {@link SIDECAR_SETTLE_MS} of a counted 200 is never running. Probing ends
+ *   with the launch: after a stop or an exit nothing more is sent to the port.
  *   A bin that exits before answering because its port was taken is started
  *   again on another port, up to {@link SIDECAR_PORT_ATTEMPTS} starts. Each
  *   start passes the memory floor and a fresh plan, and none is spawned once
@@ -265,7 +267,28 @@ function listening(port: number, timeoutMs: number): Promise<boolean> {
   });
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** Resolves after `ms`, or as soon as `signal` aborts. */
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
+/** What a start's wrong-secret probes got instead of a rejection. */
+interface Unrejected {
+  /** Null until one got a status other than 401 or 403. A 200 is never replaced by another status. */
+  answer: { port: number; status: number } | null;
+}
+
+/** The statuses by which a sidecar rejects a wrong secret. No other answer counts. */
+const isRejection = (status: number): boolean => status === 401 || status === 403;
 
 /** A fresh `X-Ndx-Sidecar-Secret` value. A launch's decoy is one too, so the two look alike. */
 const launchSecret = (): string => randomBytes(32).toString("hex");
@@ -286,6 +309,8 @@ function statusForReason(reason: string): number {
 class Sidecar {
   state: SidecarState = "stopped";
   handle: ManagedChild | null = null;
+  /** Aborted when `handle` is let go, so nothing goes on probing its port. */
+  launch: AbortController | null = null;
   port: number | null = null;
   secret: string | null = null;
   logFile: string | null = null;
@@ -534,6 +559,7 @@ export class SidecarManager {
     }
 
     let deadline: number | undefined;
+    const unrejected: Unrejected = { answer: null };
     for (let attempt = 1; ; attempt++) {
       const when = attempt === 1 ? "planning its launch" : "starting it on another port";
       // Every start, a retry too, passes the memory floor and runs a fresh
@@ -545,8 +571,8 @@ export class SidecarManager {
       if (generation !== s.generation) return this.stoppedWhile(s, when);
       if (deadline === undefined) deadline = Date.now() + (this.opts.startTimeoutMs ?? SIDECAR_START_TIMEOUT_MS);
       // All starts share one budget: a retry it no longer covers is not spawned.
-      else if (Date.now() >= deadline) return this.timedOut(s, admitted.plan);
-      const outcome = await this.launch(s, admitted.plan, port, deadline, attempt < SIDECAR_PORT_ATTEMPTS);
+      else if (Date.now() >= deadline) return this.timedOut(s, admitted.plan, unrejected);
+      const outcome = await this.launch(s, admitted.plan, port, deadline, attempt < SIDECAR_PORT_ATTEMPTS, unrejected);
       if (!("lostPort" in outcome)) return outcome;
       this.log(`[hub] sidecar ${s.name}: lost port ${port} before answering (pid ${outcome.pid}); starting it on another port`);
       // Its exit let the instance go and raised the generation; only a stop since then counts.
@@ -585,14 +611,18 @@ export class SidecarManager {
 
   /**
    * A start that ran out of {@link SIDECAR_START_TIMEOUT_MS}: one crash, so a
-   * broken sidecar backs off. `unprovenPort` is the port when something on it
-   * answered 200 to a wrong secret.
+   * broken sidecar backs off. It names what answered a wrong secret with
+   * anything but a rejection, when something did.
    */
-  private timedOut(s: Sidecar, plan: SidecarPlan, unprovenPort?: number): EnsureResult {
+  private timedOut(s: Sidecar, plan: SidecarPlan, { answer }: Unrejected): EnsureResult {
     const seconds = Math.round((this.opts.startTimeoutMs ?? SIDECAR_START_TIMEOUT_MS) / 1000);
-    const failure = unprovenPort === undefined
-      ? `did not answer ${plan.health} within ${seconds}s`
-      : `did not start within ${seconds}s: something on port ${unprovenPort} answered ${plan.health} with 200 to a wrong X-Ndx-Sidecar-Secret. Either another server holds the port, or the sidecar does not check the secret on its health path`;
+    let failure = `did not answer ${plan.health} within ${seconds}s`;
+    if (answer) {
+      const [rule, fault] = answer.status === 200
+        ? ["", "does not check the secret"]
+        : ["; a sidecar must answer 401 or 403 to one", "does not reject the secret that way"];
+      failure = `did not start within ${seconds}s: something on port ${answer.port} answered ${plan.health} with ${answer.status} to a wrong X-Ndx-Sidecar-Secret${rule}. Either another server holds the port, or the sidecar ${fault} on its health path`;
+    }
     this.recordCrash(s, failure);
     return this.refuse(s, 503, `The ${s.name} sidecar ${failure}.`);
   }
@@ -601,8 +631,9 @@ export class SidecarManager {
    * One spawn of `plan` on `port`, waiting for health until `deadline`. When
    * `mayRetry` and the bin exits on its own before answering because `port`
    * was lost, the exit is no crash: the caller starts it again on another port.
+   * `unrejected` is the whole start's record, kept up to date here.
    */
-  private async launch(s: Sidecar, plan: SidecarPlan, port: number, deadline: number, mayRetry: boolean): Promise<EnsureResult | LostPort> {
+  private async launch(s: Sidecar, plan: SidecarPlan, port: number, deadline: number, mayRetry: boolean, unrejected: Unrejected): Promise<EnsureResult | LostPort> {
     s.logFile = plan.logFile;
     s.idleStopMs = plan.idleStopMinutes * 60_000;
 
@@ -624,7 +655,10 @@ export class SidecarManager {
       this.recordCrash(s, `could not spawn ${plan.bin}`);
       return this.refuse(s, 503, `The ${s.name} sidecar could not be started (${plan.bin}).`);
     }
+    const controller = new AbortController();
+    const { signal } = controller;
     s.handle = handle;
+    s.launch = controller;
     s.port = port;
     s.state = "starting";
     s.lastError = null;
@@ -652,23 +686,22 @@ export class SidecarManager {
       this.recordCrash(s, exited);
       return this.refuse(s, 503, `The ${s.name} sidecar ${exited} ${when} ${plan.health}.`);
     };
-    // Whether anything answered 200 to the decoy during this launch.
-    let unproven = false;
     for (;;) {
       // Looked at before the deadline: a stop or exit during the last poll is
       // answered as what it was, not as a timeout.
       if (s.handle !== handle) {
-        if (unproven) return gone("right after a 200 from");
+        // Always this launch's 200: a launch that saw one is never retried.
+        if (unrejected.answer?.status === 200) return gone("right after a 200 from");
         if (exit && mayRetry && Date.now() < deadline && (await portLost(port, plan.logFile, logOffset, deadline))) {
           return { lostPort: true, pid: handle.pid, generation: exit.generation };
         }
         return gone("before answering");
       }
       if (Date.now() >= deadline) break;
-      const answer = await this.poll(url, secret, decoy, deadline);
-      if (answer === "unproven") unproven = true;
+      const answer = await this.poll(url, secret, decoy, deadline, signal);
+      if (typeof answer === "number" && unrejected.answer?.status !== 200) unrejected.answer = { port, status: answer };
       if (answer === "healthy") {
-        await this.settle(handle);
+        await wait(this.opts.settleMs ?? SIDECAR_SETTLE_MS, signal);
         if (s.handle !== handle) return gone("right after a 200 from");
         starting = false;
         s.state = "running";
@@ -676,46 +709,36 @@ export class SidecarManager {
         this.log(`[hub] sidecar ${s.name} up (pid ${handle.pid}, port ${port})`);
         return { ok: true, port };
       }
-      await sleep(this.opts.healthPollMs ?? 200);
+      await wait(this.opts.healthPollMs ?? 200, signal);
     }
 
     await this.stopSidecar(s);
-    return this.timedOut(s, plan, unproven ? port : undefined);
-  }
-
-  /** Wait out {@link SIDECAR_SETTLE_MS}, or until `handle` exits, whichever is first. */
-  private async settle(handle: ManagedChild): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const elapsed = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, this.opts.settleMs ?? SIDECAR_SETTLE_MS);
-    });
-    // `done` settles the exit bookkeeping first: it was subscribed to before this.
-    await Promise.race([elapsed, handle.done]);
-    clearTimeout(timer);
+    return this.timedOut(s, plan, unrejected);
   }
 
   /**
-   * One health poll. A sidecar rejects a wrong secret on every route, so a 200
-   * to `decoy` is not from ours, and the real secret is then not sent. After a
-   * 200 to the real one the decoy is asked again: a server still warming up
-   * may have refused the first.
+   * One health poll. A sidecar rejects a wrong secret with 401 or 403 on every
+   * route. Any other answer to `decoy` proves nothing, so the real secret is
+   * then not sent, and the status is returned. After a 200 to the real one the
+   * decoy is asked again: a server still warming up, or one that answers
+   * without looking at the secret, may have rejected the first by chance.
    */
-  private async poll(url: string, secret: string, decoy: string, deadline: number): Promise<"down" | "unproven" | "healthy"> {
-    const first = await this.probe(url, decoy, deadline);
+  private async poll(url: string, secret: string, decoy: string, deadline: number, launch: AbortSignal): Promise<"down" | "healthy" | number> {
+    const first = await this.probe(url, decoy, deadline, launch);
     if (first === null) return "down";
-    if (first === 200) return "unproven";
-    if ((await this.probe(url, secret, deadline)) !== 200) return "down";
-    const last = await this.probe(url, decoy, deadline);
+    if (!isRejection(first)) return first;
+    if ((await this.probe(url, secret, deadline, launch)) !== 200) return "down";
+    const last = await this.probe(url, decoy, deadline, launch);
     if (last === null) return "down";
-    return last === 200 ? "unproven" : "healthy";
+    return isRejection(last) ? "healthy" : last;
   }
 
-  /** The status `url` answers to `secret`, or null when nothing answers in time. */
-  private async probe(url: string, secret: string, deadline: number): Promise<number | null> {
+  /** The status `url` answers to `secret`, or null when nothing answers in time or `launch` is over, when nothing is sent either. */
+  private async probe(url: string, secret: string, deadline: number, launch: AbortSignal): Promise<number | null> {
     const left = deadline - Date.now();
-    if (left <= 0) return null;
+    if (left <= 0 || launch.aborted) return null;
     try {
-      const signal = AbortSignal.timeout(Math.min(this.opts.healthTimeoutMs ?? 2_000, left));
+      const signal = AbortSignal.any([launch, AbortSignal.timeout(Math.min(this.opts.healthTimeoutMs ?? 2_000, left))]);
       const res = await fetch(url, { headers: { "X-Ndx-Sidecar-Secret": secret }, signal });
       await res.body?.cancel();
       return res.status;
@@ -724,8 +747,10 @@ export class SidecarManager {
     }
   }
 
-  /** Forget the instance and every connection counted against it. */
+  /** Forget the instance and every connection counted against it, and end its probing. */
   private letGo(s: Sidecar): void {
+    s.launch?.abort();
+    s.launch = null;
     s.handle = null;
     s.port = null;
     s.secret = null;
