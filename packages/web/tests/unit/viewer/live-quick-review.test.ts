@@ -326,6 +326,13 @@ describe("the page of a run with a quick review", () => {
     expect(root.querySelector("[aria-current=step]")).toBeNull();
   });
 
+  it.each([["orphaned", 0], ["unknown", 1], ["live", 1]])("marks a current step on the Work tab unless the run's process has died: %s", async (verdict, marked) => {
+    liveness = verdict;
+    await open(run({ stage: "testing", reviews: 3 }), "Work");
+    expect(root.querySelectorAll(".live-step")).toHaveLength(1);
+    expect(root.querySelectorAll(".live-step-current")).toHaveLength(marked);
+  });
+
   it("keeps the stage of a run nobody can verify", async () => {
     liveness = "unknown";
     await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }));

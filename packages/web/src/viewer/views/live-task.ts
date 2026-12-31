@@ -241,13 +241,14 @@ function LegacyRun({ run }: { run: LiveTaskRun }) {
   );
 }
 
-function WorkTab({ run, events, eventsAvailable, onOpenLog }: {
+function WorkTab({ run, events, eventsAvailable, dead, onOpenLog }: {
   run: LiveTaskRun;
   events: RunEventLine[];
   eventsAvailable: boolean | null;
+  dead: boolean;
   onOpenLog: () => void;
 }) {
-  const running = run.status === "running";
+  const running = run.status === "running" && !dead;
   const body = eventsAvailable === false
     ? h(LegacyRun, { run })
     : events.length === 0
@@ -455,7 +456,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
                     onRerun,
                   })
                   : activeTab === "work"
-                    ? h(WorkTab, { run, events, eventsAvailable, onOpenLog: () => setTab("log") })
+                    ? h(WorkTab, { run, events, eventsAvailable, dead, onOpenLog: () => setTab("log") })
                     : activeTab === "log"
                       ? h(LogTab, { run, taskId })
                       : h(ReviewTab, { run, events, dead, taskId, navigateTo }),

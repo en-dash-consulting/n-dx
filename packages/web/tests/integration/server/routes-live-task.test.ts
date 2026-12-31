@@ -15,6 +15,9 @@ import { clearWorktreesCache } from "../../../src/server/routes-worktrees.js";
 import { readLogTailLines } from "../../../src/server/run-tail.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
 
+/** Bounds a hang, not a speed; see tests/wall-clock-assertion-inventory.md. */
+const BUDGET_MS = 50 * Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
+
 let dir: string;
 
 function ctx(): ServerContext {
@@ -190,6 +193,26 @@ describe("buildLiveTaskSnapshot", () => {
         fix: { error: `git -C ${dir} failed`, checks: [{ notRun: `no ${dir}/c` }] },
       });
       expect(JSON.stringify(block)).not.toContain(dir);
+    });
+
+    it("leaves a path that holds the repository's in its middle, and a folder whose name goes on", () => {
+      const say = (text: string) => (quickOf({ failures: [text] }) as { failures: string[] }).failures[0];
+      for (const other of [`src${dir}/main.ts:3`, `~${dir}/x`, `..${dir}/x`, `${dir}[old]/a`, `${dir}(1)/a`, `/x[old]${dir}/a`]) {
+        expect(say(other)).toBe(other);
+        expect(say(`at ${other}`)).toBe(`at ${other}`);
+      }
+      expect(say(`${dir}/src/a.ts`)).toBe("src/a.ts");
+      expect(say(`${dir}/[id]/page.tsx and ${dir}//a.ts`)).toBe("[id]/page.tsx and a.ts");
+    });
+
+    it("handles 300 KB of text in well under a second", () => {
+      const copies = Math.ceil(300_000 / (dir.length + 1));
+      const slashes = "/".repeat(300_000);
+      for (const text of [`${dir}/`.repeat(copies), `${dir} `.repeat(copies), slashes, dir + slashes]) {
+        const started = performance.now();
+        quickOf({ failures: [text] });
+        expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+      }
     });
 
     it("strips the resolved form of a repository opened through a link", () => {

@@ -2271,9 +2271,10 @@ export function RobotWranglerView() {
         announceSettingsSaved("hench", "robot-wrangler");
         // What the settings resolve to, and which reviews can run, follow the provider.
         await loadConfig();
+        // Another connection may have been picked meanwhile: that edit stays.
         setEditValues((prev) => {
-          const { [PROVIDER_KEY]: _saved, ...rest } = prev;
-          return rest;
+          const { [PROVIDER_KEY]: edited, ...rest } = prev;
+          return edited === provider.value ? rest : prev;
         });
       }
     } catch (err) {

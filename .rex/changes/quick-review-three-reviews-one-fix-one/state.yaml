@@ -65,7 +65,14 @@ items:
     lastModified: "2026-12-31T09:11:55.015Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
-    lastModified: "2026-12-31T09:11:55.015Z"
+    status: "completed"
+    startedAt: "2026-12-31T09:12:17.032Z"
+    completedAt: "2026-12-31T09:16:09.998Z"
+    endedAt: "2026-12-31T09:16:09.998Z"
+    activeIntervals: [{"end":"2026-12-31T09:16:09.998Z","start":"2026-12-31T09:12:17.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One pattern replaces the path walk; a connection picked during a save is kept; the Work tab of a dead run marks no current step."
+    lastModified: "2026-12-31T09:16:09.998Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"

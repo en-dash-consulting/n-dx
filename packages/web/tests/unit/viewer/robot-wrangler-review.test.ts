@@ -295,7 +295,8 @@ describe("Robot Wrangler review section", () => {
       expect(puts).toEqual([{ changes: { "hench.review.mode": "self" } }]);
     });
 
-    it("can be turned on once a change from API to CLI is saved, without a reload", async () => {
+    /** Settings whose provider a save changes; `beforeReload` holds back the re-read that follows. */
+    function stubProvider(beforeReload?: () => Promise<void>): () => string {
       let provider = "api";
       const current = () => config({
         effective: { vendor: "claude", provider, model: "claude-sonnet-5", modelSource: "default" },
@@ -308,17 +309,39 @@ describe("Robot Wrangler review section", () => {
           if (init?.method === "PUT") provider = (JSON.parse(init.body!) as { changes: { provider: string } }).changes.provider;
           return answer({ config: { provider } });
         }
+        if (String(url) === "/api/llm/config" && provider === "cli") await beforeReload?.();
         return answer(String(url).includes("/api/llm/config") ? current() : {});
       }));
+      return () => provider;
+    }
+
+    it("can be turned on once a change from API to CLI is saved, without a reload", async () => {
+      const provider = stubProvider();
       act(() => { render(h(RobotWranglerView, null), root); });
       await settle();
       expect(toggle().disabled).toBe(true);
 
       await click(root.querySelector(".llm-connection-card-cli")!);
       await save();
-      expect(provider).toBe("cli");
+      expect(provider()).toBe("cli");
       expect(toggle().disabled).toBe(false);
       expect(root.querySelector(".settings-frame-indicator")?.textContent).toBe("All changes saved");
+    });
+
+    it("keeps a connection picked while another is being saved as an unsaved edit", async () => {
+      let reload = () => {};
+      const provider = stubProvider(() => new Promise((done) => { reload = done; }));
+      act(() => { render(h(RobotWranglerView, null), root); });
+      await settle();
+
+      await click(root.querySelector(".llm-connection-card-cli")!);
+      await save();
+      expect(provider()).toBe("cli");
+      await click(root.querySelector(".llm-connection-card-api")!);
+      reload();
+      await settle();
+      expect(root.querySelector(".llm-connection-card-api")!.getAttribute("aria-checked")).toBe("true");
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toContain("1 unsaved change");
     });
 
     it("is absent when the server reports no quick review block", async () => {

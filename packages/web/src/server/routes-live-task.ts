@@ -259,10 +259,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** A character that ends a path in a message. */
-const PATH_DELIMITER = /[\s"'`()<>[\]{}=,;:|]/;
-/** Text after the repository's path that makes it another directory's name: `-other`, `.bak`. */
-const NAME_CONTINUES = /^[.-]*[\p{L}\p{N}_@+~]/u;
+/** Where a path in a message starts. Not after a closing bracket: that may end a folder's name. */
+const PATH_START = /(?<=^|[\s"'`(<[{>=,;:|])/.source;
+/** Where one ends, full stops aside. Not at an opening bracket: that may go on with a folder's name. */
+const PATH_END = /(?=\.*(?:$|[\s"'`)>\]}<=,;:|]))/.source;
 
 /**
  * A function that makes every path under the repository relative in a message.
@@ -271,18 +271,11 @@ const NAME_CONTINUES = /^[.-]*[\p{L}\p{N}_@+~]/u;
  */
 function repoPathStripper(projectDir: string): (text: string) => string {
   const patterns = [...new Set([projectDir, realpathOrNull(projectDir) ?? projectDir])].map((root) => {
-    const parts = root.split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]]/g, "\\$&"));
-    return new RegExp(`(?:file:[\\\\/]{2,})?${parts.join("[\\\\/]+")}([\\\\/]*)`, process.platform === "win32" ? "gi" : "g");
+    const path = root.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]]/g, "\\$&")).join("[\\\\/]");
+    // The repository itself becomes `.`; the captured separator says something under it follows.
+    return new RegExp(`${PATH_START}(?:file:[\\\\/]{2,3})?${path}(?:[\\\\/]*${PATH_END}|([\\\\/]+))`, process.platform === "win32" ? "gi" : "g");
   });
-  const strip = (match: string, separator: string, at: number, whole: string): string => {
-    let start = at;
-    while (start > 0 && !PATH_DELIMITER.test(whole[start - 1]!)) start--;
-    if (whole.slice(start, at).includes("/")) return match;
-    const after = whole.slice(at + match.length);
-    if (separator === "") return NAME_CONTINUES.test(after) ? match : ".";
-    return after === "" || PATH_DELIMITER.test(after[0]!) ? "." : "";
-  };
-  return (text) => patterns.reduce((out, pattern) => out.replace(pattern, strip), text);
+  return (text) => patterns.reduce((out, pattern) => out.replace(pattern, (_match, inside?: string) => inside ? "" : "."), text);
 }
 
 /** `value` with `change` applied to every text in it. */
