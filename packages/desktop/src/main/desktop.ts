@@ -78,7 +78,7 @@ import { DesktopUpdateHub, resumeStoppedHub } from "./update-hub.js";
 import { anyLocationAllowed, appBundlePath, appLocationProblem, codesignVerifyArgs, isSealedMacApp, sealedNdxEnv } from "./sealed-app.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
-import { NewLook, OLDER_PROJECT } from "./new-look.js";
+import { mayBeOlder, NewLook, OLDER_PROJECT } from "./new-look.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
 import { localDataDir, prepareBundledNdx } from "./bundled-ndx.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
@@ -883,8 +883,8 @@ export class Desktop {
   }
 
   /**
-   * @param refusedAt the history index of a new page that just answered 404: only an older
-   *   project moves on to its dashboard, since a worktree that is gone is a 404 too.
+   * @param refusedAt the history index of a new page that was just refused: only an older project
+   *   moves on to its dashboard, since a worktree that is gone or a page that isn't signed in is refused too.
    */
   async #loadDashboard(selection: Selection, view?: string, refusedAt?: number): Promise<void> {
     const client = this.#client;
@@ -940,7 +940,7 @@ export class Desktop {
       if (!shown) return;
       if (this.#appShown) this.#look.forget(shown.projectId);
       // A link between the new pages, or a server that was starting, can end at an older project unasked.
-      else if (status === 404 && this.#newLook && this.#projects.some((p) => p.id === shown.projectId)) {
+      else if (mayBeOlder(status) && this.#newLook && this.#projects.some((p) => p.id === shown.projectId)) {
         void this.#loadDashboard(shown, undefined, wc.navigationHistory.getActiveIndex());
       }
     });

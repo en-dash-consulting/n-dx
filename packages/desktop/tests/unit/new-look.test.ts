@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { NewLook, OLDER_PROJECT } from "../../src/main/new-look.js";
+import { mayBeOlder, NewLook, OLDER_PROJECT } from "../../src/main/new-look.js";
 import { viewMenuItems, type ViewMenuActions, type ViewMenuItem } from "../../src/main/view-menu.js";
 import { appView, dashboardPath, dashboardUrl, hubOrigin, isAppPage, selectionFromUrl } from "../../src/shared/addresses.js";
 import { wholeWindowBounds } from "../../src/shared/layout.js";
@@ -71,6 +71,10 @@ describe("NewLook", () => {
     expect(await look.viewFor(client, "shop")).toMatch(/^app\//);
     expect(say).not.toHaveBeenCalled();
     expect(look.isOlder("shop")).toBe(false);
+  });
+
+  it("asks about a page that was refused as unknown or as not signed in, which is how an older server refuses one", () => {
+    expect([200, 302, 401, 403, 404, 500, 503].filter(mayBeOlder)).toEqual([401, 404]);
   });
 
   it("opens the new pages once the project's n-dx was updated", async () => {

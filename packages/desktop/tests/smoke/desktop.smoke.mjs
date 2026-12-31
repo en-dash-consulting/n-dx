@@ -188,7 +188,9 @@ class App {
     // from release/<arch>/. Only an ad-hoc build honours this (src/main/sealed-app.ts).
     const env = { ...process.env, NDX_HOME: this.fx.ndxHome, NDX_DESKTOP_HUB_PORT: String(this.fx.port), NDX_DESKTOP_ALLOW_ANY_LOCATION: "1" };
     delete env.ELECTRON_RUN_AS_NODE;
-    this.child = spawn(executable, [...entry, `--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`], {
+    // macOS counts a window that others cover as hidden, and a hidden page is neither resized nor kept up to date.
+    const flags = [`--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`, "--disable-backgrounding-occluded-windows"];
+    this.child = spawn(executable, [...entry, ...flags], {
       cwd: PKG,
       env,
       stdio: ["ignore", "ignore", "pipe"],

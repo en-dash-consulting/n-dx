@@ -17,6 +17,13 @@ export const OLDER_PROJECT = {
   detail: "It doesn't have the new look yet, so the project opens in the dashboard. Update n-dx for this project to see the new look.",
 } as const;
 
+/**
+ * Whether a new page the view went to by itself was refused the way an older
+ * server refuses it: as unknown (404), or with a sign-in (401), because a page
+ * load carries no token. The look's own signed request then tells which.
+ */
+export const mayBeOlder = (status: number): boolean => status === 404 || status === 401;
+
 export class NewLook {
   readonly #view: string;
   readonly #sayOlder: () => void;
