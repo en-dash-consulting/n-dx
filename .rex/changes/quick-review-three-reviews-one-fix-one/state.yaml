@@ -31,7 +31,10 @@ items:
     lastModified: "2026-12-31T04:58:38.490Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4b2add16-3c45-4087-8904-b012de663aa9":
-    lastModified: "2026-12-31T06:44:06.752Z"
+    startedAt: "2026-12-31T06:44:35.030Z"
+    activeIntervals: [{"end":"2026-12-31T06:44:43.541Z","start":"2026-12-31T06:44:35.030Z"}]
+    failureReason: "No recorded signal explains this run's failure."
+    lastModified: "2026-12-31T06:46:26.027Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"
