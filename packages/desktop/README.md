@@ -47,7 +47,7 @@ pnpm build                         # builds every package, desktop included
 pnpm desktop                       # builds desktop, fetches Electron if missing, launches
 ```
 
-The Electron binary (a pinned `45.7.0`) is fetched by `pnpm desktop` on first
+The Electron binary (a pinned `45.8.2`) is fetched by `pnpm desktop` on first
 launch only, by `packages/desktop/scripts/ensure-electron.mjs`; `pnpm install`
 and CI never download it.
 
