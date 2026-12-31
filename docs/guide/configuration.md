@@ -412,35 +412,46 @@ ndx config llm.codex.reviewModel <model> . # the reviewer's model, per vendor
 
 Pair review needs a CLI on both sides: the executor and the reviewer must each be `claude` or `codex` running on the CLI provider, and the reviewer must not be the executor's own vendor. Otherwise `ndx config` and the dashboard refuse the setting.
 
-**Findings.** Must-fix findings go back to the executor, whose own session is resumed to fix them. The task's tests re-run, and a fresh reviewer checks again, for up to `hench.review.rounds` rounds. A must-fix finding still open after the last round fails the review. Lesser findings are not fixed: they are captured to the PRD as new items. `--review-mode=<off|self|pair>`, `--reviewer=<claude|codex>`, `--review`, `--no-review` and a task's saved `run.reviewMode` / `run.reviewVendor` / `run.review` outrank the project setting, in that order; `ndx work --task=<id> --resolve .` shows which key supplied each value.
+**Findings.** Must-fix findings go back to the executor, whose own session is resumed to fix them. The task's validation runs again, and a fresh reviewer checks again, for up to `hench.review.rounds` rounds. A must-fix finding still open after the last round fails the review. Lesser findings are not fixed: they are captured to the PRD as new items. `--review-mode=<off|self|pair>`, `--reviewer=<claude|codex>`, `--review`, `--no-review` and a task's saved `run.reviewMode` / `run.reviewVendor` / `run.review` outrank the project setting, in that order; `ndx work --task=<id> --resolve .` shows which key supplied each value.
 
 **Per task.** A task can save its own `reviewMode` and `reviewVendor` in its `run` block, so one task is pair-reviewed by a chosen vendor whatever the project default is. A saved value that cannot be honoured is skipped with a warning and never stops a loop: a `reviewVendor` equal to the executor's vendor falls back to `hench.review.vendor`, then the executor's other vendor; a `reviewMode` of `pair` on an executor with no CLI counterpart, or on the API provider, falls back to the task's `run.review`, then the project. A reviewer or mode typed on the command line is refused instead.
 
 ### Quick review (experimental)
 
-Quick review is experimental while it is piloted in the n-dx repository, and its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out.
+Quick review is experimental while it is piloted in the n-dx repository, and its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call, run in an empty folder; new files the run has not committed are shown with their contents, a new symlink as its own text and never its target, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out. A tracked file that already held changes before the run (`--allow-dirty`) is named and never shown, even if the task changed it too. If a file with work from before the run is gone afterwards, the task may have moved it, so every file the task added is named and not shown.
 
 **When to use it.** Quick review is a first pass and does not replace an adversarial review. Use it alone for small, everyday tasks that would otherwise get no review. Add a [self or pair review](#review-modes) when a missed bug would be costly, such as in security, data or shared code: quick review runs first, and the review pass then reads the result.
 
 **What it adds.** When the finished step was replayed on six past n-dx pull requests, it added about $1.60 and three minutes a change, from $0.72 to $2.54. It removed 18 of 53 known bugs and missed its bar of 20. That is a measurement on one repository and one model, not a promise; [Quick Review Trials](../analysis/quick-review-trials.md) has the method, results and limits.
 
+**Claude or Codex.** Quick review runs on the executor's vendor, and hench can enforce less on Codex:
+
+| Vendor | Reviewers and the check | The fix session |
+|--------|-------------------------|-----------------|
+| Claude | No tools: they see only what hench sends. | Only the Read, Edit, Grep and Glob tools and no MCP server, so it cannot run a command or commit. |
+| Codex | Asked to judge only the change they are sent, but they have a shell, in a read-only sandbox without network: they can read other files and change none. | Told not to run commands, but it has a shell in its sandbox and could commit. |
+
+If the Codex fix session commits, hench reports the commit and leaves it in the history. Undoing the fix does not remove it: a later commit puts the files back. So on Codex you can get a commit you did not approve; if you have to approve every commit, use Claude.
+
 **The fix.** Every must-fix and should-fix finding, from all the reviewers, goes to one fresh session of the executor's vendor and model. It checks each finding against the code, fixes the real ones, and gives a reason for each one it skips; findings below should-fix are dropped. When no finding is must-fix or should-fix, no fix session starts.
 
-As in the trials, the session reads, searches and edits and cannot run commands (on Claude only the Read, Edit, Grep and Glob tools exist, and no MCP server; Codex always has a shell, so there a commit it makes is reported), and it never commits: hench commits its changes with the task's work, or on their own with the run's trailers when the work was already committed. When the tree held changes outside the PRD before the run (`--allow-dirty`), no fix session starts: the findings are deferred and the summary says why. A self-mode review pass that follows is told which files the fix changed.
+Hench commits the session's changes with the task's work, or on their own with the run's trailers when the work was already committed. When the tree held changes outside the PRD before the run (`--allow-dirty`), no fix session starts: the findings are deferred and the summary says why. A self-mode review pass that follows is told which files the fix changed.
 
 A finding the session could not settle (it did not start, its answer could not be read, or the answer left the finding out) is deferred with that reason, and `hench review pending <run-id>` lists it. The session also says which findings report the same problem: the run record keeps them all, and the summary, `hench review pending` and the dashboard count and list each problem once.
 
-**The check.** When the fix changed a file, the task's validation runs again, and then one more reviewer, on the same model and with no tools, sees the task brief, the findings and only what the fix changed.
+**The check.** When the fix changed a file, the task's validation runs again, and then one more reviewer, on the same model, sees the task brief, the findings and only what the fix changed.
 
 Validation runs the project's own test command, `test` in the rex config (`ndx config rex.test "<command>" .`). With none set, hench only checks that something changed, so the last reviewer and the full test gate are all that check the fix. Set one before you turn quick review on.
 
 The fix gets one repair, for a failed validation or for a must-fix finding of the check, whichever comes first; validation and the check then run again. If either still fails, hench undoes the fix: it puts back every file the fix touched and whatever Codex staged, keeps the task's own work, defers the findings the fix had handled, and runs validation once more. What the undo took out, with any later edit to those files, is saved first to `.hench/reviews/<run-id>-quick-undone.patch`; the summary names it. When the full test gate fails with the fix in the tree, the fix is undone the same way and the gate runs once more, unless a later review pass changed the same files.
 
+If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed: it commits none of the fix's files, the task is not completed, and the error names the files and any saved patch. The same happens when the checkout moved to another branch after the fix started.
+
 A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, an interrupt, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
 
 While the step runs, `quickReview.stage` on the saved run record is `reviewing`, `fixing`, `testing` or `checking`.
 
-A reviewer that fails or replies with no usable report is skipped; when none reports, the task still completes and the summary says the quick review did not run. The fix session's and the check's tokens are charged to the run and counted in the quick review's cost and by the cost limits. The fix session has the run's turn cap, and a reached token budget stops the next quick review call without failing the task.
+A reviewer that fails, replies with no usable report or reports a malformed finding is skipped; when none reports, the task still completes and the summary says the quick review did not run. The fix session's and the check's tokens are charged to the run and counted in the quick review's cost and by the cost limits. The fix session has the run's turn cap, and a reached token budget stops the next quick review call without failing the task.
 
 ```sh
 ndx config hench.quickReview.enabled true .   # true or false (default false)

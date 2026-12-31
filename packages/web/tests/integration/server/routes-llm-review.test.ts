@@ -39,6 +39,10 @@ async function writeNdxConfig(config: unknown): Promise<void> {
   await writeFile(join(projectDir, ".n-dx.json"), JSON.stringify(config, null, 2), "utf-8");
 }
 
+async function writeLocalConfig(config: unknown): Promise<void> {
+  await writeFile(join(projectDir, ".n-dx.local.json"), JSON.stringify(config), "utf-8");
+}
+
 async function writeHenchConfig(config: unknown): Promise<void> {
   await mkdir(join(projectDir, ".hench"), { recursive: true });
   await writeFile(join(projectDir, ".hench", "config.json"), JSON.stringify(config), "utf-8");
@@ -87,6 +91,24 @@ describe("GET /api/llm/config — review block", () => {
     expect(info.rounds.source).toBe("default");
   });
 
+  it("drops a whole override section that holds one refused value", async () => {
+    await writeHenchConfig({ review: { mode: "pair", rounds: 3 } });
+    await writeNdxConfig({ hench: { review: { mode: "off", vendor: "codex", rounds: 9 } } });
+    const info = await review();
+    expect(info.mode).toEqual({ value: "pair", source: "hench-config" });
+    expect(info.rounds).toEqual({ value: 3, source: "hench-config" });
+    expect(info.vendor.source).toBe("default");
+  });
+
+  it("keeps a valid local override above a refused shared one", async () => {
+    await writeHenchConfig({ review: { mode: "pair", rounds: 3 } });
+    await writeNdxConfig({ hench: { review: { mode: "off", rounds: 9 } } });
+    await writeLocalConfig({ hench: { review: { rounds: 1 } } });
+    const info = await review();
+    expect(info.mode).toEqual({ value: "pair", source: "hench-config" });
+    expect(info.rounds).toEqual({ value: 1, source: "project-config" });
+  });
+
   it("resolves reviewer models vendor key, then shared key, then default", async () => {
     await writeNdxConfig({
       llm: { reviewModel: "opus", codex: { reviewModel: "gpt-5.1-codex" } },
@@ -125,9 +147,26 @@ describe("GET /api/llm/config — quickReview block", () => {
     });
   });
 
-  it("names the file each setting came from, and treats a refused value as unset", async () => {
+  it("drops a whole override section that holds one refused value", async () => {
+    await writeHenchConfig({ quickReview: { enabled: true, reviews: 5 } });
+    await writeNdxConfig({ hench: { quickReview: { enabled: false, reviews: 9 } } });
+    const info = await quickReview();
+    expect(info.enabled).toEqual({ value: true, source: "hench-config" });
+    expect(info.reviews).toMatchObject({ value: 5, source: "hench-config" });
+  });
+
+  it("keeps a valid local override above a refused shared one", async () => {
+    await writeHenchConfig({ quickReview: { enabled: true, reviews: 5 } });
+    await writeNdxConfig({ hench: { quickReview: { enabled: false, reviews: 9 } } });
+    await writeLocalConfig({ hench: { quickReview: { reviews: 2 } } });
+    const info = await quickReview();
+    expect(info.enabled).toEqual({ value: true, source: "hench-config" });
+    expect(info.reviews).toMatchObject({ value: 2, source: "project-config" });
+  });
+
+  it("names the file each setting came from", async () => {
     await writeHenchConfig({ quickReview: { enabled: false, reviews: 5 } });
-    await writeNdxConfig({ hench: { quickReview: { enabled: true, reviews: 9 } } });
+    await writeNdxConfig({ hench: { quickReview: { enabled: true } } });
     const info = await quickReview();
     expect(info.enabled).toEqual({ value: true, source: "project-config" });
     expect(info.reviews).toMatchObject({ value: 5, source: "hench-config" });

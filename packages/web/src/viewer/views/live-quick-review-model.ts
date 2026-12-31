@@ -48,6 +48,8 @@ export interface QuickFix {
   undone: string | null;
   undonePatch: string | null;
   undoneValidation: string | null;
+  /** Set when the failed fix is still in the working tree and the run commits none of it. */
+  held: { reason: string | null; files: string[] } | null;
 }
 
 export interface QuickReview {
@@ -57,6 +59,8 @@ export interface QuickReview {
   usable: number | null;
   failures: string[];
   omittedFiles: string[];
+  /** Changed files not shown to the reviewers: they may hold changes from before the run. */
+  preRunFiles: string[];
   notRun: string | null;
   findings: QuickFinding[];
   fix: QuickFix | null;
@@ -107,6 +111,7 @@ function findingOf(raw: Fields): QuickFinding {
 
 function fixOf(raw: Fields): QuickFix {
   const check = objects(raw.checks).at(-1);
+  const held = fields(raw.held);
   return {
     notStarted: text(raw.notStarted),
     error: text(raw.error),
@@ -117,6 +122,7 @@ function fixOf(raw: Fields): QuickFix {
     undone: text(raw.undone),
     undonePatch: text(raw.undonePatch),
     undoneValidation: text(raw.undoneValidation),
+    held: held ? { reason: text(held.reason), files: texts(held.files) } : null,
   };
 }
 
@@ -131,6 +137,7 @@ export function quickReviewOf(run: LiveTaskRun): QuickReview | null {
     usable: amount(raw.usable),
     failures: texts(raw.failures),
     omittedFiles: texts(raw.omittedFiles),
+    preRunFiles: texts(raw.preRunFiles),
     notRun: text(raw.notRun),
     findings: objects(raw.findings).map(findingOf),
     fix: fix ? fixOf(fix) : null,
@@ -178,7 +185,7 @@ function reviewingLabel(reviews: number | null): string {
 const STAGES: ReadonlyArray<{ key: string; label: (quick: QuickReview) => string }> = [
   { key: "reviewing", label: (quick) => reviewingLabel(quick.reviews) },
   { key: "fixing", label: () => "Fixing what they found" },
-  { key: "testing", label: () => "Testing the fix" },
+  { key: "testing", label: () => "Validating the fix" },
   { key: "checking", label: () => "Checking the fix" },
 ];
 
@@ -337,8 +344,16 @@ function resultOf(quick: QuickReview): QuickResult {
       : { line: "Nothing to fix.", reason: null, warn: false };
   }
   if (fix.notStarted) return { line: "No fix session ran.", reason: fix.notStarted, warn: true };
+  if (fix.held) {
+    return {
+      line: "The fix failed and was left in the working tree. The run did not commit it.",
+      // Hench words the reason to follow "The quick review fix".
+      reason: fix.held.reason ? `It ${fix.held.reason}` : "The run recorded no reason.",
+      warn: true,
+    };
+  }
   if (fix.undone) return { line: "The fix was undone. The change itself is as it was.", reason: fix.undone, warn: true };
-  // A failed undo leaves no `undone`: hench says so in the session's error.
+  // Records from before `held` name a failed undo only in the session's error.
   if (fix.check?.passed === false || fix.error?.includes("could not be undone")) {
     return { line: "The fix failed and is still in the change.", reason: fix.error, warn: true };
   }
@@ -346,7 +361,7 @@ function resultOf(quick: QuickReview): QuickResult {
     return { line: "The fix session changed no file.", reason: fix.error, warn: fix.error !== null };
   }
   if (fix.check?.passed) {
-    return { line: "The fix was kept. It passed the tests and the check.", reason: fix.error, warn: fix.error !== null };
+    return { line: "The fix was kept. It passed validation and the check.", reason: fix.error, warn: fix.error !== null };
   }
   if (fix.changedFiles === null) {
     return { line: "What the fix changed was not recorded.", reason: fix.check?.notRun ?? fix.error, warn: true };
@@ -356,6 +371,19 @@ function resultOf(quick: QuickReview): QuickResult {
     reason: fix.check?.notRun ?? fix.error ?? "The run recorded no check.",
     warn: true,
   };
+}
+
+/** What else the step recorded about its reviewers, the files they were not shown, and the fix. */
+export function quickNotes({ failures, omittedFiles, preRunFiles, fix }: QuickReview): string[] {
+  const notes = [...failures];
+  if (omittedFiles.length > 0) notes.push(`Left out of the reviewers' diff, which was too long: ${omittedFiles.join(", ")}`);
+  if (preRunFiles.length > 0) {
+    notes.push(`Left out of the reviewers' diff, because they may hold changes from before the run: ${preRunFiles.join(", ")}`);
+  }
+  if (fix?.held) notes.push(`Files the fix changed: ${fix.held.files.join(", ") || "not known"}`);
+  if (fix?.undoneValidation) notes.push(`Validation failed after the undo: ${fix.undoneValidation}`);
+  if (fix?.undonePatch) notes.push(`${fix.held ? "The fix's changes are" : "What the undo took out is"} saved at ${fix.undonePatch}`);
+  return notes;
 }
 
 /** "2 of 3 reviewers reported", or null when the record does not say. */

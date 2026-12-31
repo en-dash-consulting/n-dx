@@ -35,6 +35,9 @@
  * @see packages/hench/src/cli/commands/agent-model.ts
  * @see packages/hench/src/cli/commands/provider-support.ts
  *
+ * A further block pins the layering of `hench.review` and `hench.quickReview`
+ * to `loadConfig`, invalid override files included.
+ *
  * The last block pins a second twin in the same file: the rex folder
  * `ndx work --plan-queue` plans from (hench's `loadConfig` then
  * `resolveHenchRexDir`), which the plan-queue route compares with the
@@ -53,7 +56,13 @@ import {
   isProviderSupported,
   DEFAULT_HENCH_CONFIG,
 } from "../../packages/hench/dist/public.js";
-import { resolveEffectiveAgentConfig, resolveEffectiveHenchRexDir } from "../../packages/web/dist/server/effective-agent-config.js";
+import {
+  readConfigSnapshot,
+  readHenchQuickReviewSettings,
+  readHenchReviewSettings,
+  resolveEffectiveAgentConfig,
+  resolveEffectiveHenchRexDir,
+} from "../../packages/web/dist/server/effective-agent-config.js";
 import { loadLLMConfig, DEFAULT_LLM_VENDOR, resolveLayout } from "../../packages/llm-client/dist/public.js";
 import { resolveHenchRexDir } from "../../packages/hench/dist/store/paths.js";
 // Not on hench's public API — reached through the documented `./dist/*`
@@ -464,6 +473,19 @@ describe("web's provider switch agrees with hench's isProviderSupported", () => 
     expect((await resolveEffectiveAgentConfig(projectDir)).provider).toBe("api");
   });
 
+  it("judges each override file on its own: an invalid local provider or models keeps the shared one", async () => {
+    await seed(
+      { llm: { vendor: "claude" }, hench: { provider: "api", models: { claude: OVERRIDE_MODEL.claude } } },
+      { provider: "cli" },
+      { hench: { provider: "bogus", models: { claude: "" } } },
+    );
+    const hench = await henchConfigFor(projectDir);
+    expect(hench.provider).toBe("api");
+    const web = await resolveEffectiveAgentConfig(projectDir);
+    expect(web.provider).toBe(hench.provider);
+    expect(web.model).toBe(hench.models.claude);
+  });
+
   it("defaults to hench's own default provider when .hench/config.json is absent", async () => {
     await seed({ llm: { vendor: "claude" } });
     expect((await resolveEffectiveAgentConfig(projectDir)).provider).toBe("cli");
@@ -477,6 +499,60 @@ describe("web's provider switch agrees with hench's isProviderSupported", () => 
     await seed({ llm: { vendor: "claude" } }, { provider: "cli" });
     expect((await resolveEffectiveAgentConfig(projectDir)).provider).toBe("cli");
   });
+});
+
+describe("web's review and quickReview readers agree with hench's loadConfig", () => {
+  // Per section: a valid base, a valid partial override, and one that mixes a
+  // refused value with a valid one that must not count.
+  const SECTIONS = {
+    review: {
+      read: readHenchReviewSettings,
+      base: { mode: "pair", vendor: "codex", rounds: 3 },
+      partial: { rounds: 1 },
+      invalid: { mode: "off", rounds: 9 },
+    },
+    quickReview: {
+      read: readHenchQuickReviewSettings,
+      base: { enabled: true, reviews: 5 },
+      partial: { reviews: 2 },
+      invalid: { enabled: false, reviews: 9 },
+    },
+  };
+
+  for (const [key, { read, base, partial, invalid }] of Object.entries(SECTIONS)) {
+    // [name, .hench/config.json, .n-dx.json, .n-dx.local.json, what hench must resolve]
+    const CASES = [
+      ["nothing saved", undefined, undefined, undefined, undefined],
+      ["base only", base, undefined, undefined, base],
+      ["valid layers merge", base, partial, undefined, { ...base, ...partial }],
+      ["invalid shared override", base, invalid, undefined, base],
+      ["invalid local override", base, undefined, invalid, base],
+      ["invalid shared under a valid local", base, invalid, partial, { ...base, ...partial }],
+      ["valid shared under an invalid local", base, partial, invalid, { ...base, ...partial }],
+      ["invalid base", invalid, undefined, undefined, undefined],
+      ["invalid base under a valid override", invalid, partial, undefined, partial],
+      ["base not an object", "on", partial, undefined, partial],
+      ["override not an object", base, "on", undefined, base],
+      ["override an array", base, [], undefined, base],
+      ["override null", base, null, undefined, base],
+      ["null field in an override", base, { ...partial, [Object.keys(base)[0]]: null }, undefined, base],
+    ];
+
+    for (const [name, hench, shared, local, expected] of CASES) {
+      it(`${key}: ${name}`, async () => {
+        const section = (value) => (value === undefined ? {} : { [key]: value });
+        await seed({ hench: section(shared) }, section(hench), { hench: section(local) });
+
+        // Vacuity guard: the oracle resolves what the case says, not a fallback for a failed load.
+        const config = await loadConfig(join(projectDir, ".hench"), { onInvalid: "use-defaults" });
+        expect(config[key]).toEqual(expected);
+
+        const settings = read(readConfigSnapshot(projectDir));
+        const values = Object.fromEntries(Object.entries(settings).map(([field, { value }]) => [field, value]));
+        expect(values).toEqual(config[key] ?? {});
+      });
+    }
+  }
 });
 
 describe("contract: the rex folder the queue planner reads", () => {

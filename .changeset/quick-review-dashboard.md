@@ -10,3 +10,5 @@ In `Robot Wrangler`, a switch below the review modes saves `hench.quickReview.en
 `Prepare task` has a quick review field for one run, sent as `--quick-review` or `--no-quick-review`, and saves it on the task as `quickReview`. Turning it on sends the provider shown too, so a task saved with the CLI provider can use it in a project on the API provider. On the API provider both screens disable the control and say why; in `Robot Wrangler`, saving a change to the CLI connection enables it. Start Working writes it down with a task's other settings only when it is on and the run uses the CLI provider, so a later change to the project setting still reaches the task.
 
 `ndx work --task=<id> --resolve .` lists the step under `resolved.quickReview`, and names the value the API provider skipped in `skipped`.
+
+When a config file holds an invalid value, `Robot Wrangler` now shows the connection, model, review and quick review settings `ndx work` really uses: that file's whole setting is ignored, not only the invalid value.

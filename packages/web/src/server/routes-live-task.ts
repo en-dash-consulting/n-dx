@@ -268,30 +268,80 @@ const PATH_END = /(?=\.*(?:$|[\s"'`)>\]}<=,;:|]))/.source;
  * A function that makes every path under the repository relative in a message.
  * A path that only contains the repository's (`/backup/repo/a` for `/repo`),
  * or starts like it (`/repo-other/a`), is another place and stays.
+ * `anyCase` is for text whose case was not kept.
  */
-function repoPathStripper(projectDir: string): (text: string) => string {
+function repoPathStripper(projectDir: string, anyCase = process.platform === "win32"): (text: string) => string {
   const patterns = [...new Set([projectDir, realpathOrNull(projectDir) ?? projectDir])].map((root) => {
     const path = root.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]");
     // The repository itself becomes `.`; the captured separator says something under it follows.
-    return new RegExp(`${PATH_START}(?:file:[\\\\/]{2,3})?${path}(?:[\\\\/]*${PATH_END}|([\\\\/]+))`, process.platform === "win32" ? "gi" : "g");
+    return new RegExp(`${PATH_START}(?:file:[\\\\/]{2,3})?${path}(?:[\\\\/]*${PATH_END}|([\\\\/]+))`, anyCase ? "gi" : "g");
   });
   return (text) => patterns.reduce((out, pattern) => out.replace(pattern, (_match, inside?: string) => inside ? "" : "."), text);
 }
 
-/** `value` with `change` applied to every text in it. */
+/** `value` with `change` applied to every text in it, keys included. */
 function mapTexts(value: unknown, change: (text: string) => string): unknown {
   if (typeof value === "string") return change(value);
   if (Array.isArray(value)) return value.map((v) => mapTexts(v, change));
   if (!isObject(value)) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, mapTexts(v, change)]));
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [change(key), mapTexts(v, change)]));
 }
 
-/** The saved `quickReview` block, whole, with every path under the repository made relative. */
+type FindingKey = (finding: Record<string, unknown>) => string | undefined;
+
+/** The file part of a location, and a title in lower case: the keys of hench's `countQuickReviewers`. */
+const findingFile: FindingKey = (f) => str(f.location)?.split(":")[0]!.trim() || undefined;
+const findingTitle: FindingKey = (f) => str(f.title)?.trim().toLowerCase() || undefined;
+
+/** How many distinct reviewers reported a finding under each key. */
+function countReviewers(findings: readonly Record<string, unknown>[], keyOf: FindingKey): Map<string, number> {
+  const reviewers = new Map<string, Set<number>>();
+  for (const f of findings) {
+    const key = keyOf(f);
+    if (key === undefined || typeof f.reviewer !== "number") continue;
+    reviewers.set(key, (reviewers.get(key) ?? new Set<number>()).add(f.reviewer));
+  }
+  return new Map([...reviewers].map(([key, set]) => [key, set.size]));
+}
+
+/**
+ * Saved reviewer counts, counted again from the findings as the answer shows
+ * them, since two spellings of one file become one key. A saved key that no
+ * finding `before` explains is kept, changed by `strip`.
+ */
+function recount(
+  saved: Record<string, unknown>,
+  before: readonly Record<string, unknown>[],
+  after: readonly Record<string, unknown>[],
+  keyOf: FindingKey,
+  strip: (key: string) => string,
+): Record<string, unknown> {
+  const explained = countReviewers(before, keyOf);
+  const kept = Object.entries(saved).filter(([key]) => !explained.has(key)).map(([key, count]) => [strip(key), count] as const);
+  return Object.fromEntries([...kept, ...countReviewers(after, keyOf)]);
+}
+
+function findingsOf(quick: Record<string, unknown>): Record<string, unknown>[] {
+  return Array.isArray(quick.findings) ? quick.findings.filter(isObject) : [];
+}
+
+/** The saved `quickReview` block, whole, with every path under the repository made relative, keys included. */
 function quickReviewOf(record: Record<string, unknown>, projectDir: string): Record<string, unknown> | null {
   if (!isObject(record.quickReview)) return null;
   const quick = withRepoPath(record.quickReview, "reportPath", projectDir);
   if (isObject(quick.fix)) quick.fix = withRepoPath(quick.fix, "undonePatch", projectDir);
-  return mapTexts(quick, repoPathStripper(projectDir)) as Record<string, unknown>;
+  const strip = repoPathStripper(projectDir);
+  const answer = mapTexts(quick, strip) as Record<string, unknown>;
+  const before = findingsOf(quick);
+  const after = findingsOf(answer);
+  if (isObject(quick.reviewersByFile)) {
+    answer.reviewersByFile = recount(quick.reviewersByFile, before, after, findingFile, strip);
+  }
+  if (isObject(quick.reviewersByTitle)) {
+    // Its keys are in lower case, and so is any path in them.
+    answer.reviewersByTitle = recount(quick.reviewersByTitle, before, after, findingTitle, repoPathStripper(projectDir, true));
+  }
+  return answer;
 }
 
 function maxTurnsOf(projectDir: string): number | null {
