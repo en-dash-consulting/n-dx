@@ -17,7 +17,8 @@ import { APP_READ_COMMAND, recordDashboardUsage, tokenFields, type DashboardUsag
 import { errorMessage } from "../response-utils.js";
 import { completeWithTimeout } from "../timed-completion.js";
 import { ASSISTANTS } from "./assistants.js";
-import { CantReadHere, closedCall, doesNotKnowASetting } from "./closed-call.js";
+import { CantReadHere } from "./cant-read.js";
+import { closedCall, doesNotKnowASetting, namesSomething } from "./closed-call.js";
 import type { AskModel } from "./read-request.js";
 
 /** Somebody is looking at the page while this runs. */
@@ -27,6 +28,8 @@ export interface AskModelOptions {
   /** Test injection. Production gets `createLLMClient`. */
   createClient?: (options: { vendor: LLMVendor; llmConfig: LLMConfig; cwd: string }) => LLMClient;
   timeoutMs?: number;
+  /** Test injection: see `CallPlace`. */
+  machine?: string;
 }
 
 /**
@@ -34,8 +37,9 @@ export interface AskModelOptions {
  * too long; the reason is logged. Throws {@link CantReadHere} when it was not asked.
  */
 export function modelFor(projectDir: string, options: AskModelOptions = {}): AskModel {
-  const { createClient = createLLMClient, timeoutMs = READ_TIMEOUT_MS } = options;
+  const { createClient = createLLMClient, timeoutMs = READ_TIMEOUT_MS, machine } = options;
   return async (prompt) => {
+    const stop = new AbortController();
     let ai = "This AI";
     let record: (tokens: TokenUsage | undefined, outcome: DashboardUsageOutcome, calls: number) => void = () => {};
     try {
@@ -50,19 +54,23 @@ export function modelFor(projectDir: string, options: AskModelOptions = {}): Ask
           timestamp: new Date().toISOString(), command: APP_READ_COMMAND, vendor, model, ...tokenFields(tokens), calls, outcome,
         });
       };
-      const request: CompletionRequest = { prompt, model, effort, taskClass: "app.read" };
-      const closed = inEmptyFolder(client, (cwd) => closedCall(vendor, llmConfig, cwd));
-      const result = await completeWithTimeout(closed, request, timeoutMs, "Reading a request",
+      if (namesSomething(prompt)) throw new Error("the text would make the command fetch something");
+      const closed = client.mode === "api" ? {} : closedCall(vendor, { llmConfig, projectDir, ...(machine ? { machine } : {}) });
+      const request: CompletionRequest = { prompt, model, effort, taskClass: "app.read", signal: stop.signal, ...closed };
+      const result = await completeWithTimeout(inEmptyFolder(client), request, timeoutMs, "Reading a request",
         (late) => record(late.tokenUsage, "timeout", 0));
       record(result.tokenUsage, "success", 1);
       return result.text;
     } catch (err) {
       if (err instanceof CantReadHere) throw err;
-      if (doesNotKnowASetting(errorMessage(err))) throw new CantReadHere(ai, errorMessage(err));
+      if (doesNotKnowASetting(errorMessage(err))) throw new CantReadHere(ai, "this version does not know a setting that is needed");
       const known = err instanceof ClaudeClientError ? err : undefined;
       record(known?.tokenUsage, known?.reason === "timeout" ? "timeout" : "error", 1);
       console.warn(`[app-read] no answer from the model: ${errorMessage(err)}`);
       return null;
+    } finally {
+      // Nobody waits for it anymore, so it is not to be sent again either.
+      stop.abort();
     }
   };
 }
@@ -72,12 +80,12 @@ function nameOf(vendor: LLMVendor): string {
 }
 
 /** The folder goes when the call ends, which can be after the person stopped waiting for it. */
-function inEmptyFolder(client: LLMClient, closed: (cwd: string) => ReturnType<typeof closedCall>): Pick<LLMClient, "complete"> {
+function inEmptyFolder(client: LLMClient): Pick<LLMClient, "complete"> {
   return {
     complete: async (request) => {
       const cwd = await mkdtemp(join(tmpdir(), "ndx-app-read-"));
       try {
-        return await client.complete({ ...request, ...await closed(cwd), cwd });
+        return await client.complete({ ...request, cwd });
       } finally {
         await rm(cwd, { recursive: true, force: true });
       }

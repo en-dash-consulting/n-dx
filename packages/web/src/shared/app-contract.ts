@@ -140,8 +140,11 @@ export interface AppActs {
   save: { said: string; question?: string; answer?: string; draft?: Draft; build?: boolean };
   /** Answers the open question, or says how anybody will know an idea is finished. */
   agree: { id: string; done?: string[]; answer?: string };
-  /** Puts a request in a part. `fix` is as in a draft: the refusal asks for it when it matters and nobody said. */
-  "sort-into": { id: string; part: string; fix?: boolean };
+  /**
+   * Puts a request in a part. `fix` is as in a draft: the refusal asks for it when it matters and nobody said.
+   * `fixes` is the ability or rule kept in that part that it repairs. The refusal offers the likeliest; any of them is taken.
+   */
+  "sort-into": { id: string; part: string; fix?: boolean; fixes?: string };
   "build-sooner": { id: string };
   /** `without` accepts one named risk, for this build only. */
   "build-now": { id: string; without?: BuildRisk[] };

@@ -51,7 +51,8 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   }, { error: MIXED_UP }),
   agree: z.strictObject({ id, done: done.optional(), answer }, { error: MIXED_UP })
     .refine((args) => args.done !== undefined || args.answer !== undefined, NO_FINISH),
-  "sort-into": z.strictObject({ id, part: id, fix: yesOrNo }, { error: MIXED_UP }),
+  "sort-into": z.strictObject({ id, part: id, fix: yesOrNo, fixes: id.optional() }, { error: MIXED_UP })
+    .refine(({ fix, fixes }) => fix !== false || fixes === undefined, MIXED_UP),
   "build-sooner": z.strictObject({ id }, { error: MIXED_UP }),
 };
 

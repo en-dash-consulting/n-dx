@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import type { AppActs, Asking, Draft, Reading } from "../../shared/index.js";
+import { asData } from "./closed-call.js";
 import { clip, textOf } from "./plan.js";
 import { ActRefused, saveAsItIs } from "./refusal.js";
 import type { ReadPlan } from "./state.js";
@@ -110,7 +111,7 @@ export function promptFor(said: string, answer: string | undefined, facts: ReadF
     'Ids such as P1 and R1 are only for "id" and "part". Never write one in any other text: they do not know them.',
     "",
     "DATA",
-    JSON.stringify(data),
+    asData(data),
     "END OF DATA",
   ].join("\n");
 }

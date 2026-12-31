@@ -29,7 +29,7 @@ import type { WebSocketBroadcaster } from "../websocket.js";
 import { argsOf, isServed, type ServedAct } from "./act-args.js";
 import { planFor } from "./app-groups.js";
 import { modelFor, type AskModelOptions } from "./ask-model.js";
-import { CantReadHere } from "./closed-call.js";
+import { CantReadHere } from "./cant-read.js";
 import { agree, buildSooner, saveDraft, sortInto, type PlanEdit } from "./plan-acts.js";
 import { factsOf, readTyped } from "./read-request.js";
 import { ActRefused, SEE_PENDING, saveAsItIs, type Refusal } from "./refusal.js";

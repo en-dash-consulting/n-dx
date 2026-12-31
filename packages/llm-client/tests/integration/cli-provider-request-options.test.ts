@@ -199,4 +199,27 @@ describe("Codex CLI provider: per-call options", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  // Windows has no signal to ignore: a kill there always ends the process.
+  it.skipIf(process.platform === "win32")("ends a process that ignores the first request to stop", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "ndx-codex-req-stubborn-"));
+    const starts = join(dir, "starts");
+    try {
+      const binary = writeFakeCli(dir, {
+        name: "codex", codexConfigRead: {}, script: `process.on("SIGTERM", () => {});${hangingScript(starts)}`,
+      });
+      const client = createCodexCliClient({
+        codexConfig: { cli_path: binary },
+        maxRetries: 0,
+        policy: { ...DEFAULT_EXECUTION_POLICY, sandbox: "read-only", writableRoots: [] },
+      });
+      const controller = new AbortController();
+      const call = client.complete({ prompt: "hi", model: "gpt-test", signal: controller.signal });
+      await waitForStart(starts);
+      controller.abort();
+      await expect(call).rejects.toThrow(/aborted/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 10_000);
 });

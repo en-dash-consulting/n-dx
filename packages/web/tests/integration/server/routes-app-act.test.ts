@@ -229,10 +229,29 @@ describe("save", () => {
     const before = planOnDisk();
     const { status, reply } = await act("save", args);
     expect(status).toBe(409);
-    expect(reply).toMatchObject({ ok: false, ways: [{ label: "It's something new", act: "save" }, { label: "It's a fix", act: "save" }] });
+    expect(reply).toMatchObject({ ok: false, ways: [{ label: "It's something new", act: "save" }, { label: "It's a fix, sort it later", act: "save" }] });
     expect(planOnDisk()).toEqual(before);
     if (reply.ok || !("act" in reply.ways[0]!)) throw new Error("There is no way on");
     const id = idOf((await act(reply.ways[0].act, reply.ways[0].args)).reply);
+    expect((await state()).edges).toContainEqual({ kind: "about", from: id, to: AREA });
+  });
+
+  it.each([{ said: SAID }, { said: SAID, question: "Which cards?", answer: "Ours\n\nand theirs" }, { said: SAID, draft: { ...DRAFT, part: AREA } }])(
+    "keeps one request when the button is pressed twice", async (args) => {
+      const [first, second] = await Promise.all([act("save", args), act("save", args)]);
+      const id = idOf(first.reply);
+      expect(idOf(second.reply)).toBe(id);
+      expect(idOf((await act("save", args)).reply)).toBe(id);
+      expect((await state()).nodes.filter((n) => n.kind === "request")).toHaveLength(2);
+    });
+
+  it("sorts a fix by asking what it fixes, and every way on works", async () => {
+    const id = idOf((await act("save", { said: "Dates look odd", draft: { ...DRAFT, label: "Dates look odd", plain: "Dates read well.", fix: true } })).reply);
+    const { status, reply } = await act("sort-into", { id, part: AREA });
+    expect(status).toBe(409);
+    if (reply.ok || !("act" in reply.ways[0]!)) throw new Error("There is no way on");
+    expect(reply.ways[0]!.args).toMatchObject({ id, part: AREA, fixes: expect.any(String) });
+    expect((await act(reply.ways[0].act, reply.ways[0].args)).reply).toEqual({ ok: true, id });
     expect((await state()).edges).toContainEqual({ kind: "about", from: id, to: AREA });
   });
 
@@ -274,6 +293,7 @@ describe("a refused act", () => {
     ["a key nobody declared", "save", { said: SAID, draft: DRAFT, run: { model: "opus" } }],
     ["nothing agreed", "agree", { id: CHANGE }],
     ["no part", "sort-into", { id: CHANGE }],
+    ["something new that fixes something", "sort-into", { id: CHANGE, part: AREA, fix: false, fixes: AREA }],
     ["no request", "build-sooner", {}],
     ["a list", "build-sooner", [CHANGE]],
   ])("says so in a sentence for %s, and changes nothing", async (_, name, args) => {
