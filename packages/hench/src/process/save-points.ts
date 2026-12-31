@@ -335,11 +335,12 @@ export interface FolderNow {
  * Read the project's folder, and change nothing in it. `dir` is a folder of
  * ours to write in. A file git ignored at `earlier` and still does not track is
  * left out, also when `.gitignore` changed since; an ignore file that is new
- * since then and ignored, as one with only `*` ignores itself, is not. `env`
- * can name another index than the real one.
+ * since then and ignored, as one with only `*` ignores itself, is not, unless
+ * all else in its folder is ignored too, as in the caches of pytest and others.
+ * `env` can name another index than the real one.
  */
 export async function readFolder(
-  projectDir: string, dir: string, earlier?: FolderFacts, env?: NodeJS.ProcessEnv,
+  projectDir: string, dir: string, earlier?: BeforePoint, env?: NodeJS.ProcessEnv,
 ): Promise<FolderNow> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const prefix = await repoRelativePrefix(projectDir);
@@ -375,9 +376,12 @@ export async function readFolder(
   const ignored = await readIgnored(projectDir, (path) => !path.startsWith(prefix));
   const skip = new Set([...inner, ...ignored.folders.map((path) => path.slice(0, -1))]);
   const entries = recorded.filter(({ path }) => !inner.has(path));
-  if (before) {
+  if (earlier && before) {
+    const seen = [...tracked.keys(), ...byPath.keys(), ...earlier.files.map((file) => file.path), ...earlier.emptyFolders];
     for (const path of ignored.files.keys()) {
       if (basename(path) !== ".gitignore" || tracked.has(path) || wasIgnored(before, path)) continue;
+      const folder = path.slice(0, -".gitignore".length);
+      if (folder !== prefix && !seen.some((one) => `${one}/`.startsWith(folder))) continue;
       entries.push({ path, file: await hashUnsaved(join(root, path), trackMode), index: "", staged: false, unstaged: true });
     }
   }
