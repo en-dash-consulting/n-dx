@@ -391,7 +391,8 @@ export async function changedUnsavedFiles(
   entries?: readonly DirtyEntry[],
 ): Promise<string[]> {
   if (recorded.length === 0) return [];
-  const now = new Map<string, IndexEntry>((entries ?? await listDirtyEntries(projectDir)).map((entry) => [entry.path, { index: entry.index }]));
+  const dirty = entries ?? await listDirtyEntries(projectDir);
+  const now = new Map<string, IndexEntry>(dirty.map((entry) => [entry.path, { index: entry.index }]));
   const { root, trackMode } = await readTreeFacts(projectDir, GIT_TIMEOUT);
   // Git says nothing of a file it was told not to look at, so its entry is read.
   const marked = recorded.some((file) => file.flag) ? await readIndexEntries(root) : undefined;

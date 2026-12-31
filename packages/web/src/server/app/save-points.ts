@@ -83,7 +83,8 @@ async function ask<T extends { ok: true }>(
   if (result.exitCode === 0 && answer?.ok === true && isDone(answer)) return answer as T;
   const last = result.stderr.trim().split("\n").at(-1);
   if (result.exitCode === 0) return noAnswer("hench gave no answer that can be read");
-  return noAnswer(result.exitCode === null ? "hench was stopped before it had finished" : `hench ended with an error${last ? ` (${last})` : ""}`);
+  if (result.exitCode === null) return noAnswer("hench was stopped before it had finished");
+  return noAnswer(`hench ended with an error${last ? ` (${last})` : ""}`);
 }
 
 const hench = (): CliInvocation => resolveOwnPackageCli("@n-dx/hench", "hench", "hench");

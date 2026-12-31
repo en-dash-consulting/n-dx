@@ -25,7 +25,8 @@ import { judgeRunRecord } from "./check-runs.js";
 
 export const SAVE_POINTS_SUBCOMMANDS = ["save", "list", "set-aside", "bring-back", "delete"] as const;
 
-const USAGE = "Usage: hench save-points save|list|set-aside|bring-back|delete [id] [--for=<request-id>] [--run=<run-id>] [--yes] [--format=json] [dir]";
+const USAGE = "Usage: hench save-points save|list|set-aside|bring-back|delete [id] "
+  + "[--for=<request-id>] [--run=<run-id>] [--yes] [--format=json] [dir]";
 
 /** One save point, as `hench save-points list --format=json` prints it. */
 export interface SavePointReport {
@@ -148,15 +149,18 @@ function say(subcommand: string | undefined, answer: Answer): void {
     const points = answer.savePoints as SavePointReport[];
     if (points.length === 0) result("There are no save points.");
     for (const point of points) {
-      const what = point.kind === "before" ? "before a build" : `a step set aside${point.unfinished ? ", not finished" : ""}${point.undone ? ", not done" : ""}`;
-      result(`${point.id}  ${point.createdAt}  ${what}, ${point.files.length} file(s), request ${point.request}${point.here ? "" : `, in ${point.folder}`}`);
+      const state = `${point.unfinished ? ", not finished" : ""}${point.undone ? ", not done" : ""}`;
+      const what = point.kind === "before" ? "before a build" : `a step set aside${state}`;
+      const where = point.here ? "" : `, in ${point.folder}`;
+      result(`${point.id}  ${point.createdAt}  ${what}, ${point.files.length} file(s), request ${point.request}${where}`);
     }
     return;
   }
   if (subcommand === "save") result(`Save point ${answer.id}: ${files.length} unsaved file(s).`);
   else if (subcommand === "delete") result(`Deleted the save point ${answer.id}.`);
   else if (subcommand === "bring-back") result(`Brought back ${files.length} file(s):`);
-  else result(answer.aside ? `Set aside ${files.length} file(s) in the save point ${answer.aside}:` : "The step left nothing unsaved. Nothing was changed.");
+  else if (answer.aside) result(`Set aside ${files.length} file(s) in the save point ${answer.aside}:`);
+  else result("The step left nothing unsaved. Nothing was changed.");
   if (subcommand !== "save") for (const file of files) result(`  ${file}`);
   for (const path of (answer.notHeld ?? []) as string[]) result(`  Not in it, because it is a git repository of its own: ${path}`);
 }

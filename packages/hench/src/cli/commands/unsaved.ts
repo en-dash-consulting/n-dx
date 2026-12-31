@@ -100,7 +100,9 @@ async function list(dir: string, copies: readonly CopyList[], json: boolean): Pr
 async function putFilesBack(dir: string, copy: CopyList, path: string | undefined, json: boolean): Promise<void> {
   // Git's marks of what is not settled yet would go, and the next commit would settle it unseen.
   const operation = await operationName(dir);
-  if (operation) throw new CLIError(`Git is in the middle of a ${operation} in this folder. Finish it or cancel it, then put the files back.`);
+  if (operation) {
+    throw new CLIError(`Git is in the middle of a ${operation} in this folder. Finish it or cancel it, then put the files back.`);
+  }
   const files = path === undefined ? copy.files : copy.files.filter((file) => file.path === path);
   if (files.length === 0) {
     throw new CLIError(`The copy for run ${copy.run} has no file ${path}.`, `It has: ${copy.files.map((file) => file.path).join(", ")}`);

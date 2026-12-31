@@ -173,10 +173,15 @@ async function isHeld(lock: string): Promise<boolean> {
  * the later would remove the lock the earlier just made.
  */
 async function takeLock(lock: string): Promise<void> {
-  const take = (): Promise<boolean> => writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 }).then(() => true, (err: NodeJS.ErrnoException) => {
-    if (err.code === "EEXIST") return false;
-    throw err;
-  });
+  const take = async (): Promise<boolean> => {
+    try {
+      await writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw err;
+    }
+  };
   const inUse = (): SavePointRefused => new SavePointRefused("build-running", IN_USE);
   if (await take()) return;
   if (await isHeld(lock)) throw inUse();
@@ -194,7 +199,8 @@ async function takeLock(lock: string): Promise<void> {
 /** Run `act` with no build and nothing else of ours at work in the folder, or on the save points of `worktree`. */
 export async function aloneInFolder<T>(projectDir: string, act: () => Promise<T>, worktree?: string): Promise<T> {
   const lock = lockOf(projectDir, worktree ?? await worktreeOf(projectDir));
-  await mkdir(savePointsDir(projectDir), { recursive: true, mode: 0o700 }).catch((err: unknown) => { throw new UnsavedCopyError([], err); });
+  await mkdir(savePointsDir(projectDir), { recursive: true, mode: 0o700 })
+    .catch((err: unknown) => { throw new UnsavedCopyError([], err); });
   await takeLock(lock);
   try {
     // After taking the lock: a build looks for it once it has its own, so one of the two always sees the other.

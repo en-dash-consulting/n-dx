@@ -18,8 +18,8 @@ import {
   copyDir, copyTree, entryObjects, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
-  goesByOtherCase, hashFile, hashRecorded, INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, listInnerFiles, readCommitEntries, readIndexEntries,
-  UnsavedFilesUnreadableError, type RecordedEntry,
+  goesByOtherCase, hashFile, hashRecorded, INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, listInnerFiles,
+  readCommitEntries, readIndexEntries, UnsavedFilesUnreadableError, type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -67,7 +67,9 @@ async function ifReadable<T>(read: Promise<T>, otherwise: T): Promise<T> {
 }
 
 /** The records of `files` as they stand in the folder now. One that cannot be read does not keep the others from being told. */
-export async function readNow(projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file">>): Promise<Map<string, RecordedEntry>> {
+export async function readNow(
+  projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file">>,
+): Promise<Map<string, RecordedEntry>> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const dirty = new Map((await ifReadable(listDirtyEntries(projectDir), [])).map((entry) => [entry.path, entry]));
   const all = await readIndexEntries(root);

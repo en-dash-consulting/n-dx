@@ -321,6 +321,8 @@ are not either: `notHeld` names those.
 - It is all or nothing. When one of your own unsaved files is different now, a
   repository inside the project changed, another file is in the way, git is in
   the middle of a merge or the like, or a build runs, nothing is changed.
+- The same when the step made git ignore files it wrote, such as `node_modules/`:
+  they are named, not copied, so move or delete them first.
 - Bringing back needs each file as setting aside left it.
 - After a crash halfway, the same command finishes it.
 - The newest 20 save points from before a build are kept. What was set aside is

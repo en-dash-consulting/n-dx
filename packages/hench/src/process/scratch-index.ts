@@ -47,7 +47,7 @@ async function clearLeftoversIn(gitDir: string): Promise<void> {
   for (const name of await readdir(gitDir)) {
     const pid = name.startsWith(SCRATCH_PREFIX) && /^(\d+)-/.exec(name.slice(SCRATCH_PREFIX.length))?.[1];
     if (!pid || isPidAlive(Number(pid))) continue;
-    // Stopped while it swapped the index (set-aside.ts), whose lock is a link to the scratch index. One of git's never is.
+    // Stopped while it swapped the index (folder-walk.ts), whose lock is a link to the scratch index. One of git's never is.
     const lock = join(gitDir, "index.lock");
     if (await isOneFile(join(gitDir, name, "index"), lock)) await rm(lock, { force: true });
     await rm(join(gitDir, name), REMOVAL);

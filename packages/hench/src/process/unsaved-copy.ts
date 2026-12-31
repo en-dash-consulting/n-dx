@@ -354,7 +354,10 @@ export async function removeCopy(projectDir: string, run: string): Promise<void>
   await removeIn(copiesDir(projectDir) ?? "", run);
 }
 
-/** Delete the copy `id` under `copies`. It loses its name first, so one half deleted is never read, and {@link clearUnfinishedCopies} finds it. */
+/**
+ * Delete the copy `id` under `copies`. It loses its name first, so one half deleted is never read, and
+ * {@link clearUnfinishedCopies} finds it.
+ */
 export async function removeIn(copies: string, id: string): Promise<void> {
   const dir = dirIn(copies, id);
   const partial = join(copies, `${PARTIAL_PREFIX}${process.pid}-${id}`);
