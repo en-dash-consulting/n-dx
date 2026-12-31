@@ -2131,21 +2131,29 @@ export async function cmdRun(
   dir: string,
   flags: Record<string, string>,
 ): Promise<void> {
+  const held: HeldLock = {};
   try {
-    await runInvocation(dir, flags);
+    await runInvocation(dir, flags, held);
   } catch (err) {
     // --keep-unsaved: n-dx could not be sure of the person's files.
     if (err instanceof KeepUnsavedRefusal) throw new CLIError(err.message);
     throw err;
   } finally {
-    // Nothing without the option.
+    // Nothing without the option. The lock is held until the copy is settled.
     await endKeepUnsaved(dir);
+    await held.lock?.release();
   }
+}
+
+/** The process lock of an invocation, for `cmdRun` to give back whatever way it ends. */
+interface HeldLock {
+  lock?: ProcessLimiter;
 }
 
 async function runInvocation(
   dir: string,
   flags: Record<string, string>,
+  held: HeldLock,
 ): Promise<void> {
   // `--resolve` never reaches here: the CLI dispatches it to cmdResolve
   // (run-resolve.ts), which reports this function's decisions without acting.
@@ -2371,7 +2379,12 @@ async function runInvocation(
   let wouldResetIds: ReadonlySet<string> | undefined;
   //
   // --keep-unsaved: the person's files are recorded and copied before that
-  // commit, which is the first; its hooks can change files too.
+  // commit, which is the first; its hooks can change files too. The lock comes
+  // before the copy: without it `hench unsaved done` could delete the copy
+  // while this run is still starting.
+  const limiter = new ProcessLimiter(henchDir, config.guard.maxConcurrentProcesses);
+  held.lock = limiter;
+  if (keepUnsaved && !dryRun) await limiter.acquire(flags.task);
   const unsaved = keepUnsaved && !dryRun ? await beginKeepUnsaved(dir) : undefined;
   if (flags["reset-deferred"] === "true") {
     const store = await resolveStore(rexDir);
@@ -2545,8 +2558,8 @@ async function runInvocation(
 
   // Enforce cross-process concurrency limit.
   // Prevents multiple `hench run` invocations from exhausting memory.
-  const limiter = new ProcessLimiter(henchDir, config.guard.maxConcurrentProcesses);
-  await limiter.acquire(flags.task);
+  // A --keep-unsaved run has held its lock since before its copy was made.
+  if (!limiter.acquired) await limiter.acquire(flags.task);
 
   try {
     // Create execution queue for in-process concurrency control.
@@ -2752,6 +2765,7 @@ async function runInvocation(
       await runIterations(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, iterations, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
     }
   } finally {
+    await endKeepUnsaved(dir);
     await limiter.release();
   }
 }

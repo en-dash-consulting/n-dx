@@ -33,7 +33,7 @@ import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type Keep
 import { info, warn } from "../../types/output.js";
 import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
 
-export type KeepUnsavedRefusalCode = "unsaved-unreadable" | "unsaved-repository";
+export type KeepUnsavedRefusalCode = "unsaved-unreadable" | "unsaved-repository" | "unsaved-no-git";
 
 /** Why a `--keep-unsaved` run does not start. The folder is as the person left it. */
 export class KeepUnsavedRefusal extends Error {
@@ -63,6 +63,22 @@ async function refuseRepositories(projectDir: string, recorded: readonly Unsaved
       "If git tracks the folder, commit what changed in it. If not, move it out of the project.",
     { files: folders, code: "unsaved-repository" },
   );
+}
+
+/** Every unsaved file as it is now. Refuses a folder whose files no copy could keep. */
+async function recordOrRefuse(projectDir: string): Promise<RecordedEntry[]> {
+  const recorded = await recordUnsavedEntries(projectDir);
+  // Without git nothing says which files are unsaved, and the copy has no place.
+  if (!(await readTreeFacts(projectDir)).inRepository) {
+    throw new KeepUnsavedRefusal(
+      "The build did not start, because this folder is not in a git repository, " +
+        `and without one n-dx cannot keep your files as they are.\n${NOTHING_CHANGED} ` +
+        "Create a git repository in this folder, then start the build again.",
+      { code: "unsaved-no-git" },
+    );
+  }
+  await refuseRepositories(projectDir, recorded);
+  return recorded;
 }
 
 /** Turn a failed reading or copying into the words of a refusal; undefined for any other error. */
@@ -99,8 +115,7 @@ function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
  */
 export async function keepUnsavedRefusal(projectDir: string): Promise<KeepUnsavedRefusal | undefined> {
   try {
-    const recorded = await recordUnsavedEntries(projectDir);
-    if ((await readTreeFacts(projectDir)).inRepository) await refuseRepositories(projectDir, recorded);
+    const recorded = await recordOrRefuse(projectDir);
     const reason = recorded.length > 0 ? await copyRefusal(projectDir) : undefined;
     return reason === undefined ? undefined : asRefusal(new UnsavedCopyError([], new Error(reason)));
   } catch (err) {
@@ -154,17 +169,10 @@ export async function endKeepUnsaved(projectDir: string): Promise<void> {
 /**
  * Record and copy the unsaved files, before the first write of the invocation.
  * Throws a {@link KeepUnsavedRefusal} when that cannot be done for all of them.
+ * The caller holds the process lock from before this until after
+ * {@link endKeepUnsaved}: `hench unsaved` asks for it before it touches a copy.
  */
 export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedInvocation> {
-  if (!(await readTreeFacts(projectDir)).inRepository) {
-    try {
-      await recordUnsavedEntries(projectDir);
-    } catch (err) {
-      throw asRefusal(err) ?? err;
-    }
-    return { unsavedBefore: [], checkAfterReset: async () => {}, checkBeforeRun: async () => {} };
-  }
-
   const runId = randomUUID();
   const head = getCurrentHead(projectDir);
   let theirs: RecordedEntry[];
@@ -173,8 +181,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   let objects: Map<string, string>;
   let history: HistoryAt;
   try {
-    const entries = await recordUnsavedEntries(projectDir);
-    await refuseRepositories(projectDir, entries);
+    const entries = await recordOrRefuse(projectDir);
     await clearScratchLeftovers(projectDir);
     await clearUnfinishedCopies(projectDir);
     await tellOlderCopies(projectDir);

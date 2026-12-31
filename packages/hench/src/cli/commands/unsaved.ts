@@ -143,11 +143,13 @@ export async function cmdUnsaved(positional: readonly string[], flags: Record<st
   if (!(UNSAVED_SUBCOMMANDS as readonly string[]).includes(subcommand)) {
     throw new CLIError(`Unknown unsaved subcommand: ${subcommand}`, `Known subcommands: ${UNSAVED_SUBCOMMANDS.join(", ")}`);
   }
+  // Read before the lock is asked for: a build has its lock before its copy, so
+  // no copy listed here belongs to one that starts after the answer.
+  const copies = await copiesHere(dir);
   if (collectLiveLocks(locksDirOf(resolveHenchPaths(dir).henchDir)).length > 0) {
     throw new CLIError("A build is running in this folder. Wait until it has ended, then try again.");
   }
   const json = flags.format === "json";
-  const copies = await copiesHere(dir);
   if (subcommand === "list") {
     return list(dir, runId === undefined ? copies : [await findCopy(dir, copies, runId)], json);
   }

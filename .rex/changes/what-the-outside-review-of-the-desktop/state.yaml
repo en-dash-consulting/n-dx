@@ -29,5 +29,12 @@ items:
     lastModified: "2026-12-31T20:39:30.830Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8ee2c8a4-9446-46f4-8357-004e115891b4":
-    lastModified: "2026-12-31T20:38:24.116Z"
+    status: "completed"
+    startedAt: "2026-12-31T20:43:04.632Z"
+    completedAt: "2026-12-31T20:59:19.263Z"
+    endedAt: "2026-12-31T20:59:19.263Z"
+    activeIntervals: [{"end":"2026-12-31T20:59:19.263Z","start":"2026-12-31T20:43:04.632Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The process lock is held from before the copy is made until after it is settled, on every way out; outside git the option is refused as unsaved-no-git."
+    lastModified: "2026-12-31T20:59:19.263Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

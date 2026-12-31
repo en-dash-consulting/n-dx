@@ -340,8 +340,9 @@ equal to the default is omitted rather than frozen, so a later change to
 starts. The window does not offer `keepUnsaved` (`--keep-unsaved`), which the
 desktop app sends when someone builds over unsaved files; with it `--resolve`
 can refuse with `git-in-progress`, `unsaved-unreadable` (an unsaved file
-cannot be read or copied) or `unsaved-repository` (an unsaved folder is a git
-repository of its own), and names in `workspace.planningCommit` the
+cannot be read or copied), `unsaved-repository` (an unsaved folder is a git
+repository of its own) or `unsaved-no-git` (the folder is not in a git
+repository), and names in `workspace.planningCommit` the
 plan files committed first. The two
 model fields are the exception to "rebuild from what is shown": a saved block
 is vendor-agnostic and may later be run under another vendor, so an untouched

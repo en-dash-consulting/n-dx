@@ -281,7 +281,10 @@ passwords.
 - The run does not start when a file cannot be read or copied
   (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
   repository of its own, a submodule included: its branches, stash and ignored
-  files could not all be kept (`unsaved-repository`).
+  files could not all be kept (`unsaved-repository`). Nor does it start in a
+  folder that is not in a git repository (`unsaved-no-git`).
+- The run counts toward `guard.maxConcurrentProcesses` from before the copy is
+  made, also while it waits for free memory.
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:
@@ -297,7 +300,8 @@ stands there under `replaced/` in the same copy. A file you had not staged is
 not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
-takes `--format=json`, and none runs while a build runs in the folder.
+takes `--format=json`, and none runs while a build starts, runs or cleans up in
+the folder.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 
