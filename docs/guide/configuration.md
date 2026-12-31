@@ -27,6 +27,7 @@ On re-init, if the vendor and model are already configured the LLM prompts are s
 | `claude` | `claude-haiku-4-5` | Claude Haiku 4.5 | |
 | `codex` | `gpt-6.2-sol` | GPT-6.2 Sol | yes |
 | `codex` | `gpt-6.1-sol` | GPT-6.1 Sol | |
+| `codex` | `gpt-6.3-astra` | GPT-6.3 Astra | |
 | `codex` | `gpt-6.2-astra` | GPT-6.2 Astra | |
 | `codex` | `gpt-6.1-terra` | GPT-6.1 Terra | |
 | `codex` | `gpt-6-astra` | GPT-6 Astra | |
@@ -134,9 +135,10 @@ ndx config llm.vendor claude .    # or: codex
 | `claude` | Shared LLM client; API when key configured, CLI fallback | Both `api` and `cli` providers | Full support |
 | `codex` | CLI or OpenAI API, selected by authentication mode | Both `cli` and direct Responses `api` providers | Request usage on API; reported CLI usage |
 
-For direct OpenAI tasks, use `n-dx work --provider=api --model=gpt-6.2-astra .`
+For direct OpenAI tasks, use `n-dx work --provider=api --model=gpt-6.3-astra .`
 with `llm.vendor=codex` and OpenAI API authentication. The agent codec supports
-`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`; other model pins are refused, not replaced.
+`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`.
+It rejects other model pins.
 `hench.provider=cli` with `llm.codex.auth=api` remains CLI execution authenticated
 with an API key. Direct API runs support diff approval; CLI self/pair review
 remains unavailable on this path.
@@ -580,10 +582,11 @@ For the full skill inventory and customization guidance, see the [Skills Referen
 ### Codex defaults and upgrades
 
 Unpinned Codex execution uses `gpt-6-luna` for light work, `gpt-6.2-sol` for
-standard work, and `gpt-6.2-astra` for heavy work. Routine review uses Sol;
-a saved `run.reviewTier: heavy` selects Astra. Explicit execution, tier,
-Hench, task and reviewer model pins remain literal; upgrading or re-running
-`n-dx init` does not migrate saved settings.
+standard work, and `gpt-6.3-astra` for heavy work. Routine review uses Sol.
+A saved `run.reviewTier: heavy` selects Astra. Explicit execution, tier,
+Hench, task and reviewer model pins remain in effect after upgrades and
+re-running `n-dx init`. If your account lacks GPT-6.3 Astra, keep both heavy
+tasks and heavy reviews on 6.2 with `n-dx config llm.tiers.codex.heavy gpt-6.2-astra .`.
 
 To retain previous defaults, pin each tier you use. `llm.codex.model` pins
 standard execution only; it does not pin light or heavy work. Replace
@@ -605,7 +608,7 @@ models and CLI reviewer overrides still win.
 
 These are workload recommendations, not n-dx benchmark results or proof of
 account access. [Official model guidance](https://learn.chatgpt.com/docs/models?surface=cli)
-was checked on 2026-11-16. GPT-5.5's retirement from ChatGPT-authenticated Codex
+was checked on 2026-12-31. GPT-5.5's retirement from ChatGPT-authenticated Codex
 does not retire it from the API or API-key sessions. Retained API pins remain
 usable subject to provider availability. Codex effort recommendations are not
 applied automatically: client defaults remain in effect unless an explicit
