@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { chargeQuickReviewToRun, currentRunSpendUsd } from "../../../src/agent/lifecycle/cli-loop.js";
+import { chargeQuickReviewToRun, currentRunSpendUsd, heartbeatTokenUsage } from "../../../src/agent/lifecycle/cli-loop.js";
 import { createSpendGate, priceRunUsd } from "../../../src/agent/lifecycle/spend-cap.js";
 import type { RunQuickReviewRecord, RunRecord } from "../../../src/schema/index.js";
 
@@ -53,6 +53,31 @@ describe("chargeQuickReviewToRun", () => {
     expect(atReviewPrice).not.toBeCloseTo(atExecutorPrice, 6);
     expect(priceRunUsd({ tokenUsage: undefined, turnTokenUsage: quickTurns, model: EXECUTOR_MODEL }))
       .toBeCloseTo(atReviewPrice, 9);
+  });
+});
+
+describe("heartbeatTokenUsage — what a heartbeat publishes as the run's total", () => {
+  it("keeps the quick reviewers' and the fix session's charges beside the executor's progress", () => {
+    const total = heartbeatTokenUsage(
+      { input: 4000, output: 1000 },
+      { input: 300, output: 30 },
+      {
+        quickReview: {
+          model: REVIEW_MODEL, reviews: 3, usable: 3, findings: [],
+          spend: { turns: 3, input: 900, output: 90, cacheCreationInput: 0, cacheReadInput: 10 },
+          fix: {
+            vendor: "claude", model: EXECUTOR_MODEL, findings: ["q1"], changedFiles: ["a.ts"],
+            spend: { turns: 2, input: 700, output: 70, cacheCreationInput: 5, cacheReadInput: 0 },
+          },
+        },
+      },
+    );
+    expect(total).toMatchObject({ input: 5900, output: 1190, cacheCreationInput: 5, cacheReadInput: 10 });
+  });
+
+  it("is the executor's progress alone when quick review was off", () => {
+    expect(heartbeatTokenUsage({ input: 4000, output: 1000 }, { input: 300, output: 30 }, {}))
+      .toMatchObject({ input: 4300, output: 1030 });
   });
 });
 

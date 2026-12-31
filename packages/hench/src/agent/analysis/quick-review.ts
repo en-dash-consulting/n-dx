@@ -453,7 +453,8 @@ export function quickFixAnswerPath(henchDir: string, runId: string): string {
 /** One result from the fix session's answer. */
 export interface QuickFixResult {
   action: "fixed" | "skipped";
-  reason: string;
+  /** Absent when the session gave none: a skip without one drops nothing. */
+  reason?: string;
 }
 
 /**
@@ -474,7 +475,7 @@ export function readQuickFixAnswer(text: string): Map<number, QuickFixResult> | 
     const { n, action, reason } = entry as { n?: unknown; action?: unknown; reason?: unknown };
     if (typeof n !== "number" || !Number.isInteger(n) || answer.has(n)) continue;
     if (action !== "fixed" && action !== "skipped") continue;
-    answer.set(n, { action, reason: typeof reason === "string" && reason.trim() ? reason.trim() : "(no reason given)" });
+    answer.set(n, { action, ...(typeof reason === "string" && reason.trim() ? { reason: reason.trim() } : {}) });
   }
   return answer;
 }
@@ -506,15 +507,19 @@ export function settleQuickFix(input: SettleQuickFixInput): void {
     if (!result) {
       f.outcome = "deferred";
       f.reason = "the fix session's answer left it out";
+    } else if (result.action === "skipped" && !result.reason) {
+      // Dropping a finding takes the session's reason; without one, nobody ruled on it.
+      f.outcome = "deferred";
+      f.reason = "the fix session skipped it without giving a reason";
     } else if (result.action === "skipped") {
       f.outcome = "dropped";
       f.reason = `the fix session skipped it: ${result.reason}`;
     } else if (input.changedFiles.length === 0) {
       f.outcome = "deferred";
-      f.reason = `the fix session said it fixed it, but changed no file: ${result.reason}`;
+      f.reason = `the fix session said it fixed it, but changed no file${result.reason ? `: ${result.reason}` : ""}`;
     } else {
       f.outcome = "fixed";
-      f.reason = result.reason;
+      f.reason = result.reason ?? "fixed (the fix session gave no reason)";
     }
   });
 }

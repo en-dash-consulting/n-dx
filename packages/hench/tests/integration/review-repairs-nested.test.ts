@@ -1,0 +1,112 @@
+/**
+ * Repairs (the review pass's, the quick review fix's) in a project nested
+ * inside its repository. `git status --porcelain` names files from the
+ * repository root whatever the cwd, so the snapshot has to read them from the
+ * root, and the commit has to hand git root-anchored pathspecs: read from the
+ * nested project, `apps/example/src/feature.ts` names a file that does not
+ * exist.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  commitReviewRepairs,
+  diffDirtyState,
+  repairPathspecs,
+  snapshotDirtyState,
+} from "../../src/agent/analysis/review-repairs.js";
+
+describe("review repairs in a nested project", () => {
+  let repo: string;
+  let project: string;
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf-8" });
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "hench-nested-repairs-"));
+    project = join(repo, "apps", "example");
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "src", "feature.ts"), "export const feature = 'a';\n", "utf-8");
+    writeFileSync(join(project, "old.ts"), "old\n", "utf-8");
+    git("init", "-q");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+  });
+
+  afterEach(() => {
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  it("sees an edit to a file of the nested project, by its repository path", async () => {
+    const before = await snapshotDirtyState(project);
+    writeFileSync(join(project, "src", "feature.ts"), "export const feature = 1;\n", "utf-8");
+    const after = await snapshotDirtyState(project);
+
+    expect(diffDirtyState(before, after)).toEqual(["apps/example/src/feature.ts"]);
+  });
+
+  it("tells a second edit to an already-dirty file apart from no edit", async () => {
+    writeFileSync(join(project, "src", "feature.ts"), "export const feature = 1;\n", "utf-8");
+    const before = await snapshotDirtyState(project);
+    expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual([]);
+    writeFileSync(join(project, "src", "feature.ts"), "export const feature = 2;\n", "utf-8");
+    expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual(["apps/example/src/feature.ts"]);
+  });
+
+  it("commits an edit, a tracked deletion and a new file from inside the nested project", async () => {
+    writeFileSync(join(project, "src", "feature.ts"), "export const feature = 1;\n", "utf-8");
+    rmSync(join(project, "old.ts"));
+    writeFileSync(join(project, "src", "new.ts"), "new\n", "utf-8");
+
+    const sha = await commitReviewRepairs(project, {
+      paths: ["apps/example/src/feature.ts", "apps/example/old.ts", "apps/example/src/new.ts"],
+      runId: "run-1",
+      taskId: "task-1",
+      trailer: "Co-Authored-By: t <t@example.com>",
+    });
+
+    expect(sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(git("show", "--name-only", "--format=", sha!).trim().split("\n").sort()).toEqual([
+      "apps/example/old.ts", "apps/example/src/feature.ts", "apps/example/src/new.ts",
+    ]);
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
+  it("leaves out a removed file git never tracked, keeping a tracked deletion", async () => {
+    rmSync(join(project, "old.ts"));
+    writeFileSync(join(project, "src", "feature.ts"), "export const feature = 1;\n", "utf-8");
+
+    const specs = await repairPathspecs(project, [
+      "apps/example/old.ts", "apps/example/src/feature.ts", "apps/example/debug.ts",
+    ]);
+    expect(specs.add).toEqual([":(top,literal)apps/example/old.ts", ":(top,literal)apps/example/src/feature.ts"]);
+    expect(specs.commit).toEqual(specs.add);
+
+    const sha = await commitReviewRepairs(project, {
+      paths: ["apps/example/src/feature.ts", "apps/example/debug.ts"],
+      runId: "run-1",
+      taskId: "task-1",
+      trailer: "Co-Authored-By: t <t@example.com>",
+    });
+    expect(git("show", "--name-only", "--format=", sha!).trim()).toBe("apps/example/src/feature.ts");
+  });
+
+  it("commits a deletion already staged, which is only in HEAD", async () => {
+    git("rm", "-q", "apps/example/old.ts");
+    const specs = await repairPathspecs(project, ["apps/example/old.ts"]);
+    expect(specs).toEqual({ add: [], commit: [":(top,literal)apps/example/old.ts"] });
+
+    const sha = await commitReviewRepairs(project, {
+      paths: ["apps/example/old.ts"],
+      runId: "run-1",
+      taskId: "task-1",
+      trailer: "Co-Authored-By: t <t@example.com>",
+    });
+    expect(git("show", "--name-only", "--format=", sha!).trim()).toBe("apps/example/old.ts");
+  });
+});

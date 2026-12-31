@@ -38,16 +38,20 @@ export type DirtySnapshot = Map<string, string>;
  * Snapshot every dirty path in the working tree (tracked modifications,
  * deletions, and untracked files — `--untracked-files=all` so new files
  * inside untracked directories are listed individually) with a content hash.
+ *
+ * Keys are repository-relative, as porcelain v1 prints them whatever the
+ * cwd, so each file is read from the repository root: in a project nested
+ * inside its repository, `projectDir` + key names a file that does not exist.
  */
 export async function snapshotDirtyState(
   projectDir: string,
   timeout = GIT_TIMEOUT,
 ): Promise<DirtySnapshot> {
-  const raw = await execStdout(
-    "git",
-    ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-    { cwd: projectDir, timeout },
-  );
+  const [raw, top] = await Promise.all([
+    execStdout("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd: projectDir, timeout }),
+    execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout }),
+  ]);
+  const root = top.trim() || projectDir;
 
   const fields = raw.split("\0").filter(Boolean);
   const paths: string[] = [];
@@ -62,9 +66,54 @@ export async function snapshotDirtyState(
 
   const snapshot: DirtySnapshot = new Map();
   for (const path of paths) {
-    snapshot.set(path, await hashFile(join(projectDir, path)));
+    snapshot.set(path, await hashFile(join(root, path)));
   }
   return snapshot;
+}
+
+/** A repository-relative path as a pathspec git reads from the root, as itself, from any cwd. */
+export function repoPathspec(path: string): string {
+  return `:(top,literal)${path}`;
+}
+
+/**
+ * The pathspecs that can stage and commit repository-relative `paths`.
+ *
+ * - `add`: paths on disk or in the index. A removed file git still tracks
+ *   stays, so its deletion is staged.
+ * - `commit`: those, plus paths only in `HEAD` (a deletion already staged).
+ *
+ * A path in none of them (an untracked file that was created and removed
+ * again) has nothing to stage or commit, and git refuses a pathspec that
+ * matches nothing, failing the whole command; it is left out of both.
+ */
+export async function repairPathspecs(
+  projectDir: string,
+  paths: readonly string[],
+  timeout = GIT_TIMEOUT,
+): Promise<{ add: string[]; commit: string[] }> {
+  if (paths.length === 0) return { add: [], commit: [] };
+  const root = (await execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout })).trim() || projectDir;
+  const add: string[] = [];
+  const commit: string[] = [];
+  for (const path of paths) {
+    const spec = repoPathspec(path);
+    if ((await hashFile(join(root, path))) !== ABSENT) {
+      add.push(spec);
+      commit.push(spec);
+      continue;
+    }
+    const indexed = await execStdout("git", ["ls-files", "--", spec], { cwd: projectDir, timeout });
+    if (indexed.trim()) {
+      add.push(spec);
+      commit.push(spec);
+      continue;
+    }
+    const inHead = await execStdout("git", ["ls-tree", "-r", "--name-only", "--full-tree", "HEAD", "--", path], { cwd: projectDir, timeout })
+      .then((out) => out.trim() !== "", () => false);
+    if (inHead) commit.push(spec);
+  }
+  return { add, commit };
 }
 
 async function hashFile(absPath: string): Promise<string> {
@@ -142,10 +191,14 @@ export async function commitReviewRepairs(
     await execStdout("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout })
   ).trim();
 
-  await execGitMutation(projectDir, ["add", "-A", "--", ...paths], timeout);
+  // The paths are repository-relative; a nested project's cwd would read them
+  // from the wrong place, and a removed untracked file matches nothing.
+  const specs = await repairPathspecs(projectDir, paths, timeout);
+  if (specs.commit.length === 0) return undefined;
+  if (specs.add.length > 0) await execGitMutation(projectDir, ["add", "-A", "--", ...specs.add], timeout);
   const stagedPaths = await execCheckedGit(
     projectDir,
-    ["diff", "--cached", "--name-only", "--", ...paths],
+    ["diff", "--cached", "--name-only", "--", ...specs.commit],
     timeout,
   );
   if (!stagedPaths.stdout.trim()) return undefined;
@@ -159,7 +212,7 @@ export async function commitReviewRepairs(
       "-m",
       `N-DX: ${source.provenance} (task ${taskId})\nN-DX-Item: ${taskId}\n${trailer}`,
       "--",
-      ...paths,
+      ...specs.commit,
     ],
     timeout,
   );

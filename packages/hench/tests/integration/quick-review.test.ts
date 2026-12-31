@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
   createScriptedClaudeCli,
@@ -194,6 +194,9 @@ describe("cliLoop — quick review", () => {
     const fixCall = cli.invocations[3]!;
     expect(fixCall.args).not.toContain("--resume");
     expect(fixCall.args).not.toContain("--tools");
+    // It may edit and read git, but hench owns the commit.
+    expect(fixCall.args.join(" ")).not.toMatch(/Bash\(git (add|commit):\*\)/);
+    expect(cli.invocations[0]!.args.join(" ")).toMatch(/Bash\(git commit:\*\)/);
     expect([...fixCall.args, fixCall.stdin].join("\n")).toContain("You are the engineer who wrote this change.");
     expect(fixCall.stdin).toContain("1. [medium/should-fix] feature is a string");
     expect(fixCall.stdin).toContain("2. [medium/should-fix] feature is a string");
@@ -250,41 +253,104 @@ describe("cliLoop — quick review", () => {
     expect(git("status", "--porcelain", "--", "feature.ts")).toBe("");
   });
 
-  it("completes the task and defers the findings when the fix session cannot run", async () => {
-    // No turn scripted for the fix: the CLI exits 1 with nothing changed.
+  it("completes the task, defers the findings and says the fix session could not start when its CLI fails at startup", async () => {
+    // No turn scripted for the fix: the CLI exits 1 before any session, turn or edit.
     cli.script(workWritesNewFile, reviewerSays(FINDINGS));
 
     const { run } = await runLoop({ quickReview: { reviews: 1 } });
 
     expect(run.status).toBe("completed");
     expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
-    expect(run.quickReview!.findings[0]!.reason).toMatch(/^the fix session's answer could not be read/);
+    expect(run.quickReview!.findings[0]!.reason).toMatch(/^the fix session could not start: /);
     expect(run.quickReview!.fix).toMatchObject({ changedFiles: [] });
+    expect(run.quickReview!.fix!.notStarted).toBeDefined();
     expect(run.quickReview!.fix!.commit).toBeUndefined();
+    const { formatRunQuickReviewStatus } = await import("../../src/agent/analysis/quick-review.js");
+    expect(formatRunQuickReviewStatus(run.quickReview, run.id).join("\n")).toMatch(/fix session \(claude, .*\) could not start/);
   });
 
-  it("never commits a file that was dirty before the run, even when the fix changed it", async () => {
+  it("keeps a lost answer apart from a startup failure once a session has begun", async () => {
+    const sessionWithNoAnswer: ScriptedTurn = () => ({
+      lines: [initLine(FIX_SESSION), { type: "result", subtype: "error_during_execution", session_id: FIX_SESSION, is_error: true, result: "" }],
+      code: 1,
+    });
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS), sessionWithNoAnswer);
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(run.status).toBe("completed");
+    expect(run.quickReview!.fix!.notStarted).toBeUndefined();
+    expect(run.quickReview!.findings[0]!.reason).toMatch(/^the fix session's answer could not be read/);
+  });
+
+  it("commits the fix's own files without the operator's when pre-run dirt fails the run, and tells the self-review about both", async () => {
     writeFileSync(join(projectDir, "notes.md"), "the operator's notes\n", "utf-8");
+    let reviewBrief = "";
+    const selfReviewWritesReport: ScriptedTurn = (call) => {
+      reviewBrief = call.stdin;
+      const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: false, summary: "s", findings: [] }), "utf-8");
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")] };
+    };
     cli.script(
       workWritesNewFile, reviewerSays(FINDINGS),
       fixSession([{ n: 1, action: "fixed", reason: "r" }], {
         "feature.ts": "export const feature = 1;\n",
         "notes.md": "the operator's notes, edited by the fix\n",
       }),
+      selfReviewWritesReport,
     );
 
-    const { run } = await runLoop({ quickReview: { reviews: 1 }, allowDirty: true });
+    const { run } = await runLoop({ quickReview: { reviews: 1 }, allowDirty: true, reviewPass: true });
     const fix = run.quickReview!.fix!;
 
     expect(fix.changedFiles).toEqual(["feature.ts"]);
     expect(fix.preRunDirtyFiles).toEqual(["notes.md"]);
-    // The operator's file is neither staged nor in any commit. (The
-    // uncommitted-work gate then refuses the run for that leftover dirt, as it
-    // does for any pre-run dirt, fix or no fix.)
+
+    // The resumed reviewer is told about every file the fix touched.
+    expect(reviewBrief).toContain("## Changed after the work session ended");
+    expect(reviewBrief).toContain("- feature.ts\n- notes.md");
+
+    // The run still fails for the operator's leftover file, and only for it...
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/notes\.md/);
+    expect(run.error).not.toMatch(/feature\.ts/);
+    // ...but the fix landed in its own commit, without the operator's file.
     const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+    expect(fix.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(git("show", "--name-only", "--format=", fix.commit!).trim().split("\n")).toEqual(["feature.ts"]);
+    expect(git("status", "--porcelain", "--", "feature.ts")).toBe("");
     expect(git("log", "--all", "--format=%H", "--", "notes.md")).toBe("");
     expect(git("status", "--porcelain", "--", "notes.md")).toBe("?? notes.md\n");
-    expect(run.error ?? "").not.toMatch(/feature\.ts/);
+  });
+
+  it("commits the task's work when the fix removed an untracked file the work had created", async () => {
+    const config = await loadConfig(henchDir);
+    await saveConfig(henchDir, { ...config, autoCommit: false });
+    execFileSync("git", ["commit", "-qam", "test: commit-prompt path"], { cwd: projectDir, stdio: "ignore" });
+    const workLeavesTwoNewFiles: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 'quick';\n", "utf-8");
+      writeFileSync(join(projectDir, "debug.ts"), "console.log('stray');\n", "utf-8");
+      writeFileSync(join(projectDir, ".hench-commit-msg.txt"), "feat: the feature\n", "utf-8");
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Done.")] };
+    };
+    const fixRemovesDebug: ScriptedTurn = (call) => {
+      rmSync(join(projectDir, "debug.ts"));
+      return fixSession([{ n: 1, action: "fixed", reason: "removed the stray file" }])(call);
+    };
+    cli.script(workLeavesTwoNewFiles, reviewerSays(FINDINGS), fixRemovesDebug);
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    // The disappearance stays on the fix record...
+    expect(run.quickReview!.fix!.changedFiles).toEqual(["debug.ts"]);
+    // ...and does not stop the task's commit.
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+    expect(git("show", "--name-only", "--format=", "HEAD").trim().split("\n")).toContain("feature.ts");
+    expect(git("status", "--porcelain", "--", "feature.ts", "debug.ts")).toBe("");
+    expect(git("log", "--all", "--format=%H", "--", "debug.ts")).toBe("");
   });
 
   it("starts no reviewer when quick review is off", async () => {

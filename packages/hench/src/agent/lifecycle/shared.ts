@@ -57,7 +57,7 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, repairPathspecs } from "../analysis/review-repairs.js";
 import {
   formatMissingReviewRefusal,
   formatUnresolvedMustFixRefusal,
@@ -1963,7 +1963,10 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
   if (repairs.length === 0) return;
 
   try {
-    await execGitMutation(projectDir, ["add", "--", ...repairs], 10_000);
+    // Repository-relative paths, read from the root; a removed file git never
+    // tracked has nothing to stage and is left out (it would fail the add).
+    const { add } = await repairPathspecs(projectDir, repairs);
+    if (add.length > 0) await execGitMutation(projectDir, ["add", "--", ...add], 10_000);
     detail(`Staged ${repairs.length} review repair(s)`);
   } catch (err) {
     const error = err as Error;
@@ -2133,7 +2136,8 @@ async function commitOrphanedReviewRepairs(
   // discounted — the same discount the gate itself applies a moment later.
   const remaining = await findUncommittedWork({
     projectDir,
-    discountPaths: [...PRD_COMMIT_PATHS, ...repairs],
+    // Discounts are project-relative; repairs are repository-relative.
+    discountPaths: [...PRD_COMMIT_PATHS, ...projectRelativePaths(repairs, await repoRelativePrefix(projectDir))],
   });
   if (!remaining.clean) return undefined;
 
@@ -4361,11 +4365,26 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     const leaked = await findUncommittedWork({
       projectDir,
       stagedCommitFollows: commitPromptFollows,
-      discountPaths: [...PRD_COMMIT_PATHS, ...pendingRepairs],
+      // Discounts are project-relative; repairs are repository-relative.
+      discountPaths: [
+        ...PRD_COMMIT_PATHS,
+        ...projectRelativePaths(pendingRepairs, pendingRepairs.length > 0 ? await repoRelativePrefix(projectDir) : ""),
+      ],
     });
     if (!leaked.clean) {
       uncommittedWorkRefused = true;
       run.status = "failed";
+      // The executor committed its work, so its repairs need their own commit,
+      // and the refusal below is about other files. Land them now, as the test
+      // gate's failure path does: the pathspec commit takes nothing else.
+      if (autoCommit && repairs.length > 0) {
+        try {
+          await commitReviewRepairsIfNeeded(projectDir, run);
+        } catch {
+          // commitReviewRepairsIfNeeded has already said they remain in the tree.
+          noteUncommittedRepairs(run, repairs);
+        }
+      }
       const leakedDeleted = deletedAmong(projectDir, leaked.paths);
       const pathspecs = await prepareRecoveryPathspecs(projectDir, leaked.paths, leakedDeleted, leaked.renames);
       run.error = repairCommitError

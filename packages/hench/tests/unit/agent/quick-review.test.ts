@@ -249,7 +249,7 @@ describe("the fix session's prompt, message and answer", () => {
       '{"n":4,"action":"skipped"}]}\n```');
     expect(answer).toEqual(new Map([
       [1, { action: "fixed", reason: "guarded" }],
-      [4, { action: "skipped", reason: "(no reason given)" }],
+      [4, { action: "skipped" }],
     ]));
     expect(readQuickFixAnswer("I fixed everything.")).toBeNull();
     expect(readQuickFixAnswer('{"findings":[]}')).toBeNull();
@@ -272,6 +272,18 @@ describe("the fix session's prompt, message and answer", () => {
       ["deferred", "the fix session's answer left it out"],
       ["fixed", "x"],
     ]);
+  });
+
+  it("defers a skipped finding the session gave no reason for, rather than dropping it", () => {
+    const given = [finding("q1"), finding("q2")];
+    settleQuickFix({
+      given,
+      answer: readQuickFixAnswer('{"results":[{"n":1,"action":"skipped"},{"n":2,"action":"skipped","reason":"  "}]}'),
+      changedFiles: [],
+    });
+    for (const f of given) {
+      expect(f).toMatchObject({ outcome: "deferred", reason: "the fix session skipped it without giving a reason" });
+    }
   });
 
   it("never records a finding as fixed from an unreadable answer, or when no file changed", () => {

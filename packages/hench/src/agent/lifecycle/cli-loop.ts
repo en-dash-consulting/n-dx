@@ -26,7 +26,7 @@ import { codexGuardLimitations } from "./codex-policy.js";
 import { CodexManagedUsage } from "./codex-managed-usage.js";
 import { createHash } from "node:crypto";
 import type { PRDStore } from "../../prd/rex-gateway.js";
-import type { PermissionMode, RetryConfig, RunRecord, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
+import type { PermissionMode, RetryConfig, RunRecord, RunReviewSpend, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
 import { validateCompletion, formatValidationResult } from "../../validation/completion.js";
 import { isFinalizeReadyParent } from "../../validation/finalize-ready.js";
 import { toolRexAppendLog } from "../../tools/rex.js";
@@ -138,7 +138,8 @@ import { prdLayout } from "../../prd/rex-gateway.js";
 import { reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
 import { resolveAgentCliEffort } from "./agent-effort.js";
 import { BOOKKEEPING_PATHS } from "../../store/paths.js";
-import { matchesProjectPath } from "../../store/artifacts.js";
+import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
+import { effectiveGitSubcommands } from "./git-subcommands.js";
 import {
   createCodexScratch,
   assertCodexScratchEnvironment,
@@ -1081,8 +1082,15 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
     // `error` handler below clears it either way.
     if (pidHolder) pidHolder.vendorPid = proc.pid;
 
-    // Write stdin content if the adapter requires it (Claude: pipe-based prompt)
+    // Write stdin content if the adapter requires it (Claude: pipe-based prompt).
+    // A CLI that exits before reading it (a failed auth pre-check) breaks the
+    // pipe. Unheard, that stream error is uncaught and takes the run down; it
+    // is the spawn's error instead, settled at close.
+    let stdinError: string | undefined;
     if (spawnConfig.stdinContent !== null && proc.stdin) {
+      proc.stdin.on("error", (err) => {
+        stdinError ??= err.message;
+      });
       proc.stdin.write(spawnConfig.stdinContent, "utf-8");
       proc.stdin.end();
     }
@@ -1376,6 +1384,9 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       // re-spawn with permissionMode=acceptEdits or surface a cancelled status.
       if (code !== 0 && !result.error && !result.planModeIntercept) {
         result.error = formatCloseError({ code, stderr, vendor: adapter.vendor, cliBinary });
+      }
+      if (stdinError && !result.error && !result.planModeIntercept) {
+        result.error = `The ${adapter.vendor} CLI closed its input before reading the prompt (${stdinError}).`;
       }
 
       if (!result.error && !result.planModeIntercept) {
@@ -1820,6 +1831,29 @@ export function currentRunSpendUsd(opts: {
       : 0);
 }
 
+/**
+ * The run's token total as a heartbeat publishes it: the executor's attempts
+ * and its live session, plus the quick review's calls and fix session, which
+ * were charged straight to the record and never pass through `accumulated`.
+ * Without them a heartbeat during a later spawn (the review pass) would erase
+ * those charges from `run.tokenUsage`, and the saved totals with them.
+ *
+ * @internal Exported for testing.
+ */
+export function heartbeatTokenUsage(
+  accumulated: TokenUsage,
+  live: TokenUsage,
+  run: Pick<RunRecord, "quickReview">,
+): TokenUsage {
+  const asUsage = (s: RunReviewSpend): TokenUsage => ({
+    input: s.input, output: s.output, cacheCreationInput: s.cacheCreationInput, cacheReadInput: s.cacheReadInput,
+  });
+  let total = addTokenUsage(accumulated, live);
+  if (run.quickReview?.spend) total = addTokenUsage(total, asUsage(run.quickReview.spend));
+  if (run.quickReview?.fix?.spend) total = addTokenUsage(total, asUsage(run.quickReview.fix.spend));
+  return total;
+}
+
 function noteUsageDiagnostics(run: RunRecord, result: Pick<SpawnResult, "usageNotes">): void {
   if (!result.usageNotes?.length) return;
   run.diagnostics ??= { tokenDiagnosticStatus: "unavailable", parseMode: "json", notes: [] };
@@ -1997,6 +2031,29 @@ export interface QuickFixSessionContext {
   configBackstop?: ConfigBackstop;
 }
 
+/** Git subcommands that only read, the most a fix session is granted. */
+const READ_ONLY_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  "status", "diff", "log", "show", "blame", "grep", "ls-files", "rev-parse",
+]);
+
+/**
+ * The fix session's policy: the run's, with git narrowed to the read-only
+ * subcommands the run already grants, so hench owns the commit. When none
+ * remain, git goes altogether: an empty list would mean the language
+ * baseline, which grants `add` and `commit`. Claude enforces this through
+ * its allowed tools; the Codex CLI does not enforce git subcommand lists
+ * (see `codexGuardLimitations`), so there the prompt and the HEAD check are
+ * what stand.
+ *
+ * @internal Exported for testing.
+ */
+export function quickFixPolicy(policy: ExecutionPolicy): ExecutionPolicy {
+  const git = effectiveGitSubcommands(policy.allowedGitSubcommands).filter((sub) => READ_ONLY_GIT_SUBCOMMANDS.has(sub));
+  return git.length > 0
+    ? { ...policy, allowedGitSubcommands: git }
+    : { ...policy, allowedCommands: policy.allowedCommands.filter((cmd) => cmd !== "git") };
+}
+
 /**
  * The quick review's fix session: a fresh session of the executor's vendor
  * and model (never the work session resumed, which would defend its own
@@ -2033,7 +2090,7 @@ async function runQuickFixSession(
     { name: "system" as PromptSectionName, content: buildQuickFixSystemPrompt(answerPath) } as PromptSection,
     { name: "brief" as PromptSectionName, content: message } as PromptSection,
   ]);
-  const spawnConfig = ctx.adapter.buildSpawnConfig(envelope, ctx.policy, {
+  const spawnConfig = ctx.adapter.buildSpawnConfig(envelope, quickFixPolicy(ctx.policy), {
     model: ctx.spawnModel,
     effort: ctx.effort,
     // The session has to edit; `plan` would leave it able to describe a fix only.
@@ -2070,8 +2127,10 @@ async function runQuickFixSession(
   let changed: string[] = [];
   let snapshotError: string | undefined;
   try {
+    // Snapshot keys are repository-relative; the bookkeeping paths are the project's.
+    const repoPrefix = await repoRelativePrefix(ctx.projectDir);
     changed = diffDirtyState(before, await snapshotDirtyState(ctx.projectDir))
-      .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS));
+      .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix));
   } catch (err) {
     snapshotError = `could not tell which files it changed: ${(err as Error).message}`;
   }
@@ -2079,6 +2138,16 @@ async function runQuickFixSession(
   const changedFiles = changed.filter((path) => !preRunDirty.has(path));
   const preRunDirtyFiles = changed.filter((path) => preRunDirty.has(path));
   if (thrown !== undefined && changed.length === 0) return { ...base, notStarted: thrown };
+  // An error before any sign of a session (no session id, no turn, no tool
+  // call, no edit) is a CLI that never got going: a startup failure, not a
+  // session that lost its answer.
+  if (
+    spawned?.error && !spawned.sessionId && spawned.turns === 0 &&
+    spawned.toolCalls.length === 0 && changed.length === 0
+  ) {
+    chargeSpawnToRun(run, spawned, ctx.model);
+    return { ...base, notStarted: spawned.error };
+  }
 
   const errors: string[] = [];
   if (thrown !== undefined) errors.push(thrown);
@@ -2205,7 +2274,12 @@ export async function runAdversarialReviewPass(
       startingHead: inv.startingHead,
       reportPath,
       resumed: !!resumeSessionId,
-      changedAfterSession: inv.run.quickReview?.fix?.changedFiles,
+      // Every file the fix touched, pre-run dirt included: it is edited on disk
+      // whether or not the fix's commit takes it.
+      changedAfterSession: [
+        ...(inv.run.quickReview?.fix?.changedFiles ?? []),
+        ...(inv.run.quickReview?.fix?.preRunDirtyFiles ?? []),
+      ],
       autonomous: ctx.autonomous,
       testGateFollows: ctx.testGateFollows,
       prdTreeDir,
@@ -3308,7 +3382,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   recordClaimLoss(opts.claims, run, henchDir);
   const heartbeat = startHeartbeat(henchDir, run, undefined, () => {
     run.turns = accumulated.turns + liveProgress.turns;
-    run.tokenUsage = addTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage);
+    run.tokenUsage = heartbeatTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage, run);
     // Absent between spawns: a stale vendor pid would read as a live child.
     if (liveProgress.vendorPid !== undefined) run.vendorPid = liveProgress.vendorPid;
     else delete run.vendorPid;
