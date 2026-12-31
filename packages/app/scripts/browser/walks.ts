@@ -1,6 +1,8 @@
 import type { BrowserContext, Locator, Page } from "playwright";
 import { APP_STATE_PATH } from "../../src/contract.js";
+import { TRUST_ACCEPT_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
+import { BYPASS } from "../../tests/fake/trust.js";
 import type { Look } from "./pages.js";
 import { wrongIn, type Heard } from "./problems.js";
 import { MOUNT } from "./site.js";
@@ -71,6 +73,18 @@ async function clearOf(one: Locator, other: Locator): Promise<void> {
 }
 
 const REFUSED = "The last build left changes that are not saved yet.", WAY_ON = "See this computer";
+const MAY = "What your project may do";
+/** Presses Build on a request of a project nobody allowed yet, and follows the way on. */
+async function refusedForTrust(page: Page, server: FakeServer): Promise<void> {
+  const ways = [{ label: "See what they allow", open: "/trust" }];
+  const said = "This project comes with settings that let the AI do more than usual.";
+  server.replies["build-now"] = { ok: false, said, needs: "trust", ways };
+  await button(page, "Build it");
+  await follow(page, "See what they allow");
+  await arrive(page, "/trust", MAY);
+  // Until it is there, nothing was read yet.
+  await page.getByRole("button", { name: "Allow this project", exact: true }).waitFor();
+}
 /** The names of the cards on Home. */
 const cards = async (page: Page) => (await page.locator("main h3").allTextContents()).join("\n");
 
@@ -204,6 +218,31 @@ export const WALKS: Walk[] = [
       await button.locator("xpath=..").getByRole("alert").getByText(REFUSED).waitFor();
       await follow(page, WAY_ON);
       await arrive(page, "/computer", "This computer");
+    },
+  },
+  {
+    name: "Allowing a project, and back to what was being built", from: "/requests/search",
+    async go({ page, server }) {
+      await refusedForTrust(page, server);
+      await button(page, "Allow this project");
+      await arrive(page, "/requests/search", "Search the logbook");
+      if (server.trust.recorded.length !== 1) throw new Error("it wasn't allowed once");
+    },
+  },
+  {
+    name: "Settings that changed while they were read", from: "/requests/search",
+    async go({ page, server, heard }) {
+      await refusedForTrust(page, server);
+      server.trust.change({ findings: [BYPASS] });
+      await button(page, "Allow this project");
+      await page.getByRole("alert").getByText("These settings changed while you were reading.").waitFor();
+      await holds(page, page.locator("h1 .nx-heading"), MAY);
+      await page.getByText("The AI never asks before it acts.").waitFor();
+      if (server.trust.recorded.length) throw new Error("settings that nobody saw were allowed");
+      await button(page, "Allow this project");
+      await arrive(page, "/requests/search", "Search the logbook");
+      // The refusal is what this is about.
+      heard.requests = heard.requests.filter((r) => !r.includes(TRUST_ACCEPT_PATH));
     },
   },
   {

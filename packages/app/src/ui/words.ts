@@ -21,7 +21,7 @@ export function ago(iso: string, now: string): string {
 }
 
 /** The day it was on this computer, which is where a time of day is read. */
-const dayHere = (iso: string) => new Date(iso).toLocaleDateString("en-CA");
+export const dayHere =(iso: string) => new Date(iso).toLocaleDateString("en-CA");
 /** "today at 9:21 AM" */
 export const momentOf = (iso: string, now: string) =>
   `${ago(dayHere(iso), dayHere(now))} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;

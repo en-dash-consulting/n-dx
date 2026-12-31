@@ -24,7 +24,7 @@ export interface WindowProps {
 /** The whole app over one project, from before its first answer. */
 export function AppWindow({ live, hub, basename, initialPath }: WindowProps) {
   const { said, link } = useSyncExternalStore(live.heard, live.get), others = useSyncExternalStore(hub.heard, hub.get);
-  const { store, look, send } = live;
+  const { store, look, send, call } = live;
   // Made once: an answer reaches the pages through the store and the context, and never puts new pages in their place.
   const all = useMemo(() => (
     <PagesApp
@@ -36,7 +36,7 @@ export function AppWindow({ live, hub, basename, initialPath }: WindowProps) {
   ), [store, basename, initialPath]);
   const dashboard = `${projectOf(basename)}/`;
   const following = useMemo(
-    () => (said ? { said, link, others, dashboard, look, send } : undefined), [said, link, others, dashboard, look, send],
+    () => (said ? { said, link, others, dashboard, look, send, call } : undefined), [said, link, others, dashboard, look, send, call],
   );
   if (!following) return <Opening live={live} />;
   return <LiveContext.Provider value={following}>{all}</LiveContext.Provider>;

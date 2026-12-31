@@ -42,6 +42,9 @@ export interface Door {
 export type Refusal = Extract<ActReply, { ok: false }> & { unanswered?: true };
 export type Outcome = Extract<ActReply, { ok: true }> | Refusal;
 
+/** What an address that is not in the contract answered. `body` is undefined when it is not JSON. */
+export interface Reply { status: number; body: unknown }
+
 export interface Live {
   store: AppStore;
   get: () => Seen;
@@ -51,6 +54,8 @@ export interface Live {
   look: () => Promise<void>;
   /** Sends one act. A refusal is an answer, so this never throws. Done acts answer once the page shows them. */
   send: <Name extends AppActName>(name: Name, args: AppActs[Name]) => Promise<Outcome>;
+  /** Reads an address of the project's server that is not in the contract, or posts to it. Undefined when no answer came. */
+  call: (path: string, body?: object) => Promise<Reply | undefined>;
   start: () => void;
   stop: () => void;
 }
@@ -172,7 +177,21 @@ export function follow({ store, take }: Records, door: Door): Live {
     return reply;
   };
 
-  const seenAgain = () => (hidden() ? clearTimeout(timer) : void look());
+  const call = async (path: string, body?: object): Promise<Reply | undefined> => {
+    try {
+      const res = await door.fetch(`${door.project}${path}`, {
+        cache: "no-store", signal: AbortSignal.timeout(body ? ACT_PATIENCE : PATIENCE),
+        ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+      });
+      if (res.status === 401 && door.signedOut()) stop();
+      return { status: res.status, body: await res.json().catch(() => undefined) };
+    } catch (why) {
+      console.warn(`${path} got no answer:`, why);
+      return undefined;
+    }
+  };
+
+  const seenAgain =() => (hidden() ? clearTimeout(timer) : void look());
   const stop = () => {
     going = false;
     clearTimeout(timer);
@@ -181,7 +200,7 @@ export function follow({ store, take }: Records, door: Door): Live {
   };
 
   return {
-    store, look, stop,
+    store, look, stop, call,
     get: () => seen,
     heard(tell) {
       listeners.add(tell);

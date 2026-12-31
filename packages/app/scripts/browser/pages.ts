@@ -1,6 +1,8 @@
 import type { ActReply } from "../../src/contract.js";
 import { fixture } from "../../src/source/fixture.js";
+import { TRUST_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
+import { BYPASS, LONG, NEW_KIND, type FakeSettings } from "../../tests/fake/trust.js";
 
 /*
  * WHAT THE BROWSER CHECK OPENS: every page that is drawn, over the invented
@@ -41,6 +43,11 @@ const cannotStart = (server: FakeServer) => server.change({
   nodes: fixture.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt: { state: "failed", said: "Something else uses its port." } } : n)),
 });
 
+const CONFIG = [".n-dx.json", ".mcp.json"];
+const may = (settings: Partial<FakeSettings>) => (server: FakeServer) => server.trust.change(settings);
+const allowed = (server: FakeServer) => server.trust.allowed();
+const unreadable = (server: FakeServer) => { server.trust.instead[TRUST_PATH] = () => Response.json({}); };
+
 export const PAGES: Opened[] = [
   { name: "Home", route: "/", path: "/" },
   { name: "Asking, before anything is typed", route: "/ask", path: "/ask" },
@@ -75,6 +82,15 @@ export const PAGES: Opened[] = [
   { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
   { name: "Usage", route: "/usage", path: "/usage" },
   { name: "This computer", route: "/computer", path: "/computer" },
+  { name: "What it may do", route: "/trust", path: "/trust" },
+  { name: "What it may do, allowed before", route: "/trust", path: "/trust", given: may({ allowed: "an older one" }) },
+  { name: "What it may do, allowed", route: "/trust", path: "/trust", given: allowed },
+  { name: "What it may do, nothing is wider", route: "/trust", path: "/trust", given: may({ findings: [] }) },
+  { name: "What it may do, with no words for it", route: "/trust", path: "/trust", given: may({ findings: [NEW_KIND] }) },
+  { name: "What it may do, a long name", route: "/trust", path: "/trust", given: may({ findings: [BYPASS, LONG] }) },
+  { name: "What it may do, not readable", route: "/trust", path: "/trust", given: unreadable },
+  { name: "Settings that changed", route: "/trust", path: "/trust", given: may({ findings: [], changed: CONFIG }) },
+  { name: "Settings that changed, not known which", route: "/trust", path: "/trust", given: may({ findings: [], changed: "lost" }) },
   { name: "Find over Home", route: "/", path: "/", over: "find" },
   { name: "The Guide over Home", route: "/", path: "/", over: "guide" },
 ];

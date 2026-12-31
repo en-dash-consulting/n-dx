@@ -31,9 +31,8 @@ NDX_APP_STATE=.local_testing/real-state.json pnpm --filter @n-dx/app dev
 
 The frame, Home, asking and answering, a request's own page, About and its parts,
 What changed, Pending work, the builds and the results with a page for each, Project
-health, Usage, This computer and the Guide are drawn so far; what a project may do
-has a title. A built site reads the project it is served for and keeps in step with
-it. That server can read what was typed, save it, agree on it, sort it and move it
+health, Usage, This computer, the Guide and what a project may do are drawn. A built
+site reads the project it is served for and keeps in step with it. That server can read what was typed, save it, agree on it, sort it and move it
 up, and a built site draws no button for any other act; under `pnpm dev` a fake
 server does them all. What it reads goes by the words (`tests/fake/asking.ts`).
 

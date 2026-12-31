@@ -8,11 +8,13 @@ import { fixture } from "../../src/source/fixture.js";
 import { HUB_PROJECTS_PATH, HUB_QUEUE_PATH } from "../../src/source/hub.js";
 import { YOU } from "../../src/source/store.js";
 import { insteadOf } from "./asking.js";
+import { fakeTrust } from "./trust.js";
 
 /*
  * A PROJECT'S SERVER WITH NO PROJECT BEHIND IT, for the tests and `pnpm dev`.
  * It answers the contract's two addresses as the real one does: a state with
- * an ETag, a 304 while nothing changed, and a reply to every act. The hub's two
+ * an ETag, a 304 while nothing changed, and a reply to every act. What the
+ * project may do is in trust.ts. The hub's two
  * addresses are answered too, as a project's own server does unless `hub` is set.
  */
 
@@ -58,6 +60,8 @@ export function fakeServer(first: AppState = fixture) {
   const server = {
     /** Set when there is a hub in front of the project. */
     hub: undefined as FakeHub | undefined,
+    /** What the project may do, and what of that was allowed. */
+    trust: fakeTrust(),
     /** Every request about the project, oldest first. */
     asked,
     /** Set while it answers nothing. */
@@ -77,6 +81,7 @@ export function fakeServer(first: AppState = fixture) {
       server.down = false;
       server.before = async () => undefined;
       server.replies = {};
+      server.trust.reset();
     },
     fetch: (async (input, init): Promise<Response> => {
       const path = String(input), headers = new Headers(init?.headers), method = init?.method ?? "GET";
@@ -89,6 +94,8 @@ export function fakeServer(first: AppState = fixture) {
       asked.push(one);
       await server.before(one);
       if (server.down) throw new TypeError("Failed to fetch");
+      const allowing = server.trust.answer(method, path, one.body);
+      if (allowing) return allowing;
       if (method === "POST") {
         const name = path.slice(path.indexOf(APP_ACT_PATH) + APP_ACT_PATH.length) as AppActName;
         return Response.json(server.replies[name] ?? await reply(name, one.body as never));
