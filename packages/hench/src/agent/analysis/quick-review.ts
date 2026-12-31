@@ -548,16 +548,17 @@ export function formatQuickReviewCost(record: RunQuickReviewRecord): string {
  */
 export function formatDeferredQuickFindings(
   runId: string,
-  reportPath: string,
+  /** Where the findings were read: the report's path, or a note naming the run record. */
+  recordLabel: string,
   findings: readonly RunQuickReviewFinding[],
 ): string[] {
   const deferred = findings.filter((f) => f.outcome === "deferred");
   if (deferred.length === 0) {
-    return [`No deferred quick review findings for run ${runId}.`, `Quick review record: ${reportPath}`];
+    return [`No deferred quick review findings for run ${runId}.`, `Quick review record: ${recordLabel}`];
   }
   const lines = [
     `${deferred.length} deferred quick review finding(s) from run ${runId}:`,
-    `Quick review record: ${reportPath}`,
+    `Quick review record: ${recordLabel}`,
     "",
   ];
   for (const f of deferred) {

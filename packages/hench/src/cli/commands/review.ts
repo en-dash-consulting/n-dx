@@ -148,7 +148,7 @@ interface ReviewPending {
 
 interface QuickPending {
   lines: string[];
-  json: { reportPath: string; notRun?: string; source: "report" | "run-record"; deferred: RunQuickReviewFinding[] };
+  json: { reportPath?: string; notRun?: string; source: "report" | "run-record"; deferred: RunQuickReviewFinding[] };
 }
 
 /**
@@ -173,7 +173,8 @@ async function readQuickPending(
   const findings = outcome.ok ? outcome.report.findings : record.findings ?? [];
   const deferred = findings.filter((f) => f.outcome === "deferred");
   const json: QuickPending["json"] = {
-    reportPath,
+    // Only a file that was read is named: a step that found nothing writes none.
+    ...(outcome.ok ? { reportPath } : {}),
     ...(record.notRun ? { notRun: record.notRun } : {}),
     source: outcome.ok ? "report" : "run-record",
     deferred,
@@ -181,13 +182,17 @@ async function readQuickPending(
   if (record.notRun && findings.length === 0) {
     return { json, lines: [`Quick review for run ${runId} did not run: ${record.notRun}.`] };
   }
-  const lines = formatDeferredQuickFindings(runId, reportPath, findings);
-  // Only worth saying when there was something to read: a step that found
-  // nothing writes no report.
-  if (!outcome.ok && findings.length > 0) {
-    lines.splice(1, 1, `Quick review record: the run record (${outcome.detail})`);
+  if (!outcome.ok && findings.length === 0) {
+    return {
+      json,
+      lines: [
+        `The quick reviewers found nothing in run ${runId}, so no report was written.`,
+        "Quick review record: the run record",
+      ],
+    };
   }
-  return { json, lines };
+  const recordLabel = outcome.ok ? reportPath : `the run record (${outcome.detail})`;
+  return { json, lines: formatDeferredQuickFindings(runId, recordLabel, findings) };
 }
 
 async function readReviewPending(

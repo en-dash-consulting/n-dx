@@ -440,10 +440,13 @@ async function spawnOnce(
   const usage = new CodexCliUsage();
 
   const cwd = request.cwd ?? process.cwd();
-  try {
+  const throwIfAborted = () => {
     if (request.signal?.aborted) {
       throw new ClaudeClientError("codex exec aborted before it started", "unknown", false);
     }
+  };
+  try {
+    throwIfAborted();
     const effectivePolicy = request.policy ?? policy ?? DEFAULT_EXECUTION_POLICY;
     // Keep the CLI's result file outside the temp root granted to its commands.
     const scratchDir = effectivePolicy.sandbox === "workspace-write" ? join(dir, "tmp") : undefined;
@@ -472,6 +475,9 @@ async function spawnOnce(
     }
     debugLog(`spawn start cli="${cliBinary}" model="${request.model || resolveCodexModel(codexConfig)}" promptChars=${request.prompt.length}`);
     debugLog(`spawn args: ${JSON.stringify(args)}`);
+    // An abort during the awaits above fired before the listener below exists.
+    // No await may sit between this check and the spawn.
+    throwIfAborted();
 
     await new Promise<void>((resolve, reject) => {
       // Windows-safe spawn (GH #37/#68/#69): routes .cmd shims through cmd.exe

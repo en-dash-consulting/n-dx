@@ -363,6 +363,40 @@ describe("hench review pending", () => {
       expect(out).toContain("Quick review record: the run record (No quick review report at");
     });
 
+    it("says the quick reviewers found nothing and names no report file", async () => {
+      // A step that found nothing writes no report.
+      await saveQuickRun(quickRecord({ findings: [] }));
+
+      const { cmdReview } = await import("../../../../src/cli/commands/review.js");
+      await cmdReview(projectDir, ["pending", "run-001"], {});
+
+      const out = printed();
+      expect(out).toContain("The quick reviewers found nothing in run run-001, so no report was written.");
+      expect(out).toContain("Quick review record: the run record");
+      expect(out).not.toContain("-quick.json");
+    });
+
+    it("leaves reportPath out of JSON when the quick reviewers found nothing", async () => {
+      await saveQuickRun(quickRecord({ findings: [] }));
+
+      const { cmdReview } = await import("../../../../src/cli/commands/review.js");
+      await cmdReview(projectDir, ["pending", "run-001"], { format: "json" });
+
+      const payload = JSON.parse(printed());
+      expect(payload.quick).not.toHaveProperty("reportPath");
+      expect(payload.quick).toMatchObject({ source: "run-record", deferred: [] });
+    });
+
+    it("names the quick report file in JSON only when it was read", async () => {
+      await saveQuickRun(quickRecord());
+      const path = await writeQuickReport();
+
+      const { cmdReview } = await import("../../../../src/cli/commands/review.js");
+      await cmdReview(projectDir, ["pending", "run-001"], { format: "json" });
+
+      expect(JSON.parse(printed()).quick.reportPath).toBe(path);
+    });
+
     it("says the quick review did not run rather than listing nothing", async () => {
       await saveQuickRun(quickRecord({ usable: 0, findings: [], notRun: "none of the 3 reviewer(s) returned a usable report" }));
 
