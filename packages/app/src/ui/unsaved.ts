@@ -236,7 +236,8 @@ function extend(old: string, said: string): boolean {
  * that. Other words are another idea. Ones that were replaced before are wanted after all, so they are listed again.
  */
 export function askNew(said: string, tab: Tab): string {
-  const typed: Typed = { said, answers: [] }, key = keyOf(typed), there = tab.get<Entry>(key), last = tab.get<{ said: string; key: string }>(LAST);
+  const typed: Typed = { said, answers: [] }, key = keyOf(typed), there = tab.get<Entry>(key);
+  const last = tab.get<{ said: string; key: string }>(LAST);
   const from = last && last.said !== said && extend(last.said, said) ? tab.get<Entry>(last.key) : undefined;
   const to = from ? { ...withOwn(from), said } : typed;
   tab.set(LAST, { said, key: keyOf(to) });

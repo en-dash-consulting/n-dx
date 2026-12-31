@@ -13,7 +13,7 @@
 blockquote.nx-said { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; }
 blockquote.nx-said > * { grid-column: 1; }
 blockquote.nx-said > .nx-btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
-.nx-said > div { display: grid; gap: .1rem; min-width: 0; overflow-wrap: anywhere; }
+blockquote.nx-said > div { display: grid; gap: .1rem; min-width: 0; overflow-wrap: anywhere; }
 .nx-said p { font-size: 1.0625rem; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .nx-would { display: grid; gap: .3rem; }
 .nx-would > p { font-size: 1.25rem; line-height: 1.45; max-width: 46rem; overflow-wrap: anywhere; }
