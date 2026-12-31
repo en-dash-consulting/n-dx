@@ -24,6 +24,7 @@ import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, ren
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
+import { repoRelativePrefix } from "../store/artifacts.js";
 import { warn } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
@@ -62,6 +63,8 @@ export interface CopyList {
   worktree: string;
   /** The process that made it. */
   pid: number;
+  /** The project it was built in, below that worktree: its lock says whether the build still runs. Left out by older versions. */
+  project?: string;
   /** The commit the folder was at; left out before the first one. */
   head?: string;
   files: CopiedFile[];
@@ -203,6 +206,7 @@ export async function createCopy(projectDir: string, run: string, entries: reado
       folder: (await readTreeFacts(projectDir)).root,
       worktree: worktreeName(projectDir, await gitDirOf(projectDir)),
       pid: process.pid,
+      project: await repoRelativePrefix(projectDir),
       ...(head ? { head } : {}),
       files: await writeCopies(projectDir, partial, entries),
     };

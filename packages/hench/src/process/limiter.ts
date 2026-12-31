@@ -13,7 +13,7 @@
  */
 
 import { rmSync } from "node:fs";
-import { readdir, writeFile, unlink, mkdir, readFile } from "node:fs/promises";
+import { readdir, rename, writeFile, unlink, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LOCKS_DIRNAME } from "../store/paths.js";
 
@@ -268,7 +268,10 @@ export class ProcessLimiter {
       ...(taskId ? { taskId } : {}),
     };
     const path = lockFilePath(this._henchDir, this._pid);
-    await writeFile(path, JSON.stringify(data, null, 2), "utf-8");
+    // Renamed into place: another process that reads half a lock removes it as corrupt.
+    const beside = `${path}.new`;
+    await writeFile(beside, JSON.stringify(data, null, 2), "utf-8");
+    await rename(beside, path);
     this._acquired = true;
     this._stopWatching = removeWhenProcessEnds(path);
   }

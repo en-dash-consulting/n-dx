@@ -27,9 +27,9 @@ const locks = (): string[] => {
 };
 
 /** The error of `hench unsaved <sub> --yes`, or undefined when it did it. */
-async function unsavedError(sub: string): Promise<string | undefined> {
+async function unsavedError(sub: string, dir = p.projectDir): Promise<string | undefined> {
   const { cmdUnsaved } = await import("../../src/cli/commands/unsaved.js");
-  return cmdUnsaved([sub, p.projectDir], { yes: "true" }).then(() => undefined, (err: Error) => err.message);
+  return cmdUnsaved([sub, dir], { yes: "true" }).then(() => undefined, (err: Error) => err.message);
 }
 
 /** The next commit's hook says it is `waiting`, then waits for `go`. */
@@ -38,16 +38,11 @@ async function holdTheStart(): Promise<{ go: () => void; waiting: () => boolean 
   await (await resolveStore(p.rexDir)).updateItem("task-1", { status: "deferred" });
   p.git("add", "-A");
   p.git("commit", "-qm", "deferred");
-  mkdirSync(join(p.henchDir, "runs"), { recursive: true });
-  p.hook(
-    "pre-commit",
-    ": > .hench/runs/waiting",
-    "n=0",
-    "while [ ! -e .hench/runs/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done",
-  );
+  // Hooks run confined where the computer can do that, and may not write into .hench then.
+  p.hook("pre-commit", ": > .git/waiting", "n=0", "while [ ! -e .git/go ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done");
   return {
-    go: () => writeFileSync(join(p.henchDir, "runs", "go"), ""),
-    waiting: () => existsSync(join(p.henchDir, "runs", "waiting")),
+    go: () => writeFileSync(join(p.projectDir, ".git", "go"), ""),
+    waiting: () => existsSync(join(p.projectDir, ".git", "waiting")),
   };
 }
 
@@ -116,6 +111,49 @@ describe("while a build over unsaved files is under way, its copy cannot be put 
     } finally {
       vi.doUnmock("../../src/process/run-liveness.js");
     }
+  });
+});
+
+describe("a build of another project in the same repository", () => {
+  it("keeps its copy too, whichever project asks", async () => {
+    p.leaveUnsavedFiles();
+    p.cli.script(p.agent(() => p.put("other.txt", "the build's version\n")));
+    await p.cmd();
+    const beside = join(p.projectDir, "beside");
+    mkdirSync(beside);
+    const { ProcessLimiter } = await import("../../src/process/limiter.js");
+    const build = new ProcessLimiter(p.henchDir, 3);
+    await build.acquire();
+    try {
+      expect([await unsavedError("done", beside), await unsavedError("put-back", beside)])
+        .toEqual([expect.stringMatching(RUNNING), expect.stringMatching(RUNNING)]);
+      expect([p.copies().length, p.read("other.txt")]).toEqual([1, "the build's version\n"]);
+    } finally {
+      await build.release();
+    }
+    expect(await unsavedError("done", beside)).toBeUndefined();
+    expect(p.copies()).toEqual([]);
+  });
+});
+
+describe("a lock that is only being written", () => {
+  it("is not there yet for another build that starts, which would delete it as broken", async () => {
+    const { ProcessLimiter } = await import("../../src/process/limiter.js");
+    const at = join(p.henchDir, "locks"), seen: string[] = [];
+    mkdirSync(at, { recursive: true });
+    const looking = (async () => {
+      while (seen.length === 0) {
+        for (const name of locks()) seen.push(readFileSync(join(at, name), "utf-8"));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    })();
+    const build = new ProcessLimiter(p.henchDir, 3);
+    await build.acquire();
+    await looking;
+    expect(JSON.parse(seen[0]!)).toMatchObject({ pid: process.pid });
+    expect(readdirSync(at)).toEqual([`${process.pid}.lock`]);
+    await build.release();
+    expect(readdirSync(at)).toEqual([]);
   });
 });
 

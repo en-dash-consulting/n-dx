@@ -301,7 +301,7 @@ not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
 takes `--format=json`, and none runs while a build starts, runs or cleans up in
-the folder.
+the folder, or in another project of the same checkout that has a copy.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 
