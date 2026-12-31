@@ -11,7 +11,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer as createHttpServer } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as createTcpServer } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SIDECAR_PORT_ATTEMPTS, SIDECAR_SETTLE_MS, SIDECAR_START_TIMEOUT_MS, SidecarManager, isPidAlive, ndxCliPlanner, startHub } from "../../src/hub/index.js";
@@ -25,6 +26,8 @@ const FIXTURE = [
   `const admitted = (req) => req.headers["x-ndx-sidecar-secret"] === process.env.NDX_SIDECAR_SECRET;`,
   // With SIDECAR_EXITED, records its pid there as it exits on its own: proof of the exit that a reused pid cannot fake.
   `if (process.env.SIDECAR_EXITED) process.on("exit", () => require("node:fs").appendFileSync(process.env.SIDECAR_EXITED, process.pid + "\\n"));`,
+  // With SIDECAR_LIFELINE, holds a connection to that port until the process ends, however it ends (see `openLifeline`).
+  `if (process.env.SIDECAR_LIFELINE) require("node:net").connect(Number(process.env.SIDECAR_LIFELINE), "127.0.0.1").on("error", () => {});`,
   // Ignores the stop request: only the force kill after the grace ends it.
   `if (mode === "stubborn") process.on("SIGTERM", () => console.log("ignoring SIGTERM"));`,
   `if (mode === "crash") { console.log("crashing"); process.exit(3); }`,
@@ -95,6 +98,7 @@ const managers: SidecarManager[] = [];
 /** `/x/recon/~<key>/`: the mount a browser reaches a sidecar under when the token is on. */
 const KEYED_MOUNT = /^[/]x[/]recon[/]~[A-Za-z0-9_-]{16,}[/]$/;
 const hubs: HubHandle[] = [];
+const lifelines: Lifeline[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ndx-hub-sidecars-"));
@@ -106,6 +110,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   while (hubs.length) await hubs.pop()!.close({ stopChildren: true });
   while (managers.length) await managers.pop()!.stopAll();
+  while (lifelines.length) await lifelines.pop()!.close();
   await removeTempDir(dir);
 });
 
@@ -176,15 +181,71 @@ async function until(done: () => boolean): Promise<void> {
   while (!done()) await new Promise((resolve) => setTimeout(resolve, 10));
 }
 
+/** How long a stopped sidecar's lifeline may take to close: far under the test timeout, so a sidecar left running fails the assertion. */
+const LIFELINE_CLOSE_MS = 5_000;
+
+interface Lifeline {
+  /** The fixture's environment: makes it hold the connection. */
+  env: Record<string, string>;
+  /** Whether a sidecar has connected. */
+  opened: () => boolean;
+  /** "closed" once every connection made has closed; "never opened" when none was made, which proves no exit. */
+  outcome: () => Promise<"closed" | "still open" | "never opened">;
+  close: () => Promise<void>;
+}
+
+/**
+ * A server the sidecar stays connected to for its whole life. The OS closes
+ * the connection when the process ends, even by a signal, which runs no exit
+ * handler; and a reused pid cannot fake it. The suite's afterEach closes it.
+ */
+async function openLifeline(): Promise<Lifeline> {
+  const sockets: Socket[] = [];
+  const closes: Promise<void>[] = [];
+  const server = createTcpServer((socket) => {
+    sockets.push(socket);
+    closes.push(new Promise((resolve) => socket.once("close", () => resolve())));
+    // Windows resets the connection of a terminated process; "close" follows.
+    socket.on("error", () => {});
+    // Unread, the socket would never see its end.
+    socket.resume();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const lifeline: Lifeline = {
+    env: { SIDECAR_LIFELINE: String((server.address() as AddressInfo).port) },
+    opened: () => sockets.length > 0,
+    outcome: async () => {
+      if (!sockets.length) return "never opened";
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<"still open">((resolve) => {
+        timer = setTimeout(() => resolve("still open"), LIFELINE_CLOSE_MS);
+      });
+      try {
+        return await Promise.race([Promise.all(closes).then(() => "closed" as const), limit]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    close: async () => {
+      const closed = once(server, "close");
+      server.close();
+      for (const socket of sockets) socket.destroy();
+      await closed;
+    },
+  };
+  lifelines.push(lifeline);
+  return lifeline;
+}
+
 interface Squat {
   m: SidecarManager;
   pending: Promise<EnsureResult>;
   /** Whether `pending` has answered: no wait on the squatter may outlast it. */
   settled: () => boolean;
   port: number;
-  /** The launch secret and pid of the sidecar whose port is held. */
+  /** The launch secret of the sidecar whose port is held. */
   secret: string;
-  pid: number;
   /** The secret header of each request the squatter received. */
   received: string[];
   /** Lets the sidecar bind. */
@@ -225,7 +286,6 @@ async function withSquatter(status: (nth: number) => number, env: Record<string,
       settled: () => settled,
       port,
       secret: m.secret("recon")!,
-      pid: m.list()[0].pid!,
       received,
       go: () => writeFileSync(goFile, ""),
       everRunning: () => logs.some((line) => line.includes("sidecar recon up")),
@@ -356,7 +416,9 @@ describe("SidecarManager", () => {
 
   // Where the OS lets the two share the port, the sidecar never exits; elsewhere its bind fails.
   it.each(["0.0.0.0", "::"])("never marks running a sidecar bound to %s while another server holds 127.0.0.1 on its port", async (host) => {
-    await withSquatter(() => 200, { SIDECAR_HOST: host }, async (squat) => {
+    const lifeline = await openLifeline();
+    await withSquatter(() => 200, { SIDECAR_HOST: host, ...lifeline.env }, async (squat) => {
+      await until(() => squat.settled() || lifeline.opened());
       // A second probe means the hub has judged the first answer: a bind failure is then no lost port to retry.
       await until(() => squat.settled() || squat.received.length >= 2);
       squat.go();
@@ -371,7 +433,7 @@ describe("SidecarManager", () => {
       expect(squat.everRunning()).toBe(false);
       expect(squat.received).not.toContain(squat.secret);
       expect(squat.m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
-      expect(isPidAlive(squat.pid)).toBe(false);
+      expect(await lifeline.outcome()).toBe("closed");
     });
   });
 
@@ -386,12 +448,16 @@ describe("SidecarManager", () => {
   });
 
   it("answers 503 saying so when a sidecar answers health 200 to a wrong secret, with one crash and no process left", async () => {
-    const { m } = manager("unchecked", { healthPollMs: 20 });
+    const lifeline = await openLifeline();
+    const { m } = manager("unchecked", {
+      healthPollMs: 20,
+      plan: async (name) => ({ ok: true, plan: planFor(name, "unchecked", 15, lifeline.env) }),
+    });
     const logFile = planFor("recon").logFile;
     let settled = false;
     const pending = m.ensure("recon").finally(() => { settled = true; });
-    await until(() => settled || (existsSync(logFile) && readFileSync(logFile, "utf-8").split("health asked").length > 3));
-    const { pid, port } = m.list()[0];
+    await until(() => settled || (lifeline.opened() && existsSync(logFile) && readFileSync(logFile, "utf-8").split("health asked").length > 3));
+    const { port } = m.list()[0];
     advanceClock(START_TIMEOUT_MS + 1);
 
     expect(await pending).toMatchObject({
@@ -400,7 +466,7 @@ describe("SidecarManager", () => {
       error: `The recon sidecar did not start within ${START_TIMEOUT_MS / 1000}s: something on port ${port} answered /healthz with 200 to a wrong X-Ndx-Sidecar-Secret. Either another server holds the port, or the sidecar does not check the secret on its health path. See ${logFile}`,
     });
     expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
-    expect(isPidAlive(pid!)).toBe(false);
+    expect(await lifeline.outcome()).toBe("closed");
   });
 
   it("starts a sidecar again on another port when a holder that does not answer health takes its port first", async () => {
