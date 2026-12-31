@@ -5,7 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnWithAdapter } from "../../src/agent/lifecycle/cli-loop.js";
@@ -17,6 +17,7 @@ import { formatTokenReport } from "../../src/cli/token-logging.js";
 import { loadConfig } from "../../src/store/config.js";
 import { loadRun } from "../../src/store/runs.js";
 import { normalizeRunTokens, type TurnTokenUsage } from "../../src/schema/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 import { cleanupProjectDir } from "../helpers/index.js";
 import { createScriptedClaudeCli, setupScriptedProject } from "../helpers/scripted-claude-cli.js";
 import {
@@ -54,7 +55,7 @@ describe.each([
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   async function spawnStream(lines: object[]) {
