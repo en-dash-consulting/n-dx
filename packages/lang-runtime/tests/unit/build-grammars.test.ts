@@ -1,17 +1,19 @@
 /** The grammar build script's options: where grammars land and which are built. */
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   GRAMMARS,
   TOOLCHAIN_PLATFORM,
   TREE_SITTER_CLI,
   WASM_TOOLCHAIN,
+  fetchVerified,
   grammarBuildSteps,
   grammarSourceDir,
   grammarWasmPath,
@@ -142,6 +144,149 @@ describe("build-grammars grammar subdirectory", () => {
         { args: ["build", "--wasm", "--output", "/out/x.wasm", archive], cwd: archive },
       ]);
     });
+  });
+});
+
+describe("build-grammars downloads", () => {
+  const SOURCE = "https://example.test/grammar.tar.gz";
+  const BODY = "grammar bytes";
+  const PIN = createHash("sha256").update(BODY).digest("hex");
+
+  let cacheDir = "";
+  let delays: number[] = [];
+  let log: string[] = [];
+  beforeEach(() => {
+    cacheDir = mkdtempSync(join(tmpdir(), "build-grammars-cache-"));
+    delays = [];
+    log = [];
+    vi.spyOn(console, "error").mockImplementation((line: string) => void log.push(line));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    removeTempDirSync(cacheDir);
+  });
+
+  type Attempt = () => Response | Promise<Response>;
+  const ok: Attempt = () => new Response(BODY);
+  const status = (code: number, statusText = ""): Attempt => () => new Response("refused", { status: code, statusText });
+  const rejects = (cause?: unknown): Attempt => () =>
+    Promise.reject(new TypeError("fetch failed", cause === undefined ? undefined : { cause }));
+  const brokenBody: Attempt = () =>
+    new Response(
+      new ReadableStream({
+        start: (controller) => controller.error(new TypeError("terminated", { cause: new Error("other side closed") })),
+      }),
+    );
+  const withCode = (message: string, code: string): Error => Object.assign(new Error(message), { code });
+
+  /** Download through a fake fetch that plays `attempts` in order, then repeats the last. */
+  function download(...attempts: Attempt[]) {
+    let made = 0;
+    const fetch = vi.fn(async () => attempts[Math.min(made++, attempts.length - 1)]());
+    const wait = async (ms: number): Promise<void> => void delays.push(ms);
+    const result: Promise<Buffer> = fetchVerified(SOURCE, PIN, "grammar.tar.gz", cacheDir, { fetch, wait });
+    return { fetch, result };
+  }
+
+  const failure = (result: Promise<unknown>): Promise<Error> =>
+    result.then(
+      () => expect.fail("the download succeeded"),
+      (error: Error) => error,
+    );
+
+  it.each<[string, Attempt]>([
+    ["a rejected fetch", rejects(withCode("read ECONNRESET", "ECONNRESET"))],
+    ["a failed body read", brokenBody],
+    ["HTTP 408", status(408)],
+    ["HTTP 429", status(429)],
+    ["HTTP 500", status(500)],
+    ["HTTP 503", status(503)],
+    ["HTTP 599", status(599)],
+  ])("retries after %s, then caches the verified bytes", async (_name, firstAttempt) => {
+    const { fetch, result } = download(firstAttempt, ok);
+    expect((await result).toString()).toBe(BODY);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(delays).toEqual([2000]);
+    expect(readdirSync(cacheDir)).toEqual(["grammar.tar.gz"]);
+    expect(readFileSync(join(cacheDir, "grammar.tar.gz"), "utf8")).toBe(BODY);
+  });
+
+  it("says why and how long it waits before each retry", async () => {
+    await download(status(503, "Service Unavailable"), brokenBody, ok).result;
+    expect(log).toEqual([
+      `GET ${SOURCE} failed: 503 Service Unavailable; retrying in 2s`,
+      `GET ${SOURCE} failed: other side closed; retrying in 4s`,
+    ]);
+  });
+
+  it("releases the body of a retried response, ignoring a failure to", async () => {
+    const cancel = vi.fn(() => Promise.reject(new Error("cannot cancel")));
+    await download(() => new Response(new ReadableStream({ cancel }), { status: 503 }), ok).result;
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, Attempt, string]>([
+    [
+      "a cause code its message omits",
+      rejects(withCode("Connect Timeout Error", "UND_ERR_CONNECT_TIMEOUT")),
+      "UND_ERR_CONNECT_TIMEOUT: Connect Timeout Error",
+    ],
+    ["a cause code its message repeats", rejects(withCode("read ECONNRESET", "ECONNRESET")), "read ECONNRESET"],
+    [
+      "each address of an AggregateError with an empty message",
+      rejects(
+        Object.assign(
+          new AggregateError([
+            withCode("connect ECONNREFUSED 192.0.2.1:443", "ECONNREFUSED"),
+            withCode("connect ENETUNREACH 2001:db8::1:443", "ENETUNREACH"),
+          ]),
+          { code: "ECONNREFUSED" },
+        ),
+      ),
+      "connect ECONNREFUSED 192.0.2.1:443; connect ENETUNREACH 2001:db8::1:443",
+    ],
+    ["an error with no cause", rejects(), "fetch failed"],
+    ["an HTTP status", status(502, "Bad Gateway"), "502 Bad Gateway"],
+  ])("gives up after 4 attempts, naming %s", async (_name, attempt, cause) => {
+    const { fetch, result } = download(attempt);
+    const error = await failure(result);
+    expect(error.message).toBe(`GET ${SOURCE} failed after 4 attempts: ${cause}`);
+    expect(error.cause).toBeInstanceOf(Error);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(delays).toEqual([2000, 4000, 8000]);
+    expect(readdirSync(cacheDir)).toEqual([]);
+  });
+
+  it("reports the last failure when the attempts fail in different ways", async () => {
+    const last = new TypeError("fetch failed", { cause: withCode("read ECONNRESET", "ECONNRESET") });
+    const { result } = download(status(503), status(429), status(502), () => Promise.reject(last));
+    const error = await failure(result);
+    expect(error.message).toBe(`GET ${SOURCE} failed after 4 attempts: read ECONNRESET`);
+    expect(error.cause).toBe(last);
+  });
+
+  it("fails a 404 after one attempt", async () => {
+    const { fetch, result } = download(status(404, "Not Found"), ok);
+    expect((await failure(result)).message).toBe(`GET ${SOURCE} failed: 404 Not Found`);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(delays).toEqual([]);
+  });
+
+  it("fails a nonstandard 600 after one attempt", async () => {
+    // Node's fetch passes such a status through, but `new Response()` rejects it.
+    const nonstandard = { ok: false, status: 600, statusText: "", body: null } as Response;
+    const { fetch, result } = download(() => nonstandard, ok);
+    expect((await failure(result)).message).toBe(`GET ${SOURCE} failed: 600`);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(delays).toEqual([]);
+  });
+
+  it("fails a checksum mismatch after one attempt and caches nothing", async () => {
+    const { fetch, result } = download(() => new Response("tampered"), ok);
+    expect((await failure(result)).message).toContain(`Checksum mismatch for ${SOURCE}`);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(delays).toEqual([]);
+    expect(readdirSync(cacheDir)).toEqual([]);
   });
 });
 
