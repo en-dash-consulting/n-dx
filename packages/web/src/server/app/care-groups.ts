@@ -22,6 +22,7 @@ import {
   ASSISTANTS, composeAssistants, momentsOf, troublesOf, type AssistantFacts, type AssistantId, type AssistantsHere,
 } from "./assistants.js";
 import type { JudgedRun } from "./builds.js";
+import { claudeWeekOf } from "./claude-week.js";
 import { codeGap, composeCode, readCode } from "./code.js";
 import { codexSessionsDir, readCodexWeek } from "./codex-week.js";
 import {
@@ -58,12 +59,12 @@ export class UsageGroup {
   // Codex adds to its files all the while it works.
   private readonly codex = new Reading<PlanFigure | null>("Codex's record of its plan", { limitMs: 500, restMs: 10_000 });
   private readonly settings = new Kept<LLMConfig>();
-  private readonly troubles = new Kept<AssistantFacts["troubles"]>();
+  private readonly told = new Kept<{ troubles: AssistantFacts["troubles"]; claude: PlanFigure | null }>();
   private readonly group = new Kept<Group>();
 
   async get(ctx: ServerContext, runs: readonly JudgedRun[], runsId: string, now: number): Promise<Group> {
     const sessions = codexSessionsDir();
-    const [here, codex, troubles] = await Promise.all([
+    const [here, codex, { value: told }] = await Promise.all([
       this.here.get(ctx.projectDir, now, async (files) => {
         watchSettings(ctx.projectDir, files);
         // Kept apart, so looking for a program again reads no file again.
@@ -74,11 +75,12 @@ export class UsageGroup {
         return lookForAssistants(ctx.projectDir, value);
       }),
       this.codex.get(sessions, now, (files) => readCodexWeek(sessions, files)),
-      this.troubles.get(runsId, () => troublesOf(runs)),
+      this.told.get(runsId, () => ({ troubles: troublesOf(runs), claude: claudeWeekOf(runs) })),
     ]);
     const facts: AssistantFacts = {
       assistants: here.value, missing: here.missing,
-      plans: { codex: { figure: codex.value, missing: codex.missing } }, troubles: troubles.value,
+      plans: { claude: { figure: told.claude, missing: null }, codex: { figure: codex.value, missing: codex.missing } },
+      troubles: told.troubles,
     };
     const passed = momentsOf(facts).map((moment) => moment <= now);
     return (await this.group.get(JSON.stringify([here.id, codex.id, runsId, passed]), () => groupOf(composeAssistants(facts, now)))).value;

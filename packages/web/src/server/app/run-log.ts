@@ -22,9 +22,9 @@ export const LOG_LINES_SENT = 40;
 export type SecondOpinion = "reading" | "finished" | "failed";
 
 export interface RunLog {
-  /** Only stages something was recorded for. */
+  /** Only stages something was recorded for. Tests that started and did not end are not in it. */
   stages: Set<Stage>;
-  /** The stage of the latest thing recorded. A build can go back to an earlier one. */
+  /** The stage of the latest thing recorded, the start of the tests included. A build can go back to an earlier one. */
   stage?: Stage;
   /** Newest last, as `"09:38:30 building: Changed 3 files"`. */
   lines: string[];
@@ -89,6 +89,11 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
         if (summary.startsWith("Re-running the test gate")) say(event, "testing", "Ran the tests again");
         else say(event, stage, "Tried again after a problem");
         break;
+      case "gate_started":
+        // Not in `stages`: a build that ends before its tests do did not get that far.
+        stage = "testing";
+        lines.push({ at: String(event.at ?? ""), stage, said: "Started the tests" });
+        break;
       case "gate":
         if (summary.startsWith("Commit gate")) {
           // It also counts files left over, but those are nearly always n-dx's own notes and it does not say which.
@@ -122,7 +127,7 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
   }
   return {
     stages,
-    ...(stages.size > 0 ? { stage } : {}),
+    ...(stages.size > 0 || stage === "testing" ? { stage } : {}),
     lines: lines.slice(-LOG_LINES_SENT).map((l) => `${clockOf(l.at)}${l.stage}: ${l.said}`),
     ...(secondOpinion ? { secondOpinion } : {}),
   };

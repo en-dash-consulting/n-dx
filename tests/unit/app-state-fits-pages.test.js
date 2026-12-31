@@ -44,6 +44,7 @@ const tree = {
       ],
     }),
     node("change", "scale", { title: "Weigh the flour", acceptanceCriteria: ["It weighs"] }),
+    node("change", "crust", { title: "Brush the crust", acceptanceCriteria: ["It shines"] }),
     node("change", "door", { status: "completed", completedAt: "2026-03-02T10:00:00.000Z", acceptanceCriteria: ["It shuts"] }),
     node("change", "smoke", { status: "cancelled", endedAt: "2026-03-03T10:00:00.000Z" }),
   ],
@@ -63,6 +64,7 @@ const quickReview = {
 };
 const runs = [
   { ...run("ringing", "switch", { status: "running", finishedAt: undefined }), liveness: "live" },
+  { ...run("brushing", "crust", { status: "running", finishedAt: undefined }), liveness: "foreign" },
   ...[1, 2, 3].map((n) => run(`weighing-${n}`, "scale", { status: "failed" })),
   run("shutting", "door", { startedAt: "2026-03-02T08:00:00.000Z", commits: [{ sha: "c".repeat(40), subject: "Shut the door" }], quickReview }),
 ];
@@ -156,8 +158,8 @@ describe("an answer made by a project's own server", () => {
       ability: ["label", "order", "state"],
       rule: ["label"],
       request: [
-        "done", "holder", "keptOn", "label", "lines", "order", "plain", "priority", "question", "said", "size", "stage", "stuck",
-        "trouble", "troubleWhy", "where",
+        "done", "elsewhere", "holder", "keptOn", "label", "lines", "order", "plain", "priority", "question", "said", "size", "stage",
+        "stuck", "trouble", "troubleWhy", "where",
       ],
       step: ["label", "log", "note", "order", "seconds", "stage", "stages", "startedAt", "state", "undone"],
       run: ["failed", "label", "seconds", "startedAt", "state", "took"],

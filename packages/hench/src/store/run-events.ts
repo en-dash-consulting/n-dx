@@ -75,6 +75,8 @@ export type RunEventKind =
   | "tests_run"
   /** An attempt failed transiently and is being retried. */
   | "retry"
+  /** An attempt of the full test gate is about to run its command. How it went is a later `gate`. */
+  | "gate_started"
   /** A gate reached a verdict (test gate, commit gate, completion gate). */
   | "gate"
   /** The adversarial review pass started. */

@@ -112,6 +112,7 @@ describe("a request that is being built", () => {
     it.each<[string, Record<string, unknown>[], string]>([
       ["a second opinion", [at("review_started", "Pair review (codex) started on x")], "second opinion"],
       ["the fix round after it", [at("review_started", "Pair review (codex) started on x"), at("review_started", "Fix round 1/2: claude")], "fixing"],
+      ["the tests, once they started", [at("gate_started", "Running the full test suite")], "testing"],
       ["the tests, once they are recorded", [at("gate", "Test gate passed")], "testing"],
     ])("goes on to %s", (_, later, stage) => {
       expect(stageOf(quick({ fix: { ...fix, checks: [{ passed: true, findings: [] }] } }), [...fixed, ...later])).toBe(stage);
@@ -120,6 +121,18 @@ describe("a request that is being built", () => {
     it("is where its log says when no reviewer read anything", () => {
       expect(stageOf(quick({ notRun: "no change to review" }), built)).toBe("building");
     });
+  });
+
+  it("is testing while its tests run, and not once it ended in the middle of them", () => {
+    const started = [
+      ...events,
+      { kind: "file_edited", at: "2026-12-30T09:01:00.000Z", summary: "Edited a.ts", detail: "a.ts" },
+      { kind: "gate_started", at: "2026-12-30T09:02:00.000Z", summary: "Running the full test suite", detail: "pnpm test" },
+    ];
+    expect(compose([running("r1", {}, "live", started)]).step).toMatchObject({ stage: "testing", stages: ["looking", "building", "testing"] });
+    for (const ended of [running("r1", {}, "orphaned", started), run("r1", { status: "failed", commits: undefined }, undefined, started)]) {
+      expect(compose([ended]).step).toMatchObject({ stage: "building", stages: ["looking", "building"] });
+    }
   });
 
   it("says when a build has gone quiet, and keeps showing it", () => {
@@ -171,6 +184,8 @@ describe("a finished build", () => {
     const by = (r: JudgedRun) => (compose([r], { acceptanceCriteria: ["An old discount code is refused"] }).request.lines as Array<{ by: string }>)[0]!.by;
     expect(by(tests(true))).toBe("test");
     expect(by(tests(false))).toBe("you");
+    // That tests started is not that they passed.
+    expect(by(run("r1", {}, undefined, [{ kind: "gate_started", summary: "Running the full test suite", detail: "vitest run src/discount-code.test.ts" }]))).toBe("you");
     expect(by(tests(true, { testGate: { ran: true, passed: false, packages: [] } }))).toBe("you");
   });
 });
@@ -275,7 +290,12 @@ describe("a build that went wrong", () => {
     const { request, step, of } = compose([running("r1", quick({ stage: "reviewing" }), "foreign")], open);
     expect(request).toMatchObject({
       stage: "building", trouble: "This build was started on another computer.", troubleWhy: "n-dx can't tell from here whether it is still running.",
+      elsewhere: true,
     });
+    // Any other trouble is one a person can do something about.
+    for (const liveness of ["live", "unknown", "orphaned"] as const) {
+      expect(compose([running("r1", {}, liveness), running("r2", {}, liveness === "orphaned" ? undefined : "foreign")], open).request).not.toHaveProperty("elsewhere");
+    }
     expect(step).toMatchObject({ state: "working", stage: "reviewing" });
     expect([...of("run"), ...of("review")].map((n) => n.state)).toEqual(["working", "reading", "reading"]);
   });

@@ -13,7 +13,7 @@ import type { AppGap, AppNode } from "../../shared/index.js";
 import type { GroupRecords } from "./group.js";
 import { momentSaid, type PlanFigure } from "./plan-limit.js";
 import type { Missing } from "./reading.js";
-import type { RunFacts } from "./run-facts.js";
+import { ranHere, type RunFacts } from "./run-facts.js";
 
 export const ASSISTANTS = [["claude", "Claude"], ["codex", "Codex"]] as const;
 export type AssistantId = (typeof ASSISTANTS)[number][0];
@@ -33,17 +33,18 @@ export interface AssistantFacts {
   assistants: AssistantsHere | null;
   /** Why `assistants` is null. */
   missing: Missing;
-  /** `figure` is null when none was recorded. No entry for an AI that records none that n-dx keeps. */
+  /** `figure` is null when none was recorded. */
   plans: Partial<Record<AssistantId, { figure: PlanFigure | null; missing: Missing }>>;
   troubles: Partial<Record<AssistantId, Trouble>>;
 }
 
 const FAILED = new Set(["failed", "timeout", "budget_exceeded", "error_transient"]);
 
-/** The newest thing that stopped each AI, from the project's runs. */
+/** The newest thing that stopped each AI, from the project's runs on this computer. */
 export function troublesOf(runs: readonly RunFacts[]): AssistantFacts["troubles"] {
   const troubles: AssistantFacts["troubles"] = {};
-  const newestFirst = runs.filter((r) => r.status !== "running").map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
+  const newestFirst = runs.filter((r) => r.status !== "running" && ranHere(r))
+    .map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
   for (const [id] of ASSISTANTS) {
     for (const { run, at } of newestFirst) {
       if (run.vendor !== id) continue;
@@ -132,7 +133,7 @@ function usageGap({ assistants, plans }: AssistantFacts, id: AssistantId, label:
   if (plan?.figure && Date.parse(plan.figure.resets) > now) return [];
   const said = plan?.missing === "not yet" ? `How much of your ${label} plan is used has not been read yet.`
     : plan?.missing === "failed" ? `How much of your ${label} plan is used could not be read.`
-      : plan?.figure ? `${label} has not been used here since its week started again, so how much of its plan is used is not known.`
+      : plan?.figure ? `${label} has not said how much of its plan is used since its week started again.`
         : assistants && !assistants.here[id] ? `${label} is not on this computer, so how much of its plan is used is not known.`
           : `How much of your ${label} plan is used is not known.`;
   return [{ about: "usage", said }];

@@ -82,7 +82,7 @@ export function stepProgress(run: JudgedRun): Partial<AppNode> {
   const seconds = secondsOf(run);
   return {
     ...(live ? { state: "working" } : {}),
-    ...(stage ? { stage, stages: STAGES.filter((s) => stages.has(s)) } : {}),
+    ...(stage ? { stage, stages: STAGES.filter((s) => s === stage || stages.has(s)) } : {}),
     ...(live && run.startedAt ? { startedAt: run.startedAt } : {}),
     ...(!live && seconds !== undefined ? { seconds } : {}),
     ...(run.quick?.undone !== undefined ? { undone: undoneSaid(run.quick.undone) } : {}),

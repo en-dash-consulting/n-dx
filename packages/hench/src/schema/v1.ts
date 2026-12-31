@@ -1961,6 +1961,17 @@ export interface RunEscalation {
 /** How much of the agent's closing message a run record keeps as {@link RunRecord.summary}. */
 export const MAX_SUMMARY_LENGTH = 500;
 
+/** How much of one of the AI's plan windows was used, as its own CLI said during the run. */
+export interface RunPlanUsage {
+  window: "week" | "five-hour";
+  /** 0 to 1. */
+  used: number;
+  /** When the window starts again, ISO 8601. */
+  resetsAt: string;
+  /** When the CLI said it, ISO 8601. */
+  recordedAt: string;
+}
+
 export interface RunRecord {
   id: string;
   taskId: string;
@@ -1987,6 +1998,12 @@ export interface RunRecord {
   tokens?: RunTokens;
   /** Per-turn token breakdown. One entry per API call. */
   turnTokenUsage?: TurnTokenUsage[];
+  /**
+   * The last thing the vendor CLI said of each plan window in the work
+   * sessions. Absent when it said nothing, which is usual.
+   * v1 additive field.
+   */
+  planUsage?: RunPlanUsage[];
   toolCalls: ToolCallRecord[];
   model: string;
   /**

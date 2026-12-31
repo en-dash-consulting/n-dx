@@ -59,6 +59,18 @@ describe("readLog", () => {
     expect(furthest(log.stages)).toBe("testing");
   });
 
+  it("is testing from the start of the tests until something later is recorded", () => {
+    const started = [event(0, "brief_loaded"), edit(1, "/work/shop/a.ts"), event(2, "gate_started", "Running the full test suite", { detail: "pnpm test" })];
+    const log = readLog(started, ROOT);
+    expect(log.stage).toBe("testing");
+    expect(log.lines.at(-1)).toBe("09:38:02 testing: Started the tests");
+    // Nothing came of them yet.
+    expect(furthest(log.stages)).toBe("building");
+    const ended = readLog([...started, event(3, "gate", "Test gate passed", { ok: true })], ROOT);
+    expect([ended.stage, furthest(ended.stages)]).toEqual(["testing", "testing"]);
+    expect(readLog([...started, event(3, "gate", "Commit gate passed", { ok: true, counts: { commits: 1 } })], ROOT).stage).toBe("saving");
+  });
+
   it("says what became of the work, and never that work was lost when a build changed nothing", () => {
     const gate = (ok: boolean, commits: number) => event(9, "gate", "Commit gate: 1 path(s) left uncommitted", { ok, counts: { commits, uncommitted: ok ? 0 : 1 } });
     const end = (...events: Record<string, unknown>[]) => {
