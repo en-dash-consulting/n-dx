@@ -231,7 +231,8 @@ describe("a stopped step that can't be set aside", () => {
       + "n-dx has a copy of it.", true],
     ["not-noted", [], "n-dx could not find out whether what it had done was set aside.", true],
     ["no-answer", [], "n-dx could not find out whether what it had done was set aside.", true],
-    ["build-running", [], "The build is stopped, but the AI has not ended yet. What it had done is still in the folder.", true],
+    ["build-running", [], `${START}n-dx is still busy in this folder.`, true],
+    ["not-ended", [], "The build is stopped, but the AI has not ended yet. What it had done is still in the folder.", true],
   ])("%s with %j", (code, files, said, canTryAgain) => {
     const reply = refused(notSetAside("R", { code, files }, null));
     expect(reply.said).toBe(said);

@@ -24,8 +24,8 @@ export interface StillThere extends Pick<NotDone, "code" | "files"> {
 
 /** The step started without a save point, so nothing tells its work from the person's. */
 export const NO_COPY = "no-copy";
-/** A process of the build is still there. */
-export const NOT_ENDED = "build-running";
+/** A process of the build is still there. hench's own `build-running` says something else: that n-dx is at work in the folder. */
+export const NOT_ENDED = "not-ended";
 
 const IN_FOLDER = "What it had done is still in the folder.";
 const NOT_KNOWN = "n-dx could not find out whether what it had done was set aside.";
@@ -34,7 +34,8 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["copy-damaged", "not-found", "oth
 
 /** What can be over by the next try, without the person doing anything about their own files. */
 const PASSES: ReadonlySet<string> = new Set([
-  "changed-meanwhile", "not-saved", "git-busy", "half-done", "not-undone", "not-written", "not-noted", "no-answer", NOT_ENDED,
+  "changed-meanwhile", "not-saved", "git-busy", "half-done", "not-undone", "not-written", "not-noted", "no-answer",
+  "build-running", NOT_ENDED,
 ]);
 
 /** Whether trying again changes nothing as long as the folder is as it is. Then the person can also build over it. */
@@ -52,6 +53,8 @@ function reasonOf({ code, files }: StillThere): string | undefined {
       return `${some(files, "something in this folder")} ${verb(files, "keeps", "keep")} changing`;
     case "git-busy":
       return "git is busy in this folder";
+    case "build-running":
+      return "n-dx is still busy in this folder";
     case "in-the-way":
       return `${some(files, "a file")} ${verb(files, "is", "are")} in the way, and n-dx keeps no copy of files git ignores`;
     case "repository-changed":
