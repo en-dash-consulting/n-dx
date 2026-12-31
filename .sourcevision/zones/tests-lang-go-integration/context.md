@@ -8,7 +8,7 @@ Zone: Tests Lang Go Integration (`tests-lang-go-integration`)
 Files: 6, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: embedded-sql.test.ts, go-pack-queries.test.ts, go-resolver.test.ts (+3 more)
-Lines: 759
+Lines: 811
 
 </zone>
 
@@ -16,8 +16,8 @@ Lines: 759
 
 packages/lang-go/tests/integration/embedded-sql.test.ts (TypeScript, 64 lines, test)
 packages/lang-go/tests/integration/go-pack-queries.test.ts (TypeScript, 252 lines, test)
-packages/lang-go/tests/integration/go-resolver.test.ts (TypeScript, 187 lines, test)
-packages/lang-go/tests/integration/pack-facts.test.ts (TypeScript, 175 lines, test)
+packages/lang-go/tests/integration/go-resolver.test.ts (TypeScript, 196 lines, test)
+packages/lang-go/tests/integration/pack-facts.test.ts (TypeScript, 218 lines, test)
 packages/lang-go/tests/integration/pack-golden.test.ts (TypeScript, 30 lines, test)
 packages/lang-go/tests/integration/tree-sitter-go-grammar.test.ts (TypeScript, 51 lines, test)
 
@@ -41,6 +41,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 73 internal calls, 16 outgoing, 0 incoming (cohesion: 0.82, coupling: 0.18)
+- [call graph] 77 internal calls, 21 outgoing, 0 incoming (cohesion: 0.79, coupling: 0.21)
 
 </insights>

@@ -1,8 +1,9 @@
 /** Opt-in real CLI config probe; never loads operator config or credentials. */
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 describe.skipIf(!process.env.NDX_MCP_CONTRACT_CODEX)('selected Codex config capability', () => {
   it('narrows enabled names despite conflicting ambient server approval', () => {
@@ -37,7 +38,7 @@ describe.skipIf(!process.env.NDX_MCP_CONTRACT_CODEX)('selected Codex config capa
       // mcp get does not expose approval mode: this proves name filtering,
       // not actual call approval or effective policy in an exec session.
     } finally {
-      rmSync(base, { recursive: true, force: true });
+      removeTempDirSync(base);
     }
   });
 });

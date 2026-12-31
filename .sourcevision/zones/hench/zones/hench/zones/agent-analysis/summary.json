@@ -1,0 +1,33 @@
+{
+  "id": "hench/hench/agent-analysis",
+  "name": "Agent Analysis",
+  "description": "10 files, primarily TypeScript",
+  "files": [
+    "packages/hench/src/agent/analysis/git-changed-files.ts",
+    "packages/hench/src/agent/analysis/review.ts",
+    "packages/hench/src/agent/lifecycle/commit-trailers.ts",
+    "packages/hench/src/agent/lifecycle/shared.ts",
+    "packages/hench/src/agent/planning/project-skills.ts",
+    "packages/hench/src/process/actor-identity.ts",
+    "packages/hench/src/store/append-stream.ts",
+    "packages/hench/src/store/run-log.ts",
+    "packages/hench/src/tools/php-guards.ts",
+    "packages/hench/src/tools/test-command-resolver.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/src/agent/analysis/git-changed-files.ts",
+    "packages/hench/src/agent/analysis/review.ts",
+    "packages/hench/src/agent/lifecycle/commit-trailers.ts",
+    "packages/hench/src/agent/lifecycle/shared.ts",
+    "packages/hench/src/agent/planning/project-skills.ts",
+    "packages/hench/src/process/actor-identity.ts",
+    "packages/hench/src/store/append-stream.ts",
+    "packages/hench/src/store/run-log.ts",
+    "packages/hench/src/tools/php-guards.ts",
+    "packages/hench/src/tools/test-command-resolver.ts"
+  ],
+  "cohesion": 0.41,
+  "coupling": 0.59,
+  "fileCount": 10,
+  "lineCount": 6485
+}

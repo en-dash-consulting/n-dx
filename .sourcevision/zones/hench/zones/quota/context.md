@@ -5,21 +5,24 @@
 <zone>
 
 Zone: Quota (`hench/quota`)
-Files: 7, Cohesion: 0.65, Coupling: 0.35
-Description: 7 files, primarily TypeScript
-Entry points: packages/hench/src/quota/claude-quota.ts, packages/hench/src/quota/codex-quota.ts, packages/hench/src/quota/codex-token-retrieval.ts, packages/hench/src/quota/format.ts, packages/hench/src/quota/google-quota.ts, packages/hench/src/quota/index.ts, packages/hench/src/quota/types.ts
-Lines: 1179
+Files: 10, Cohesion: 0.67, Coupling: 0.33
+Description: 10 files, primarily TypeScript
+Entry points: packages/hench/src/quota/claude-quota.ts, packages/hench/src/quota/codex-quota.ts, packages/hench/src/quota/codex-token-retrieval.ts, packages/hench/src/quota/format.ts, packages/hench/src/quota/google-quota.ts, packages/hench/src/quota/index.ts, packages/hench/src/quota/token-validation.ts, packages/hench/src/quota/types.ts
+Lines: 1738
 
 </zone>
 
 <files>
 
 packages/hench/src/quota/claude-quota.ts (TypeScript, 248 lines, source)
-packages/hench/src/quota/codex-quota.ts (TypeScript, 249 lines, source)
-packages/hench/src/quota/codex-token-retrieval.ts (TypeScript, 362 lines, source)
+packages/hench/src/quota/codex-api-key.ts (TypeScript, 37 lines, source)
+packages/hench/src/quota/codex-quota.ts (TypeScript, 240 lines, source)
+packages/hench/src/quota/codex-token-retrieval.ts (TypeScript, 354 lines, source)
 packages/hench/src/quota/format.ts (TypeScript, 69 lines, source)
 packages/hench/src/quota/google-quota.ts (TypeScript, 54 lines, source)
-packages/hench/src/quota/index.ts (TypeScript, 164 lines, source)
+packages/hench/src/quota/index.ts (TypeScript, 165 lines, source)
+packages/hench/src/quota/openai-billing.ts (TypeScript, 22 lines, source)
+packages/hench/src/quota/token-validation.ts (TypeScript, 516 lines, source)
 packages/hench/src/quota/types.ts (TypeScript, 33 lines, source)
 
 </files>
@@ -28,12 +31,17 @@ packages/hench/src/quota/types.ts (TypeScript, 33 lines, source)
 
 Internal:
   packages/hench/src/quota/claude-quota.ts → packages/hench/src/quota/types.ts {QuotaRemaining}
+  packages/hench/src/quota/codex-quota.ts → packages/hench/src/quota/openai-billing.ts {MISSING_CODEX_KEY_MESSAGE, OPENAI_DEFAULT_ENDPOINT, toISODate}
   packages/hench/src/quota/codex-quota.ts → packages/hench/src/quota/types.ts {QuotaRemaining}
+  packages/hench/src/quota/codex-token-retrieval.ts → packages/hench/src/quota/openai-billing.ts {MISSING_CODEX_KEY_MESSAGE, OPENAI_DEFAULT_ENDPOINT, toISODate}
   packages/hench/src/quota/format.ts → packages/hench/src/quota/types.ts {QuotaRemaining}
   packages/hench/src/quota/google-quota.ts → packages/hench/src/quota/types.ts {QuotaRemaining}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/claude-quota.ts {fetchClaudeQuota}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/claude-quota.ts {fetchClaudeQuota}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/claude-quota.ts {ClaudeQuotaResult, FetchClaudeQuotaOptions}
+  packages/hench/src/quota/index.ts → packages/hench/src/quota/codex-api-key.ts {resolveCodexQuotaKey}
+  packages/hench/src/quota/index.ts → packages/hench/src/quota/codex-api-key.ts {resolveCodexQuotaKey}
+  packages/hench/src/quota/index.ts → packages/hench/src/quota/codex-api-key.ts {CodexQuotaKey}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/codex-quota.ts {fetchCodexQuota}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/codex-quota.ts {fetchCodexQuota}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/codex-quota.ts {QuotaFetchError, QuotaFetchErrorKind, CodexQuotaResult, FetchCodexQuotaOptions}
@@ -43,6 +51,8 @@ Internal:
   packages/hench/src/quota/index.ts → packages/hench/src/quota/google-quota.ts {fetchGoogleQuota}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/google-quota.ts {fetchGoogleQuota}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/google-quota.ts {GoogleQuotaResult, FetchGoogleQuotaOptions}
+  packages/hench/src/quota/index.ts → packages/hench/src/quota/token-validation.ts {validateTokenReporting, compareCodexAndClaude, validateVendorAttribution, validateTokenReportingBatch}
+  packages/hench/src/quota/index.ts → packages/hench/src/quota/token-validation.ts {TokenValidationResult, TokenValidationIssue, TokenValidationMetrics, TokenBaseline, CodexClaudeComparison, TokenValidationSummary}
   packages/hench/src/quota/index.ts → packages/hench/src/quota/types.ts {QuotaRemaining}
 
 </imports>

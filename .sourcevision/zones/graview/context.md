@@ -5,35 +5,38 @@
 <zone>
 
 Zone: Graview (`graview`)
-Files: 20, Cohesion: 1.00, Coupling: 0.00
+Files: 23, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: 20 files, mostly services and gateways; entry points canonical.ts, document.ts, emit.ts; imports Tests; imported by Packages and Packages.
-Entry points: packages/graview/src/canonical.ts, packages/graview/src/document.ts, packages/graview/src/emit.ts, packages/graview/src/graview-bin.ts, packages/graview/src/hub.ts, packages/graview/src/llm-gateway.ts, packages/graview/src/rex-gateway.ts, packages/graview/src/snapshot-file.ts, packages/graview/src/snapshot.ts, packages/graview/src/sources/code.ts, packages/graview/src/types.ts, packages/hench/src/store/suggestions.ts
-Lines: 1823
+Entry points: packages/graview/src/canonical.ts, packages/graview/src/cli/index.ts, packages/graview/src/document.ts, packages/graview/src/emit.ts, packages/graview/src/face.ts, packages/graview/src/fit.ts, packages/graview/src/graview-bin.ts, packages/graview/src/hub.ts, packages/graview/src/llm-gateway.ts, packages/graview/src/rex-gateway.ts, packages/graview/src/snapshot-file.ts, packages/graview/src/snapshot.ts, packages/graview/src/sources/code.ts, packages/graview/src/sourcevision-gateway.ts, packages/graview/src/types.ts, packages/hench/src/store/suggestions.ts
+Lines: 2495
 
 </zone>
 
 <files>
 
-packages/graview/src/canonical.ts (TypeScript, 32 lines, source)
-packages/graview/src/cli/index.ts (TypeScript, 279 lines, source)
+packages/graview/src/canonical.ts (TypeScript, 28 lines, source)
+packages/graview/src/cli/index.ts (TypeScript, 347 lines, source)
 packages/graview/src/document.ts (TypeScript, 88 lines, source)
-packages/graview/src/emit.ts (TypeScript, 71 lines, source)
-packages/graview/src/graview-bin.ts (TypeScript, 150 lines, source)
+packages/graview/src/emit.ts (TypeScript, 118 lines, source)
+packages/graview/src/error-message.ts (TypeScript, 4 lines, source)
+packages/graview/src/face.ts (TypeScript, 128 lines, source)
+packages/graview/src/fit.ts (TypeScript, 218 lines, source)
+packages/graview/src/graview-bin.ts (TypeScript, 230 lines, source)
 packages/graview/src/hench-gateway.ts (TypeScript, 16 lines, source)
 packages/graview/src/hub.ts (TypeScript, 110 lines, source)
-packages/graview/src/llm-gateway.ts (TypeScript, 16 lines, source)
+packages/graview/src/llm-gateway.ts (TypeScript, 30 lines, source)
 packages/graview/src/public.ts (TypeScript, 43 lines, source)
-packages/graview/src/rex-gateway.ts (TypeScript, 60 lines, source)
+packages/graview/src/rex-gateway.ts (TypeScript, 61 lines, source)
 packages/graview/src/snapshot-file.ts (TypeScript, 78 lines, source)
-packages/graview/src/snapshot.ts (TypeScript, 245 lines, source)
-packages/graview/src/sources/code.ts (TypeScript, 120 lines, source)
-packages/graview/src/sources/proposed.ts (TypeScript, 91 lines, source)
-packages/graview/src/sources/requirements.ts (TypeScript, 148 lines, source)
-packages/graview/src/sources/runs.ts (TypeScript, 98 lines, source)
-packages/graview/src/sourcevision-gateway.ts (TypeScript, 14 lines, source)
+packages/graview/src/snapshot.ts (TypeScript, 292 lines, source)
+packages/graview/src/sources/code.ts (TypeScript, 148 lines, source)
+packages/graview/src/sources/proposed.ts (TypeScript, 92 lines, source)
+packages/graview/src/sources/requirements.ts (TypeScript, 164 lines, source)
+packages/graview/src/sources/runs.ts (TypeScript, 99 lines, source)
+packages/graview/src/sourcevision-gateway.ts (TypeScript, 20 lines, source)
 packages/graview/src/types.ts (TypeScript, 30 lines, source)
-packages/graview/vitest.config.ts (TypeScript, 36 lines, config)
+packages/graview/vitest.config.ts (TypeScript, 53 lines, config)
 packages/hench/src/store/suggestions.ts (TypeScript, 98 lines, source)
 
 </files>
@@ -44,19 +47,33 @@ Internal:
   packages/graview/src/cli/index.ts → packages/graview/src/document.ts {loadDocument}
   packages/graview/src/cli/index.ts → packages/graview/src/emit.ts {emitProjection}
   packages/graview/src/cli/index.ts → packages/graview/src/emit.ts {EmitResult}
-  packages/graview/src/cli/index.ts → packages/graview/src/graview-bin.ts {readGraviewConfig, resolveGraviewCommand}
+  packages/graview/src/cli/index.ts → packages/graview/src/error-message.ts {errorMessage}
+  packages/graview/src/cli/index.ts → packages/graview/src/face.ts {FACE_EXTENSION, faceEnvironment, findInstalledFace, planProductFace}
+  packages/graview/src/cli/index.ts → packages/graview/src/face.ts {FacePlan, InstalledFace}
+  packages/graview/src/cli/index.ts → packages/graview/src/fit.ts {describeMisfits}
+  packages/graview/src/cli/index.ts → packages/graview/src/graview-bin.ts {prepareCommandCwd, readGraviewConfig, resolveGraviewCommand}
   packages/graview/src/cli/index.ts → packages/graview/src/graview-bin.ts {GraviewCommand}
   packages/graview/src/cli/index.ts → packages/graview/src/hub.ts {rexMcpEndpoint}
-  packages/graview/src/cli/index.ts → packages/graview/src/llm-gateway.ts {relativeToRoot, spawnCli, resolveLayout}
+  packages/graview/src/cli/index.ts → packages/graview/src/llm-gateway.ts {disableCwdCommandSearch, relativeToRoot, repoCommandEnv, resolveLayout, spawnCli}
+  packages/graview/src/cli/index.ts → packages/graview/src/llm-gateway.ts {Layout}
   packages/graview/src/document.ts → packages/graview/src/rex-gateway.ts {NodeType, ProductEdges}
   packages/graview/src/emit.ts → packages/graview/src/canonical.ts {canonicalJson}
   packages/graview/src/emit.ts → packages/graview/src/document.ts {documentFor}
+  packages/graview/src/emit.ts → packages/graview/src/error-message.ts {errorMessage}
+  packages/graview/src/emit.ts → packages/graview/src/fit.ts {fitSnapshot}
+  packages/graview/src/emit.ts → packages/graview/src/fit.ts {Misfit}
   packages/graview/src/emit.ts → packages/graview/src/llm-gateway.ts {resolveLayout}
   packages/graview/src/emit.ts → packages/graview/src/llm-gateway.ts {Layout}
   packages/graview/src/emit.ts → packages/graview/src/snapshot-file.ts {writeSnapshotFile}
   packages/graview/src/emit.ts → packages/graview/src/snapshot.ts {buildSnapshot, graviewDirOf}
   packages/graview/src/emit.ts → packages/graview/src/snapshot.ts {BuildSnapshotOptions}
+  packages/graview/src/emit.ts → packages/graview/src/sourcevision-gateway.ts {buildIsoModel, loadFromSourcevision, renderIsoMap}
+  packages/graview/src/emit.ts → packages/graview/src/types.ts {Warn}
+  packages/graview/src/face.ts → packages/graview/src/llm-gateway.ts {execStdout}
+  packages/graview/src/fit.ts → packages/graview/src/document.ts {GraviewDocumentData}
+  packages/graview/src/fit.ts → packages/graview/src/types.ts {GraphSnapshot}
   packages/graview/src/graview-bin.ts → packages/graview/src/document.ts {GRAVIEW_VERSION}
+  packages/graview/src/graview-bin.ts → packages/graview/src/llm-gateway.ts {isLocalConfigTracked, resolveNdxHome, trustedLocalConfig, trustedProjectConfig}
   packages/graview/src/graview-bin.ts → packages/graview/src/llm-gateway.ts {Layout}
   packages/graview/src/hub.ts → packages/graview/src/llm-gateway.ts {resolveNdxHome}
   packages/graview/src/hub.ts → packages/graview/src/llm-gateway.ts {Layout}
@@ -65,7 +82,7 @@ Internal:
   packages/graview/src/public.ts → packages/graview/src/document.ts {GraviewDocumentData}
   packages/graview/src/public.ts → packages/graview/src/emit.ts {emitProjection, DOCUMENT_FILENAME, SNAPSHOT_FILENAME, DATA_DIRNAME}
   packages/graview/src/public.ts → packages/graview/src/emit.ts {EmitOptions, EmitResult}
-  packages/graview/src/public.ts → packages/graview/src/graview-bin.ts {resolveGraviewCommand, readGraviewConfig, GRAVIEW_BIN_ENV}
+  packages/graview/src/public.ts → packages/graview/src/graview-bin.ts {resolveGraviewCommand, readGraviewConfig, GRAVIEW_BIN_ENV, GRAVIEW_NPX_ENV}
   packages/graview/src/public.ts → packages/graview/src/graview-bin.ts {GraviewCommand, GraviewBinSource, GraviewConfig, ResolveGraviewOptions}
   packages/graview/src/public.ts → packages/graview/src/hub.ts {rexMcpEndpoint, hubPort, DEFAULT_HUB_PORT}
   packages/graview/src/public.ts → packages/graview/src/hub.ts {RexEndpoint}
@@ -79,6 +96,9 @@ Internal:
   packages/graview/src/snapshot-file.ts → packages/graview/src/canonical.ts {canonical}
   packages/graview/src/snapshot-file.ts → packages/graview/src/types.ts {GraphSnapshot, SnapshotEdge, SnapshotNode}
   packages/graview/src/snapshot.ts → packages/graview/src/canonical.ts {byString}
+  packages/graview/src/snapshot.ts → packages/graview/src/document.ts {loadDocument}
+  packages/graview/src/snapshot.ts → packages/graview/src/error-message.ts {errorMessage}
+  packages/graview/src/snapshot.ts → packages/graview/src/fit.ts {clampToCaps}
   packages/graview/src/snapshot.ts → packages/graview/src/llm-gateway.ts {execStdout}
   packages/graview/src/snapshot.ts → packages/graview/src/llm-gateway.ts {Layout}
   packages/graview/src/snapshot.ts → packages/graview/src/rex-gateway.ts {loadTrailerCommits, loadCommitFiles, computeLandings, listReleaseTags, releasesContaining, resolveNode, trailerIds}
@@ -86,10 +106,11 @@ Internal:
   packages/graview/src/snapshot.ts → packages/graview/src/sources/requirements.ts {readRequirements, releaseId, RELEASE_PREFIX}
   packages/graview/src/snapshot.ts → packages/graview/src/sources/runs.ts {readRuns}
   packages/graview/src/snapshot.ts → packages/graview/src/types.ts {GraphSnapshot, SnapshotEdge, SnapshotNode, Warn}
-  packages/graview/src/sources/code.ts → packages/graview/src/sourcevision-gateway.ts {DATA_FILES}
-  packages/graview/src/sources/code.ts → packages/graview/src/sourcevision-gateway.ts {Components, Inventory, Zone, Zones}
+  packages/graview/src/sources/code.ts → packages/graview/src/error-message.ts {errorMessage}
+  packages/graview/src/sources/code.ts → packages/graview/src/sourcevision-gateway.ts {DATA_FILES, deriveNeedsWork}
+  packages/graview/src/sources/code.ts → packages/graview/src/sourcevision-gateway.ts {Components, Inventory, NeedsWork, NeedsWorkManifest, Zone, Zones}
   packages/graview/src/sources/code.ts → packages/graview/src/types.ts {SnapshotEdge, SnapshotNode, SourceSlice, Warn}
-  packages/graview/src/sources/proposed.ts → packages/graview/src/rex-gateway.ts {classifyV1Tree, draftCapabilitySpecs, nodeSpec, specHash}
+  packages/graview/src/sources/proposed.ts → packages/graview/src/rex-gateway.ts {capabilityCodeFiles, classifyV1Tree, draftCapabilitySpecs, nodeSpec, specHash}
   packages/graview/src/sources/proposed.ts → packages/graview/src/rex-gateway.ts {MigrationPlan, PRDItem, PrdModel, RuleNode, V2Tree}
   packages/graview/src/sources/requirements.ts → packages/graview/src/document.ts {NODE_KINDS}
   packages/graview/src/sources/requirements.ts → packages/graview/src/rex-gateway.ts {loadPrdModel, indexTree, computeEdges, computeProductStatus, deriveChangeKind}
@@ -97,37 +118,46 @@ Internal:
   packages/graview/src/sources/requirements.ts → packages/graview/src/sources/proposed.ts {proposeProductLayer}
   packages/graview/src/sources/requirements.ts → packages/graview/src/types.ts {SnapshotEdge, SnapshotNode, SourceSlice, Warn}
   packages/graview/src/sources/runs.ts → packages/graview/src/canonical.ts {byString}
+  packages/graview/src/sources/runs.ts → packages/graview/src/error-message.ts {errorMessage}
   packages/graview/src/sources/runs.ts → packages/graview/src/hench-gateway.ts {normalizeRunTokens}
   packages/graview/src/sources/runs.ts → packages/graview/src/hench-gateway.ts {RunRecord, RunTokens}
   packages/graview/src/sources/runs.ts → packages/graview/src/types.ts {SnapshotEdge, SnapshotNode, SourceSlice, Warn}
 
 Outgoing (this zone → other zones):
-  → tests-2: packages/graview/vitest.config.ts → tests/hidden-child-process-alias.mjs
+  → tests-2: packages/graview/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/graview/vitest.config.ts → tests/test-max-workers.mjs; packages/graview/vitest.config.ts → tests/vitest-coverage.mjs
 
 Incoming (other zones → this zone):
-  ← tests-graview-unit: packages/graview/tests/unit/declaration.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/rex-gateway.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/hub.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/snapshot-file.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/types.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/snapshot.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/sources/code.ts
+  ← tests-graview-integration: packages/graview/tests/integration/cli-args.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/emit.test.ts → packages/graview/src/emit.ts; packages/graview/tests/integration/emit.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/integration/fit-check.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/fit-check.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/integration/fit-check.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/integration/graview-app-trust.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/graview-bin-trust.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/graview-bin-trust.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/integration/graview-child-env.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/graview-none.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/graview-none.test.ts → packages/graview/src/document.ts; packages/graview/tests/integration/graview-none.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/integration/graview-none.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/integration/graview-npx-cwd.test.ts → packages/graview/src/cli/index.ts; packages/graview/tests/integration/graview-npx-cwd.test.ts → packages/graview/src/document.ts
+  ← tests-graview-unit: packages/graview/tests/unit/code.test.ts → packages/graview/src/sources/code.ts; packages/graview/tests/unit/code.test.ts → packages/graview/src/sourcevision-gateway.ts; packages/graview/tests/unit/declaration.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/document.test.ts → packages/graview/src/rex-gateway.ts; packages/graview/tests/unit/face.test.ts → packages/graview/src/face.ts; packages/graview/tests/unit/face.test.ts → packages/graview/src/face.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/emit.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/fit.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/snapshot.ts; packages/graview/tests/unit/fit.test.ts → packages/graview/src/types.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/graview-bin.ts; packages/graview/tests/unit/graview-bin.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/hub.ts; packages/graview/tests/unit/hub.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/snapshot-file.ts; packages/graview/tests/unit/snapshot-file.test.ts → packages/graview/src/types.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/canonical.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/document.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/snapshot.ts; packages/graview/tests/unit/snapshot.test.ts → packages/graview/src/sources/code.ts
   ← tests-hench-unit: packages/hench/tests/unit/store/suggestions.test.ts → packages/hench/src/store/suggestions.ts; packages/hench/tests/unit/store/suggestions.test.ts → packages/hench/src/store/suggestions.ts
-  ← tests-packages: packages/graview/tests/helpers/project.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/integration/emit.test.ts → packages/graview/src/emit.ts; packages/graview/tests/integration/emit.test.ts → packages/graview/src/llm-gateway.ts
+  ← tests-packages: packages/graview/tests/e2e/serve-face.test.ts → packages/graview/src/llm-gateway.ts; packages/graview/tests/helpers/project.ts → packages/graview/src/llm-gateway.ts
 
 </imports>
 
 <findings>
 
-[observation] [info] 12 entry points — wide API surface, consider consolidating exports
+[observation] [info] 16 entry points — wide API surface, consider consolidating exports
 [observation] [info] High cohesion (1) — files are tightly interconnected
 [suggestion] [info] Zone "graview" has files across 5 directories — consider consolidating under a dedicated directory
-[anti-pattern] [warning] "packages/graview/src/cli/index.ts" exports 2 declaration(s) (findProductFace, main) that no file in the project imports
-[anti-pattern] [warning] "packages/hench/src/store/suggestions.ts" is production code imported only by tests (2 importer(s), all test files) — either it is dead or its real caller is missing
+[suggestion] [warning] Add graview's three gateway files to the CLAUDE.md gateway table and to docs/architecture/gateways.md, with export inventories. Their re-export-only rule and export ceiling are then enforced like those of the hench and web gateways, not just followed by convention.
+[anti-pattern] [warning] "packages/graview/src/cli/index.ts" is production code imported only by tests (7 importer(s), all test files) — either it is dead or its real caller is missing
+[anti-pattern] [warning] packages/hench/src/store/suggestions.ts appears in the graview zone's findings even though it lives in the hench package. Pin it to the hench zone so its test-only-import finding is reported to the right owner.
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- 12 entry points — wide API surface, consider consolidating exports
+- 16 entry points — wide API surface, consider consolidating exports
+- High cohesion (1) — files are tightly interconnected
+- 16 entry points — wide API surface, consider consolidating exports
 - Zone "graview" has files across 5 directories — consider consolidating under a dedicated directory
+- "packages/graview/src/cli/index.ts" is production code imported only by tests (7 importer(s), all test files) — either it is dead or its real caller is missing
 - "packages/hench/src/store/suggestions.ts" is production code imported only by tests (2 importer(s), all test files) — either it is dead or its real caller is missing
-- "packages/graview/src/cli/index.ts" exports 2 declaration(s) (findProductFace, main) that no file in the project imports
-- [call graph] 134 internal calls, 0 outgoing, 108 incoming (cohesion: 1, coupling: 0)
+- The graview zone's findings name packages/hench/src/store/suggestions.ts, a hench file. Either the file is grouped into graview or the finding attribution leaks across zones; either way, a hench store module is being reported under graview governance.
+- packages/hench/src/store/suggestions.ts appears in the graview zone's findings even though it lives in the hench package. Pin it to the hench zone so its test-only-import finding is reported to the right owner.
+- Graview has its own rex-, sourcevision- and llm-gateway modules, but the CLAUDE.md gateway table lists gateways only for hench and web. Graview's cross-package seams are therefore not part of the documented registry that architecture-policy holds to export ceilings.
+- Add graview's three gateway files to the CLAUDE.md gateway table and to docs/architecture/gateways.md, with export inventories. Their re-export-only rule and export ceiling are then enforced like those of the hench and web gateways, not just followed by convention.
+- [call graph] 197 internal calls, 2 outgoing, 200 incoming (cohesion: 0.99, coupling: 0.01)
 
 </insights>

@@ -1,0 +1,30 @@
+{
+  "id": "tests-web-fixtures",
+  "name": "Tests Web Fixtures",
+  "description": "Non-source files in packages: fake-mcp-tools.d.mts, fake-mcp-tools.mjs, fake-stdio-mcp-server.mjs (+5 more)",
+  "files": [
+    "packages/web/tests/fixtures/connections/fake-mcp-tools.d.mts",
+    "packages/web/tests/fixtures/connections/fake-mcp-tools.mjs",
+    "packages/web/tests/fixtures/connections/fake-stdio-mcp-server.mjs",
+    "packages/web/tests/fixtures/orphan-tree/leaf.mjs",
+    "packages/web/tests/fixtures/orphan-tree/leaf.sh",
+    "packages/web/tests/fixtures/orphan-tree/preload.mjs",
+    "packages/web/tests/fixtures/orphan-tree/report.mjs",
+    "packages/web/tests/fixtures/v2-product-map.ts"
+  ],
+  "entryPoints": [
+    "packages/web/tests/fixtures/connections/fake-mcp-tools.mjs",
+    "packages/web/tests/fixtures/v2-product-map.ts"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 8,
+  "lineCount": 785,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

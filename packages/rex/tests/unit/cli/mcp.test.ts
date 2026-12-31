@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -12,6 +12,7 @@ import { SCHEMA_VERSION } from "../../../src/schema/v1.js";
 import { parseDocument } from "../../../src/store/markdown-parser.js";
 import { readPRD } from "../../helpers/rex-dir-test-support.js";
 import type { PRDDocument } from "../../../src/schema/v1.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 const EXPECTED_TOOLS = [
   "get_prd_status",
@@ -82,7 +83,7 @@ describe("Rex MCP server factory", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("createRexMcpServer returns an McpServer without connecting a transport", async () => {

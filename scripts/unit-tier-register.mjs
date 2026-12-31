@@ -8,6 +8,11 @@
  * tests/unit/, except where tests/unit-tier-register.md allows them. With
  * `NDX_UNIT_TIER_RECORD=<file>` it refuses nothing and instead appends each
  * attempt, before the operating system sees it, and each file's completion.
+ * An attempt names the running file and its owner, the file whose suite
+ * started the work. An attempt whose owner is another file is a leak: work
+ * left running after its suite ended. The guard refuses a leak whatever the
+ * register says, so the report lists it as a fault to fix and never charges
+ * it to a row.
  *
  * Usage:
  *   node scripts/unit-tier-register.mjs record [suite,…] [--write]
@@ -25,8 +30,9 @@
  *            files that did not run every test, are kept.
  *
  * The report prints offending files per package and reason, sleep calls and
- * files per delay, and what differs from the register on this system. It
- * exits 1 when anything differs and --write was not given.
+ * files per delay, each leak, and what differs from the register on this
+ * system. It exits 1 when anything differs and --write was not given, and on
+ * any leak even with --write, since a rewrite cannot fix a leak.
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -100,6 +106,8 @@ export function summarise(text) {
   const files = new Map();
   /** @type {Map<number, { calls: number, files: Set<string> }>} */
   const delays = new Map();
+  /** @type {Map<string, { owner: string, file: string, reason: string, detail: string, count: number }>} */
+  const leaks = new Map();
   const entry = (file) => {
     if (!files.has(file)) files.set(file, { reasons: new Set(), programs: new Set(), complete: undefined });
     return files.get(file);
@@ -107,8 +115,20 @@ export function summarise(text) {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     const rec = JSON.parse(line);
-    const e = entry(rec.file);
     if (rec.reason) {
+      // Work another file left running is a leak: a fault in that file which
+      // no row may allow, as the guard decides, so it is charged to neither
+      // file. With no known owner (top-level code), or when the owner is the
+      // running file, the attempt is the running file's own.
+      if (rec.owner && rec.owner !== rec.file) {
+        const leak = { owner: rec.owner, file: rec.file, reason: rec.reason, detail: String(rec.detail) };
+        const key = JSON.stringify(leak);
+        const seen = leaks.get(key);
+        if (seen) seen.count += 1;
+        else leaks.set(key, { ...leak, count: 1 });
+        continue;
+      }
+      const e = entry(rec.file);
       e.reasons.add(rec.reason);
       if (rec.reason === "spawns-process") e.programs.add(programOf(rec.detail));
       if (rec.reason === "sleeps") {
@@ -119,13 +139,36 @@ export function summarise(text) {
       }
     }
     // A file seen in two runs counts as complete only if every run was.
-    if ("complete" in rec) e.complete = e.complete === undefined ? rec.complete : e.complete && rec.complete;
+    if ("complete" in rec) {
+      const e = entry(rec.file);
+      e.complete = e.complete === undefined ? rec.complete : e.complete && rec.complete;
+    }
   }
-  return { files, delays };
+  return { files, delays, leaks: [...leaks.values()] };
+}
+
+/** The report line for one leak. */
+export function leakLine({ owner, file, reason, detail, count }) {
+  const times = count > 1 ? ` (${count} times)` : "";
+  return `LEAK  ${reason}  ${owner} left it running; it ran during ${file}: ${detail}${times}`;
 }
 
 /**
- * What the recording says against the register, for `platform`.
+ * The report's exit code. A leak fails it even with --write, since only the
+ * file that left the work running can fix one; a difference from the register
+ * fails it unless --write rewrote the rows.
+ *
+ * @param {{ differs: number, leaks: number, write: boolean }} counts
+ */
+export function reportExitCode({ differs, leaks, write }) {
+  if (leaks > 0) return 1;
+  return differs > 0 && !write ? 1 : 0;
+}
+
+/**
+ * What the recording says against the register, for `platform`. It reads only
+ * `files`, so a leak never adds or widens a row, and a row is judged only by
+ * its file's own calls, as the guard judges it.
  *
  * @param {ReturnType<typeof summarise>} summary
  * @param {ReturnType<typeof parseRegister>} rows
@@ -259,15 +302,17 @@ function report(write) {
   for (const { file, reason } of unregistered) console.log(`UNREGISTERED  ${reason.padEnd(15)} ${file}`);
   for (const r of stale) console.log(`STALE         ${r.reason.padEnd(15)} ${r.file}`);
   for (const r of missing) console.log(`MISSING       ${r.reason.padEnd(15)} ${r.file}`);
+  for (const leak of summary.leaks) console.log(leakLine(leak));
   const differs = unregistered.length + stale.length + missing.length;
-  console.log(`\n${unregistered.length} unregistered, ${stale.length} stale, ${missing.length} missing.`);
+  const leaks = summary.leaks.length;
+  console.log(`\n${unregistered.length} unregistered, ${stale.length} stale, ${missing.length} missing, ${leaks} leaked.`);
 
   if (write && differs > 0) {
     writeFileSync(REGISTER_PATH, withRows(text, rewriteRows(rows, { unregistered, stale, missing }, summary, process.platform)));
     console.log(`Rewrote ${REGISTER_PATH}.`);
-  } else if (differs > 0) {
-    process.exitCode = 1;
   }
+  if (leaks > 0) console.log("Fix each leak in the file that left the work running; no register row can allow one.");
+  process.exitCode = reportExitCode({ differs, leaks, write });
 }
 
 function main(argv) {

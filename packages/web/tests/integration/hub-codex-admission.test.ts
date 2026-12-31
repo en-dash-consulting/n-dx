@@ -13,6 +13,7 @@ import { admitCodexHub, CODEX_HUB_VERSION, hubCodexSnapshotPath, writeHubCodexSn
 import { createHubSidecarRegistry, sidecarSessionConnect, type SidecarSessionRecord } from "../../src/server/sidecar/session-registry.js";
 import { handleSidecarRoute, hubSidecarContextOptions } from "../../src/server/routes-sidecar.js";
 import type { ServerContext } from "../../src/server/types.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const fixture = vi.hoisted(() => ({ binary: "", installedBinary: "", version: "codex-cli 0.167.0-alpha.3.2", probe: vi.fn(), spawn: vi.fn() }));
 vi.mock("../../src/server/sidecar/spawn-policy.js", async (original) => ({
@@ -55,7 +56,7 @@ beforeEach(() => {
     cursor: 0, turns: 0, tokens: { input: 0, output: 0 }, createdAt: at, lastActivityAt: at };
   writeHubCodexSnapshot(dir, record.id, "bounded hub snapshot");
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); removeTempDirSync(root); });
 
 it("admits the selected exact executable and wires production broker confinement on reconnect", async () => {
   const connect = sidecarSessionConnect(dir, () => endpoint, repo);
@@ -115,7 +116,7 @@ it("rejects a changed selected binary and a replaced workspace alias on reconnec
   writeFileSync(fixture.binary, "other"); chmodSync(fixture.binary, 0o700);
   await expect(connect(record)).rejects.toThrow(/audited installation/);
   fixture.binary = original;
-  rmSync(dir, { recursive: true }); symlinkSync(repo, dir);
+  rmSync(dir, { ...RM_RETRY, recursive: true }); symlinkSync(repo, dir);
   await expect(connect(record)).rejects.toThrow(/identity changed/);
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -12,6 +12,7 @@ import {
   isDefaultBranch,
   currentWorkSetBranch,
 } from "../../../src/store/branch-naming.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // Pure-function tests (no git needed)
@@ -96,7 +97,7 @@ describe("resolveGitBranch", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns the current branch name", () => {
@@ -125,7 +126,7 @@ describe("resolveGitBranch", () => {
     try {
       expect(resolveGitBranch(nonGit)).toBe("unknown");
     } finally {
-      await rm(nonGit, { recursive: true, force: true });
+      await removeTempDir(nonGit);
     }
   });
 });
@@ -138,7 +139,7 @@ describe("isDefaultBranch", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("falls back to main/master when there is no origin/HEAD", () => {
@@ -250,7 +251,7 @@ describe("getFirstCommitDate", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns today's date for repo with no commits", () => {
@@ -326,7 +327,7 @@ describe("getFirstCommitDate", () => {
       const today = new Date().toISOString().slice(0, 10);
       expect(getFirstCommitDate(nonGit)).toBe(today);
     } finally {
-      await rm(nonGit, { recursive: true, force: true });
+      await removeTempDir(nonGit);
     }
   });
 });
@@ -373,7 +374,7 @@ describe("resolvePRDFilename", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns prd_{branch}_{date}.json for a real repo", () => {
@@ -445,7 +446,7 @@ describe("resolvePRDFilename", () => {
     try {
       expect(resolvePRDFilename(nonGit)).toBeNull();
     } finally {
-      await rm(nonGit, { recursive: true, force: true });
+      await removeTempDir(nonGit);
     }
   });
 });

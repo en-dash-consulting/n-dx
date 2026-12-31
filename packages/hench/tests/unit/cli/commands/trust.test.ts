@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cmdTrust } from "../../../../src/cli/commands/trust.js";
 import { evaluateRepoTrust } from "../../../../src/prd/llm-gateway.js";
+import { removeTempDirSync } from "../../../../../../tests/temp-dir.mjs";
 
 /**
  * `hench trust accept` on a baseline checkout. verify_criteria refuses a
@@ -34,8 +35,8 @@ describe("hench trust accept", () => {
     vi.restoreAllMocks();
     if (prevHome === undefined) delete process.env.NDX_HOME;
     else process.env.NDX_HOME = prevHome;
-    rmSync(repo, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
+    removeTempDirSync(repo);
+    removeTempDirSync(home);
   });
 
   it("names the test command and says the record lets verify_criteria run it", async () => {

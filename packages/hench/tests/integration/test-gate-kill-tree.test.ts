@@ -31,6 +31,7 @@ import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runTestGate, describeTermination } from "../../src/tools/test-runner.js";
+import { exec } from "../../src/prd/llm-gateway.js";
 import { RM_RETRY } from "../helpers/index.js";
 import { boundedLifetime, untilStarted } from "../helpers/until-started.js";
 
@@ -237,4 +238,22 @@ describe("describeTermination", () => {
     });
     expect(message).toMatch(/wrote more than 32 MB of output and was stopped after 5m 0s/);
   });
+
+  it("names runaway output when an abort lands during the overflow kill", async () => {
+    // Through the real exec: the abort is sent from onData, right after the
+    // chunk that passes maxBuffer, while that kill is still running.
+    const controller = new AbortController();
+    const script = `process.stdout.write("x".repeat(64)); setInterval(() => {}, 1000); ${boundedLifetime()}`;
+    const result = await exec(process.execPath, ["-e", script], {
+      cwd: tmpdir(),
+      timeout: 30_000,
+      maxBuffer: 4,
+      signal: controller.signal,
+      onData: () => controller.abort(),
+    });
+
+    const message = describeTermination({ ...base, error: result.error, deadlineSeenAt: undefined, endMs: 1_000 });
+    expect(message).toContain("so the end of the run (and its failure summary) is missing");
+    expect(message).not.toContain("from outside hench");
+  }, 20_000);
 });

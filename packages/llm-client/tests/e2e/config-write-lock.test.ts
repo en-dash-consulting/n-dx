@@ -14,11 +14,12 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { holdConfigForRun } from "../../src/protected-config-record.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const PUBLIC_URL = pathToFileURL(join(import.meta.dirname, "../../dist/public.js")).href;
 
@@ -48,7 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 describe("a run starting while an n-dx writer is mid-save in another process", () => {

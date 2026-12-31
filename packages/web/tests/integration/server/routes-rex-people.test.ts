@@ -14,6 +14,7 @@ import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
 import { mergePeople, parseShortlog, stewardsOf, type PeopleAnswer } from "../../../src/server/routes-rex/people.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 // rex caches the actor for the process; the route's answer is pinned here.
 vi.mock("../../../src/server/rex-gateway.js", async (importOriginal) => ({
@@ -121,7 +122,7 @@ describe("GET /api/rex/people", () => {
 
   afterEach(async () => {
     await started.close();
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDirSync(dir);
   });
 
   it("lists the current user, git authors and stewards, deduplicated by email, in the CLI's spelling", async () => {
@@ -137,7 +138,7 @@ describe("GET /api/rex/people", () => {
   });
 
   it("lists the current user even without a commit, outside a git repository", async () => {
-    rmSync(join(dir, ".git"), { recursive: true, force: true });
+    rmSync(join(dir, ".git"), { ...RM_RETRY, recursive: true, force: true });
     const body = await (await fetch(`${started.baseUrl}/api/rex/people`)).json() as PeopleAnswer;
     expect(body.people.map((p) => p.id)).toEqual(["@shop/core", "Ann Lee <ann@shop.io>"]);
   });

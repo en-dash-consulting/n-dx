@@ -1,0 +1,19 @@
+{
+  "id": "graview-face/sync",
+  "name": "Sync",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/graview-face/src/sync/engine.ts",
+    "packages/graview-face/src/sync/mapping.ts",
+    "packages/graview-face/src/ui/sync-status.tsx"
+  ],
+  "entryPoints": [
+    "packages/graview-face/src/sync/engine.ts",
+    "packages/graview-face/src/sync/mapping.ts",
+    "packages/graview-face/src/ui/sync-status.tsx"
+  ],
+  "cohesion": 0.4,
+  "coupling": 0.6,
+  "fileCount": 3,
+  "lineCount": 424
+}

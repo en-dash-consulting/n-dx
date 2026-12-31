@@ -1,0 +1,19 @@
+{
+  "id": "viewer/web-hooks/use-gateway-project-status",
+  "name": "Use Gateway Project Status",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/hooks/use-gateway.ts",
+    "packages/web/src/viewer/hooks/use-project-status.ts",
+    "packages/web/src/viewer/hooks/use-shared-fetch.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/hooks/use-gateway.ts",
+    "packages/web/src/viewer/hooks/use-project-status.ts",
+    "packages/web/src/viewer/hooks/use-shared-fetch.ts"
+  ],
+  "cohesion": 0.27,
+  "coupling": 0.73,
+  "fileCount": 3,
+  "lineCount": 573
+}
