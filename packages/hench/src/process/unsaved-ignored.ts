@@ -16,14 +16,13 @@ import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.j
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
-import { readCommitEntries, readIndexEntries, readList } from "./unsaved-files.js";
+import { readCommitEntries, readIndexEntries } from "./unsaved-files.js";
+import { isTelling } from "./unsaved-history.js";
 
 const GIT_TIMEOUT = 60_000;
 const LIST_BUFFER = 64 * 1024 * 1024;
 /** Files up to this size are told apart by their bytes, larger ones by size and time. */
 const HASH_LIMIT = 1024 * 1024;
-/** Shorter contents, such as `{}`, are in many files and say nothing about where they come from. */
-const SHORTEST_KNOWN = 8;
 
 type ObjectFormat = "sha1" | "sha256";
 
@@ -93,7 +92,7 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
     else {
       const content = await readContent(join(root, path));
       files.set(path, typeof content === "string" ? content : objectId(content, ignored.format));
-      if (typeof content === "string" || content.length < SHORTEST_KNOWN) continue;
+      if (typeof content === "string" || !isTelling(content)) continue;
       const objects = objectsOf(content, ignored.format);
       if (objects.some((object) => committed.has(object))) continue;
       for (const object of objects) if (!held.has(object)) held.set(object, path);
@@ -129,36 +128,6 @@ export function wasIgnored(ignored: Pick<IgnoredAtStart, "files" | "folders">, p
 /** The ignored file whose content `path` holds now, as a rename or a copy of it does; undefined for none. */
 export async function sameAsIgnored(root: string, ignored: IgnoredAtStart, path: string): Promise<string | undefined> {
   return ignored.held.size === 0 ? undefined : ignored.held.get(await print(join(root, path), ignored.format));
-}
-
-/** A path a commit gave another content, the object with it, and the commit. */
-export interface CommittedObject {
-  commit: string;
-  path: string;
-  object: string;
-}
-
-/**
- * Everything the commits since `startHead` hold, also what a later one took out
- * again: it stays in the history, and goes along with a push.
- */
-export async function objectsCommittedSince(projectDir: string, startHead: string | undefined): Promise<CommittedObject[]> {
-  const head = getCurrentHead(projectDir);
-  if (!head || head === startHead) return [];
-  const found: CommittedObject[] = [];
-  let commit = "";
-  let object: string | undefined;
-  for (const token of await readList(projectDir, [
-    "log", "--format=%H", "--raw", "-z", "--no-abbrev", "--no-renames", "-m", "--root", startHead ? `${startHead}..HEAD` : "HEAD",
-  ])) {
-    // Each change is `:<mode> <mode> <object> <object> <letter>` and then its path.
-    if (object !== undefined) {
-      if (!/^0+$/.test(object)) found.push({ commit, path: token, object });
-      object = undefined;
-    } else if (/^\s*:/.test(token)) object = token.trim().split(" ")[3];
-    else commit = token.trim();
-  }
-  return found;
 }
 
 /** The ignored files that are not as they were and the ignored folders that are gone, each told once. */

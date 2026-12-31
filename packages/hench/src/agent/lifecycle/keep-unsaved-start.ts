@@ -16,17 +16,19 @@ import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
 import { readTreeFacts } from "../../process/tree-files.js";
 import {
-  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, gitDirOf, readCopies, removeCopy, UnsavedCopyError, worktreeName,
+  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, gitDirOf, readCopies, removeCopy,
+  UnsavedCopyError, worktreeName,
   type CopiedFile, type CopyList,
 } from "../../process/unsaved-copy.js";
 import { getCurrentHead } from "../../process/exec.js";
 import { readStash, stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import {
-  committedUnsavedFiles, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
+  recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
 } from "../../process/unsaved-files.js";
 import { readIgnored } from "../../process/unsaved-ignored.js";
 import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { putIndexEntries } from "../../process/unsaved-put-back.js";
+import { committedUnsavedFiles, objectsOfFiles, readHistory, type HistoryAt } from "../../process/unsaved-history.js";
 import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
 import { info, warn } from "../../types/output.js";
 import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
@@ -68,20 +70,23 @@ function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
   if (err instanceof KeepUnsavedRefusal) return err;
   if (err instanceof UnsavedFilesUnreadableError) {
     return new KeepUnsavedRefusal(
-      `The build did not start, because n-dx could not read these files and could not keep a copy of them:\n${named(err.paths)}\n${NOTHING_CHANGED}`,
+      `The build did not start, because n-dx could not read these files and could not keep a copy of them:\n` +
+        `${named(err.paths)}\n${NOTHING_CHANGED}`,
       { files: err.paths, cause: err },
     );
   }
   if (err instanceof UnsavedFilesUncheckedError) {
     return new KeepUnsavedRefusal(
-      `The build did not start, because git could not say which files are unsaved in this folder: ${(err.cause as Error | undefined)?.message ?? "no answer"}\n${NOTHING_CHANGED}`,
+      `The build did not start, because git could not say which files are unsaved in this folder: ` +
+        `${(err.cause as Error | undefined)?.message ?? "no answer"}\n${NOTHING_CHANGED}`,
       { cause: err },
     );
   }
   if (err instanceof UnsavedCopyError) {
     const files = err.paths.length > 0 ? `:\n${named(err.paths)}\n` : ". ";
     return new KeepUnsavedRefusal(
-      `The build did not start, because n-dx could not keep a copy of the unsaved files${files}The reason: ${err.message}\n${NOTHING_CHANGED}`,
+      `The build did not start, because n-dx could not keep a copy of the unsaved files${files}` +
+        `The reason: ${err.message}\n${NOTHING_CHANGED}`,
       { files: err.paths, cause: err },
     );
   }
@@ -165,6 +170,8 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   let theirs: RecordedEntry[];
   let plan: Set<string>;
   let copy: CopyList | undefined;
+  let objects: Map<string, string>;
+  let history: HistoryAt;
   try {
     const entries = await recordUnsavedEntries(projectDir);
     await refuseRepositories(projectDir, entries);
@@ -176,6 +183,8 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     // n-dx's own tools write the files no commit takes, so a copy of them would never match again.
     const copied = new Set(await withoutNeverCommitted(projectDir, entries.map((entry) => entry.path)));
     const toCopy = entries.filter((entry) => copied.has(entry.path));
+    objects = await objectsOfFiles(projectDir, toCopy.filter((entry) => !plan.has(entry.path)));
+    history = await readHistory(projectDir);
     if (toCopy.length > 0) copy = await createCopy(projectDir, runId, toCopy);
   } catch (err) {
     throw asRefusal(err) ?? err;
@@ -191,7 +200,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   const putPlanEntriesBack = async (): Promise<CopiedFile[]> => {
     if (!copy) return [];
     const files = copy.files.filter((file) => plan.has(file.path));
-    const committed = new Set(await committedUnsavedFiles(projectDir, head, files));
+    const committed = new Set(await committedUnsavedFiles(projectDir, head ? [head] : [], files));
     const uncommitted = files.filter((file) => !committed.has(file.path));
     await putIndexEntries(projectDir, copy, uncommitted);
     return uncommitted;
@@ -225,8 +234,11 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     runIdTaken: false,
     copied: copy?.files.map((file) => file.path) ?? [],
     ignored: await readIgnored(projectDir, (path) => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix)),
+    theirs: objects,
+    history,
     stash: await readStash(projectDir),
     told: new Set(),
+    toldElsewhere: new Set(),
   };
   setKeepUnsavedStart(projectDir, start);
 

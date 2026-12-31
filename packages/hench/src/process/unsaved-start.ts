@@ -12,6 +12,7 @@
  */
 
 import { resolve } from "node:path";
+import type { HistoryAt } from "./unsaved-history.js";
 import type { IgnoredAtStart } from "./unsaved-ignored.js";
 
 export interface KeepUnsavedStart {
@@ -22,10 +23,16 @@ export interface KeepUnsavedStart {
   /** Paths of the files the copy holds; empty when nothing was unsaved and there is no copy. */
   copied: string[];
   ignored: IgnoredAtStart;
+  /** The person's file each git object would hold the content of, had it been committed. */
+  theirs: ReadonlyMap<string, string>;
+  /** Where every branch stood. */
+  history: HistoryAt;
   /** Commits of the stash entries, newest first. */
   stash: string[];
   /** Copied files already named as not as they were, so the end names only the others. */
   told: Set<string>;
+  /** Commits on other branches that were named, so the next run of a loop does not fail for them again. */
+  toldElsewhere: Set<string>;
 }
 
 const DEFAULT_COMMIT_TIMEOUT = 30_000;
