@@ -18,13 +18,12 @@ const invalid = () => new ClaudeClientError("Invalid OpenAI Responses payload or
 
 /**
  * Deliberately bounded; this is protocol support, not account access.
- * `gpt-6.1-sol` and `gpt-6-astra` were verified on live runs. The 6.2 pair is
- * the Codex default and heavy tier and was admitted on 2026-12-03 WITHOUT a
- * live run through this codec, on OpenAI's models page listing both for the
- * Responses API. Run one before trusting a 6.2 failure to be the model's.
+ * Live runs verified `gpt-6.1-sol` and `gpt-6-astra`. The 6.2 models and
+ * 6.3 Astra rely on OpenAI's published Responses and function-calling
+ * support. This codec has no live verification for those releases.
  */
 export function supportsOpenAiTurns(model: string): boolean {
-  return ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra"].includes(model.replace(/-\d{4}-\d{2}-\d{2}$/, ""));
+  return ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra"].includes(model.replace(/-\d{4}-\d{2}-\d{2}$/, ""));
 }
 
 function toolCall(raw: ObjectValue): ProviderToolCall {

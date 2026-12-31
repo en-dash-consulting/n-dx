@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -16,6 +16,7 @@ import { toCanonicalJSON } from "../../../src/core/canonical.js";
 import { resolveStore, createStore } from "../../../src/store/index.js";
 import { parseDocument } from "../../../src/store/markdown-parser.js";
 import type { PRDStore } from "../../../src/store/contracts.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,7 +55,7 @@ describe("resolveStore", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   // ---- Always returns FileStore, whatever the config says -------------------

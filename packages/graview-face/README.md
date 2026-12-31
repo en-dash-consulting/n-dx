@@ -6,7 +6,7 @@ tasks, the releases, the code (zones, components) and the work (agent runs,
 commits) as one typed graph, with a face in n-dx's own words.
 
 The declaration is not here. `ndx graview emit .` in the n-dx project writes
-`document.json` (the kinds, relations, lenses, rules, brand, home and record
+`document.json` (the kinds, relations, titled views, rules, brand, home and record
 pages, as data) and `snapshot.json` (the graph, in Graview's line format: a
 header saying when it was made and what it holds, then a record a line) under
 its graview dir; this repository compiles the document in the page with
@@ -19,6 +19,7 @@ pnpm install
 pnpm dev            # http://localhost:5188 — the pages; /scene is the map (after `pnpm sync`, or under `ndx graview serve .`)
 pnpm verify         # graview doctor, typecheck, headless tests, build, graview check on the declaration
 pnpm a11y           # axe-core over the home, a capability, a change and the changes board, both schemes, phone and desktop
+pnpm browser        # Chromium over the fixture: home, every list, a record of each kind; the rail clear of Page / Nearby / Map (CI runs it)
 pnpm shots          # graview shots: a PNG of every place, from the emitted files
 pnpm look           # graview preview: the default faces over the emitted files, no product
 ```
@@ -46,7 +47,7 @@ src/ui/kit.tsx      Page, Hero, Stat, Card, Badge, Meter, Section, RecordRow
 src/ui/css.ts       the design system, on Graview's theme tokens
 src/model/          read models: standing, attention, spend, coverage, fragile zones; types.ts written by graview types
 tests/              the declaration compiled from ../graview by path; describePlace over tests/fixtures/snapshot.json (pnpm fixture refreshes it)
-scripts/            sync-data, make-fixture, a11y, graview link|npm
+scripts/            sync-data, make-fixture, a11y, browser-check, graview link|npm
 UPSTREAM.md         framework workarounds, each with its item in graview's PRD
 ```
 

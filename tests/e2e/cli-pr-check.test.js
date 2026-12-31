@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { RM_RETRY, removeTempDir } from "../temp-dir.mjs";
 
 const PR_CHECK_PATH = join(import.meta.dirname, "../../pr-check.js");
 
@@ -87,7 +88,7 @@ describe("pr-check", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   // ── Basic execution ───────────────────────────────────────────────────────
@@ -232,14 +233,14 @@ describe("pr-check", () => {
 
   describe("no .rex directory", () => {
     it("still passes when .rex is absent (build-only)", async () => {
-      await rm(join(tmpDir, ".rex"), { recursive: true, force: true });
+      await rm(join(tmpDir, ".rex"), { ...RM_RETRY, recursive: true, force: true });
 
       const { code } = runResult([tmpDir]);
       expect(code).toBe(0);
     });
 
     it("shows skipped for rex validate when no .rex", async () => {
-      await rm(join(tmpDir, ".rex"), { recursive: true, force: true });
+      await rm(join(tmpDir, ".rex"), { ...RM_RETRY, recursive: true, force: true });
 
       const { stdout } = runResult([tmpDir]);
       expect(stdout).toContain("skipped");

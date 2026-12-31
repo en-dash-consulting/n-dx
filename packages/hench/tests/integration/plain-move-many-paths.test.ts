@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 /** When set, `git add --intent-to-add` fails as a spawn would. */
 const failAdd = vi.hoisted(() => ({ on: false }));
@@ -76,7 +77,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   failAdd.on = false;
-  fs.rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 it("still classifies a plain-mv move when the untracked paths would overflow a Windows command line", async () => {

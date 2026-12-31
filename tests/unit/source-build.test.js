@@ -30,6 +30,7 @@ import {
   runRebuild,
 } from "../../packages/core/source-build.js";
 import { spawnSyncCli } from "../../packages/core/win-spawn.js";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 let root;
 
@@ -63,7 +64,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "ndx-source-build-"));
 });
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 describe("judgeBuildNeed", () => {
@@ -193,7 +194,7 @@ describe("ensureSourceBuild", () => {
     try {
       const kept = await ensureSourceBuild(lagging, { checkLag: true, err: quiet, lockWaitMs: 100 });
       expect(kept).toMatchObject({ ok: true, rebuilt: false, failed: expect.stringMatching(/still rebuilding @n-dx\/web/) });
-      rmSync(join(root, "packages/web/dist"), { recursive: true, force: true });
+      rmSync(join(root, "packages/web/dist"), { ...RM_RETRY, recursive: true, force: true });
       const missing = await ensureSourceBuild(lagging, { err: quiet, lockWaitMs: 100 });
       expect(missing.ok).toBe(false);
     } finally {
@@ -237,7 +238,7 @@ describe("ensureSourceBuild", () => {
     expect(ok, ok.message).toEqual({ ok: true, rebuilt: true });
     expect(existsSync(entry)).toBe(true);
 
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { ...RM_RETRY, recursive: true, force: true });
     mkdirSync(root);
     const failing = checkout({ dist: "missing", build: "node -e \"console.error('the build broke here'); process.exit(3)\"" });
     const failed = await ensureSourceBuild(failing, { err: quiet });
@@ -297,7 +298,7 @@ describe("acquireRebuildLock", () => {
     const isAlive = (pid) => {
       if (pid === deadPid && !raced) {
         raced = true;
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, { ...RM_RETRY, recursive: true, force: true });
         mkdirSync(dir);
         writeFileSync(owner, JSON.stringify({ pid: process.pid, token: "w1", startedAt: new Date().toISOString() }));
         return false;

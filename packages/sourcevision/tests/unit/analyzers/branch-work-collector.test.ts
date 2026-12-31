@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -26,6 +26,7 @@ import {
   RexCliNotFoundError,
   REX_CLI_MISSING_MESSAGE,
 } from "../../../src/analyzers/rex-cli.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 const mockedExecRexCli = vi.mocked(execRexCli);
 
@@ -123,7 +124,7 @@ describe("branch-work-collector", () => {
   });
 
   afterEach(async () => {
-    if (tmpDir) await rm(tmpDir, { recursive: true, force: true });
+    if (tmpDir) await removeTempDir(tmpDir);
   });
 
   // ── collectCompletedIds ────────────────────────────────────────

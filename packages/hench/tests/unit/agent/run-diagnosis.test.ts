@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hostname, tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -12,6 +12,7 @@ import { fillFailureReason, recordRunDiagnosis } from "../../../src/agent/lifecy
 import { cmdRuns } from "../../../src/cli/commands/runs.js";
 import { CLIError } from "../../../src/cli/errors.js";
 import { formatTaskBrief } from "../../../src/agent/planning/brief.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 /**
  * The file side of the run classifier: what the run-end path stores, the
@@ -71,7 +72,7 @@ describe("run diagnosis — run end", () => {
     await mkdir(join(henchDir, "runs"), { recursive: true });
   });
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("stores the verdict on a run that did not complete, and it survives save and load", async () => {
@@ -203,7 +204,7 @@ describe("hench runs diagnose", () => {
   });
   afterEach(async () => {
     logSpy.mockRestore();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   const printed = (): string => logSpy.mock.calls.map((c) => c.join(" ")).join("\n");

@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Server } from "node:http";
@@ -35,6 +35,7 @@ import {
 } from "../../../src/server/routes-commands.js";
 import { handleLlmRoute } from "../../../src/server/routes-llm.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 // ── spawnManaged mock helpers ─────────────────────────────────────────
 
@@ -114,7 +115,7 @@ describe("commands route — init (setup wizard)", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   function postInit(body: Record<string, unknown>) {
@@ -319,7 +320,7 @@ describe("commands route — recommend", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   function postRecommend() {
@@ -430,7 +431,7 @@ describe("commands route — refresh (live-server data refresh)", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   /** Poll the status endpoint until running=false (bounded). */
@@ -655,7 +656,7 @@ describe("commands route — shared .sourcevision write lock", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   function post(path: string, body: unknown = {}) {
@@ -880,7 +881,7 @@ describe("commands route — ndx binary resolution ladder", () => {
       else process.env[key] = value;
     }
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   /** Trigger refresh (which resolves the ndx bin) and wait for it to finish. */
@@ -1025,7 +1026,7 @@ describe("commands route — sv-analyze full flow (async)", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   async function waitForFinish(): Promise<Record<string, unknown>> {
@@ -1305,7 +1306,7 @@ describe("commands route — export", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("exports without deploy flags by default", async () => {
@@ -1448,7 +1449,7 @@ describe("commands route — manifest (command reference)", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   async function getManifest(): Promise<Record<string, any>> {
@@ -1683,7 +1684,7 @@ describe("commands route — self-heal stop", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   async function statusOnce(): Promise<Record<string, unknown>> {
@@ -1798,7 +1799,7 @@ describe("commands route — validation actions (fix, ci, reshape)", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   function post(path: string, body: unknown = {}) {
@@ -1991,7 +1992,7 @@ describe("commands route — tier 3 triggers (auth, validate-tokens, export-pdf)
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("auth reports ok when the credential check exits cleanly", async () => {
@@ -2194,7 +2195,7 @@ describe("commands route — sv-analyze output is scrubbed", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   const postAnalyze = (body: unknown) =>

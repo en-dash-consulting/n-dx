@@ -18,10 +18,11 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CODEX_AGENT_HIDDEN_ENV, codexShellEnvFlags } from "../../src/codex-cli-provider.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 /** Older codex's per-OS `codex sandbox` subcommands, by name and alias. */
 const LEGACY_SANDBOX_SUBCOMMANDS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
@@ -134,7 +135,7 @@ describe.skipIf(!HAS_CODEX)("codex shell_environment_policy under n-dx's overrid
     baseline = sandboxEnv([]);
   }, 90_000);
   afterAll(() => {
-    rmSync(codexHome, { recursive: true, force: true });
+    removeTempDirSync(codexHome);
   });
 
   it("the user config alone passes the keys to the command (so the probe sees the policy)", (ctx) => {

@@ -1,0 +1,18 @@
+---
+id: "cd90b481-d447-4d11-a73b-3061ed9274d4"
+type: "task"
+title: "Post the notification before saving that it was reported"
+slug: "post-the-notification-before-saving"
+summary: "If GitHub fails at the wrong moment, a warning is marked as sent although nobody received it. We will send first and mark second, without ever sending the same one twice."
+description: "scripts/lib/test-health-report.mjs, syncIssue and planIssue; the API wrapper in scripts/test-health-report.mjs.\n\nNOW: updateIssue saves the new `reported` keys and the flaky section's state, then createComment runs. A 503 from the comment leaves them saved, and the retry plans no comment.\n\nDO:\n- Order for update and reopen: post the comment, then PATCH the body (with state \"open\" for a reopen). A failed post throws before anything is saved, so the next run finds the old state and plans the same notification again.\n- A PATCH that fails after the post must not cause a second comment. Keep `savedAt` (ISO time) in the hidden state. Each comment carries a hidden marker with the savedAt of the state it was planned from and the keys it accounts for. Before posting, when there are lines to send, list the issue's comments since that savedAt, keep only the bot's own (login and type, as findTrackingIssue does) whose marker names the same savedAt, and drop the lines whose keys they already account for. Nothing left: no comment, only the PATCH. A key accounted for under an OLDER savedAt never suppresses a line: a problem that was fixed and came back is new.\n- Every line therefore needs a stable key. Problems have one. Make `news` entries `{ key, text }`; for a flaky test the key is the failed job's id, which is numeric and safe. The cap on news lines stays, and the marker also accounts for the ones only counted in \"N more\".\n- Only our own keys go into the marker and the hidden state, never text from a test name; escape `>` as renderReport does. An unreadable marker accounts for nothing.\n- If listing the comments fails, throw: nothing is saved and nothing is lost.\n- The job summary is written even when the issue could not be updated, and the job still fails. Today a throw in syncIssue skips it.\n- Creating an issue stays one call; opening it is the notification.\n\nTESTS, in tests/unit/test-health-report.test.js with a small fake of the issue API that keeps bodies and comments between calls:\n- the post fails with 503: body unchanged; the next run sends the notification once and saves; a third run sends nothing. For an open issue and for a closed one.\n- the PATCH fails after the post: the next run posts nothing new, saves, and reopens when it should. If that next run also has one new problem, only that one is posted.\n- a problem that was reported, fixed and came back is posted again although an old comment names its key.\n- a comment by someone else carrying the marker is ignored.\n- scripts/test-health-report.mjs writes the summary and exits non-zero when the issue update fails, if that can be tested without the network; otherwise split out the part that can.\n\nCorrect the header comment and TESTING.md \"Nightly test health\". No changeset."
+acceptanceCriteria:
+  - "After a failed comment post, a retry against the saved body sends the notification exactly once"
+  - "After a post that succeeded and a save that failed, the retry sends nothing twice"
+  - "A problem that was fixed and comes back is still notified again"
+  - "No text from a test name enters the hidden state or the comment marker"
+  - "The job summary is written, and the job fails, when the issue cannot be updated"
+priority: "high"
+tags:
+  - "trust-in-ci"
+source: "ndx-capture"
+---

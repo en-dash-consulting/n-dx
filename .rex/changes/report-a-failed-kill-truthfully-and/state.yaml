@@ -1,0 +1,33 @@
+schema: "rex/v2"
+items:
+  "54cac7c1-5347-4327-a766-b3109fa7f2a6":
+    status: "completed"
+    startedAt: "2026-12-30T20:26:48.932Z"
+    completedAt: "2026-12-30T20:26:48.932Z"
+    endedAt: "2026-12-30T20:26:48.932Z"
+    activeIntervals: [{"end":"2026-12-30T20:26:48.932Z","start":"2026-12-30T20:26:48.932Z"}]
+    appliedAt: "2026-12-30T20:26:48.932Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-30T20:19:44.426Z"
+    lastModified: "2026-12-30T20:26:48.932Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5d3d9222-e6ae-4c5e-92cd-da29717fbb77":
+    status: "completed"
+    startedAt: "2026-12-30T20:21:09.726Z"
+    completedAt: "2026-12-30T20:24:20.197Z"
+    endedAt: "2026-12-30T20:24:20.197Z"
+    activeIntervals: [{"end":"2026-12-30T20:24:20.197Z","start":"2026-12-30T20:21:09.726Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "exec's child error listener is now `on` and decides by syscall and stop flags; overflow settles via shared finishOverflow from close or a kill error. Commit 494ec28fa."
+    lastModified: "2026-12-30T20:24:20.197Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a1db4511-f8da-4412-9bfb-6a0bf77490d8":
+    status: "completed"
+    startedAt: "2026-12-30T20:24:39.996Z"
+    completedAt: "2026-12-30T20:26:48.932Z"
+    endedAt: "2026-12-30T20:26:48.932Z"
+    activeIntervals: [{"end":"2026-12-30T20:26:48.932Z","start":"2026-12-30T20:24:39.996Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "summarise() puts owner≠file attempts in a leaks list charged to neither file; report prints LEAK lines and exits 1 on any leak (reportExitCode, also with --write)."
+    lastModified: "2026-12-30T20:26:48.932Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

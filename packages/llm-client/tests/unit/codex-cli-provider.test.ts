@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { chmod, link, mkdtemp, rm, readFile, mkdir, writeFile, symlink } from "node:fs/promises";
+import { chmod, link, mkdtemp, readFile, mkdir, writeFile, symlink } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import {
 import { ClaudeClientError } from "../../src/types.js";
 import { DEFAULT_EXECUTION_POLICY } from "../../src/runtime-contract.js";
 import type { ExecutionPolicy, SandboxMode, ApprovalPolicy } from "../../src/runtime-contract.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 /** Spelled out, not derived: the exact argv codex receives. */
 const SHELL_ENV = [
@@ -35,7 +36,7 @@ describe("Codex provider scratch lifecycle", () => {
       await expect(client.complete({ prompt: "test" })).rejects.toMatchObject({
         reason: "not-found", retryable: false, message: expect.stringContaining(cli_path),
       });
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { await removeTempDir(dir); }
   });
 
   it.each([false, true])("checks effective native PATH-only filtering before model work (usable temp: %s)", async usable => {
@@ -80,7 +81,7 @@ describe("Codex provider scratch lifecycle", () => {
         await expect(completion).rejects.toThrow(/include_only.*TMPDIR/);
         expect(existsSync(capture)).toBe(false);
       }
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { await removeTempDir(dir); }
   });
 
   it("disposes only its own directory and does not reclaim a reused path", async () => {
@@ -108,7 +109,7 @@ describe("Codex provider scratch lifecycle", () => {
     } finally {
       scratch.dispose();
       other.dispose();
-      await rm(scratch.dir, { recursive: true, force: true });
+      await removeTempDir(scratch.dir);
     }
   });
 
@@ -146,7 +147,7 @@ describe("Codex provider scratch lifecycle", () => {
       expect(isAbsolute(relativeOutput) || relativeOutput.startsWith(`..${sep}`)).toBe(true);
       expect(existsSync(output)).toBe(false);
       expect(existsSync(observed.tmp)).toBe(false);
-    } finally { await rm(dir, { recursive: true, force: true }); }
+    } finally { await removeTempDir(dir); }
   });
 });
 
@@ -455,7 +456,7 @@ describe("createCodexCliClient — rate limit retry", () => {
         expect(retries).toEqual([]);
         expect(await readFile(attempts, "utf8")).toBe("attempt\n");
       } finally {
-        await rm(dir, { recursive: true, force: true });
+        await removeTempDir(dir);
       }
     },
   );
@@ -484,7 +485,7 @@ describe("createCodexCliClient — rate limit retry", () => {
       expect(retryEvents[0].attempt).toBe(2);    // 2nd attempt (first retry)
       expect(retryEvents[0].maxAttempts).toBe(2); // 2 total attempts (maxRetries=1)
     } finally {
-      await rm(tmpDir, { recursive: true, force: true });
+      await removeTempDir(tmpDir);
     }
   });
 
@@ -515,7 +516,7 @@ describe("createCodexCliClient — rate limit retry", () => {
         expect(clientErr.message).toContain("attempts failed");
       }
     } finally {
-      await rm(tmpDir, { recursive: true, force: true });
+      await removeTempDir(tmpDir);
     }
   });
 
@@ -538,7 +539,7 @@ describe("createCodexCliClient — rate limit retry", () => {
       await expect(client.complete({ prompt: "test", model: "test-model" })).rejects.toThrow(ClaudeClientError);
       expect(retryEvents).toHaveLength(0);
     } finally {
-      await rm(tmpDir, { recursive: true, force: true });
+      await removeTempDir(tmpDir);
     }
   });
 
@@ -561,7 +562,7 @@ describe("createCodexCliClient — rate limit retry", () => {
       await expect(client.complete({ prompt: "test", model: "test-model" })).rejects.toThrow();
       expect(retryEvents).toHaveLength(0);
     } finally {
-      await rm(tmpDir, { recursive: true, force: true });
+      await removeTempDir(tmpDir);
     }
   });
 });

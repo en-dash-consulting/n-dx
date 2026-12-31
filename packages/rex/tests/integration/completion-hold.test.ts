@@ -11,7 +11,7 @@
 
 import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { handleClaimTask, handleReleaseTask, handleUpdateTaskStatus } from "../../src/cli/mcp-tools/index.js";
@@ -25,6 +25,7 @@ import {
   SLUG_RULE_VERSION,
 } from "../../src/store/index.js";
 import type { PRDDocument } from "../../src/schema/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const PRD: PRDDocument = {
   schema: "rex/v1",
@@ -53,7 +54,7 @@ const children: ChildProcess[] = [];
 
 afterAll(() => {
   for (const c of children) c.kill();
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
+  for (const r of roots) removeTempDirSync(r);
 });
 
 /** A live process standing in for the hench run that holds the claim. */

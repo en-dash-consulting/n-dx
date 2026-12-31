@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 /**
  * The per-test coverage recorder (tests/per-test-coverage-provider.mjs) in the
@@ -23,7 +24,7 @@ const PROVIDER = join(ROOT, "tests", "per-test-coverage-provider.mjs");
 const FIXTURE_SPAWN_TIMEOUT_MS = 60_000;
 
 const reports = mkdtempSync(join(tmpdir(), "ndx-per-test-coverage-"));
-afterAll(() => rmSync(reports, { recursive: true, force: true }));
+afterAll(() => removeTempDirSync(reports));
 
 describe("per-test coverage recorder", () => {
   it("records each test file's covered lines in shared jsdom workers and spawned CLIs", () => {

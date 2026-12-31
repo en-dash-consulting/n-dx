@@ -56,6 +56,8 @@ export default defineConfig({
       "tests/setup/local-storage.ts",
       "tests/setup/preact-frame-leak-guard.ts",
       "tests/setup/preact-compat.ts",
+      // Fails a file that starts with a setInterval an earlier file left fake.
+      "tests/setup/real-interval-guard.ts",
       // Start routes answer for the sandbox gate; keep them host-independent.
       "tests/setup/sandbox-env.ts",
       "../../tests/setup-color-env.js",

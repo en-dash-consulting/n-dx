@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "15ce17df-7d55-4561-9263-bbfa86d83471":
+    status: "completed"
+    startedAt: "2026-12-31T17:02:30.099Z"
+    completedAt: "2026-12-31T17:10:26.284Z"
+    endedAt: "2026-12-31T17:10:26.284Z"
+    activeIntervals: [{"end":"2026-12-31T17:10:26.284Z","start":"2026-12-31T17:02:30.099Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Each health poll sends a wrong secret before and after the real one; a 200 to it is never taken for the sidecar."
+    appliedAt: "2026-12-31T17:10:26.284Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T16:53:35.779Z"
+    lastModified: "2026-12-31T17:10:26.284Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

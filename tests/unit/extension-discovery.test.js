@@ -26,6 +26,7 @@ import {
   MAX_PROJECT_ENTRIES,
 } from "../../packages/core/extension-discovery.js";
 import { updateExtensionsFile, setDisabled, forgetApproval } from "../../packages/core/extension-state.js";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 const BUILTINS = ["init", "work", "status", "config", "start"];
 
@@ -43,7 +44,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 /** A package.json with an `ndx.extension` block named `name`. */
@@ -313,7 +314,7 @@ describe("cache", () => {
   ])("recomputes a symlinked package in %s when its target's package.json changes", (_, linkPath, list) => {
     const target = join(root, "checkouts", "linked");
     list();
-    rmSync(linkPath(), { recursive: true, force: true });
+    rmSync(linkPath(), { ...RM_RETRY, recursive: true, force: true });
     writeJson(join(target, "package.json"), manifest("ndx-linked", "linked"));
     mkdirSync(join(linkPath(), ".."), { recursive: true });
     symlinkSync(target, linkPath(), "junction");

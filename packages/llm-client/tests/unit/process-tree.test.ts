@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { EventEmitter } from "node:events";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ChildProcess } from "node:child_process";
@@ -16,6 +16,7 @@ import {
   treeKillSpawnOptions,
   treeKillCommand,
 } from "../../src/process-tree.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 /**
  * Both platform branches run here, on whatever host this is.
@@ -1096,7 +1097,7 @@ describe("Linux reads /proc first", () => {
   });
 
   afterAll(async () => {
-    await rm(procDir, { recursive: true, force: true });
+    await removeTempDir(procDir);
   });
 
   it("finds a descendant without spawning, and reports a table with state", async () => {
@@ -1148,7 +1149,7 @@ describe("Linux reads /proc first", () => {
       ]);
       expect(result.table).toBe("unread");
     } finally {
-      await rm(empty, { recursive: true, force: true });
+      await removeTempDir(empty);
     }
   });
 });

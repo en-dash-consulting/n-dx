@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, rm, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const isWin = process.platform === "win32";
 // Placeholder only: any real-looking key would trip secret scanners.
@@ -21,8 +22,8 @@ beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), "ndx-cfg-cred-cwd-"));
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
-  await rm(cwd, { recursive: true, force: true });
+  await removeTempDir(root);
+  await removeTempDir(cwd);
 });
 
 function config(args, input) {

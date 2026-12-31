@@ -1,0 +1,25 @@
+{
+  "id": "llm-client/src-cli/vendor",
+  "name": "Vendor",
+  "description": "6 files, primarily TypeScript",
+  "files": [
+    "packages/llm-client/src/llm-types.ts",
+    "packages/llm-client/src/provider-registry.ts",
+    "packages/llm-client/src/provider-session.ts",
+    "packages/llm-client/src/vendor-failover.ts",
+    "packages/llm-client/src/vendor-model-list.ts",
+    "packages/llm-client/src/vendor-model-reset.ts"
+  ],
+  "entryPoints": [
+    "packages/llm-client/src/llm-types.ts",
+    "packages/llm-client/src/provider-registry.ts",
+    "packages/llm-client/src/provider-session.ts",
+    "packages/llm-client/src/vendor-failover.ts",
+    "packages/llm-client/src/vendor-model-list.ts",
+    "packages/llm-client/src/vendor-model-reset.ts"
+  ],
+  "cohesion": 0.4,
+  "coupling": 0.6,
+  "fileCount": 6,
+  "lineCount": 1106
+}
