@@ -59,7 +59,11 @@ function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: 
 }
 
 function nowOf(standing: Standing, steps: Step[], ai: Rec | undefined): string {
-  if (standing === "paused") return `Paused: ${ai?.label} ${ai?.["state"] === "signed out" ? "was signed out" : "is at its limit"}`;
+  if (standing === "paused") {
+    const state = ai?.["state"];
+    const why = state === "signed out" ? "was signed out" : state === "not here" ? "isn't on this computer" : "is at its limit";
+    return `Paused: ${ai?.label} ${why}`;
+  }
   if (standing === "queued") return "Waiting for its turn";
   if (standing !== "building") return "";
   const working = steps.find((s) => s.state === "working");

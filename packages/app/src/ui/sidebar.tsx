@@ -4,8 +4,8 @@ import type { Rec } from "../domain/usage.js";
 import { Icon, type IconName } from "./icon.js";
 import { Bar, Dot, type Tone } from "./kit.js";
 import type { Req, Shop } from "./model.js";
-import { session, useSession } from "./session.js";
-import { count, countText, healthLine, machineLine, share, whereOf, type Need } from "./words.js";
+import { isRail, session, useSession } from "./session.js";
+import { count, countText, healthLine, machineLine, noAiLine, share, whereOf, type Need } from "./words.js";
 
 const NAV = [
   { to: "/", icon: "home", label: "Home" },
@@ -91,16 +91,18 @@ function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: N
     }
     case "ideas": {
       const next = shop.pending.filter((r) => r.rank).slice(0, 3);
+      if (shop.missing("plan") && !next.length) return <Empty>The plan can't be read right now.</Empty>;
       if (!next.length) return <Empty>Nothing is in line.</Empty>;
       return <>{next.map((r) => <Row key={r.id} to="/pending" title={r.label} sub={`Number ${r.rank} in line`} />)}</>;
     }
     case "results":
+      if (shop.missing("plan") && !shop.kept.length) return <Empty>The plan can't be read right now.</Empty>;
       if (!shop.kept.length) return <Empty>Nothing kept yet.</Empty>;
       return <>{shop.kept.slice(0, 3).map((r) => <Row key={r.id} to={`/result/${r.id}`} tone="go" title={r.label} />)}</>;
     case "usage":
       return <UsageLine shop={shop} />;
     case "ai":
-      if (!shop.assistants.length) return <Empty>No AI connected yet.</Empty>;
+      if (!shop.assistants.length) return <Empty>{noAiLine(shop)}.</Empty>;
       return <>{shop.assistants.map((a) => <AiLine key={a.id} ai={a} builds={a.id === shop.builder?.id} />)}</>;
     default: {
       const serious = shop.findings.some((f) => f["state"] === "open" && f["weight"] === "serious");
@@ -124,7 +126,7 @@ const Tool = ({ icon, label, press }: { icon: IconName; label: string; press: ()
 );
 
 function Section({ id, first, shop, waiting }: { id: string; first: boolean; shop: Shop; waiting: Need[] }) {
-  const s = useSession(), { name, icon, fixed } = SECTIONS[id]!, rail = s.rail || (s.narrow && !s.open);
+  const s = useSession(), { name, icon, fixed } = SECTIONS[id]!, rail = isRail(s);
   const shut = s.closed.includes(id), badge = id === "needs" ? waiting.length : 0;
   const press = () => {
     if (rail) return session.set({ rail: false, open: true });
@@ -163,7 +165,7 @@ function Picker({ shown }: { shown: string[] }) {
 
 /** `here` is the path of the page's place in the list of pages, or the page's own. */
 export function Sidebar({ shop, waiting, here }: { shop: Shop; waiting: Need[]; here: string }) {
-  const s = useSession(), rail = s.rail || (s.narrow && !s.open);
+  const s = useSession(), rail = isRail(s);
   return (
     <aside className="nx-side" aria-label="Sidebar">
       <nav aria-label="Pages">

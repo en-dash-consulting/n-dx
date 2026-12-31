@@ -12,7 +12,8 @@ export function Home({ context }: { context: Ctx }) {
   return (
     <div className="nx-page nx-home">
       <Ask shop={shop} />
-      {shop.gaps.map((gap) => <p key={gap.said} className="nx-strip" role="note">{gap.said}</p>)}
+      {/* One reason can be behind several gaps, and is said once. */}
+      {[...new Set(shop.gaps.map((gap) => gap.said))].map((said) => <p key={said} className="nx-strip" role="note">{said}</p>)}
       {first ? (
         <section className={`nx-strip ${first.tone}`} aria-label="Needs you">
           <span className="nx-eyebrow">Needs you{waiting.length > 1 ? ` · ${waiting.length}` : ""}</span>

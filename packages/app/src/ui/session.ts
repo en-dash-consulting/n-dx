@@ -40,4 +40,6 @@ export const session = {
   },
   show: (key: string) => session.set((was) => ({ showing: { ...was.showing, [key]: !was.showing[key] } })),
 };
-export const useSession = () => useSyncExternalStore(session.heard, session.get, session.get);
+/** Whether the sidebar is only a rail now. A narrow window goes by `open` alone. */
+export const isRail = (s: Session) => (s.narrow ? !s.open : s.rail);
+export const useSession =() => useSyncExternalStore(session.heard, session.get, session.get);

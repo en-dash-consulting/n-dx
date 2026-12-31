@@ -11,14 +11,18 @@ export const YOU: Principal = { kind: "human", id: "you", roles: ["owner"] };
 /** What an answer says besides its records: the clock, what could not be read, and what this server can do. */
 export type Said = Pick<AppState, "now" | "gaps" | "can" | "more">;
 
-/** What the pages read before a project answers. It says so itself, so an empty page never reads as an empty project. */
+/**
+ * What the pages read before a project answers. It says so itself, about
+ * everything there is to read, so an empty page never reads as an empty project.
+ */
 export const NOTHING_YET: AppState = {
   contract: 1,
   version: "",
   now: new Date().toISOString(),
   nodes: [],
   edges: [],
-  gaps: [{ about: "plan", said: "These pages can't read your project yet, so nothing is shown here." }],
+  gaps: (["plan", "runs", "usage", "code", "computer", "history"] as const)
+    .map((about) => ({ about, said: "These pages can't read your project yet, so nothing is shown here." })),
   can: [],
   more: {},
 };

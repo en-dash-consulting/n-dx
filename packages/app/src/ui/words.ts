@@ -13,10 +13,10 @@ export function ago(iso: string, now: string): string {
   if (days === 1) return "yesterday";
   if (days < 7) return `on ${then.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}`;
   if (days < 14) return "last week";
-  if (days < 28) return `${Math.round(days / 7)} weeks ago`;
   const today = new Date(noon(now));
   const months = (today.getUTCFullYear() - then.getUTCFullYear()) * 12 + today.getUTCMonth() - then.getUTCMonth();
-  if (months <= 1) return "last month";
+  if (days < 28 || months === 0) return `${Math.round(days / 7)} weeks ago`;
+  if (months === 1) return "last month";
   return `in ${then.toLocaleDateString("en-US", { month: "long", ...(months < 12 ? {} : { year: "numeric" }), timeZone: "UTC" })}`;
 }
 
@@ -61,6 +61,9 @@ export function machineLine(shop: Shop): string {
   if (!programs) return shop.missing("computer") ? "This computer can't be read" : "Nothing running";
   return `${count(programs, "program")}${memory === undefined ? "" : ` · ${memory.toFixed(1)} GB`}`;
 }
+
+/** When there is no AI to name. Which ones are connected is read from this computer. */
+export const noAiLine = (shop: Shop) => (shop.missing("computer") ? "AI connections can't be read" : "No AI connected yet");
 
 /* ---------------------------------------------- what needs the person */
 

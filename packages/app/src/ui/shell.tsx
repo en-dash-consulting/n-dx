@@ -5,9 +5,9 @@ import { brand } from "../domain/brand.js";
 import { Icon } from "./icon.js";
 import { Dot } from "./kit.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
-import { NARROW, session, useSession } from "./session.js";
+import { isRail, NARROW, session, useSession } from "./session.js";
 import { pathOfSection, Sidebar } from "./sidebar.js";
-import { countText, needs, share } from "./words.js";
+import { countText, needs, noAiLine, share } from "./words.js";
 
 /*
  * THE WINDOW: a top bar, a sidebar, the page and a status bar. Graview still
@@ -34,7 +34,7 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
     if (page.current) page.current.scrollTop = 0;
     session.set({ open: false });
   }, [pathname]);
-  const rail = s.narrow ? !s.open : s.rail;
+  const rail = isRail(s);
   return (
     <div className={`nx ${rail ? "is-rail" : s.narrow ? "is-over" : ""}`}>
       <TopBar context={context} shop={shop} rail={rail} />
@@ -81,8 +81,10 @@ function StatusBar({ shop, rail }: { shop: Shop; rail: boolean }) {
 
 function AiStanding({ shop }: { shop: Shop }) {
   const out = shop.assistants.find((a) => a["state"] !== "connected"), ai = shop.builder ?? shop.assistants[0];
+  // The builder can be one that is not on this computer, which the assistants leave out.
+  if (ai?.["state"] === "not here") return <span><Dot tone="stop" />{ai.label} isn't on this computer</span>;
   if (out) return <span><Dot tone="stop" />{out.label} {out["state"] === "signed out" ? "is signed out" : "is at its limit"}</span>;
-  return <span><Dot tone={ai ? "go" : "off"} />{ai ? `${ai.label} connected` : "No AI connected yet"}</span>;
+  return <span><Dot tone={ai ? "go" : "off"} />{ai ? `${ai.label} connected` : noAiLine(shop)}</span>;
 }
 
 function PlanStanding({ shop }: { shop: Shop }) {
