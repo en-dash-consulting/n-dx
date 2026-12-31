@@ -24,14 +24,27 @@ export const OLDER_PROJECT = {
  */
 export const mayBeOlder = (status: number): boolean => status === 404 || status === 401;
 
+/**
+ * Whether closing the window only hides it. With the new look on, a Mac app
+ * stays in the Dock so a finished build can still call the person back. With
+ * it off, and on Windows, closing the window quits as it always did.
+ */
+export const closeHides = (facts: { platform: string; newLook: boolean; quitting: boolean }): boolean =>
+  facts.platform === "darwin" && facts.newLook && !facts.quitting;
+
 export class NewLook {
-  readonly #view: string;
+  readonly #frame: string;
   readonly #sayOlder: () => void;
   readonly #older = new Set<string>();
 
   constructor(chrome: WindowChrome["kind"], sayOlder: () => void) {
-    this.#view = appView(frameQuery(chrome));
+    this.#frame = frameQuery(chrome);
     this.#sayOlder = sayOlder;
+  }
+
+  /** One of the new pages as a view to load: the home, or the one `page` names. */
+  pageView(page = "/"): string {
+    return appView(this.#frame, page);
   }
 
   /**
@@ -44,7 +57,7 @@ export class NewLook {
     if (status !== 404) {
       // Only an answer with the pages proves they exist; a server that is starting or gone keeps its mark.
       if (status >= 200 && status < 300) this.#older.delete(projectId);
-      return this.#view;
+      return this.pageView();
     }
     if (!this.#older.has(projectId) && !replaced()) {
       this.#older.add(projectId);

@@ -12,7 +12,8 @@
  * The app owns no process of the hub's. Quitting closes the window and exits;
  * the hub, project servers, MCP sessions and runs carry on. The one exception
  * is the Mac's update at a quiet moment (updater.ts), which stops a hub
- * running from this app's bundle, held and quiet, and starts it again.
+ * running from this app's bundle, held and quiet, and starts it again. In the
+ * new look on a Mac, closing the window hides it and only Quit exits.
  */
 
 import { existsSync } from "node:fs";
@@ -32,10 +33,11 @@ import {
   type IpcMainEvent,
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
+  type MessageBoxReturnValue,
   type Session,
 } from "electron";
 
-import { dashboardUrl, isAppPage, LANDING_VIEW, runView, sameSelection, selectionFromUrl, type RunTarget, type Selection } from "../shared/addresses.js";
+import { dashboardUrl, isAppPage, LANDING_VIEW, runView, sameSelection, selectionFromUrl, showsAppPage, type RunTarget, type Selection } from "../shared/addresses.js";
 import {
   IPC,
   parseShellCommand,
@@ -70,6 +72,7 @@ import {
   type Workspace,
 } from "../shared/sidebar-model.js";
 import { updateSource } from "../shared/update-model.js";
+import { mayRaise, type Notice } from "../shared/waiting.js";
 import type { InstallMode } from "../shared/quiet-update.js";
 import { locateHub } from "./connection.js";
 import type { HubClient } from "./hub-client.js";
@@ -78,15 +81,17 @@ import { DesktopUpdateHub, resumeStoppedHub } from "./update-hub.js";
 import { anyLocationAllowed, appBundlePath, appLocationProblem, codesignVerifyArgs, isSealedMacApp, sealedNdxEnv } from "./sealed-app.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
-import { mayBeOlder, NewLook, OLDER_PROJECT } from "./new-look.js";
+import { closeHides, mayBeOlder, NewLook, OLDER_PROJECT } from "./new-look.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
 import { localDataDir, prepareBundledNdx } from "./bundled-ndx.js";
+import { Notifier } from "./notifier.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 import { QuitGate } from "./quit-gate.js";
 import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
 import { updateMenuItems } from "./update-menu.js";
 import { viewMenuItems, type ViewMenuFacts } from "./view-menu.js";
+import { WaitingWatch } from "./waiting-watch.js";
 
 /** Repository list refresh while connected. */
 const POLL_MS = 5_000;
@@ -192,6 +197,17 @@ export class Desktop {
   #loads = 0;
   /** The look was switched: Back may not lead to a page of the other one. */
   #forgetHistory = false;
+  /** "Notifications" in the new look, remembered between launches. */
+  #notifications: boolean;
+  readonly #notifier = new Notifier();
+  readonly #waiting = new WaitingWatch({
+    onNotice: (at, notice) => this.#raise(at, notice),
+    onCount: (count) => this.#notifier.setCount(count),
+  });
+  /** The app is on its way out, so closing the window closes it. */
+  #quitting = false;
+  /** Closing the window hid it. */
+  #hidden = false;
   /** The facts the View menu was last built from. */
   #menuBuiltFor = "";
 
@@ -204,6 +220,7 @@ export class Desktop {
     this.#updateChecks = prefs.updateChecks;
     this.#installMode = prefs.installUpdates;
     this.#newLook = prefs.newLook;
+    this.#notifications = prefs.notifications;
     this.#resumeHub = prefs.resumeHub ? { port: prefs.resumeHubPort } : null;
     this.#state = {
       connection: { kind: "connecting" },
@@ -229,7 +246,7 @@ export class Desktop {
 
     this.#chrome = windowChrome(process.platform, this.#state.theme);
     this.#look = new NewLook(this.#chrome.kind, () => {
-      void dialog.showMessageBox(this.#window, { type: "info", ...OLDER_PROJECT, buttons: ["OK"] });
+      void this.#messageBox({ type: "info", ...OLDER_PROJECT, buttons: ["OK"] });
     });
     this.#window = new BrowserWindow({
       width: 1440,
@@ -281,7 +298,12 @@ export class Desktop {
       },
       log: (line) => console.warn(line),
     });
+    // Squirrel closes the windows first and says `before-quit` only after.
+    autoUpdater.on("before-quit-for-update", () => {
+      this.#quitting = true;
+    });
     app.on("before-quit", (event) => {
+      this.#quitting = true;
       // Release the hold, and stop the app's own hub before Squirrel installs a download at this quit.
       if (this.#quitGate.handle(this.#updater, () => app.quit())) event.preventDefault();
     });
@@ -297,8 +319,21 @@ export class Desktop {
       this.#pollNow();
       this.#monitor.pollNow();
     });
+    this.#window.on("close", (event) => {
+      if (!closeHides({ platform: process.platform, newLook: this.#newLook, quitting: this.#quitting })) return;
+      event.preventDefault();
+      this.#hide();
+    });
+    this.#window.on("show", () => {
+      this.#hidden = false;
+    });
+    // The Dock icon was pressed. It also comes at launch, before the window is ready to show.
+    app.on("activate", () => {
+      if (this.#hidden && !this.#window.isDestroyed()) this.focus();
+    });
     this.#window.on("closed", () => {
       this.#monitor.stop();
+      this.#waiting.stop();
       this.#updater.stop();
     });
     this.#window.once("ready-to-show", () => this.#window.show());
@@ -320,7 +355,24 @@ export class Desktop {
 
   focus(): void {
     if (this.#window.isMinimized()) this.#window.restore();
+    this.#window.show();
     this.#window.focus();
+  }
+
+  /** A full-screen window leaves its space first: hidden in it, it would leave a black screen behind. */
+  #hide(): void {
+    this.#hidden = true;
+    if (!this.#window.isFullScreen()) {
+      this.#window.hide();
+      return;
+    }
+    this.#window.once("leave-full-screen", () => this.#window.hide());
+    this.#window.setFullScreen(false);
+  }
+
+  /** A question or message: on the window, or by itself while that is hidden. */
+  #messageBox(options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+    return this.#window.isVisible() ? dialog.showMessageBox(this.#window, options) : dialog.showMessageBox(options);
   }
 
   // ── Security ──────────────────────────────────────────────────────────
@@ -579,7 +631,7 @@ export class Desktop {
 
   /** Offer to move the app to Applications; true when it is moving (and relaunching). */
   async #offerMove(detail: string): Promise<boolean> {
-    const { response } = await dialog.showMessageBox(this.#window, {
+    const { response } = await this.#messageBox({
       type: "question",
       buttons: ["Move to Applications", "Not Now"],
       defaultId: 0,
@@ -864,6 +916,52 @@ export class Desktop {
     this.#update();
   }
 
+  // ── What waits for the person ─────────────────────────────────────────
+
+  /** Follow every project while the new look is on, and nothing while it is off. */
+  #followWaiting(): void {
+    if (!this.#newLook) {
+      this.#waiting.stop();
+      return;
+    }
+    this.#waiting.follow(this.#state.connection.kind === "connected" ? this.#client : null, this.#projects, this.#state.selection);
+  }
+
+  #setNotifications(on: boolean): void {
+    if (on === this.#notifications) return;
+    this.#notifications = on;
+    this.#savePrefs();
+    this.#installMenu();
+  }
+
+  /** The address of the new page on show, or null while the window shows anything else. */
+  #appUrl(): string | null {
+    return this.#appShown && this.#state.dashboardVisible ? this.#view.webContents.getURL() : null;
+  }
+
+  #raise(at: Selection, notice: Notice): void {
+    const inFront = { notifications: this.#notifications, focused: this.#window.isFocused(), url: this.#appUrl(), origin: this.#origin() };
+    if (!mayRaise(at, notice.page, inFront)) return;
+    this.#notifier.show(JSON.stringify([at.projectId, at.worktreeKey, notice.about]), notice, () => this.#openNotice(at, notice.page));
+  }
+
+  /** A notification was pressed, maybe long after it came: only a project that is still registered is opened. */
+  #openNotice(at: Selection, page: string): void {
+    if (this.#window.isDestroyed()) return;
+    this.focus();
+    if (!this.#newLook || !this.#projects.some((p) => p.id === at.projectId)) return;
+    // A copy that is gone leads to the project's own folder.
+    const selection = reconcileSelection(at, this.#projects, this.#workspaces) ?? at;
+    const url = this.#appUrl();
+    // Loading the page again would lose what is typed in it.
+    if (url !== null && showsAppPage(url, this.#origin(), selection, page)) return;
+    if (!sameSelection(selection, this.#state.selection)) {
+      this.#state.selection = selection;
+      this.#savePrefs();
+    }
+    this.#reopen(this.#look.pageView(page));
+  }
+
   /** Rebuild the sidebar, load the dashboard when the selection moved, place the view, publish. */
   #update(): void {
     this.#state.repositories = buildSidebar(this.#projects, this.#workspaces, this.#state.selection);
@@ -877,6 +975,7 @@ export class Desktop {
     this.#state.canGoBack = view.kind === "dashboard" && (this.#returnTo !== null || history.canGoBack());
     this.#state.canGoForward = view.kind === "dashboard" && history.canGoForward();
     this.#monitor.setVisible(view.kind === "section");
+    this.#followWaiting();
     this.#fitFrame();
     this.#layout();
     this.#publish();
@@ -1046,6 +1145,7 @@ export class Desktop {
         resumeHub: this.#resumeHub !== null,
         resumeHubPort: this.#resumeHub?.port ?? null,
         newLook: this.#newLook,
+        notifications: this.#notifications,
       });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
@@ -1114,7 +1214,7 @@ export class Desktop {
 
   /** Native message boxes: their text is never markup, so the feed's name and notes show as plain text. */
   #updatePrompts(): UpdatePrompts {
-    const show = (options: MessageBoxOptions) => dialog.showMessageBox(this.#window, options);
+    const show = (options: MessageBoxOptions) => this.#messageBox(options);
     return {
       ask: async (version, reason, signal) => {
         const options: MessageBoxOptions =
@@ -1176,7 +1276,8 @@ export class Desktop {
 
   #menuFacts(): ViewMenuFacts {
     const { pageFills, connection, selection } = this.#state;
-    return { newLook: this.#newLook, pageFills, hasProject: connection.kind === "connected" && selection !== null };
+    const hasProject = connection.kind === "connected" && selection !== null;
+    return { newLook: this.#newLook, pageFills, hasProject, notifications: this.#notifications };
   }
 
   #installMenu(): void {
@@ -1212,6 +1313,7 @@ export class Desktop {
           openDashboard: () => this.#reopen(LANDING_VIEW),
           openNewPages: () => this.#openNewPages(),
           openSection: (section) => this.#openSection(section),
+          setNotifications: (on) => this.#setNotifications(on),
         }),
       },
       { role: "windowMenu" },

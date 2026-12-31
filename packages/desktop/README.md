@@ -31,6 +31,22 @@ in it too. From the dashboard or the monitor, pressing a project in the sidebar
 leads back to its new pages. A project whose n-dx is older than the new pages
 opens on the dashboard, and the app says so once.
 
+While it is on, the app also calls you back:
+
+- One notification when a build is ready to try, when one goes wrong or quiet,
+  and when an AI is signed out. Pressing it opens that request's page. None
+  comes for the page you are looking at, for what was already waiting when the
+  app opened, or for a build on another computer. **View > Notifications**
+  turns them off.
+- The Dock icon shows how many things are listed under "Needs you", over all
+  projects. Windows has no such number.
+- On a Mac, closing the window keeps the app in the Dock, so it can still call
+  you. ⌘Q quits it, and then nothing calls until it is open again.
+
+macOS asks whether to allow notifications when the first one comes. Refused,
+the app shows none and no number, and says nothing about it. The app reads each
+running project every 15 s and starts none. It keeps no record of what it said.
+
 Rules for changing it:
 
 - Off, nothing about the window changes. `src/main/new-look.ts` picks the page
@@ -88,7 +104,8 @@ Environment: `NDX_BIN` (the `ndx` to use, first in the lookup), `NDX_DESKTOP_PRO
 `NDX_DESKTOP_HUB_PORT`. Only one app instance runs; launching again focuses the
 open window.
 
-**Stop** the app with ⌘Q or by closing the window. Nothing else stops: the hub
+**Stop** the app with ⌘Q or by closing the window (in the new look on a Mac,
+only with ⌘Q). Nothing else stops: the hub
 and agent runs keep going. To stop the hub too: `ndx hub stop`.
 
 **Relaunch** with `pnpm desktop` again. The app reconnects to the running hub,
@@ -384,7 +401,7 @@ a hub still running from it. A new version therefore waits for a quiet moment:
 - The monitor polls (4 s / 15 s) rather than receiving pushes.
 - The monitor is read-only: no start, stop, retry or approval outside a project's
   dashboard, and no global approvals.
-- No native notifications.
+- Notifications come only in the new look.
 - Dashboard-started runs and queued requests need a real agent run, so the
   fixture and the smoke test cover them only through unit tests.
 - A repository whose server stops answering shows as unavailable; the app never

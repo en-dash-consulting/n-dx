@@ -26,6 +26,11 @@ export const HIDDEN_POLL_MS = 15_000;
 export const REQUEST_TIMEOUT_MS = 3_000;
 export const MAX_PROJECT_BACKOFF_MS = 60_000;
 
+/** How long a project is not asked again after this many failed reads in a row. */
+export function retryDelay(failures: number): number {
+  return Math.min(VISIBLE_POLL_MS * 2 ** (failures - 1), MAX_PROJECT_BACKOFF_MS);
+}
+
 /** The reads the monitor makes; `HubClient` in the app, a fake in tests. */
 export interface MonitorSource {
   queue(timeoutMs: number): Promise<HubResponse>;
@@ -137,8 +142,7 @@ export class Monitor {
         }
         const failures = (held?.failures ?? 0) + 1;
         const last: LiveResult = { ok: false, error: answerError(response, "Its server") };
-        const delay = Math.min(VISIBLE_POLL_MS * 2 ** (failures - 1), MAX_PROJECT_BACKOFF_MS);
-        this.#backoff.set(project.id, { failures, nextAt: this.#now() + delay, last });
+        this.#backoff.set(project.id, { failures, nextAt: this.#now() + retryDelay(failures), last });
         live.set(project.id, last);
       });
     const queueRead = source.queue(REQUEST_TIMEOUT_MS).then((response): QueueResult => {

@@ -12,12 +12,14 @@
 
 import { request as httpRequest } from "node:http";
 
-import { appView, dashboardPath, hubOrigin } from "../shared/addresses.js";
+import { appView, dashboardPath, hubOrigin, type Selection } from "../shared/addresses.js";
 
 export interface HubResponse {
   /** HTTP status; 0 when the hub could not be reached or timed out. */
   status: number;
   body: unknown;
+  /** The answer's `ETag`, when it has one. */
+  etag?: string;
 }
 
 export const DEFAULT_TIMEOUT_MS = 3_000;
@@ -35,7 +37,7 @@ export class HubClient {
     return hubOrigin(this.port);
   }
 
-  request(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<HubResponse> {
+  request(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS, ifNoneMatch: string | null = null): Promise<HubResponse> {
     return new Promise((resolve) => {
       const payload = body === undefined ? null : JSON.stringify(body);
       const headers: Record<string, string | number> = { Accept: "application/json" };
@@ -43,6 +45,7 @@ export class HubClient {
         headers["Content-Type"] = "application/json";
         headers["Content-Length"] = Buffer.byteLength(payload);
       }
+      if (ifNoneMatch) headers["If-None-Match"] = ifNoneMatch;
       if (this.#token) headers["X-Ndx-Token"] = this.#token;
       const req = httpRequest({ host: "127.0.0.1", port: this.port, method, path, headers }, (res) => {
         let text = "";
@@ -57,7 +60,7 @@ export class HubClient {
           } catch {
             parsed = null;
           }
-          resolve({ status: res.statusCode ?? 0, body: parsed });
+          resolve({ status: res.statusCode ?? 0, body: parsed, ...(res.headers.etag && { etag: res.headers.etag }) });
         });
         res.on("error", () => resolve({ status: 0, body: null }));
       });
@@ -88,6 +91,15 @@ export class HubClient {
    */
   appPages(projectId: string): Promise<HubResponse> {
     return this.request("GET", dashboardPath({ projectId, worktreeKey: null }, appView()));
+  }
+
+  /**
+   * Everything one copy of a project shows on its new pages. `etag` is the
+   * last answer's: while nothing changed the server answers 304 with no body.
+   * 404 from a server older than the pages.
+   */
+  appState(selection: Selection, etag: string | null, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<HubResponse> {
+    return this.request("GET", dashboardPath(selection, "api/app/state"), undefined, timeoutMs, etag);
   }
 
   /** The admission gate's machine-wide queue (unscoped: every project's entries). */
