@@ -24,7 +24,7 @@ export default defineConfig({
           const vendor = parts.lastIndexOf("node_modules");
           const from = vendor === -1 ? undefined : parts[vendor + 1];
           if (from === "zod") return "graview";
-          if (from && ["react", "react-dom", "react-router", "react-router-dom", "scheduler"].includes(from)) return "vendor";
+          if (from && ["react", "react-dom", "react-router", "scheduler"].includes(from)) return "vendor";
           return undefined;
         },
       },

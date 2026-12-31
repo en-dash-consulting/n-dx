@@ -1,5 +1,4 @@
-import { recordFacts, recordPath, useStoreTick } from "@graview/pages";
-import { Link, useParams } from "react-router-dom";
+import { Link, recordFacts, recordPath, useParams, useStoreTick } from "@graview/pages";
 import type { App } from "../../app.js";
 import { BASE } from "../../base.js";
 import { computedValues } from "@graview/core/blocks";
