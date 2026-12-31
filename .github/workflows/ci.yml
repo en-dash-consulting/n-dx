@@ -662,6 +662,45 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: node scripts/run-all-tests.mjs macos
 
+  # THE PRODUCT FACE, IN A BROWSER. The face's vitest suite renders screens to
+  # strings, which cannot see a page that throws once React mounts it in a
+  # real router: a Graview upgrade once left every page blank while typecheck,
+  # build and all its tests passed. scripts/browser-check.mjs opens the built
+  # face over its test fixture in Chromium (home, every list, a record of each
+  # kind) and checks Graview's Page / Nearby / Map control clears the rail at
+  # desktop and phone width. Linux only: what it checks is the page, not the OS.
+  face-browser:
+    name: Product face in a browser
+    runs-on: ubuntu-latest
+    # Same gate as `build` (see the comment there).
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the face
+        run: pnpm --filter @n-dx/graview-face build
+
+      - name: Install Chromium
+        run: pnpm --filter @n-dx/graview-face exec playwright install --with-deps chromium
+
+      - name: Open the pages
+        run: pnpm --filter @n-dx/graview-face run browser
+
   smoke-parity:
     name: CLI Smoke Parity
     runs-on: ubuntu-latest
