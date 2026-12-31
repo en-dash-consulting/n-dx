@@ -50,19 +50,34 @@ describe("Claude API effort", () => {
 
   it("sends a matching llm.effort rule on an effort-capable model", async () => {
     const params = await sentParams("prd.smart-add", { effort: { "prd.*": "low" } });
-    expect(params.model).toBe("claude-sonnet-5-5");
+    expect(params.model).toBe("claude-sonnet-5-6");
     expect(params.output_config).toEqual({ effort: "low" });
   });
 
-  it("sends high on claude-opus-5-5 when no rule matches", async () => {
-    const params = await sentParams("prd.smart-add", {}, "claude-opus-5-5");
-    expect(params.output_config).toEqual({ effort: "high" });
-  });
+  it.each(["claude-opus-5-6", "claude-opus-5-5"])(
+    "sends high on %s when no rule matches",
+    async (model) => {
+      const params = await sentParams("prd.smart-add", {}, model);
+      expect(params.output_config).toEqual({ effort: "high" });
+    },
+  );
 
-  it("sends no output_config on claude-sonnet-5-5 when no rule matches", async () => {
-    const params = await sentParams("prd.smart-add", {}, "claude-sonnet-5-5");
-    expect(params).not.toHaveProperty("output_config");
-  });
+  // Sonnet follows its API default (medium): no forced effort.
+  it.each(["claude-sonnet-5-6", "claude-sonnet-5-5"])(
+    "sends no output_config on %s when no rule matches",
+    async (model) => {
+      const params = await sentParams("prd.smart-add", {}, model);
+      expect(params).not.toHaveProperty("output_config");
+    },
+  );
+
+  it.each(["claude-opus-5-6", "claude-sonnet-5-6"])(
+    "sends a matching llm.effort rule to %s",
+    async (model) => {
+      const params = await sentParams("prd.smart-add", { effort: { "prd.*": "max" } }, model);
+      expect(params.output_config).toEqual({ effort: "max" });
+    },
+  );
 
   it("never sends effort to claude-haiku-4-5, and warns naming class and model", async () => {
     const params = await sentParams("code.classify", { effort: { "*": "max" } }, "claude-haiku-4-5");
@@ -94,6 +109,9 @@ describe("resolveClaudeApiEffort", () => {
     expect(supportsClaudeEffort("claude-opus-4-7-20260115")).toBe(true);
     expect(supportsClaudeEffort("claude-haiku-4-5-20251001")).toBe(false);
     expect(resolveClaudeApiEffort("claude-opus-5-5-20260930", undefined)).toBe("high");
+    expect(resolveClaudeApiEffort("claude-opus-5-6-20261230", undefined)).toBe("high");
+    expect(supportsClaudeEffort("claude-sonnet-5-6-20261230")).toBe(true);
+    expect(resolveClaudeApiEffort("claude-sonnet-5-6", undefined)).toBeUndefined();
   });
 
   it("falls back to the model default when the configured value is invalid", () => {
