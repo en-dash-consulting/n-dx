@@ -39,6 +39,12 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** What was killed by force can be there for a moment longer than the call. Left alone, a stand-in goes on for a minute. */
+async function isGone(pid: number): Promise<boolean> {
+  for (let i = 0; i < 200 && isAlive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  return !isAlive(pid);
+}
+
 async function waitForPids(): Promise<number[]> {
   for (let i = 0; i < 400; i++) {
     const text = await readFile(started, "utf-8").catch(() => "");
@@ -77,7 +83,7 @@ describe.each(["claude", "codex"] as const)("stopping %s", (vendor) => {
     const [parent, child] = await waitForPids();
     controller.abort();
     expect(await call).toMatch(/aborted/);
-    expect([parent, child].map((pid) => isAlive(pid!))).toEqual([false, false]);
+    expect(await Promise.all([isGone(parent!), isGone(child!)])).toEqual([true, true]);
   }, 20_000);
 
   it("keeps it out of a process group of its own, so Ctrl-C in a terminal reaches it", async () => {

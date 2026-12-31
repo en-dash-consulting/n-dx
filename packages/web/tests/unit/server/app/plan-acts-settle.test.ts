@@ -85,6 +85,14 @@ describe("a request nobody agreed to", () => {
     }
   });
 
+  it("stays blocked when somebody blocks it after it was agreed on elsewhere, whatever an open page still sends", () => {
+    const { tree, id } = saveDraft(plan(), { said: SAID }, NOW);
+    Object.assign(find(tree, id), { acceptanceCriteria: DONE, status: "blocked" });
+    expect(shown(tree, id).held).toBe("blocked");
+    expect(find(agree(tree, { id, done: DONE }).tree, id).status).toBe("blocked");
+    expect(picked(agree(tree, { id, done: DONE }).tree)).toEqual([]);
+  });
+
   it("holds what is inside it, and that is said", () => {
     const tree = plan(change("a", { status: "blocked", touches: ["card"], children: [change("b", { touches: ["card"], acceptanceCriteria: DONE })] }));
     expect(shown(tree, "b").held).toBe("blocked");

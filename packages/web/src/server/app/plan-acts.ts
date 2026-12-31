@@ -75,7 +75,7 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
   // A question that is sent without an answer was left for later.
   const open = args.answer === undefined ? args.question : undefined;
   next = withFields(next, id, {
-    ...(draft?.fix !== undefined ? { fix: draft.fix } : {}), ...(open ? { question: open } : {}), ...(!draft || open ? { status: "blocked", heldAsIdea: true } : {}),
+    ...(draft?.fix !== undefined ? { fix: draft.fix } : {}), ...(open ? { question: open } : {}), ...(!draft || open ? { status: "blocked" } : {}),
   });
   const part = draft?.part === undefined ? undefined : partNamed(planOf(next), draft.part);
   if (draft && part) {
@@ -134,8 +134,7 @@ function savedJustNow(plan: Plan, id: string, label: string | undefined, now: Da
 export function agree(tree: V2Tree, { id, done, question: answered, answer }: AppActs["agree"]): PlanEdit {
   const next = structuredClone(tree);
   const request = openRequest(planOf(next), id);
-  // One that got its finish line outside this app is agreed on already, and still on the hold this app put it on.
-  const wasHeld = isHeldAsIdea(request) || (request.status === "blocked" && request.heldAsIdea === true);
+  const wasHeld = isHeldAsIdea(request);
   let changed = false;
   if (answer !== undefined) {
     const question = textOf(request.question);
@@ -158,11 +157,7 @@ export function agree(tree: V2Tree, { id, done, question: answered, answer }: Ap
       throw changedSince("Somebody already said how to tell when this is finished, so nothing was changed.", seeRequest(request));
     }
   }
-  if (wasHeld && isAgreed(request)) {
-    request.status = "pending";
-    delete request.heldAsIdea;
-    changed = true;
-  }
+  if (wasHeld && isAgreed(request)) request.status = "pending";
   return { tree: changed ? next : tree, id: request.id, log: { event: "item_edited", detail: "Agreed on what was asked (via app)" } };
 }
 
@@ -322,7 +317,7 @@ function rankedIn(tree: V2Tree, id: string, part: RuleNode, now: Date) {
 }
 
 /** The plan with these fields of the request set. */
-function withFields(tree: V2Tree, id: string, fields: Partial<Pick<Request, "fix" | "question" | "status" | "heldAsIdea">>): V2Tree {
+function withFields(tree: V2Tree, id: string, fields: Partial<Pick<Request, "fix" | "question" | "status">>): V2Tree {
   const next = structuredClone(tree);
   Object.assign(planOf(next).index.resolve(id) as Request, fields);
   return next;
