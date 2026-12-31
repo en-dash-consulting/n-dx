@@ -1,0 +1,20 @@
+---
+id: "64257fca-ac05-404f-be6d-f142a44922ec"
+type: "task"
+title: "serve-parent-watch.test.ts asserts each platform's real behaviour, and the parent-watch wording names Windows"
+slug: "serve-parent-watch-test-ts-asserts"
+shortTitle: "Parent-watch test and wording per platform"
+summary: "The new test for a dashboard that stops when its starter dies expects the same behaviour on every operating system, but Windows behaves differently, so it would fail on the required Windows test runs. This makes the test check what really happens on each system, and corrects the release note and code comment that promise a clean shutdown everywhere."
+description: "From the review of #1244 (PR comment by endash-shal, 2026-12-22; must-fix). Read from the code, not run on Windows. On macOS packages/web/tests/integration/serve-parent-watch.test.ts passes 3/3; no test job has run it on Windows.\n\nCAUSE 1, watched case. On Windows the watch's default onParentGone (terminateOwnTree in packages/llm-client/src/process-tree.ts) runs taskkill /T /F on the server's own pid. The server is force-stopped and gracefulShutdown in packages/web/src/server/start.ts never runs, so the port file stays and `expect(existsSync(portFile), \"graceful shutdown removed the port file\").toBe(false)` fails.\n\nCAUSE 2, unwatched and foreign-pid cases. The stand-in spawns the server without `detached`, so on Windows the server sits in the stand-in's libuv job object and dies the instant the stand-in is SIGKILLed (parent-watch.ts module comment). The cases then expect the server to still be listening and fail. The job object, not the absence of a watch, decides the result.\n\nCAUSE 3, wording. .changeset/web-serve-parent-watch.md, the comment above watchParentProcess() in packages/web/src/cli/index.ts and the task 10994075 description say the server runs its usual graceful shutdown. True on macOS and Linux only.\n\nFIX (option A from the review: tests and wording only; no product code). (1) Watched case: keep the port and liveness assertions on every OS; assert the port file is removed only on macOS and Linux, and on Windows assert nothing about it (or that it may remain), with a comment naming taskkill /T /F as the reason. (2) Unwatched and foreign-pid cases: on Windows spawn the server with detached: true so it is outside the stand-in's job object; keep stdio and the IPC channel as they are. POSIX spawns unchanged. Cleanup still goes through the liveness probe (web-serve ends when its connection is ended), never a pid. (3) Reword the changeset and the cli/index.ts comment: graceful shutdown on macOS and Linux; force-stopped on Windows. Option B (a graceful Windows shutdown through a custom onParentGone) is out of scope.\n\nVerify against packages/llm-client/src/parent-watch.ts and process-tree.ts before relying on the review's reading. Windows cannot be run locally here; say so in the PR. Never skip, weaken or delete a test, and never raise a timeout: the Windows branches assert Windows's real behaviour, they do not skip it."
+acceptanceCriteria:
+  - "On macOS and Linux the watched case still asserts the graceful shutdown removed the port file; on Windows it does not, and a comment says why (taskkill /T /F force-stops the server)"
+  - "On every OS the watched case still asserts the port is released and the server and its sv analyze tree are gone"
+  - "On Windows the unwatched and foreign-pid cases spawn the server with detached: true, so the stand-in's job object does not end it; POSIX spawns are unchanged"
+  - "No case is skipped on any platform, no assertion is removed on macOS or Linux, and no timeout is raised"
+  - "The changeset and the comment above watchParentProcess() in packages/web/src/cli/index.ts say the shutdown is graceful on macOS and Linux and a force-stop on Windows"
+  - "serve-parent-watch.test.ts passes 3/3 on macOS; tests/e2e/cli-dev.test.js and tests/integration/scheduler-startup.test.js pass"
+priority: "high"
+source: "Review of #1244 (2026-12-22), must-fix; relayed by the hub session and approved by the user 2026-12-30 (option A)."
+blockedBy:
+  - "10994075-faff-4693-9440-52ef29bfe3bd"
+---
