@@ -700,6 +700,35 @@ function watchOtherWorktreeRuns(entries: WorktreeEntry[], options: WorktreesRout
   }
 }
 
+/** Every worktree of the repository, at most {@link WORKTREES_CACHE_TTL_MS} old. */
+export async function readWorktrees(projectDir: string): Promise<WorktreeEntry[]> {
+  const now = Date.now();
+  if (
+    worktreesCache &&
+    worktreesCache.projectDir === projectDir &&
+    now - worktreesCache.timestamp < WORKTREES_CACHE_TTL_MS
+  ) {
+    return worktreesCache.entries;
+  }
+
+  const entries = await collectWorktrees(projectDir);
+  worktreesCache = { projectDir, timestamp: now, entries };
+  // A fresh `git worktree list` is the moment a removed worktree is known to
+  // be gone: close its watcher now rather than accumulating dead handles for
+  // the life of the server. Only on the fresh path — the cached answer may
+  // trail a worktree another route just registered. The keep-set retains
+  // every non-bare worktree, *including* the served one: `isServed` is
+  // per-request (ctx is workspace-scoped), so excluding it here let a request
+  // scoped to worktree B close the watcher an anchor-scoped request had
+  // registered for B, and pushes to the anchor's Sessions view went dark.
+  // Nothing registers a watcher for the request's own root, so keeping it in
+  // the set closes nothing it shouldn't.
+  pruneWorktreeRunWatchers(
+    new Set(entries.filter((e) => !e.bare).map((e) => join(resolveLayout(e.path).henchDir, "runs"))),
+  );
+  return entries;
+}
+
 /** Handle GET /api/worktrees. Returns true if the request was handled. */
 export async function handleWorktreesRoute(
   req: IncomingMessage,
@@ -714,32 +743,7 @@ export async function handleWorktreesRoute(
   }
   if (url !== WORKTREES_PATH || (req.method || "GET") !== "GET") return false;
 
-  const now = Date.now();
-  if (
-    worktreesCache &&
-    worktreesCache.projectDir === ctx.projectDir &&
-    now - worktreesCache.timestamp < WORKTREES_CACHE_TTL_MS
-  ) {
-    watchOtherWorktreeRuns(worktreesCache.entries, options);
-    jsonResponse(res, 200, worktreesCache.entries);
-    return true;
-  }
-
-  const entries = await collectWorktrees(ctx.projectDir);
-  worktreesCache = { projectDir: ctx.projectDir, timestamp: now, entries };
-  // A fresh `git worktree list` is the moment a removed worktree is known to
-  // be gone: close its watcher now rather than accumulating dead handles for
-  // the life of the server. Only on the fresh path — the cached answer may
-  // trail a worktree another route just registered. The keep-set retains
-  // every non-bare worktree, *including* the served one: `isServed` is
-  // per-request (ctx is workspace-scoped), so excluding it here let a request
-  // scoped to worktree B close the watcher an anchor-scoped request had
-  // registered for B, and pushes to the anchor's Sessions view went dark.
-  // Nothing registers a watcher for the request's own root, so keeping it in
-  // the set closes nothing it shouldn't.
-  pruneWorktreeRunWatchers(
-    new Set(entries.filter((e) => !e.bare).map((e) => join(resolveLayout(e.path).henchDir, "runs"))),
-  );
+  const entries = await readWorktrees(ctx.projectDir);
   watchOtherWorktreeRuns(entries, options);
   jsonResponse(res, 200, entries);
   return true;

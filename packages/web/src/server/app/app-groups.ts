@@ -4,7 +4,8 @@
  *
  * To add a group: give {@link Slot} another `Kept<Group>`, and read it in
  * {@link groupsFor} with a key that holds everything it depends on, watching
- * each file before opening it.
+ * each file before opening it. One that can be slow or fail on its own is read
+ * in the background instead: see `care-groups.ts`.
  *
  * @module web/server/app/app-groups
  */
@@ -24,6 +25,7 @@ import { maxFailedAttemptsOf } from "../stuck-tasks.js";
 import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import type { JudgedRun } from "./builds.js";
+import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
 import { groupOf, type Group } from "./group.js";
 import { Kept, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
@@ -40,6 +42,9 @@ class Slot {
   readonly stuckAfter = new Kept<number>();
   readonly where = new Whereabouts();
   readonly work = new Kept<Group>();
+  readonly code = new CodeGroup();
+  readonly usage = new UsageGroup();
+  readonly computer = new ComputerGroup();
 }
 
 const slots = new WorkspaceScoped<Slot>(() => new Slot());
@@ -54,7 +59,7 @@ export function keptWorkspaceCount(): number {
   return slots.size;
 }
 
-/** `now` only says which day it is, and whether a build still reports. */
+/** `now` says which day it is, whether a build still reports, and what is due to be looked at again. */
 export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]> {
   const slot = slots.get(ctx);
   const { projectDir, rexDir } = ctx;
@@ -87,7 +92,12 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
     unreadRuns: broken,
     unreadLogs: silent,
   })));
-  return [work.value, plan.value.group];
+  const at = now.getTime();
+  return [work.value, plan.value.group, ...await Promise.all([
+    slot.code.get(ctx, at),
+    slot.usage.get(ctx, judged, `${runsId}`, at),
+    slot.computer.get(ctx, project.value.name, judged, at),
+  ])];
 }
 
 /** Whether each run still recorded as going really is, by the rule the Live page uses. */

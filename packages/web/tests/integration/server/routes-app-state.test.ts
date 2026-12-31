@@ -69,12 +69,17 @@ const answer = async (): Promise<AppState> => {
   return (await res.json()) as AppState;
 };
 
+/** The code, the AIs and this computer are in every answer: see routes-app-state-care.test.ts. */
+const CARE = new Set(["assistant", "running"]);
+const planNodes = (state: AppState) => state.nodes.filter((n) => !CARE.has(n.kind));
+const planGaps = (state: AppState) => state.gaps.filter((g) => !["code", "usage", "computer"].includes(g.about));
+
 describe("GET /api/app/state", () => {
   it("answers with the plan's records as the contract's kinds, and their edges", async () => {
     usePlan();
     const state = await answer();
 
-    const kinds = Object.fromEntries(state.nodes.map((n) => [n.id, n.kind]));
+    const kinds = Object.fromEntries(planNodes(state).map((n) => [n.id, n.kind]));
     const task = state.nodes.find((n) => n.kind === "step")!;
     expect(kinds).toEqual({
       project: "project", [AREA]: "part", [CAPABILITY]: "ability", "rule-1": "rule", [CHANGE]: "request", [task.id]: "step",
@@ -87,7 +92,8 @@ describe("GET /api/app/state", () => {
       { kind: "about", from: CHANGE, to: AREA },
       { kind: "step-of", from: task.id, to: CHANGE },
     ]));
-    expect(state).toMatchObject({ gaps: [], can: [], more: {} });
+    expect(planGaps(state)).toEqual([]);
+    expect(state).toMatchObject({ can: [], more: {} });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {
@@ -166,13 +172,13 @@ describe("GET /api/app/state", () => {
     usePlan();
     writeFileSync(join(rexDir, "product", "checkout", "bad.md"), '---\nid: "bad"\ntype: "capability"\n---\n');
     const said = [{ about: "plan", said: "One record in this project's plan could not be read." }];
-    expect((await answer()).gaps).toEqual(said);
+    expect(planGaps(await answer())).toEqual(said);
     await refreshPRDCache(rexDir);
-    expect((await answer()).gaps).toEqual(said);
+    expect(planGaps(await answer())).toEqual(said);
     // A dashboard write replaces the copy with the change layer alone.
     const { product: _product, unread: _unread, ...changeLayer } = loadPRDSync(rexDir)!;
     replacePRDCopy(rexDir, changeLayer);
-    expect((await answer()).gaps).toEqual(said);
+    expect(planGaps(await answer())).toEqual(said);
   });
 
   it.each([
@@ -193,8 +199,8 @@ describe("GET /api/app/state", () => {
     arrange();
     const state = await answer();
     warn.mockRestore();
-    expect(state.gaps).toEqual([{ about: "plan", said }]);
-    expect(state.nodes.map((n) => n.kind)).toEqual(["project"]);
+    expect(planGaps(state)).toEqual([{ about: "plan", said }]);
+    expect(planNodes(state).map((n) => n.kind)).toEqual(["project"]);
   });
 
   it("leaves every other method and path to the next route", async () => {

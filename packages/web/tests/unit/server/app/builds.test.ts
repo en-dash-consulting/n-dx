@@ -40,6 +40,24 @@ function compose(runs: JudgedRun[], fields: Record<string, unknown> = {}) {
   return { ...composed, of, request: of("request")[0]!, step: of("step")[0]! };
 }
 
+describe("why a problem ended as it did", () => {
+  const why = (reason: string) => compose([run("r1", quick({ findings: [finding("q1", "fixed", { reason })] }))]).of("problem")[0]!.why;
+
+  it.each([
+    ["the fix session said it fixed it, but changed no file", "It was said to be fixed, but no file was changed."],
+    ["the fix session's answer could not be read", "What became of it could not be read."],
+    ["the fix session's answer left it out", "Nothing was said about it when the others were fixed."],
+    ["the fix session skipped it without giving a reason", "It was skipped, and no reason was given."],
+    ["fixed (the fix session gave no reason)", undefined],
+    ["the fix session skipped it: the caller already checks it", "the caller already checks it"],
+    ["the fix session skipped it: run npm test first", undefined],
+    ["the tree held changes from before the run (--allow-dirty)", undefined],
+    ["packages/web/src/a.ts now returns", "packages/web/src/a.ts now returns"],
+  ])("says %s in plain words, or not at all", (reason, said) => {
+    expect(why(reason)).toBe(said);
+  });
+});
+
 describe("a request that is being built", () => {
   const events = [{ kind: "brief_loaded", at: "2026-12-30T09:00:01.000Z", summary: "" }];
 

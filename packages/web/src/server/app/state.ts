@@ -53,7 +53,7 @@ export function composeWork({ project, plan, building, unreadRuns, unreadLogs }:
     edges: edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
     gaps: [
       ...(unreadRuns !== 0 ? [{ about: "runs" as const, said: runsGap(unreadRuns) }] : []),
-      ...(unreadLogs > 0 ? [{ about: "runs" as const, said: logsGap(unreadLogs) }] : []),
+      ...(unreadLogs > 0 ? [{ about: "logs" as const, said: logsGap(unreadLogs) }] : []),
     ],
     more: leftOut > 0 ? { request: leftOut } : {},
   };

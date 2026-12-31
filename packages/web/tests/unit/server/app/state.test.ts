@@ -49,9 +49,11 @@ describe("the plan and its builds, answered", () => {
   });
 
   it("says how many builds' logs could not be read", () => {
-    expect(state(plan([change("a")]), NOW, 0, 1).gaps).toEqual([{ about: "runs", said: "The log of one build could not be read." }]);
-    expect(state(plan([change("a")]), NOW, 1, 2).gaps.map((g) => g.said))
-      .toEqual(["The record of one build could not be read.", "The logs of 2 builds could not be read."]);
+    expect(state(plan([change("a")]), NOW, 0, 1).gaps).toEqual([{ about: "logs", said: "The log of one build could not be read." }]);
+    expect(state(plan([change("a")]), NOW, 1, 2).gaps).toEqual([
+      { about: "runs", said: "The record of one build could not be read." },
+      { about: "logs", said: "The logs of 2 builds could not be read." },
+    ]);
   });
 
   it.each<[string, PlanRead, string]>([

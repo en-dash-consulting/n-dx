@@ -1,0 +1,147 @@
+/**
+ * What is said about the AIs, and when it stops being so.
+ *
+ * @see src/server/app/assistants.ts
+ */
+import { describe, it, expect } from "vitest";
+import { composeAssistants, momentsOf, troublesOf, type AssistantFacts } from "../../../../src/server/app/assistants.js";
+import { momentSaid, planLimitOf, type PlanFigure } from "../../../../src/server/app/plan-limit.js";
+import { runFactsOf, type RunFacts } from "../../../../src/server/app/run-facts.js";
+
+const NOW = Date.parse("2026-12-31T10:00:00.000Z");
+const HOUR = 3_600_000;
+const iso = (ms: number): string => new Date(ms).toISOString();
+const FIGURE: PlanFigure = { used: 0.02, usedAt: iso(NOW - HOUR), began: iso(NOW - 24 * HOUR), resets: iso(NOW + 144 * HOUR), window: { left: 0.6, resets: iso(NOW + HOUR) } };
+const facts = (more: Partial<AssistantFacts> = {}): AssistantFacts => ({
+  assistants: { here: { claude: true, codex: true }, builds: "claude" }, missing: null, plans: { codex: { figure: FIGURE, missing: null } }, troubles: {}, ...more,
+});
+const at = (f: AssistantFacts, now = NOW) => {
+  const { nodes, gaps } = composeAssistants(f, now);
+  return { claude: nodes[0]!, codex: nodes[1]!, nodes, gaps: gaps! };
+};
+const run = (more: Record<string, unknown>): RunFacts =>
+  ({ ...runFactsOf({ id: "r", taskId: "t", vendor: "claude", status: "failed", finishedAt: iso(NOW - HOUR), ...more })!, log: { stages: new Set(), lines: [] } });
+
+describe("composeAssistants", () => {
+  it("sends a share with the moment it was recorded and the end of its week, and says who has none", () => {
+    const { claude, codex, gaps } = at(facts());
+    expect(codex).toEqual({
+      id: "codex", kind: "assistant", label: "Codex", state: "connected", role: "Can be used for builds",
+      used: 0.02, usedAt: FIGURE.usedAt, began: FIGURE.began, resets: FIGURE.resets, windowLeft: 0.6,
+    });
+    expect(claude).toEqual({ id: "claude", kind: "assistant", label: "Claude", state: "connected", role: "Used for builds" });
+    expect(gaps).toEqual([{ about: "usage", said: "How much of your Claude plan is used is not known." }]);
+  });
+
+  it("drops a figure once its week has ended, and says why", () => {
+    const { codex, gaps } = at(facts(), Date.parse(FIGURE.resets));
+    expect(Object.keys(codex)).toEqual(["id", "kind", "label", "state", "role"]);
+    expect(gaps[1]).toEqual({ about: "usage", said: "Codex has not been used here since its week started again, so how much of its plan is used is not known." });
+  });
+
+  it("changes at no other moment than those it names", () => {
+    const f = facts({ troubles: { claude: { of: "limit", at: NOW, ends: NOW + 2 * HOUR, latest: NOW + 5 * HOUR } } });
+    const moments = momentsOf(f).sort((a, b) => a - b);
+    expect(moments).toEqual([NOW + HOUR, NOW + 2 * HOUR, NOW + 144 * HOUR]);
+    const said = (now: number) => JSON.stringify(composeAssistants(f, now));
+    let from = NOW;
+    for (const moment of moments) {
+      expect(said(moment - 1)).toBe(said(from));
+      expect(said(moment)).not.toBe(said(from));
+      from = moment;
+    }
+    expect(said(from + 1_000 * HOUR)).toBe(said(from));
+  });
+
+  it("is at its limit until its own record says there is room again", () => {
+    const f = facts({ plans: { codex: { figure: { ...FIGURE, used: 1, fullUntil: FIGURE.resets }, missing: null } } });
+    expect(at(f).codex).toMatchObject({ state: "at its limit", until: momentSaid(Date.parse(FIGURE.resets), NOW - HOUR), used: 1 });
+    expect(at(f, Date.parse(FIGURE.resets)).codex.state).toBe("connected");
+  });
+
+  it("says an AI is not on this computer, and tells not read yet from could not be read", () => {
+    const missing = facts({ assistants: { here: { claude: true, codex: false }, builds: "claude" }, plans: { codex: { figure: null, missing: null } } });
+    expect(at(missing).codex).toMatchObject({ state: "not here", role: "Not on this computer" });
+    expect(at(missing).gaps[1]!.said).toBe("Codex is not on this computer, so how much of its plan is used is not known.");
+    const said = (reason: "not yet" | "failed") => composeAssistants(facts({ assistants: null, missing: reason, plans: { codex: { figure: null, missing: reason } } }), NOW);
+    expect(said("not yet")).toEqual({ nodes: [], edges: [], gaps: [
+      { about: "computer", said: "The AIs on this computer have not been looked for yet." },
+      { about: "usage", said: "How much of your Claude plan is used is not known." },
+      { about: "usage", said: "How much of your Codex plan is used has not been read yet." },
+    ] });
+    expect(said("failed").gaps!.map((g) => g.said)).toEqual([
+      "The AIs on this computer could not be looked for.", "How much of your Claude plan is used is not known.", "How much of your Codex plan is used could not be read.",
+    ]);
+  });
+});
+
+describe("troublesOf", () => {
+  const LIMIT = "You've hit your 5-hour limit · resets 6:40am (America/New_York)";
+  const SIGNED_OUT = { status: "error_transient", diagnosis: { class: "vendor-transient", summary: "s", evidence: [], actions: [{ kind: "re-authenticate", label: "l" }], attempt: { n: 1, of: 3 } } };
+
+  it("is at the limit a run met until the moment its message says", () => {
+    const f = facts({ troubles: troublesOf([run({ error: LIMIT })]) });
+    const ends = Date.parse("2026-12-31T11:40:00.000Z");
+    expect(at(f).claude).toMatchObject({ state: "at its limit", until: momentSaid(ends, NOW - HOUR) });
+    expect(at(f, ends).claude).toMatchObject({ state: "connected" });
+    expect(at(f, ends).claude).not.toHaveProperty("until");
+  });
+
+  it("leaves out the moment when the message says none, and ends with the window at the latest", () => {
+    const f = facts({ troubles: troublesOf([run({ error: "You've hit your 5-hour limit" })]) });
+    expect(at(f).claude).toMatchObject({ state: "at its limit" });
+    expect(at(f).claude).not.toHaveProperty("until");
+    expect(at(f, NOW + 4 * HOUR).claude.state).toBe("connected");
+  });
+
+  it("is over once a later run of the same AI got work done, and not when another's did", () => {
+    const later = { id: "r2", status: "completed", finishedAt: iso(NOW - 60_000) };
+    expect(troublesOf([run({ error: LIMIT }), run({ ...later, vendor: "codex" })])).toHaveProperty("claude");
+    expect(troublesOf([run({ error: LIMIT }), run(later)])).toEqual({});
+    expect(troublesOf([run(SIGNED_OUT), run({ ...later, status: "failed", commits: [{ sha: "a", subject: "b" }] })])).toEqual({});
+  });
+
+  it("is signed out only when a run says its sign-in failed", () => {
+    expect(at(facts({ troubles: troublesOf([run(SIGNED_OUT)]) })).claude.state).toBe("signed out");
+    const confined = { ...SIGNED_OUT, diagnosis: { ...SIGNED_OUT.diagnosis, actions: [{ kind: "sandbox-login", label: "l" }] } };
+    expect(troublesOf([run(confined)])).toEqual({});
+    expect(troublesOf([])).toEqual({});
+  });
+});
+
+describe("planLimitOf", () => {
+  const ends = (message: string, now: string) => {
+    const moment = planLimitOf(`You've hit your ${message}`, Date.parse(now))?.ends;
+    return moment === undefined ? undefined : iso(moment);
+  };
+
+  it.each([
+    ["5-hour limit · resets 3:40am (America/New_York)", "2026-12-31T06:00:00Z", "2026-12-31T08:40:00.000Z"],
+    ["5-hour limit · resets 1am (America/New_York)", "2026-12-31T03:00:00Z", "2026-12-31T06:00:00.000Z"],
+    ["weekly limit · resets Jan 5, 3pm (Europe/Paris)", "2026-12-31T03:00:00Z", "2027-01-05T14:00:00.000Z"],
+    ["limit · resets 12:30pm (UTC)", "2026-12-31T03:00:00Z", "2026-12-31T12:30:00.000Z"],
+  ])("reads %s", (message, now, end) => {
+    expect(ends(message, now)).toBe(end);
+  });
+
+  it.each([
+    ["no moment", "5-hour limit", "2026-12-31T03:00:00Z"],
+    ["no time zone", "5-hour limit · resets 3:40am", "2026-12-31T03:00:00Z"],
+    ["a time zone nobody knows", "5-hour limit · resets 3:40am (Mars/Base)", "2026-12-31T03:00:00Z"],
+    ["a moment past the window", "5-hour limit · resets 3:40am (UTC)", "2026-12-31T04:00:00Z"],
+    ["a time that comes twice that night", "5-hour limit · resets 1:30am (America/New_York)", "2026-11-01T04:00:00Z"],
+    ["a time that night does not have", "5-hour limit · resets 2:30am (America/New_York)", "2026-03-08T05:00:00Z"],
+  ])("says no moment for a message with %s", (_, message, now) => {
+    expect(planLimitOf(`You've hit your ${message}`, Date.parse(now))).toEqual({ latest: Date.parse(now) + 5 * HOUR });
+  });
+
+  it("is about nothing else", () => {
+    expect(planLimitOf("The rate limit for uploads is 5", NOW)).toBeUndefined();
+  });
+});
+
+it("says a moment by its day, and by its date once a week could go by", () => {
+  const monday = new Date(2027, 0, 4, 9, 0).getTime();
+  expect(momentSaid(monday, monday - 24 * HOUR)).toBe("Monday at 9:00 am");
+  expect(momentSaid(monday, monday - 160 * HOUR)).toBe("January 4 at 9:00 am");
+});

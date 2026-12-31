@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppNode, AppState } from "../../../src/shared/index.js";
@@ -54,6 +54,8 @@ afterEach(async () => {
 const get = (headers: Record<string, string> = {}) => fetch(`${started.baseUrl}/api/app/state`, { headers });
 const answer = async (): Promise<AppState> => (await (await get()).json()) as AppState;
 const nodeOf = (state: AppState, kind: string): AppNode => state.nodes.find((n) => n.kind === kind)!;
+/** The gaps about the code, the AIs and this computer are in routes-app-state-care.test.ts. */
+const runGaps = (state: AppState) => state.gaps.filter((g) => g.about === "runs" || g.about === "logs");
 const runsDir = (): string => join(dir, ".hench", "runs");
 
 function writeRun(id: string, record: Record<string, unknown> = {}): void {
@@ -136,13 +138,22 @@ describe("GET /api/app/state with runs", () => {
 
   it("says a record could not be read, and says no more once it can be", async () => {
     writeFileSync(join(runsDir(), "r1.json"), '{"id":"r1","taskId"');
-    expect((await answer()).gaps).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
+    expect(runGaps(await answer())).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
     writeRun("r1");
     const read = await answer();
-    expect(read.gaps).toEqual([]);
+    expect(runGaps(read)).toEqual([]);
     // Caught half written, it keeps what was read before.
     writeFileSync(join(runsDir(), "r1.json"), '{"id":"r1"');
     expect(nodeOf(await answer(), "run").id).toBe("r1");
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says a log that cannot be read is about the log, not about the build", async () => {
+    writeRun("r1");
+    writeEvent("r1", "brief_loaded");
+    chmodSync(join(runsDir(), "r1.events.jsonl"), 0);
+    const state = await answer();
+    expect(runGaps(state).map((g) => g.about)).toEqual(["logs"]);
+    expect(nodeOf(state, "run").id).toBe("r1");
   });
 
   it("answers with everything else when a record, or the folder of them, cannot be read", async () => {
@@ -150,14 +161,14 @@ describe("GET /api/app/state with runs", () => {
     // Reading a folder as a file fails for every user, root included.
     mkdirSync(join(runsDir(), "r1.json"));
     const one = await answer();
-    expect(one.gaps).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
+    expect(runGaps(one)).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
     expect(nodeOf(one, "run").id).toBe("r2");
 
     rmSync(runsDir(), { recursive: true });
     writeFileSync(runsDir(), "");
     dropAppGroups(ctx);
     const none = await answer();
-    expect(none.gaps).toEqual([{ about: "runs", said: "The records of this project's builds could not be read." }]);
+    expect(runGaps(none)).toEqual([{ about: "runs", said: "The records of this project's builds could not be read." }]);
     expect(nodeOf(none, "request")).toBeDefined();
   });
 

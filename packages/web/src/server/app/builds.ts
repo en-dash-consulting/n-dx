@@ -11,6 +11,7 @@ import type { AppEdge, AppNode } from "../../shared/index.js";
 import type { RunLiveness } from "../run-liveness.js";
 import { isHardFailure } from "../stuck-tasks.js";
 import { fileNameOf, withoutRepeats, type RecordedFinding } from "./findings.js";
+import { namesHowTo } from "./plain.js";
 import { clip, type Composed } from "./plan.js";
 import { hasFailed, QUIET, troubleOf, type Trouble } from "./request-stage.js";
 import type { QuickReviewFacts, RunFacts } from "./run-facts.js";
@@ -230,10 +231,10 @@ function ending(finding: RecordedFinding, quick: QuickReviewFacts, live: boolean
 }
 
 /**
- * The recorded reason. Those hench writes itself start with fixed words, and
- * some go on with a command's output, so they are said here in plain ones.
+ * Hench's own reasons start with fixed words, and some go on with a command's
+ * output, so they are said here in plain ones. Null: it is not worth saying.
  */
-const HENCH_REASONS: ReadonlyArray<[string, string]> = [
+const HENCH_REASONS: ReadonlyArray<[string, string | null]> = [
   ["no fix session settled it", "Nobody has fixed it yet."],
   ["the check of the fix reported it", "The check of the fix raised it, and nobody has fixed it yet."],
   ["the reviewer judged it", "The reviewer did not think it had to be fixed."],
@@ -242,10 +243,21 @@ const HENCH_REASONS: ReadonlyArray<[string, string]> = [
   ["the fix failed and could not be undone", "The fix did not hold, and could not be taken back out."],
   ["the fix session could not start", "No fix could be started."],
   ["the fix session said it fixed it, but left", "The fix changed nothing in the end."],
+  ["the fix session said it fixed it, but changed no file", "It was said to be fixed, but no file was changed."],
+  ["the fix session's answer could not be read", "What became of it could not be read."],
+  ["the fix session's answer left it out", "Nothing was said about it when the others were fixed."],
+  ["the fix session skipped it without giving a reason", "It was skipped, and no reason was given."],
+  ["fixed (the fix session gave no reason)", null],
 ];
+/** What the AI said follows it. */
+const SKIPPED = "the fix session skipped it: ";
 
+/** The recorded reason. Most are the AI's own words, so one that names an option, a command or a full path is not sent. */
 function reasonSaid(reason: string | undefined): string | undefined {
-  return HENCH_REASONS.find(([start]) => reason?.startsWith(start))?.[1] ?? (reason?.trim() || undefined);
+  const known = HENCH_REASONS.find(([start]) => reason?.startsWith(start));
+  if (known) return known[1] ?? undefined;
+  const words = (reason?.startsWith(SKIPPED) ? reason.slice(SKIPPED.length) : reason)?.trim();
+  return words && !namesHowTo(words) ? words : undefined;
 }
 
 function secondsOf(run: Pick<RunFacts, "startedAt" | "finishedAt">): number | undefined {
