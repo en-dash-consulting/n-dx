@@ -1,12 +1,33 @@
 schema: "rex/v2"
 items:
   "99305280-ccc9-4f3e-8aed-8c5eeb7a2ad1":
-    lastModified: "2026-12-28T23:26:04.389Z"
+    status: "completed"
+    startedAt: "2026-12-29T18:02:29.166Z"
+    completedAt: "2026-12-29T18:07:27.696Z"
+    endedAt: "2026-12-29T18:07:27.696Z"
+    activeIntervals: [{"end":"2026-12-29T18:07:27.696Z","start":"2026-12-29T18:02:29.166Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "vendor-session fork-identity kill and exec maxBuffer kill are now awaited before settling; exec keeps one kill per command; regression tests hold the mocked kill open."
+    lastModified: "2026-12-29T18:07:27.696Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b2f9009b-41f9-4959-b7de-ffed02901eeb":
-    lastModified: "2026-12-28T23:26:28.012Z"
+    status: "completed"
+    startedAt: "2026-12-29T18:07:36.721Z"
+    completedAt: "2026-12-29T18:14:15.725Z"
+    endedAt: "2026-12-29T18:14:15.725Z"
+    activeIntervals: [{"end":"2026-12-29T18:14:15.725Z","start":"2026-12-29T18:07:36.721Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Guard tracks the owning file via an AsyncLocalStorage run in aroundAll; leaked calls fail naming the starter, unknown owners say so, timers keep their owner, recordings store it and the recorder charges it."
+    lastModified: "2026-12-29T18:14:15.725Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe478f68-aa48-40d2-9b20-ace716b8563c":
+    status: "completed"
+    startedAt: "2026-12-29T18:14:15.725Z"
+    completedAt: "2026-12-29T18:14:15.725Z"
+    endedAt: "2026-12-29T18:14:15.725Z"
+    activeIntervals: [{"end":"2026-12-29T18:14:15.725Z","start":"2026-12-29T18:14:15.725Z"}]
+    appliedAt: "2026-12-29T18:14:15.725Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-28T23:25:00.330Z"
-    lastModified: "2026-12-28T23:26:05.776Z"
+    lastModified: "2026-12-29T18:14:15.725Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
