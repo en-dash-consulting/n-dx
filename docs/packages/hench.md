@@ -280,9 +280,10 @@ passwords.
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
 - The run does not start when a file cannot be read or copied
-  (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
-  repository of its own, a submodule included: its branches, stash and ignored
-  files could not all be kept (`unsaved-repository`).
+  (`unsaved-unreadable` in `--resolve`), when the disk has no room for the copy
+  (`unsaved-no-room`), or when an unsaved folder is a git repository of its own,
+  a submodule included: its branches, stash and ignored files could not all be
+  kept (`unsaved-repository`).
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:
@@ -327,7 +328,8 @@ file of the step's the line ends git writes there.
 
 - Every file that had nothing unsaved at the save point and has now counts as
   the step's, also when you changed it meanwhile. The answer lists all of them,
-  and under `unnamed` those the run's record does not name.
+  and under `unnamed` those the AI is not recorded to have edited: yours, or
+  what a command it ran wrote.
 - They go back to what the newest commit has. Commits stay, and so do your own
   unsaved files, ignored files and what the build recorded in the plan.
 - It is all or nothing. When one of your own unsaved files is different now, a

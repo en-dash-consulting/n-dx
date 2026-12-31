@@ -579,6 +579,7 @@ describe("refusals are reported, not thrown", () => {
 
     const r = await resolve({ task: "t-pending" });
     expect(codes(r)).toEqual(["dirty-tree"]);
+    expect(r.refusals[0]!.files).toEqual(["scratch.txt"]);
     expect(r.workspace.dirty).toBe(true);
     expect(codes(await resolve({ task: "t-pending", "allow-dirty": "true" }))).toEqual([]);
   });

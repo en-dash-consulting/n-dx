@@ -32,6 +32,8 @@ import { debounce, guardWatcher } from "./watcher-guard.js";
 import { createSourcevisionMcpServer } from "./domain-gateway.js";
 import { handleProjectRoute } from "./routes-project.js";
 import { dropAppGroups } from "./app/app-groups.js";
+import { takeUpBuilds } from "./app/build-recover.js";
+import { leaveBuildsToTheNextServer } from "./app/build-start.js";
 import { handleAppActRoute } from "./app/routes-app-act.js";
 import { handleAppStateRoute } from "./app/routes-app-state.js";
 import { handleGitRoute } from "./routes-git.js";
@@ -192,6 +194,8 @@ export function registerShutdownHandlers(
     // Step 1 — terminate hench child processes (highest priority: avoids orphaned agents)
     // Covers both hench-route executions and the rex epic-by-epic execution engine.
     console.log("[shutdown] step 1/4 — child processes");
+    // The desktop app's builds end here with the server, and the next one says so.
+    leaveBuildsToTheNextServer();
     const [henchResult, rexResult, runCommandResult, commandJobResult] = await Promise.all([
       shutdownActiveExecutions(),
       shutdownRexExecution(),
@@ -727,6 +731,7 @@ export function createWorkspaceHooks(
           console.warn(`[prd-cache] ${ctx.rexDir}: ${err.message}`);
         })
         : undefined;
+      void takeUpBuilds(ctx);
       return { watcher, handles, ready };
     },
     teardown: closeWatchers,
@@ -900,7 +905,8 @@ async function handleApiRoutes(
   if (await handleMcpRoute(req, res, ctx)) return true;
   if (await handleProjectRoute(req, res, ctx)) return true;
   if (await handleAppStateRoute(req, res, ctx)) return true;
-  if (await handleAppActRoute(req, res, ctx, { broadcast })) return true;
+  const workspace = ctx === registry.anchor.ctx ? null : ctx.workspace ?? null;
+  if (await handleAppActRoute(req, res, ctx, { broadcast, workspace })) return true;
   if (await handleScopedRoute(true, () => handleGitRoute(req, res, ctx))) return true;
   if (await handleScopedRoute(true, () => handleBranchHealthRoute(req, res, ctx))) return true;
   if (await handleScopedRoute(true, () => handleRunCommandsRoute(req, res, ctx))) return true;
@@ -1380,6 +1386,7 @@ export async function startServer(
   // on shutdown.
   if (isInScope(scope, "rex") && existsSync(rexDir)) {
     await refreshPRDCache(rexDir);
+    void takeUpBuilds(registry.anchor.ctx);
   }
 
   const server = createHttpServer(registry, ws, assets, wsHealthTracker, token, credentials);

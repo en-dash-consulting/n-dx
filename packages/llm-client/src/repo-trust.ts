@@ -1995,13 +1995,28 @@ export function readRepoTrustRecord(projectDir: string, options: RepoTrustStoreO
   return { version: 1, projectDir: String(raw.projectDir ?? projectDir), digest: raw.digest, trustedAt: raw.trustedAt };
 }
 
+/** The settings are not the ones the user was shown any more, so nothing was recorded. */
+export class RepoTrustMovedError extends Error {
+  constructor() {
+    super("The repository's execution settings changed since they were shown, so they were not trusted.");
+    this.name = "RepoTrustMovedError";
+  }
+}
+
+export interface RecordRepoTrustOptions extends RepoTrustStoreOptions {
+  /** The digest of what the user was shown. With any other, {@link RepoTrustMovedError} is thrown and nothing is recorded. */
+  expectDigest?: string;
+}
+
 /**
  * Record that this user trusts the repository's current execution
  * configuration. Mode 0600 in a 0700 directory; on Windows the modes are
  * advisory and the per-user profile directory is the boundary.
  */
-export function recordRepoTrust(projectDir: string, options: RepoTrustStoreOptions = {}): RepoTrustRecord {
+export function recordRepoTrust(projectDir: string, options: RecordRepoTrustOptions = {}): RepoTrustRecord {
+  // Read once: the digest that is compared is the digest that is recorded.
   const config = collectRepoExecutionConfig(projectDir);
+  if (options.expectDigest !== undefined && options.expectDigest !== config.digest) throw new RepoTrustMovedError();
   const dir = trustDir(options);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {

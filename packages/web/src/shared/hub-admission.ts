@@ -2,7 +2,7 @@
  * The hub's machine-wide admission state, as it travels to a project server.
  *
  * The hub's proxy sets {@link HUB_ADMISSION_HEADER} on the requests it
- * forwards to `GET /api/live` and `GET /api/hench/prep/:taskId`, the way it
+ * forwards to `GET /api/live`, `GET /api/app/state` and `GET /api/hench/prep/:taskId`, the way it
  * sets `X-Forwarded-Prefix`: the project server never imports hub code and has
  * no other way to learn what the machine is running. A request that did not
  * come through the hub carries no header, and the project server reports its
@@ -58,6 +58,8 @@ export interface HubQueuedRequest {
   mode?: string;
   /** Task count for `mode: "iterations"`. */
   iterations?: number;
+  /** Its place in line across every project, from 1. Absent from older hubs. */
+  position?: number;
 }
 
 /** What the hub's admission gate measured: the machine's sessions, its cap, its queue and its memory. */
@@ -106,6 +108,7 @@ function formatQueuedRequest(entry: HubQueuedRequest): HubQueuedRequest {
     enqueuedAt: entry.enqueuedAt,
     ...(entry.mode !== undefined ? { mode: entry.mode } : {}),
     ...(entry.iterations !== undefined ? { iterations: entry.iterations } : {}),
+    ...(entry.position !== undefined ? { position: entry.position } : {}),
   };
 }
 
@@ -126,7 +129,7 @@ function parseQueue(value: unknown): HubQueuedRequest[] | undefined {
   const entries: HubQueuedRequest[] = [];
   for (const raw of value.slice(0, MAX_HEADER_QUEUE_ENTRIES)) {
     if (typeof raw !== "object" || raw === null) continue;
-    const { taskId, workspace, enqueuedAt, mode, iterations } = raw as Record<string, unknown>;
+    const { taskId, workspace, enqueuedAt, mode, iterations, position } = raw as Record<string, unknown>;
     if (typeof taskId !== "string" || taskId.length === 0) continue;
     if (typeof enqueuedAt !== "string" || enqueuedAt.length === 0) continue;
     entries.push({
@@ -135,6 +138,7 @@ function parseQueue(value: unknown): HubQueuedRequest[] | undefined {
       enqueuedAt,
       ...(typeof mode === "string" ? { mode } : {}),
       ...(isCount(iterations) ? { iterations } : {}),
+      ...(isCount(position) && position > 0 ? { position } : {}),
     });
   }
   return entries;

@@ -16,6 +16,7 @@ import {
   evaluateRepoTrust,
   isRepoRestricted,
   recordRepoTrust,
+  RepoTrustMovedError,
   scanFrontMatterRunBlock,
 } from "../../src/repo-trust.js";
 
@@ -48,6 +49,21 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(repo, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
+});
+
+describe("recording trust for what was shown", () => {
+  it("records nothing when the digest is no longer the shown one", () => {
+    writeJson(".hench/config.json", { autonomous: true });
+    const shown = evaluateRepoTrust(repo, { ndxHome: home }).config.digest;
+    writeJson(".hench/config.json", { autonomous: true, skipFullTestGate: true });
+
+    expect(() => recordRepoTrust(repo, { ndxHome: home, expectDigest: shown })).toThrow(RepoTrustMovedError);
+    expect(evaluateRepoTrust(repo, { ndxHome: home }).state).toBe("untrusted");
+
+    const now = evaluateRepoTrust(repo, { ndxHome: home }).config.digest;
+    recordRepoTrust(repo, { ndxHome: home, expectDigest: now });
+    expect(evaluateRepoTrust(repo, { ndxHome: home }).state).toBe("trusted");
+  });
 });
 
 describe("hench run posture", () => {

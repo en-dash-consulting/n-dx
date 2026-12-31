@@ -190,7 +190,9 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "             unsaved-unreadable (--keep-unsaved, and an unsaved file or\n" +
           "             folder cannot be read, or no copy of it can be kept),\n" +
           "             unsaved-repository (--keep-unsaved, and an unsaved folder\n" +
-          "             is a git repository of its own). files names them\n" +
+          "             is a git repository of its own), unsaved-no-room\n" +
+          "             (--keep-unsaved, and the disk has no room for the copy).\n" +
+          "             files names them, and the files of dirty-tree\n" +
           "  warnings   [{code, message}] for a condition that does not stop the\n" +
           "             run: untrusted-repository, no-test-command (the full test\n" +
           "             gate would find nothing to run), or a saved setting that\n" +

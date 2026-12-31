@@ -1,0 +1,154 @@
+/**
+ * What a build has to know of the folder it is asked for in: the plan as its
+ * files hold it now, which step comes next, and what else is built there.
+ *
+ * @module web/server/app/build-folder
+ */
+
+import type { AppActs } from "../../shared/index.js";
+import { errorMessage } from "../response-utils.js";
+import { computeTimestampUpdates, isAppliedChange, loadPrdModel, prdLayout, rexDirHoldsPrd } from "../rex-gateway.js";
+import type { ItemStatus, PRDItem, RuleNode, V2Tree } from "../rex-gateway.js";
+import { dashboardExecutionsFor, isTaskStarting } from "../routes-hench.js";
+import { shownTitle } from "../prd-io.js";
+import type { ServerContext } from "../types.js";
+import { runsNow } from "./app-groups.js";
+import {
+  builtAlready, busyWith, hasQuestion, inTheProject, mayStillWork, notInPlan, notStarted, oldPlan, planUnreadable, waitsForSomething,
+  waitsUntil, type Asked, type Named,
+} from "./build-refusals.js";
+import { buildOf, buildsIn, callOff, isBusy, putBuild, type Build } from "./build-store.js";
+import type { JudgedRun } from "./builds.js";
+import { waitingHere, type Through } from "./hub-link.js";
+import type { PlanEdit } from "./plan-acts.js";
+import { momentSaid } from "./plan-limit.js";
+import { clip, planOf, textOf, type Plan } from "./plan.js";
+import type { ActRefused } from "./refusal.js";
+import { inBuildOrder, isClosed, isStep, requestOf } from "./requests.js";
+
+/** The request a build is of, with the plan it is in. */
+export interface Wanted {
+  asked: Asked;
+  plan: Plan;
+  request: RuleNode;
+}
+
+/** Read the plan from its files: a step that just ended is in them before the server's copy has it. */
+export async function wanted(ctx: ServerContext, { id, without = [] }: AppActs["build-now"]): Promise<Wanted | ActRefused> {
+  const asked: Asked = { id, without, requestOf: () => undefined };
+  let plan: Plan;
+  try {
+    if (await prdLayout(ctx.rexDir) !== "v2") return rexDirHoldsPrd(ctx.rexDir) ? oldPlan() : planUnreadable(asked);
+    plan = planOf((await loadPrdModel(ctx.rexDir)).tree);
+  } catch (err) {
+    console.warn(`[app-build] the plan could not be read: ${errorMessage(err)}`);
+    return planUnreadable(asked);
+  }
+  const request = plan.index.resolve(id);
+  if (request?.type !== "change") return notInPlan();
+  return { asked: { id: request.id, without, requestOf: (task) => namedIn(plan, task) }, plan, request };
+}
+
+function namedIn(plan: Plan, task: string): Named | undefined {
+  const request = requestOf(plan, plan.index.resolve(task));
+  return request && { id: request.id, label: clip(shownTitle(request), 80) };
+}
+
+/** Why nothing is built for this request as it stands, or null. */
+export function notBuildable({ request }: Wanted): ActRefused | null {
+  if (isAppliedChange(request)) return inTheProject();
+  if (request.status === "completed") return builtAlready(request.id);
+  if (isClosed(request)) return notInPlan();
+  const question = textOf(request.question);
+  return question ? hasQuestion(request.id, question) : null;
+}
+
+export type Next = { of: "step"; id: string; status: string | undefined } | { of: "built" } | { of: "waits"; refusal: ActRefused };
+
+/** The first unfinished step whose own blockers are finished, or the request itself when nobody split it. */
+export function nextStep({ asked, plan, request }: Wanted): Next {
+  const waits = (node: RuleNode): RuleNode[] => (node.blockedBy ?? []).flatMap((ref) => plan.index.resolve(ref) ?? [])
+    .filter((other) => other.status !== "completed" && !isClosed(other));
+  const waitsFor = (blockers: RuleNode[]): Next => {
+    const other = blockers.map((b) => asked.requestOf(b.id)).find((r) => r && r.id !== request.id);
+    return { of: "waits", refusal: other ? waitsUntil(other) : waitsForSomething() };
+  };
+  if (request.status === "completed" || isAppliedChange(request)) return { of: "built" };
+  const before = waits(request);
+  if (before.length > 0) return waitsFor(before);
+
+  const steps = inBuildOrder(plan, (request.children ?? []).filter(isStep));
+  if (steps.length === 0) return { of: "step", id: request.id, status: request.status };
+  const left = steps.filter((step) => step.status !== "completed");
+  if (left.length === 0) return { of: "built" };
+  const ready = left.find((step) => waits(step).length === 0);
+  return ready ? { of: "step", id: ready.id, status: ready.status } : waitsFor(waits(left[0]!));
+}
+
+/** A step that failed too often is started by nobody. Pressing the button is the retry, so each of `steps` is pending again. */
+export function retry(tree: V2Tree, request: string, steps: readonly string[]): PlanEdit {
+  const next = structuredClone(tree), { index } = planOf(next);
+  for (const step of steps) {
+    const node = index.resolve(step);
+    if (!node) continue;
+    const times = computeTimestampUpdates(node.status as ItemStatus, "pending", node as unknown as PRDItem);
+    Object.assign(node, times, { status: "pending" });
+  }
+  return { tree: next, id: request, log: { event: "item_edited", detail: "Set back to pending to build it again (via app)" } };
+}
+
+/** It works on this computer, as far as can be told. One of another computer changes nothing here. */
+const worksHere = (run: JudgedRun): boolean => run.liveness === "live" || (run.liveness === "unknown" && run.pid !== null);
+
+/** The run of one of the request's tasks that may still be working. */
+export async function liveRunOf(ctx: ServerContext, { plan, request }: Pick<Wanted, "plan" | "request">): Promise<JudgedRun | undefined> {
+  return (await runsNow(ctx, new Date())).find((run) => worksHere(run) && requestOf(plan, plan.index.resolve(run.taskId)) === request);
+}
+
+export const whenStarted = (run: Pick<JudgedRun, "startedAt"> | undefined): string | undefined =>
+  (run?.startedAt ? `on ${momentSaid(Date.parse(run.startedAt), Date.now())}` : undefined);
+
+/**
+ * Whether a busy build we know of is still coming. One that waited can have
+ * been taken out of the queue by somebody else, or never have got there: then
+ * its record says from here on that it did not start.
+ */
+export async function isGoingOn(ctx: ServerContext, known: Build): Promise<boolean> {
+  if (known.phase !== "waiting") return true;
+  const waiting = await waitingHere(known);
+  if (waiting === null || waiting.includes(known.step)) return true;
+  // It may be starting this very moment.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  const now = buildOf(ctx, known.request);
+  if (now !== known) return now !== undefined && isBusy(now);
+  if (isTaskStarting(ctx, known.step)) return true;
+  callOff(ctx, known.step);
+  const { said } = notStarted({ id: known.request, without: known.without, requestOf: () => undefined }).reply;
+  putBuild(ctx, { ...known, phase: "failed", trouble: said });
+  return false;
+}
+
+/**
+ * Why nothing can start or be put back in this folder now, or null: something
+ * else is starting, running or waiting for its turn, or a build of this very
+ * request that is not one of ours. `own` is the step that is ours to start.
+ */
+export async function inTheWay(
+  ctx: ServerContext, through: Through, { asked, plan, request }: Wanted, own?: string,
+): Promise<ActRefused | null> {
+  for (const { request: id } of buildsIn(ctx)) {
+    const other = id === request.id ? undefined : buildOf(ctx, id);
+    if (other && isBusy(other) && await isGoingOn(ctx, other)) return busyWith(asked, asked.requestOf(other.step) ?? null);
+  }
+
+  const going = new Map<string, JudgedRun | undefined>(dashboardExecutionsFor(ctx.projectDir).map((e) => [e.taskId, undefined]));
+  for (const run of await runsNow(ctx, new Date())) if (worksHere(run)) going.set(run.taskId, run);
+  for (const [task, run] of going) {
+    const its = asked.requestOf(task);
+    if (its?.id === request.id) return mayStillWork(request.id, whenStarted(run));
+    return busyWith(asked, its ?? null);
+  }
+  const waiting = through.prefix ? await waitingHere(through) ?? [] : [];
+  const next = waiting.find((task) => task !== own && requestOf(plan, plan.index.resolve(task)) !== request);
+  return next === undefined ? null : busyWith(asked, asked.requestOf(next) ?? null);
+}

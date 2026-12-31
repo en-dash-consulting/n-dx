@@ -38,8 +38,11 @@ describe("the plan and its builds, answered", () => {
     const withPart = (changes: unknown[]): PlanRead => ({ ...plan([]), tree: { product: [area], changes } } as unknown as PlanRead);
     expect(state(withPart([])).can).toEqual(["read", "save"]);
     expect(state(withPart([change("a", { status: "completed" })])).can).toEqual(["read", "save"]);
-    expect(state(plan([change("a")])).can).toEqual(["read", "save", "agree"]);
-    expect(state(withPart([change("a"), change("b")])).can).toEqual(["read", "save", "agree", "sort-into", "build-sooner"]);
+    const builds = ["build-now", "stop-build", "carry-on"];
+    expect(state(plan([change("a")])).can).toEqual(["read", "save", "agree", ...builds]);
+    const two = state(withPart([change("a"), change("b")])).can;
+    expect(two).toHaveLength(8);
+    expect(two).toEqual(expect.arrayContaining(["read", "save", "agree", "sort-into", "build-sooner", ...builds]));
     for (const of of ["none", "old", "broken"] as const) expect(state({ of }).can).toEqual([]);
   });
 

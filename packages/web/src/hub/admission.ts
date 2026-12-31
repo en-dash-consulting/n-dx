@@ -630,6 +630,21 @@ export class AdmissionGate {
   }
 
   /**
+   * Take one waiting request out of the queue: the person who asked for it
+   * does not want it any more, so it is not kept as dropped. A held run is left
+   * to its server, which would only offer it again.
+   *
+   * @returns false when it does not wait here: it may be starting or running.
+   */
+  takeOut(which: Pick<QueueEntry, "projectId" | "workspace" | "taskId">): boolean {
+    const removed = this.queue.removeWhere((entry) => sameQueueEntry(entry, which) && entry.resume !== true);
+    if (removed.length === 0) return false;
+    this.log(`[hub] admission: ${which.projectId}/${which.taskId} was taken out of the queue`);
+    this.emitChange();
+    return true;
+  }
+
+  /**
    * Keep the queued resumes of `projectId` its restarted server no longer
    * holds (`holding`) as dropped with `error`: the restart lost them, which
    * the operator did not choose. Skipped while handed-over entries wait for

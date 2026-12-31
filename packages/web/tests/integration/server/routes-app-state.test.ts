@@ -94,7 +94,7 @@ describe("GET /api/app/state", () => {
       { kind: "builds-with", from: "project", to: "claude" },
     ]));
     expect(planGaps(state)).toEqual([]);
-    expect(state).toMatchObject({ can: ["read", "save", "agree", "sort-into"], more: {} });
+    expect(state).toMatchObject({ can: ["read", "save", "agree", "build-now", "stop-build", "carry-on", "sort-into"], more: {} });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {

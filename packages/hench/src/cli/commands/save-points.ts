@@ -81,7 +81,11 @@ function describe(point: SavePoint, here: boolean): SavePointReport {
   };
 }
 
-/** The files a run's record and its events name, repository-relative. */
+/**
+ * The files the AI is recorded to have edited, repository-relative. Not the list
+ * in the run's summary: that one is all git sees changed when a run ends, and so
+ * holds what somebody else changed meanwhile.
+ */
 async function namedBy(dir: string, henchDir: string, run: RunRecord): Promise<string[]> {
   const events = await readRunEvents(run.eventsPath ?? runEventsPath(henchDir, run.id));
   const edited = events.flatMap(({ kind, detail }) => (kind === "file_edited" && detail ? [detail] : []));
@@ -93,7 +97,7 @@ async function namedBy(dir: string, henchDir: string, run: RunRecord): Promise<s
     if (!isAbsolute(path)) return [path, prefix + path].map((name) => name.replace(/^\.\//, ""));
     return folders.map(([folder, above]) => above + relative(folder, path).replaceAll("\\", "/"));
   };
-  return [...run.structuredSummary?.filesChanged ?? [], ...edited].flatMap(inRepository);
+  return edited.flatMap(inRepository);
 }
 
 /** The stopped run. Refuses while it may still be going. */

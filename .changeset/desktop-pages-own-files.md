@@ -8,4 +8,4 @@ The early preview at `/app/` now names your own unsaved files that a build chang
 - The page of a build that is going on here says that what you change in the folder meanwhile is saved with the build, or set aside with it when you stop it.
 - When a build failed and left its work in the folder, "Set it aside" is there in place of "Build it", which would be refused. After that you can build it again.
 
-Your project's server can't start or stop a build yet, so for now you only see what a build does to the folder.
+You can now start, stop and carry on a build there.

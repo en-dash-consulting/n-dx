@@ -64,10 +64,17 @@ items:
     lastModified: "2026-12-31T20:08:13.837Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5f5dfbe5-1022-46ba-a897-44b39cb72459":
-    lastModified: "2026-12-31T17:27:47.788Z"
+    lastModified: "2026-12-31T19:01:15.730Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "629baa69-f8e3-450a-b4c4-14ab0de3d256":
-    lastModified: "2026-12-31T17:23:08.623Z"
+    status: "completed"
+    startedAt: "2026-12-31T17:43:17.248Z"
+    completedAt: "2026-12-31T18:37:55.402Z"
+    endedAt: "2026-12-31T18:37:55.402Z"
+    activeIntervals: [{"end":"2026-12-31T18:37:55.402Z","start":"2026-12-31T17:43:17.248Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "build-now, stop-build, carry-on, files-back, files-fine and save with build work over the existing start route and the hub's queue; every refusal has its sentence and ways on."
+    lastModified: "2026-12-31T20:06:53.219Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "65076cdd-b796-4f7f-8f3b-ce3dc1707d77":
     status: "completed"
@@ -144,10 +151,10 @@ items:
     lastModified: "2026-12-31T13:26:30.772Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "df58ae18-bcac-4581-9944-09b7c86406b8":
-    lastModified: "2026-12-31T17:15:46.692Z"
+    lastModified: "2026-12-31T19:01:33.332Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f6e7d3e0-c489-4a6e-9a66-18637eea67e7":
-    lastModified: "2026-12-31T07:32:30.353Z"
+    lastModified: "2026-12-31T19:19:47.660Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f89ab3c6-303c-44f8-bb72-0684c95b8c6d":
     status: "completed"

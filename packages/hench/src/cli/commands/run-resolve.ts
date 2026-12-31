@@ -79,7 +79,8 @@ export type RunRefusalCode =
   | "dirty-tree"
   | "git-in-progress"
   | "unsaved-unreadable"
-  | "unsaved-repository";
+  | "unsaved-repository"
+  | "unsaved-no-room";
 
 /**
  * A condition worth showing before the run that does not stop it.
@@ -103,7 +104,7 @@ export interface RunRefusal {
   hint?: string;
   /** tree-not-conformant only: whether `rex migrate-slugs` fixes it. */
   migratable?: boolean;
-  /** unsaved-unreadable, unsaved-repository: the files or folders it is about, when it is about some. */
+  /** dirty-tree, unsaved-unreadable, unsaved-repository: the files or folders it is about, when it is about some. */
   files?: readonly string[];
 }
 
@@ -539,6 +540,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
         `Refusing to start an autonomous run with uncommitted changes in the working tree: ${others.join(", ")}.`,
         "Commit or stash them, or pass --allow-dirty to proceed anyway.",
       ),
+      { files: others },
     );
   }
 

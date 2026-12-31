@@ -2136,7 +2136,10 @@ export async function cmdRun(
     await runInvocation(dir, flags);
   } catch (err) {
     // --keep-unsaved: n-dx could not be sure of the person's files.
-    if (err instanceof KeepUnsavedRefusal) throw new CLIError(err.message);
+    // Its code is how the dashboard tells a full disk from the rest.
+    if (err instanceof KeepUnsavedRefusal) {
+      throw new CLIError(err.message, undefined, err.code === "unsaved-no-room" ? CLI_ERROR_CODES.UNSAVED_NO_ROOM : undefined);
+    }
     throw err;
   } finally {
     // Nothing without the option.
