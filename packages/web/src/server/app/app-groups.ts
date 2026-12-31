@@ -41,7 +41,7 @@ class Slot {
   readonly runs = new RunFiles();
   readonly stuckAfter = new Kept<number>();
   readonly where = new Whereabouts();
-  readonly work = new Kept<Group>();
+  readonly work = new Kept<{ group: Group; runs: Set<string> }>();
   readonly code = new CodeGroup();
   readonly usage = new UsageGroup();
   readonly computer = new ComputerGroup();
@@ -79,17 +79,20 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
 
   const today = now.toISOString().slice(0, 10);
   const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
-  const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
-    project: project.value,
-    plan: plan.value,
-    building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
-    unreadRuns: broken,
-    unreadLogs: silent,
-  })));
+  const work = await slot.work.get(JSON.stringify(key), () => {
+    const records = composeWork({
+      project: project.value,
+      plan: plan.value,
+      building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+      unreadRuns: broken,
+      unreadLogs: silent,
+    });
+    return { group: groupOf(records), runs: new Set(records.nodes.filter((n) => n.kind === "run").map((n) => n.id)) };
+  });
   const at = now.getTime();
-  return [work.value, plan.value.group, ...await Promise.all([
+  return [work.value.group, plan.value.group, ...await Promise.all([
     slot.code.get(ctx, at),
-    slot.usage.get(ctx, judged, `${runsId}`, at),
+    slot.usage.get(ctx, judged, `${runsId}`, work, at),
     slot.computer.get(ctx, project.value.name, judged, at),
   ])];
 }

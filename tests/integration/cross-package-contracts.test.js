@@ -597,6 +597,8 @@ describe("web → rex gateway contract", () => {
     "AttachmentError",
     // The detail panel's edits and status routes, refused by rex's name rule
     "nameCheckBeforeWrite",
+    // The desktop app keeps a request's own words when its name is taken
+    "findNameCollision",
     // A short title rex writes for an item the dashboard created or retitled, and the setting that turns it off
     "scheduleShortTitles",
     "loadGenerateShortTitles",
