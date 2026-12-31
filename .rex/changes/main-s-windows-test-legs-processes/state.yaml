@@ -10,7 +10,14 @@ items:
     lastModified: "2026-12-16T19:42:56.636Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "536e114b-28e3-487c-8cfb-4708af67b23a":
-    lastModified: "2026-12-31T03:12:40.400Z"
+    status: "completed"
+    startedAt: "2026-12-31T03:13:17.933Z"
+    completedAt: "2026-12-31T03:15:30.367Z"
+    endedAt: "2026-12-31T03:15:30.367Z"
+    activeIntervals: [{"end":"2026-12-31T03:15:30.367Z","start":"2026-12-31T03:13:17.933Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Helper bug: descendant poll slept a flat 100 ms past the deadline; now capped at the time left. Test unchanged. f4054d712."
+    lastModified: "2026-12-31T03:15:30.367Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "624fde87-1f30-47b9-953f-16348cdae96c":
     status: "completed"

@@ -206,6 +206,9 @@ export function stopDashboard(proc: ChildProcess): void {
 
 const PS_ARGS = ["-A", "-o", "pid=,ppid="];
 
+/** How often the stop rechecks the dashboard's descendants, capped by its deadline. */
+const DESCENDANT_POLL_MS = 100;
+
 /**
  * Every live descendant of `root`, read from the POSIX process table — so the
  * stop below can wait for the processes a server started, whose pids it never
@@ -349,6 +352,8 @@ export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 20_00
           descendants.filter(pidAlive).join(", "),
       );
     }
-    await new Promise((r) => setTimeout(r, 100));
+    // Never sleep past the deadline: a flat interval would let the rejection
+    // land up to one interval after the bound it names.
+    await new Promise((r) => setTimeout(r, Math.min(DESCENDANT_POLL_MS, deadline - Date.now())));
   }
 }
