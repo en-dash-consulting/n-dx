@@ -200,14 +200,21 @@ describe("Codex CLI provider: per-call options", () => {
     }
   });
 
-  // Windows has no signal to ignore: a kill there always ends the process.
-  it.skipIf(process.platform === "win32")("ends a process that ignores the first request to stop", async () => {
+  // npm installs Codex as a script that starts the program, passes signals on and waits for it.
+  const STUBBORN = `process.on("SIGTERM", () => {}); setTimeout(() => process.exit(0), 60_000);`;
+  it.skipIf(process.platform === "win32").each([
+    ["a process", (starts: string) => `${STUBBORN} fs.writeFileSync(${JSON.stringify(starts)}, String(process.pid));`],
+    ["what a script started", (starts: string) => `
+      import { spawn } from "node:child_process";
+      const child = spawn(process.execPath, ["-e", ${JSON.stringify(STUBBORN)} + "console.log(1)"], { stdio: ["ignore", "pipe", "inherit"] });
+      child.stdout.once("data", () => fs.writeFileSync(${JSON.stringify(starts)}, String(child.pid)));
+      process.on("SIGTERM", () => child.kill("SIGTERM"));
+      child.on("exit", () => process.exit(1));`],
+  ])("ends %s that ignores the first request to stop", async (_, script) => {
     const dir = await mkdtemp(join(tmpdir(), "ndx-codex-req-stubborn-"));
     const starts = join(dir, "starts");
     try {
-      const binary = writeFakeCli(dir, {
-        name: "codex", codexConfigRead: {}, script: `process.on("SIGTERM", () => {});${hangingScript(starts)}`,
-      });
+      const binary = writeFakeCli(dir, { name: "codex", codexConfigRead: {}, script: `import fs from "node:fs"; ${script(starts)}` });
       const client = createCodexCliClient({
         codexConfig: { cli_path: binary },
         maxRetries: 0,
@@ -216,10 +223,12 @@ describe("Codex CLI provider: per-call options", () => {
       const controller = new AbortController();
       const call = client.complete({ prompt: "hi", model: "gpt-test", signal: controller.signal });
       await waitForStart(starts);
+      const pid = Number(await readFile(starts, "utf-8"));
       controller.abort();
       await expect(call).rejects.toThrow(/aborted/);
+      expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, 10_000);
+  }, 20_000);
 });

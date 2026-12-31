@@ -12,6 +12,7 @@
 import { addChangeNode, findNameCollision, recordPlacement, recordProposal, suggestPlacements } from "../rex-gateway.js";
 import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
 import type { AppActName, AppActs, Draft, WayOn } from "../../shared/index.js";
+import { answersIn } from "./act-args.js";
 import { areaOf, clip, planOf, textOf, type Plan } from "./plan.js";
 import { ActRefused } from "./refusal.js";
 import { isClosed, isStep, partOfRequest, pendingInOrder, PRIORITIES } from "./requests.js";
@@ -42,7 +43,7 @@ const MOST_OFFERED = 6;
  * twice in a row, it is the one that is there already.
  */
 export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanEdit {
-  const { said, question, answer, draft } = args;
+  const { said, draft } = args;
   const title = clip(said, TITLE_LENGTH);
   // Two open requests cannot show one name. The new one then shows what was typed.
   const named = draft && draft.label !== title && !findNameCollision(tree.changes, draft.label);
@@ -51,7 +52,7 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
     title,
     ...(named ? { shortTitle: draft.label } : {}),
     ...(draft ? { summary: draft.plain, acceptanceCriteria: draft.done } : {}),
-    description: answer ? `${said}\n\n${question ? `${question}\n` : ""}${answer}` : said,
+    description: wordsOf(args),
     source: "app",
   }, { now });
   const { id } = added.node;
@@ -77,22 +78,41 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
     // A fix of nothing certain in that part waits to be sorted, where a person says what it fixes.
     if (placed !== "nothing-to-fix") next = placed;
   }
-  const twin = savedJustNow(planOf(next), id, now);
+  const twin = savedJustNow(planOf(next), id, draft?.label, now);
   if (twin) return { tree, id: twin, log: { event: "item_edited", detail: "Already saved (via app)" } };
   return { tree: next, id, log: { event: "item_added", detail: `Added change: ${title} (via app)` } };
 }
 
-/** The open request that was saved a moment ago and is the same as the one with `id` in every way a person can see. */
-function savedJustNow(plan: Plan, id: string, now: Date): string | undefined {
+/**
+ * What was typed, each answer under what was asked, and what the plan took for
+ * granted. That was written before the person changed any line, so the lines win.
+ */
+function wordsOf(args: AppActs["save"]): string {
+  const answers = answersIn(args).map(({ question, answer }) => (question ? `${question}\n${answer}` : answer));
+  const assumed = args.draft?.assumed;
+  const granted = assumed ? [`Taken for granted, unless what was agreed on says otherwise: ${assumed}`] : [];
+  return [args.said, ...answers, ...granted].join("\n\n");
+}
+
+/**
+ * The open request that was saved a moment ago and is the same as the one with
+ * `id` in every way a person can see. `label` is the name that one was to have:
+ * it shows what was typed instead when the first one took the name.
+ */
+function savedJustNow(plan: Plan, id: string, label: string | undefined, now: Date): string | undefined {
   const seen = (request: RuleNode): string => {
     const { title, intent, summary, acceptanceCriteria, fix, children } = request as Request;
-    const steps = (children ?? []).map((step) => step.title).sort();
+    // The files keep no order of their own, so a step's place is what it waits for.
+    const steps = ((children ?? []) as Request[])
+      .map((step) => [step.title, ...(step.blockedBy ?? []).map((before) => plan.index.resolve(before)?.title)].join("\n")).sort();
     return JSON.stringify([title, intent, summary, acceptanceCriteria, fix, steps, partOfRequest(plan, request)?.id].map((v) => v ?? null));
   };
-  const mine = seen(plan.index.resolve(id)!);
-  return plan.tree.changes.find((other) => {
-    const age = now.getTime() - Date.parse((other as Request).createdAt ?? "");
-    return other.id !== id && age < SAME_SAVE_MS && !isClosed(other) && seen(other) === mine;
+  const own = plan.index.resolve(id) as Request;
+  const mine = seen(own);
+  return (plan.tree.changes as Request[]).find((other) => {
+    const age = Math.abs(now.getTime() - Date.parse(other.createdAt ?? ""));
+    const sameName = other.shortTitle === own.shortTitle || other.shortTitle === label;
+    return other.id !== id && age < SAME_SAVE_MS && !isClosed(other) && sameName && seen(other) === mine;
   })?.id;
 }
 
@@ -134,10 +154,13 @@ export function sortInto(tree: V2Tree, args: AppActs["sort-into"], now: Date): P
     throw new ActRefused(404, "That part is not in this project anymore.", [{ label: "Choose another part", open: `/ask/${id}` }]);
   }
   const edit = (sorted: V2Tree): PlanEdit => ({ tree: sorted, id, log: { event: "change_placed", detail: `in ${part.title} (via app)` } });
+  if (request.spike) {
+    throw new ActRefused(409, "This request is something to find out. It changes nothing in the product, so it has no part.");
+  }
   const own = request.amends ?? [];
   const fix = args.fixes === undefined ? args.fix : true;
-  if (fix && own.some(({ delta }) => delta === "added")) {
-    throw new ActRefused(409, "This request already says what it adds, so it is not a fix.");
+  if (fix && own.some(({ delta }) => delta === "added" || delta === "removed")) {
+    throw new ActRefused(409, "This request already says what it adds or takes out, so it is not a fix.");
   }
   if (fix !== undefined) request.fix = fix;
   if (args.fixes === undefined && partOfRequest(plan, request) === part && !request.needsPlacement) {

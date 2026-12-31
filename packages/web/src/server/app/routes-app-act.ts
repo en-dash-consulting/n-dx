@@ -128,7 +128,8 @@ function asRefusal(args: AppActs["read"]): (err: unknown) => never {
   return (err) => {
     if (!(err instanceof CantReadHere)) throw err;
     console.warn(`[app-read] ${err.ai} was not asked: ${err.message}`);
-    const said = `${err.ai} can't read requests on this computer yet. You can save what you typed as it is, and agree on the details later.`;
+    const said = `${err.ai} can't read requests on this computer yet. `
+      + "You can save what you typed as it is, and agree on the details later.";
     throw new ActRefused(409, said, [saveAsItIs(args), SEE_PENDING]);
   };
 }
