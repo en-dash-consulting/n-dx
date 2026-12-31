@@ -1,0 +1,31 @@
+{
+  "id": "hench/hench/agent-lifecycle",
+  "name": "Agent Lifecycle",
+  "description": "9 files, primarily TypeScript",
+  "files": [
+    "packages/hench/src/agent/analysis/livelock.ts",
+    "packages/hench/src/agent/analysis/plan-only-detection.ts",
+    "packages/hench/src/agent/analysis/spin.ts",
+    "packages/hench/src/agent/lifecycle/context-prune.ts",
+    "packages/hench/src/agent/lifecycle/heartbeat.ts",
+    "packages/hench/src/agent/lifecycle/local-endpoint-defaults.ts",
+    "packages/hench/src/agent/lifecycle/loop.ts",
+    "packages/hench/src/agent/lifecycle/spend-cap.ts",
+    "packages/hench/src/agent/lifecycle/token-budget.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/src/agent/analysis/livelock.ts",
+    "packages/hench/src/agent/analysis/plan-only-detection.ts",
+    "packages/hench/src/agent/analysis/spin.ts",
+    "packages/hench/src/agent/lifecycle/context-prune.ts",
+    "packages/hench/src/agent/lifecycle/heartbeat.ts",
+    "packages/hench/src/agent/lifecycle/local-endpoint-defaults.ts",
+    "packages/hench/src/agent/lifecycle/loop.ts",
+    "packages/hench/src/agent/lifecycle/spend-cap.ts",
+    "packages/hench/src/agent/lifecycle/token-budget.ts"
+  ],
+  "cohesion": 0.53,
+  "coupling": 0.47,
+  "fileCount": 9,
+  "lineCount": 3910
+}

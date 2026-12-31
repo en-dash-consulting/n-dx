@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cmdNext } from "../../src/cli/commands/next.js";
@@ -24,6 +24,7 @@ import {
 } from "../../src/store/index.js";
 import { findNextTask, collectCompletedIds } from "../../src/core/next-task.js";
 import type { PRDDocument } from "../../src/schema/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const PRD: PRDDocument = {
   schema: "rex/v1",
@@ -74,7 +75,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   for (const c of children) c.kill();
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 function jsonFrom(spy: ReturnType<typeof vi.spyOn>): Record<string, unknown> {

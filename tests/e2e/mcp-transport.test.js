@@ -33,6 +33,20 @@ const LOOPBACK_HOST = "127.0.0.1";
 /** Mirrors PORT_FILE in packages/web/src/server/start.ts. */
 const PORT_FILE = ".n-dx-web.port";
 
+/**
+ * The documented load allowance (TESTING.md, Flake Resistance).
+ *
+ * A fixed 8000ms start wait failed twice on the Intel Mac CI job (jobs
+ * 159576714083, 162141524665) with no server output and no early exit, while
+ * other tests in those jobs started the same server; the whole passing file
+ * takes up to 7.3s there. Idle, the server is up in about 2s.
+ */
+const BUDGET_MULTIPLIER = Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
+/** Hang guardrail on the server start: 40s at the default multiplier. */
+const SERVER_START_TIMEOUT_MS = 2_000 * BUDGET_MULTIPLIER;
+/** beforeAll's own limit: the start wait plus the fixture setup around it. */
+const SETUP_TIMEOUT_MS = SERVER_START_TIMEOUT_MS + 10_000;
+
 function isListenPermissionError(error) {
   return Boolean(error && typeof error === "object" && error.code === "EPERM");
 }
@@ -45,25 +59,40 @@ function isListenPermissionError(error) {
  * it. `ndx start` then falls forward to the next free port and records it in
  * the port file. Polling the requested port instead would reach that other
  * (auth-enforcing) server and fail every request with 401.
+ *
+ * An early exit fails at once; either failure carries the server's output and
+ * the last thing the poll saw.
  */
-async function waitForServer(dir, child, getStderr, timeoutMs = 8000) {
+async function waitForServer(dir, child, getOutput, timeoutMs = SERVER_START_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
+  let lastSeen = "port file not read yet";
+  const describe = () => {
+    const { stdout, stderr } = getOutput();
+    return `last seen: ${lastSeen}\n--- stdout ---\n${stdout}\n--- stderr ---\n${stderr}`;
+  };
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`Server exited (${child.exitCode}) before listening:\n${getStderr()}`);
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`Server exited (code ${child.exitCode}, signal ${child.signalCode}) before listening\n${describe()}`);
     }
+    let port;
     try {
       // Written by our server after it binds, into our own tmp dir — so the
       // port it names is ours. The fetch only confirms it is accepting.
-      const port = Number((await readFile(join(dir, PORT_FILE), "utf-8")).trim());
-      await fetch(`http://localhost:${port}/`);
-      return port;
-    } catch {
-      // Port file not written yet, or server not accepting yet.
+      port = Number((await readFile(join(dir, PORT_FILE), "utf-8")).trim());
+    } catch (error) {
+      lastSeen = `no port file (${error.code ?? error.message})`;
+    }
+    if (port !== undefined) {
+      try {
+        await fetch(`http://localhost:${port}/`);
+        return port;
+      } catch (error) {
+        lastSeen = `port file names ${port}; fetch failed (${error.cause?.code ?? error.message})`;
+      }
     }
     await new Promise((r) => setTimeout(r, 200));
   }
-  throw new Error(`Server did not start within ${timeoutMs}ms:\n${getStderr()}`);
+  throw new Error(`Server did not start within ${timeoutMs}ms\n${describe()}`);
 }
 
 describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
@@ -143,11 +172,12 @@ describe("MCP HTTP transport (e2e)", { timeout: 120_000 }, () => {
       env: hermeticEnv({ ...process.env }),
     });
 
-    let stderr = "";
-    serverProcess.stderr.on("data", (chunk) => { stderr += chunk; });
+    const output = { stdout: "", stderr: "" };
+    serverProcess.stdout.on("data", (chunk) => { output.stdout += chunk; });
+    serverProcess.stderr.on("data", (chunk) => { output.stderr += chunk; });
 
-    port = await waitForServer(tmpDir, serverProcess, () => stderr);
-  }, 15000);
+    port = await waitForServer(tmpDir, serverProcess, () => output);
+  }, SETUP_TIMEOUT_MS);
 
   afterAll(async () => {
     if (serverProcess) {

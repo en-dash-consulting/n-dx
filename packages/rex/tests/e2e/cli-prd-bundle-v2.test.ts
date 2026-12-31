@@ -15,6 +15,7 @@ import { buildBundle } from "../../src/core/prd-bundle.js";
 import type { PRDItem } from "../../src/schema/index.js";
 import { copyV2Fixture, editText } from "../helpers/v2-fixture.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
@@ -48,7 +49,7 @@ beforeEach(async () => {
   tmp = await mkdtemp(join(tmpdir(), "rex-cli-bundle-v2-"));
 });
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeTempDir(tmp);
 });
 
 /** A project whose rex dir is a copy of the v2 fixture. */

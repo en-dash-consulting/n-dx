@@ -10,12 +10,13 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const execFileAsync = promisify(execFile);
 const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -191,7 +192,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
+  if (root) removeTempDirSync(root);
 });
 
 describe("/w/<key>/ dispatch through the real server", () => {

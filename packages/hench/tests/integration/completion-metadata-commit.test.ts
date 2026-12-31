@@ -1343,7 +1343,7 @@ describe("commitCompletionMetadata — v2 change layer, real store", () => {
     );
     await execAsync(`git add ${otherInboxRel}`, { cwd: projectDir });
     await execAsync('git commit -q -m "another capture"', { cwd: projectDir });
-    await rm(join(rexDir, "changes", "inbox"), { recursive: true });
+    await rm(join(rexDir, "changes", "inbox"), { ...RM_RETRY, recursive: true });
 
     const store = await resolveStore(rexDir);
     await (finalizeRun as Function)({

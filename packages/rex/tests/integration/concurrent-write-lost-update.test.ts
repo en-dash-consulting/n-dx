@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
@@ -30,6 +30,7 @@ import { handleMoveItem, handleUpdateTaskStatus } from "../../src/cli/mcp-tools/
 import { syncFolderTree } from "../../src/cli/commands/folder-tree-sync.js";
 import type { PRDStore } from "../../src/store/contracts.js";
 import type { PRDDocument, PRDItem } from "../../src/schema/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -113,7 +114,7 @@ describe("concurrent PRD writers do not lose updates", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("an item inserted while move_item is between read and write survives", async () => {
@@ -186,7 +187,7 @@ describe("syncFolderTree locking", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   // syncFolderTree is a full read-modify-write of the tree: it deletes every
@@ -242,7 +243,7 @@ describe("folder-tree lock identity", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   // One resource, one lock name. FileStore used to guard the tree with
@@ -302,7 +303,7 @@ describe("FolderTreeStore.saveDocument locking", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("saveDocument outside a transaction waits for an open transaction", async () => {

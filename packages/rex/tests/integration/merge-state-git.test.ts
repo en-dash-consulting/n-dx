@@ -10,13 +10,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile, access } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import type { ItemState } from "../../src/schema/v2.js";
 import { specHash } from "../../src/schema/v2-rules.js";
 import { parseStateYaml, serializeStateYaml } from "../../src/store/state-writer.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_DIST = resolve(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -95,7 +96,7 @@ describe("rex-state merge driver in a real repository", () => {
   });
 
   afterEach(async () => {
-    await rm(repo, { recursive: true, force: true });
+    await removeTempDir(repo);
   });
 
   it("merges concurrent child adds in one folder cleanly", async () => {

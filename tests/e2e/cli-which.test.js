@@ -9,12 +9,13 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
-import { readFileSync, mkdtempSync, rmSync, symlinkSync, realpathSync } from "node:fs";
+import { readFileSync, mkdtempSync, symlinkSync, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { run, runResult, CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
 import { canCreateSymlinks } from "../helpers/symlink-support.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const CORE_PKG = JSON.parse(
@@ -26,7 +27,7 @@ const tempDirs = [];
 
 afterEach(() => {
   while (tempDirs.length) {
-    rmSync(tempDirs.pop(), { recursive: true, force: true });
+    removeTempDirSync(tempDirs.pop());
   }
 });
 

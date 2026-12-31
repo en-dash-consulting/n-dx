@@ -14,7 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,7 @@ import {
   runMigrateLayout,
 } from "../../packages/core/migrate-layout.js";
 import { resolveLayout } from "../../packages/core/layout.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 function gitAvailable() {
   try {
@@ -232,7 +233,7 @@ describe.skipIf(!GIT_OK)("runMigrateLayout", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   /** Init a repo, lay down the legacy fixture, and commit it. */

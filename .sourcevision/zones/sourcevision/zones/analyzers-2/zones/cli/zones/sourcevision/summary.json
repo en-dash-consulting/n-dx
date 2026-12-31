@@ -1,0 +1,19 @@
+{
+  "id": "sourcevision/analyzers-2/cli/sourcevision",
+  "name": "Sourcevision",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/cli/commands/pack-archive.ts",
+    "packages/sourcevision/src/cli/commands/pack.ts",
+    "packages/sourcevision/src/language/package-paths.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/cli/commands/pack-archive.ts",
+    "packages/sourcevision/src/cli/commands/pack.ts",
+    "packages/sourcevision/src/language/package-paths.ts"
+  ],
+  "cohesion": 0.4,
+  "coupling": 0.6,
+  "fileCount": 3,
+  "lineCount": 982
+}

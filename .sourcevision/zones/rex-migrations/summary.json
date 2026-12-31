@@ -1,10 +1,11 @@
 {
   "id": "rex-migrations",
   "name": "Rex Migrations",
-  "description": "16 files, mostly services and models; entry points migration.ts, pipeline.ts, plan-file.ts; imports Rex; imported by Packages and Rex.",
+  "description": "Declared zone anchor (17 files).",
   "files": [
     "packages/rex/src/migrations/migration.ts",
     "packages/rex/src/migrations/pipeline.ts",
+    "packages/rex/src/migrations/plan-diff.ts",
     "packages/rex/src/migrations/plan-file.ts",
     "packages/rex/src/migrations/registry.ts",
     "packages/rex/src/migrations/v1-to-v2/apply.ts",
@@ -23,6 +24,7 @@
   "entryPoints": [
     "packages/rex/src/migrations/migration.ts",
     "packages/rex/src/migrations/pipeline.ts",
+    "packages/rex/src/migrations/plan-diff.ts",
     "packages/rex/src/migrations/plan-file.ts",
     "packages/rex/src/migrations/registry.ts",
     "packages/rex/src/migrations/v1-to-v2/apply.ts",
@@ -39,8 +41,8 @@
   ],
   "cohesion": 0.56,
   "coupling": 0.44,
-  "fileCount": 16,
-  "lineCount": 4797,
+  "fileCount": 17,
+  "lineCount": 5221,
   "riskMetrics": {
     "cohesion": 0.56,
     "coupling": 0.44,

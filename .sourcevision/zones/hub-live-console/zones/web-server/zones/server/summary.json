@@ -1,0 +1,39 @@
+{
+  "id": "viewer/web-server/server",
+  "name": "Server",
+  "description": "13 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/server/merge-history.ts",
+    "packages/web/src/server/prd-refinement.ts",
+    "packages/web/src/server/rex-gateway.ts",
+    "packages/web/src/server/routes-merge-graph.ts",
+    "packages/web/src/server/routes-rex-analysis.ts",
+    "packages/web/src/server/routes-rex-settings.ts",
+    "packages/web/src/server/routes-rex/health.ts",
+    "packages/web/src/server/routes-rex/index-markdown.ts",
+    "packages/web/src/server/routes-rex/refinements.ts",
+    "packages/web/src/server/routes-rex/restore.ts",
+    "packages/web/src/server/routes-rex/short-titles.ts",
+    "packages/web/src/server/routes-validation.ts",
+    "packages/web/src/server/runnable-units.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/server/merge-history.ts",
+    "packages/web/src/server/prd-refinement.ts",
+    "packages/web/src/server/rex-gateway.ts",
+    "packages/web/src/server/routes-merge-graph.ts",
+    "packages/web/src/server/routes-rex-analysis.ts",
+    "packages/web/src/server/routes-rex-settings.ts",
+    "packages/web/src/server/routes-rex/health.ts",
+    "packages/web/src/server/routes-rex/index-markdown.ts",
+    "packages/web/src/server/routes-rex/refinements.ts",
+    "packages/web/src/server/routes-rex/restore.ts",
+    "packages/web/src/server/routes-rex/short-titles.ts",
+    "packages/web/src/server/routes-validation.ts",
+    "packages/web/src/server/runnable-units.ts"
+  ],
+  "cohesion": 0.32,
+  "coupling": 0.68,
+  "fileCount": 13,
+  "lineCount": 6186
+}

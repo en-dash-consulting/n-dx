@@ -39,6 +39,7 @@ import {
   setupRexDir,
   setupSourcevisionDir,
 } from "./e2e-helpers.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const servers = getMcpServers();
@@ -485,7 +486,7 @@ describe("config.toml stability", () => {
       const secondToml = readFileSync(join(secondDir, ".codex", "config.toml"), "utf-8");
       expect(secondToml).toBe(tomlContent);
     } finally {
-      rmSync(secondDir, { recursive: true, force: true });
+      removeTempDirSync(secondDir);
     }
   });
 });

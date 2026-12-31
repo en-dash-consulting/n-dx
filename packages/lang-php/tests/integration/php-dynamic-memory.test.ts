@@ -13,7 +13,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +30,7 @@ import {
   phpPack,
   type DynamicCodeDigest,
 } from "../../src/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const PACKAGE_ROOT = join(import.meta.dirname, "..", "..");
 const PROBE = join(import.meta.dirname, "..", "helpers", "memory-probe.mjs");
@@ -63,7 +64,7 @@ describe("php dynamic code memory", () => {
       dir = mkdtempSync(join(tmpdir(), "php-dynamic-memory-"));
       writeFileSync(join(dir, "run.php"), "<?php\neval($code);\n");
     });
-    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    afterEach(() => removeTempDirSync(dir));
 
     it("skips the dynamic code of a file over the capture cap with a notice, and still reads the others", async (ctx) => {
       skipUnlessGrammar(ctx, phpGrammarPath());

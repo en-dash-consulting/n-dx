@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,6 +20,7 @@ import {
   type ValidationSlotChild,
   type ValidationSlotWait,
 } from "../../src/process/validation-slot.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const DIST = join(import.meta.dirname, "../../dist/process");
 
@@ -49,7 +50,7 @@ afterEach(async () => {
   if (validationChild) stopChild(validationChild);
   holder = undefined;
   validationChild = undefined;
-  await rm(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 function stopChild(child: ValidationSlotChild): void {

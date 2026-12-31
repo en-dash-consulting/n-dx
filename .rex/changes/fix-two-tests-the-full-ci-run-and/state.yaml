@@ -1,0 +1,33 @@
+schema: "rex/v2"
+items:
+  "3bade976-e345-4e65-8ce1-3cce3d550b99":
+    status: "completed"
+    startedAt: "2026-12-31T05:13:31.911Z"
+    completedAt: "2026-12-31T05:14:19.265Z"
+    endedAt: "2026-12-31T05:14:19.265Z"
+    activeIntervals: [{"end":"2026-12-31T05:14:19.265Z","start":"2026-12-31T05:13:31.911Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Test now expects a warning, not a rejection, for a lasting Windows lock. The win32 branch has not been run; it needs Windows CI."
+    lastModified: "2026-12-31T05:14:19.265Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "59789f89-491c-42d2-8cdb-32f62987b64c":
+    status: "completed"
+    startedAt: "2026-12-31T05:14:28.249Z"
+    completedAt: "2026-12-31T05:15:05.222Z"
+    endedAt: "2026-12-31T05:15:05.222Z"
+    activeIntervals: [{"end":"2026-12-31T05:15:05.222Z","start":"2026-12-31T05:14:28.249Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Counts \"<script\" and \"</script\" in the lower-cased page, for a lower-case and an upper-case payload."
+    lastModified: "2026-12-31T05:15:05.222Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9950ccb7-7861-4212-86da-47ab084bcc84":
+    status: "completed"
+    startedAt: "2026-12-31T05:15:05.222Z"
+    completedAt: "2026-12-31T05:15:05.222Z"
+    endedAt: "2026-12-31T05:15:05.222Z"
+    activeIntervals: [{"end":"2026-12-31T05:15:05.222Z","start":"2026-12-31T05:15:05.222Z"}]
+    appliedAt: "2026-12-31T05:15:05.222Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T05:12:40.848Z"
+    lastModified: "2026-12-31T05:15:05.222Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

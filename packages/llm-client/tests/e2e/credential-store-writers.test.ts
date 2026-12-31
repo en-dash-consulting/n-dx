@@ -15,11 +15,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const PUBLIC_URL = pathToFileURL(join(DIST, "public.js")).href;
@@ -45,7 +46,7 @@ const DEAD_PID = 2 ** 30;
 
 let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), "ndx-cred-e2e-")); });
-afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+afterEach(() => { removeTempDirSync(home); });
 
 /**
  * The harness's environment with the ndx home at the temp directory. The
@@ -71,6 +72,62 @@ function childEnv(): Record<string, string> {
  */
 const WRITER_LOCK_TIMEOUT_MS = 45_000;
 
+/** How a writer process ended, and what it printed on stderr. */
+interface WriterExit {
+  label: string;
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stderr: string;
+}
+
+/**
+ * One line naming the writer, its exit and its stderr. A writer killed from
+ * outside prints nothing: on Windows TerminateProcess leaves exit code 1, on
+ * POSIX a null code and a signal. A kill another test aimed at a recorded PID
+ * that Windows had already handed to a writer looked exactly like that (CI jobs
+ * 145477423673 and 150315381843), so the empty case says so.
+ */
+function describeExit({ label, code, signal, stderr }: WriterExit): string {
+  const text = stderr.trim() || "(empty: a writer stopped from outside, as by a kill aimed at a reused PID, ends like this)";
+  return `${label}: exit code ${code}, signal ${signal}, stderr: ${text}`;
+}
+
+interface Writer {
+  /** Settles when the writer reports ready; rejects at once if it exits first. */
+  ready: Promise<void>;
+  go: () => void;
+  exit: Promise<WriterExit>;
+  /** Closes stdin, so a writer still waiting for `go` exits on its own. */
+  release: () => void;
+}
+
+/**
+ * Spawn a writer script with its stderr captured. `ready` rejects when the
+ * process exits before printing anything: a writer that died there used to
+ * leave `ready` pending until the test's own 120 s timeout.
+ */
+function spawnWriter(label: string, script: string): Writer {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env: childEnv(), stdio: ["pipe", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr!.setEncoding("utf-8");
+  child.stderr!.on("data", (chunk: string) => { stderr += chunk; });
+  const exit = new Promise<WriterExit>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ label, code, signal, stderr }));
+  });
+  const ready = new Promise<void>((resolve, reject) => {
+    child.stdout!.once("data", () => resolve());
+    exit.then((ended) => reject(new Error(`${describeExit(ended)}, before it was ready`)), reject);
+  });
+  const running = () => child.exitCode === null && child.signalCode === null;
+  return {
+    ready,
+    exit,
+    go: () => { if (running()) child.stdin!.write("go\n"); },
+    release: () => { if (running()) child.stdin!.end(); },
+  };
+}
+
 /**
  * Start a writer that loads the module, reports ready, then writes its
  * entries once it reads a line on stdin. The barrier makes the two loops
@@ -78,9 +135,9 @@ const WRITER_LOCK_TIMEOUT_MS = 45_000;
  */
 function startWriter(
   id: string,
-  { count = PER_WRITER, ndxHome = home }: { count?: number; ndxHome?: string } = {},
-): { ready: Promise<void>; go: () => void; exit: Promise<number | null> } {
-  const script = `
+  { count = PER_WRITER, ndxHome = home, label = `writer ${id}` }: { count?: number; ndxHome?: string; label?: string } = {},
+): Writer {
+  return spawnWriter(label, `
     const { setCredential } = await import(${JSON.stringify(PUBLIC_URL)});
     process.stdout.write("ready\\n");
     process.stdin.once("data", () => {
@@ -89,14 +146,24 @@ function startWriter(
       }
       process.exit(0);
     });
-  `;
-  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env: childEnv(), stdio: ["pipe", "pipe", "inherit"] });
-  const exit = new Promise<number | null>((resolve, reject) => {
-    child.on("error", reject);
-    child.on("exit", resolve);
-  });
-  const ready = new Promise<void>((resolve) => child.stdout!.once("data", () => resolve()));
-  return { ready, exit, go: () => child.stdin!.write("go\n") };
+  `);
+}
+
+/**
+ * Wait for every writer to be ready, start them together, and return a line
+ * for each one that failed. Writers still waiting are released and awaited on
+ * every way out, so a failed round leaves no process behind.
+ */
+async function runWriters(writers: Writer[]): Promise<string[]> {
+  try {
+    await Promise.all(writers.map((w) => w.ready));
+    for (const w of writers) w.go();
+    const exits = await Promise.all(writers.map((w) => w.exit));
+    return exits.filter((e) => e.code !== 0).map(describeExit);
+  } finally {
+    for (const w of writers) w.release();
+    await Promise.allSettled(writers.map((w) => w.exit));
+  }
 }
 
 /**
@@ -108,11 +175,7 @@ const WRITERS_TIMEOUT_MS = 60_000;
 
 describe("credential store across processes", () => {
   it("two concurrent writers lose no update", { timeout: WRITERS_TIMEOUT_MS }, async () => {
-    const writers = [startWriter("a"), startWriter("b")];
-    await Promise.all(writers.map((w) => w.ready));
-    for (const w of writers) w.go();
-    const codes = await Promise.all(writers.map((w) => w.exit));
-    expect(codes).toEqual([0, 0]);
+    expect(await runWriters([startWriter("a"), startWriter("b")])).toEqual([]);
 
     const store = JSON.parse(readFileSync(join(home, "credentials.json"), "utf-8"));
     const names = Object.keys(store.entries).sort();
@@ -126,15 +189,22 @@ describe("credential store across processes", () => {
       mkdirSync(runHome);
       writeFileSync(join(runHome, "credentials.json.lock"), JSON.stringify({ pid: DEAD_PID, token: "dead", since: "2026-01-01T00:00:00.000Z" }));
       const ids = Array.from({ length: TAKEOVER_WRITERS }, (_, i) => `w${i}`);
-      const writers = ids.map((id) => startWriter(id, { count: 1, ndxHome: runHome }));
-      await Promise.all(writers.map((w) => w.ready));
-      for (const w of writers) w.go();
-      expect(await Promise.all(writers.map((w) => w.exit))).toEqual(ids.map(() => 0));
+      const writers = ids.map((id) => startWriter(id, { count: 1, ndxHome: runHome, label: `round ${run}, writer ${id}` }));
+      expect(await runWriters(writers)).toEqual([]);
 
       const store = JSON.parse(readFileSync(join(runHome, "credentials.json"), "utf-8"));
       expect(Object.keys(store.entries).sort(), `run ${run}`).toEqual(ids.map((id) => `connection:${id}-0`).sort());
       expect(readdirSync(runHome).filter((f) => f !== "credentials.json"), `run ${run}`).toEqual([]);
     }
+  });
+
+  it("a writer that exits before it is ready fails at once, naming its exit and stderr", async () => {
+    // Within vitest's 5 s default: a writer that died before ready used to hold
+    // the takeover test until its 120 s timeout.
+    const loud = spawnWriter("round 3, writer w7", `process.stderr.write("lock timed out\\n"); process.exit(3);`);
+    await expect(loud.ready).rejects.toThrow("round 3, writer w7: exit code 3, signal null, stderr: lock timed out");
+    const quiet = spawnWriter("round 4, writer w2", "process.exit(1);");
+    await expect(quiet.ready).rejects.toThrow(/round 4, writer w2: exit code 1, signal null, stderr: \(empty: a writer stopped from outside/);
   });
 
   it("the spawnable CLI stores a value from stdin and never prints it", () => {

@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const SV_CLI = resolve(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -84,7 +85,7 @@ beforeAll(() => {
   writeAnalysis(wtC, 3);
   wtD = join(root, "d");
   git(wtA, "worktree", "add", "--quiet", "-b", "d", wtD);
-  rmSync(join(wtD, ".sourcevision"), { recursive: true, force: true });
+  rmSync(join(wtD, ".sourcevision"), { ...RM_RETRY, recursive: true, force: true });
   // B and C's analyses differ from A's, so commit them to keep status clean.
   for (const wt of [wtB, wtC]) {
     git(wt, "add", "-A");
@@ -109,7 +110,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
+  if (root) removeTempDirSync(root);
 });
 
 interface Connected {

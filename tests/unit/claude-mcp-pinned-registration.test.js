@@ -17,7 +17,7 @@
  * @see packages/core/assistant-integration.js — formatPinnedMcpWarning
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -30,6 +30,7 @@ import { execFileSyncCli } from "../../packages/core/win-spawn.js";
 import { setupClaudeIntegration } from "../../packages/core/claude-integration.js";
 import { formatPinnedMcpWarning } from "../../packages/core/assistant-integration.js";
 import { getMcpServers } from "../../packages/core/assistant-assets.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const serverNames = Object.keys(getMcpServers());
 
@@ -54,7 +55,7 @@ describe("ndx init writes no absolute project directory", () => {
   });
 
   afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
+    removeTempDirSync(tmpDir);
     if (originalClaudeCliPath === undefined) delete process.env.CLAUDE_CLI_PATH;
     else process.env.CLAUDE_CLI_PATH = originalClaudeCliPath;
     if (originalConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;

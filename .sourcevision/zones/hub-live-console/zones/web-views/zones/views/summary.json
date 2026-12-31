@@ -1,0 +1,19 @@
+{
+  "id": "viewer/web-views/views",
+  "name": "Views",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/views/domain-live.ts",
+    "packages/web/src/viewer/views/live-model.ts",
+    "packages/web/src/viewer/views/live.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/views/domain-live.ts",
+    "packages/web/src/viewer/views/live-model.ts",
+    "packages/web/src/viewer/views/live.ts"
+  ],
+  "cohesion": 0.25,
+  "coupling": 0.75,
+  "fileCount": 3,
+  "lineCount": 965
+}

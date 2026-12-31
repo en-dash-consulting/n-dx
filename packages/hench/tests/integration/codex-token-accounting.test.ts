@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { EventEmitter } from "node:events";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { RunRecord } from "../../src/schema/v1.js";
@@ -8,6 +8,7 @@ import { initConfig, saveConfig } from "../../src/store/config.js";
 import { saveRun, listRuns } from "../../src/store/runs.js";
 import { parseDocument, serializeDocument } from "@n-dx/rex";
 import { cliSpawnsOnly } from "../helpers/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 // Read the model from Codex's argv, or its quoted command behind cmd.exe.
 function codexModelPin(args: string[]): string | undefined {
@@ -124,7 +125,7 @@ describe("codex token accounting integration", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("fails a ChatGPT model rejection once with an explicit migration choice", async () => {

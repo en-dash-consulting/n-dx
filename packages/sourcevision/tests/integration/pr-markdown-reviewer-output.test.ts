@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cmdPrMarkdown } from "../../src/cli/commands/pr-markdown.js";
 import { fixtureRex } from "../helpers/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -24,7 +25,7 @@ describe("pr-markdown rex-based output", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir) removeTempDirSync(tmpDir);
   });
 
   it("renders completed work items grouped by epic without file/line enumerations", async () => {
