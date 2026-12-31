@@ -17,13 +17,13 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { copyFile, lstat, readdir, readlink } from "node:fs/promises";
+import { lstat, readdir, readlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../store/artifacts.js";
 import { exec, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation, NO_HOOKS } from "./git-mutation.js";
-import { withScratchIndex } from "./scratch-index.js";
+import { copyIndex, withScratchIndex } from "./scratch-index.js";
 import { ABSENT, readTreeFacts, repairPathspecs } from "./tree-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -33,6 +33,11 @@ export const LIST_BUFFER = 64 * 1024 * 1024;
 
 /** Marks the index entry of `git add -N`: git reports no object for it. */
 export const INTENT_TO_ADD = "intent-to-add";
+
+/** What git calls an empty file, by SHA-1 and by SHA-256. The entry of `git add -N` has it too. */
+export const EMPTY_BLOBS: ReadonlySet<string> = new Set([
+  "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+]);
 
 /** Git could not list the folder, so nobody can say whether the person's files are as they were. */
 export class UnsavedFilesUncheckedError extends Error {
@@ -54,12 +59,14 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 }
 
 /** Run a git command that prints NUL-separated records, and split them. */
-export async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string[]> {
+export async function readList(
+  cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string, timeout = GIT_TIMEOUT,
+): Promise<string[]> {
   let result;
   try {
     // Git's own words are read below, so not translated. Reading writes nothing, git's index included.
     result = await execCheckedGit(
-      cwd, args, GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
+      cwd, args, timeout, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
       { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER, ...(input === undefined ? {} : { input }) },
     );
   } catch (err) {
@@ -99,11 +106,14 @@ function splitFields(text: string, count: number): string[] {
  * Every dirty path, once, with its index entry, hench's runtime artifacts left out.
  * Throws when git cannot answer: "nothing is dirty" would be a guess.
  */
-export async function listDirtyEntries(projectDir: string, env?: NodeJS.ProcessEnv): Promise<DirtyEntry[]> {
-  const lines = await readList(projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], env);
+export async function listDirtyEntries(projectDir: string, env?: NodeJS.ProcessEnv, timeout?: number): Promise<DirtyEntry[]> {
+  const lines = await readList(
+    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], env, undefined, timeout,
+  );
   const prefix = await repoRelativePrefix(projectDir);
   const entries: DirtyEntry[] = [];
   const tracked = new Map<string, DirtyEntry>();
+  const maybeAnnounced: DirtyEntry[] = [];
   for (const line of lines) {
     if (line.startsWith("? ")) {
       const path = line.slice(2).replace(/\/$/, "");
@@ -118,9 +128,11 @@ export async function listDirtyEntries(projectDir: string, env?: NodeJS.ProcessE
         path: path!,
         staged: xy![0] !== ".",
         unstaged: xy![1] !== ".",
+        // `D` and then something: the index has no content for a file HEAD has, and still names it.
         // A submodule's own state is all git says about its content.
-        index: xy === ".A" ? INTENT_TO_ADD : `${mode} ${object}${sub!.startsWith("S") ? ` ${sub}` : ""}`,
+        index: xy === ".A" || /^D[^.]/.test(xy!) ? INTENT_TO_ADD : `${mode} ${object}${sub!.startsWith("S") ? ` ${sub}` : ""}`,
       };
+      if (xy === ".D" && EMPTY_BLOBS.has(object!)) maybeAnnounced.push(entry);
       entries.push(entry);
       tracked.set(entry.path, entry);
     } else if (line.startsWith("u ")) {
@@ -133,6 +145,11 @@ export async function listDirtyEntries(projectDir: string, env?: NodeJS.ProcessE
         index: [...fields.slice(3, 6), ...fields.slice(7, 10)].join(" "),
       });
     }
+  }
+  // One of `git add -N` that was deleted looks like an empty file that was, but no commit has it.
+  if (maybeAnnounced.length > 0) {
+    const committed = await readCommitEntries(projectDir, getCurrentHead(projectDir) ?? undefined);
+    for (const entry of maybeAnnounced) if (!committed.has(entry.path)) entry.index = INTENT_TO_ADD;
   }
   return entries.filter((entry) => !isHenchRuntimeArtifact(entry.path, prefix));
 }
@@ -154,15 +171,24 @@ export async function readCommitEntries(root: string, commit: string | undefined
   }));
 }
 
-/** Every index entry of the repository, unmerged ones left out. */
-export async function readIndexEntries(root: string): Promise<Map<string, IndexEntry>> {
+/** Every index entry of the repository, unmerged ones left out. `env` can name another index. */
+export async function readIndexEntries(root: string, env?: NodeJS.ProcessEnv): Promise<Map<string, IndexEntry>> {
   const entries = new Map<string, IndexEntry>();
-  for (const line of await readList(root, ["ls-files", "-v", "-s", "-z"])) {
+  for (const line of await readList(root, ["ls-files", "-v", "-s", "-z"], env)) {
     const match = /^(.) (\d{6} [0-9a-f]+) 0\t([^]*)$/.exec(line);
     // Lower case is assume-unchanged, S skip-worktree, s both.
     if (match) entries.set(match[3]!, { index: match[2]!, ...(/[a-zS]/.test(match[1]!) ? { flag: match[1]! } : {}) });
   }
   return entries;
+}
+
+/** Let git look at `paths` again, in the index `env` names. */
+export async function clearMarks(root: string, paths: readonly string[], env: NodeJS.ProcessEnv, noHooks: string): Promise<void> {
+  for (const mark of ["--no-assume-unchanged", "--no-skip-worktree"]) {
+    await execGitMutation(root, ["update-index", "-z", mark, "--stdin"], GIT_TIMEOUT, env, {
+      hooksPath: noHooks, input: paths.map((path) => `${path}\0`).join(""),
+    });
+  }
 }
 
 /**
@@ -177,12 +203,8 @@ async function listHiddenEntries(projectDir: string, root: string, marked: Reado
   if (there.length === 0) return [];
   const paths = new Set(there);
   return withScratchIndex(projectDir, async ({ index, realIndex, env, noHooks }) => {
-    await copyFile(realIndex, index);
-    for (const mark of ["--no-assume-unchanged", "--no-skip-worktree"]) {
-      await execGitMutation(root, ["update-index", "-z", mark, "--stdin"], GIT_TIMEOUT, env, {
-        hooksPath: noHooks, input: there.map((path) => `${path}\0`).join(""),
-      });
-    }
+    await copyIndex(realIndex, index);
+    await clearMarks(root, there, env, noHooks);
     return (await listDirtyEntries(projectDir, env)).filter((entry) => paths.has(entry.path) && entry.unstaged);
   });
 }
@@ -291,10 +313,12 @@ export const isInnerRepository = (file: Partial<UnsavedFile>): boolean => file.f
  * submodules that moved or hold unsaved work. Their branches, stash and ignored
  * files are on no list here, so nobody could say they are as they were.
  */
-export async function unsavedRepositories(projectDir: string, recorded: readonly UnsavedFile[]): Promise<string[]> {
+export async function unsavedRepositories(
+  projectDir: string, recorded: readonly UnsavedFile[], env?: NodeJS.ProcessEnv,
+): Promise<string[]> {
   // A submodule's own settings can keep its unsaved files out of `git status`.
   const lines = await readList(
-    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules=none"],
+    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--no-renames", "--ignore-submodules=none"], env,
   );
   const submodules = lines.map((line) => splitFields(line, line.startsWith("u ") ? 10 : 8))
     .filter((fields) => fields[2]!.startsWith("S")).map((fields) => fields.at(-1)!);
@@ -329,20 +353,25 @@ function refuseUnansweredRepository(projectDir: string): void {
   }
 }
 
-/** {@link recordUnsavedFiles}, with what git said of each. A path `wanted` refuses is not read. */
+/**
+ * {@link recordUnsavedFiles}, with what git said of each. A path `wanted`
+ * refuses is not read. `listed` is what is unsaved when somebody asked already,
+ * files git was told not to look at included, and `env` names the index it was asked by.
+ */
 export async function recordUnsavedEntries(
   projectDir: string,
   wanted: (path: string) => boolean = () => true,
+  asked?: { listed: readonly DirtyEntry[]; env?: NodeJS.ProcessEnv },
 ): Promise<RecordedEntry[]> {
   const { root, trackMode, inRepository } = await readTreeFacts(projectDir, GIT_TIMEOUT);
   if (!inRepository) {
     refuseUnansweredRepository(projectDir);
     return [];
   }
-  const entries = (await listDirtyEntries(projectDir)).filter((entry) => wanted(entry.path));
-  const marked = new Map([...await readIndexEntries(root)].filter(([path, entry]) => entry.flag && wanted(path)));
+  const entries = (asked?.listed ?? await listDirtyEntries(projectDir)).filter((entry) => wanted(entry.path));
+  const marked = new Map([...await readIndexEntries(root, asked?.env)].filter(([path, entry]) => entry.flag && wanted(path)));
   const listed = new Map(entries.map((entry) => [entry.path, entry]));
-  for (const hidden of await listHiddenEntries(projectDir, root, marked)) {
+  for (const hidden of asked ? [] : await listHiddenEntries(projectDir, root, marked)) {
     // One that is staged is listed, without a word of its edits in the folder.
     const entry = listed.get(hidden.path);
     if (entry) entry.unstaged = true;

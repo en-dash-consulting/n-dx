@@ -6,7 +6,7 @@
  * @module hench/process/scratch-index
  */
 
-import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { execStdout } from "./exec.js";
 import { execGitMutation } from "./git-mutation.js";
@@ -35,6 +35,16 @@ export async function realIndexPath(projectDir: string): Promise<string> {
   const indexPath = (await execStdout("git", ["rev-parse", "--git-path", "index"], { cwd: projectDir, timeout: GIT_TIMEOUT })).trim();
   if (!indexPath) throw new Error("git could not say where its index is");
   return resolve(projectDir, indexPath);
+}
+
+/**
+ * Copy an index with its time: git looks into a file again that is as new as
+ * its index, and in a copy that is newer it would take an edit for no change.
+ */
+export async function copyIndex(from: string, to: string): Promise<void> {
+  const { atime, mtime } = await stat(from);
+  await copyFile(from, to);
+  await utimes(to, atime, mtime);
 }
 
 /** Whether two paths are names of one file. */

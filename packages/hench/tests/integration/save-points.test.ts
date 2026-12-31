@@ -141,22 +141,24 @@ describe("a save point", () => {
     expect(held(answer.id, "a.txt")).toBe("a, and more\n");
   });
 
-  it("6. goes when 20 newer ones are there, those of a stopped step and the copies of a run left alone", async () => {
+  it("6. goes when 20 newer ones are there, those of a stopped step, the one from before it and the copies of a run left alone", async () => {
     const copies = join(r.commonDir(), "ndx", "unsaved", "a-run");
     mkdirSync(copies, { recursive: true });
     writeFileSync(join(copies, "list.json"), JSON.stringify({ version: 1, run: "a-run", createdAt: "2026", worktree: "", files: [] }));
     const first = await save();
     r.put("app.txt", "the step's\n");
     const { aside } = await points(["set-aside", first.id]);
+    const second = await save();
     const worktree = join(tempDir(), "linked");
     r.git("worktree", "add", "-q", "-b", "side", worktree);
 
     const ids: string[] = [];
     for (let i = 0; i < 19; i++) ids.push((await save(i % 2 ? worktree : r.dir, `request-${i}`)).id);
-    expect(r.savedIds()).toEqual([first.id, aside, ...ids].sort());
+    expect(r.savedIds()).toEqual([first.id, aside, second.id, ...ids].sort());
     ids.push((await save()).id);
 
-    expect(r.savedIds()).toEqual([aside, ...ids].sort());
+    // The one from before the step that was set aside stays as long as that does.
+    expect(r.savedIds()).toEqual([first.id, aside, ...ids].sort());
     expect(existsSync(copies)).toBe(true);
     printed = [];
     await cmdUnsaved(["list", r.dir], { format: "json" });

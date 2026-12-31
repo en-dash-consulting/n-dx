@@ -456,7 +456,9 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       "  delete      delete a save point\n" +
       "\n" +
       "Setting aside and bringing back do all of it or nothing: when a file is in\n" +
-      "the way it is named and nothing is changed. All but list are refused while\n" +
+      "the way, or one of your own is not as it was, it is named and everything\n" +
+      "stays or is put back. Both work only in the project folder the save point\n" +
+      "is of. All but list are refused while\n" +
       "a build runs in this folder. A refusal exits with 1; with --format=json it\n" +
       "is an answer with ok, code, said and files.",
     options: [

@@ -349,10 +349,13 @@ describe("a stopped step is refused, with nothing changed", () => {
     }, "files-differ", ["app.txt"]);
   });
 
-  it("14. when it staged, committed otherwise or deleted what the person had unsaved", async () => {
+  it("14. when it staged otherwise, committed otherwise or deleted what the person had unsaved", async () => {
     leaveUnsavedWork(r);
+    const theirs = r.read("other.txt");
     await isRefused(() => {
+      r.put("other.txt", "the step's, staged\n");
       r.git("add", "other.txt");
+      r.put("other.txt", theirs);
       r.put("keep.txt", "the step's\n");
       r.git("commit", "-qm", "the step's", "--", "keep.txt");
       r.remove("notes.txt");

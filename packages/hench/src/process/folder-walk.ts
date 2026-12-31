@@ -3,28 +3,31 @@
  * one they go to, for setting it aside and for bringing it back (set-aside.ts).
  *
  * All or nothing: a file is looked at right before it is replaced, and the
- * index is swapped in one go at the end. Any failure undoes what was done. A
- * killed walk leaves each file in one of the two states, so doing it again
- * finishes it.
+ * index is swapped in one go at the end. Right before that everything is looked
+ * at on the disk once more, whatever the walk did or thinks it did. Any failure
+ * undoes what was done. A killed walk leaves each file in one of the two states,
+ * so doing it again finishes it.
  *
  * @module hench/process/folder-walk
  */
 
 import { constants, existsSync } from "node:fs";
-import { copyFile, link, lstat, readdir, rename, rm, rmdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { chmod, copyFile, link, lstat, mkdir, readdir, rename, rm, rmdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { repoRelativePrefix } from "../store/artifacts.js";
-import { isPidAlive } from "./run-liveness.js";
-import { reasonOf, SavePointRefused, type FileState } from "./save-points.js";
-import { withScratchIndex } from "./scratch-index.js";
+import { getCurrentHead } from "./exec.js";
+import { asRefusal, reasonOf, SavePointRefused, withOutcome, type FileState } from "./save-points.js";
+import { copyIndex, withScratchIndex } from "./scratch-index.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import { fold, hashRecorded, hashUnsaved, readList } from "./unsaved-files.js";
-import { bareEntry, besidePrefix, putEntries, putLeaf, readNow } from "./unsaved-put-back.js";
+import { bareEntry, besideName, putEntries, putLeaf, readNow } from "./unsaved-put-back.js";
 
 export interface WalkOptions {
   /** Called before each file is looked at for the last time. For tests: to change one just then, or to stop there. */
   beforeFile?: (path: string) => void | Promise<void>;
-  /** Called once every file has moved, before git's index does. For tests too. */
+  /** Called between the last look at a file and its replacement. For tests too. */
+  beforeReplace?: (path: string) => void | Promise<void>;
+  /** Called once every file has moved, before all is looked at again and git's index changes. For tests too. */
   beforeIndex?: () => void | Promise<void>;
 }
 
@@ -42,12 +45,31 @@ export async function placeOf(projectDir: string): Promise<Place> {
 }
 
 export const changedMeanwhile = (paths: readonly string[]): SavePointRefused => new SavePointRefused(
-  "changed-meanwhile", "Some files changed while n-dx was working on them, so everything was left as it was.", paths,
+  "changed-meanwhile", "Some files changed while n-dx was working on them", paths,
 );
 
 export const gitBusy = (): SavePointRefused => new SavePointRefused(
-  "git-busy", "Git is working in this folder, or was stopped while it did. Wait until it has finished, then try again.",
+  "git-busy", "Git is working in this folder, or a program that has ended left git's lock there", [], undefined,
+  "Wait a moment, then try again. When no program uses git here any more, delete the file index.lock in git's folder.",
 );
+
+/** What git calls the state of the folder: a commit or something staged meanwhile changes it. */
+export interface GitState {
+  head: string | undefined;
+  /** The whole index, as text to compare. */
+  index: string;
+}
+
+export const readGitState = async (root: string): Promise<GitState> => ({
+  index: (await readList(root, ["ls-files", "-v", "-s", "-z"])).join("\0"),
+  head: getCurrentHead(root) ?? undefined,
+});
+
+async function refuseGitMoved(root: string, was: GitState): Promise<void> {
+  const is = await readGitState(root);
+  if (is.head === was.head && is.index === was.index) return;
+  throw new SavePointRefused("changed-meanwhile", "Something was committed or staged while n-dx was working");
+}
 
 export interface Move {
   path: string;
@@ -77,6 +99,24 @@ async function statesNow({ projectDir, root }: Place, moves: readonly Move[]): P
     states.set(path, { path, file, index, mode: file === ABSENT ? null : await modeOf(join(root, path)), ...(flag ? { flag } : {}) });
   }
   return states;
+}
+
+/** Those of `moves` whose file is in the state they go to; with `orFrom` also in the one they come from. */
+export async function movesStillAt(place: Place, moves: readonly Move[], orFrom: boolean): Promise<Move[]> {
+  if (moves.length === 0) return [];
+  const now = await statesNow(place, moves);
+  const isAt = (is: FileState, state: FileState): boolean => sameFile(is, state) && sameIndex(is, state);
+  return moves.filter(({ path, from, to }) => isAt(now.get(path)!, to) || (orFrom && isAt(now.get(path)!, from)));
+}
+
+/** Those of `states` that are not on the disk as they say. One that cannot be read is among them. */
+export async function findOff({ root, trackMode }: Place, states: readonly FileState[]): Promise<string[]> {
+  const off: string[] = [];
+  for (const state of states) {
+    const file = await hashRecorded(root, state, trackMode).catch(() => undefined);
+    if (file !== state.file || (file !== ABSENT && await modeOf(join(root, state.path)) !== state.mode)) off.push(state.path);
+  }
+  return off;
 }
 
 /** Every file in a folder, ignored ones too. */
@@ -126,7 +166,7 @@ async function findInTheWay(root: string, moves: readonly FileMove[]): Promise<s
 export async function refuseInTheWay(...args: Parameters<typeof findInTheWay>): Promise<void> {
   const inTheWay = await findInTheWay(...args);
   if (inTheWay.length === 0) return;
-  throw new SavePointRefused("in-the-way", "Other files are in the way, so nothing was changed. Move them, then try again.", inTheWay);
+  throw new SavePointRefused("in-the-way", "Other files are in the way", inTheWay, undefined, "Move them, then try again.");
 }
 
 /** Whether a file is as `state` says, with nothing by another case of its name in its place. */
@@ -135,6 +175,53 @@ async function isAt({ root, trackMode }: Place, state: FileState): Promise<boole
   if (state.file !== ABSENT) return await hashRecorded(root, state, trackMode) === state.file && await modeOf(path) === state.mode;
   const stands = await lstat(path).catch(() => undefined);
   return !stands || (stands.isDirectory() && await hashUnsaved(path, trackMode) === ABSENT);
+}
+
+/** What changes when somebody writes to the file at `absPath` or puts another in its place; `""` for none. */
+const stampOf = (absPath: string): Promise<string> => lstat(absPath, { bigint: true })
+  .then(({ dev, ino, size, mtimeNs, ctimeNs }) => [dev, ino, size, mtimeNs, ctimeNs].join(":"), () => "");
+
+const foldersAbove = (path: string): string[] => path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+
+/**
+ * The folders the walk has to make again, with the permission bits `modes` has
+ * for those that are not as usual. While it works in one it can open it.
+ */
+export class MadeFolders {
+  private readonly made = new Set<string>();
+
+  constructor(private readonly root: string) {}
+
+  /** Make the folders above `path`. */
+  async above(path: string, modes: Record<string, number>): Promise<void> {
+    for (const folder of foldersAbove(path)) {
+      const at = join(this.root, folder);
+      if (await lstat(at).catch(() => undefined)) continue;
+      const mode = modes[folder];
+      await mkdir(at, mode === undefined ? {} : { mode: mode | 0o700 });
+      if (mode !== undefined) await chmod(at, mode | 0o700);
+      this.made.add(folder);
+    }
+  }
+
+  /** Give them their own bits, once nothing more is written. `also` are folders an earlier walk may have made. */
+  async finish(modes: Record<string, number>, also: readonly string[] = []): Promise<void> {
+    for (const folder of [...new Set([...this.made, ...also])].sort((a, b) => b.length - a.length)) {
+      const at = join(this.root, folder);
+      const mode = modes[folder];
+      const entry = await lstat(at).catch(() => undefined);
+      if (mode !== undefined && entry?.isDirectory() && (entry.mode & 0o7777) !== mode) await chmod(at, mode);
+    }
+  }
+
+  /** The other way round, before the walk is undone. */
+  async open(): Promise<void> {
+    for (const folder of [...this.made].sort((a, b) => a.length - b.length)) {
+      const at = join(this.root, folder);
+      const entry = await lstat(at).catch(() => undefined);
+      if (entry?.isDirectory()) await chmod(at, (entry.mode & 0o7777) | 0o700);
+    }
+  }
 }
 
 /**
@@ -157,45 +244,67 @@ async function removeEmptyTree(absPath: string): Promise<void> {
   await rmdir(absPath);
 }
 
-/** `emptyTo` and `emptyFrom` are the folders that are empty in the state it goes to and comes from. */
-async function makeMove(place: Place, move: Move, emptyTo: ReadonlySet<string>, emptyFrom: ReadonlySet<string>): Promise<void> {
+/** A state all the files of a walk have together. */
+export interface FolderState {
+  /** Folders that are empty in it. */
+  empty: readonly string[];
+  /** Permission bits of the folders that have others than usual. */
+  folderModes: Record<string, number>;
+}
+
+interface Making {
+  place: Place;
+  made: MadeFolders;
+  /** Id of the save point. */
+  id: string;
+  beforeReplace?: WalkOptions["beforeReplace"];
+}
+
+async function makeMove({ place, made, id, beforeReplace }: Making, move: Move, fromState: FolderState, toState: FolderState): Promise<void> {
   const { path, from, to, sources } = move;
   const at = join(place.root, path);
+  // Reading a large file takes seconds, in which somebody can write to a part that was read already.
   const check = async (): Promise<void> => {
+    const stamp = await stampOf(at);
     if (!(await isAt(place, from))) throw changedMeanwhile([path]);
+    await beforeReplace?.(path);
+    if (await stampOf(at) !== stamp) throw changedMeanwhile([path]);
   };
   try {
     if (to.file === ABSENT) {
       await check();
       await rm(at);
-      await removeEmptyAbove(place, path, emptyTo);
+      await removeEmptyAbove(place, path, new Set(toState.empty));
       return;
     }
     if ((await lstat(at).catch(() => undefined))?.isDirectory()) {
       await check();
       await removeEmptyTree(at);
     }
-    await putLeaf(join(sources.to, path), at, to.mode, check);
+    await made.above(path, toState.folderModes);
+    await putLeaf(join(sources.to, path), at, to.mode, check, id);
   } catch (err) {
-    if (to.file !== ABSENT) await removeEmptyAbove(place, path, emptyFrom);
+    if (to.file !== ABSENT) await removeEmptyAbove(place, path, new Set(fromState.empty));
     if (err instanceof SavePointRefused) throw err;
-    throw new SavePointRefused(
-      "not-written", `A file could not be written, so everything was left as it was: ${reasonOf(err)}.`, [path], err,
-    );
+    throw new SavePointRefused("not-written", `A file could not be written: ${reasonOf(err)}`, [path], err);
   }
 }
 
-/** The whole index, as text to compare. */
-const readIndexText = async (root: string): Promise<string> => (await readList(root, ["ls-files", "-v", "-s", "-z"])).join("\0");
-
-/** Give the files of `moves` their index entries in one go. `expected` is the index everything was decided by. */
-async function swapIndex({ projectDir, root }: Place, dir: string, moves: readonly Move[], expected: string): Promise<void> {
-  if (moves.length === 0) return;
+/**
+ * Give the files of `moves` their index entries in one go. `look` is asked by
+ * the new index before it counts. Every one of them is set anew, also when it
+ * stays the same: an entry remembers the size and times of the file it was made
+ * of, and git would call another one changed.
+ */
+async function swapIndex(
+  { projectDir, root }: Place, dir: string, moves: readonly Move[], was: GitState, look: (env: NodeJS.ProcessEnv) => Promise<void>,
+): Promise<void> {
   await withScratchIndex(projectDir, async ({ index, realIndex, env }) => {
-    if (existsSync(realIndex)) await copyFile(realIndex, index);
+    if (existsSync(realIndex)) await copyIndex(realIndex, index);
     await putEntries(dir, root, moves.map(({ path, to, objects }) => ({
       file: { path, ...(to.flag ? { flag: to.flag } : {}), ...(objects ? { objects } : {}) }, index: to.index,
     })), env);
+    await look(env);
     // The way git takes the index for itself: whoever makes this file has it, and renaming it is the change.
     // A link, so that clearScratchLeftovers knows it for ours when this process is killed; a copy where the disk
     // has none.
@@ -207,9 +316,8 @@ async function swapIndex({ projectDir, root }: Place, dir: string, moves: readon
       throw err.code === "EEXIST" ? gitBusy() : err;
     });
     try {
-      if (await readIndexText(root) !== expected) {
-        throw new SavePointRefused("changed-meanwhile", "Something was staged meanwhile, so everything was left as it was.");
-      }
+      // Now that git can commit and stage nothing more.
+      await refuseGitMoved(root, was);
       await rename(lock, realIndex);
     } catch (err) {
       await rm(lock, { force: true });
@@ -220,70 +328,89 @@ async function swapIndex({ projectDir, root }: Place, dir: string, moves: readon
 
 export interface Walk {
   place: Place;
-  /** The save point's folder. */
+  /** The save point's folder, and its id. */
   dir: string;
+  id: string;
   moves: readonly Move[];
-  /** Folders that are empty in the state the walk goes to, and in the one it comes from. */
-  emptyTo: readonly string[];
-  emptyFrom: readonly string[];
+  /** The states the walk comes from and goes to. */
+  from: FolderState;
+  to: FolderState;
+  /** What git said when everything was decided. */
+  git: GitState;
   /** Whether an earlier walk was stopped, so a file may be in either state. */
   again: boolean;
+  /** Added to every refusal: what is known of the folder besides this walk. */
+  besides: string;
   /** The refusal when files are in neither. */
   refuse: (paths: readonly string[]) => SavePointRefused;
   /** Called once nothing stands in the way, before the first change. */
   begin?: () => Promise<void>;
-  /** Called once every file has moved, before the index is swapped. When it throws, all is undone. */
-  moved?: () => Promise<void>;
+  /**
+   * Called once every file has moved and nothing is final, with the index as it
+   * will be. It reads the disk. When it throws, all is undone.
+   */
+  look: (env: NodeJS.ProcessEnv) => Promise<void>;
+  /** Called after undoing: put back what is gone that no move is about, and give what could not be. */
+  mend?: () => Promise<string[]>;
 }
 
+export const UNTOUCHED = ", so nothing was changed.";
+
 export async function walk(
-  { place, dir, moves, emptyTo, emptyFrom, again, refuse, begin, moved }: Walk, { beforeFile, beforeIndex }: WalkOptions,
+  { place, dir, id, moves, from, to, git, again, besides, refuse, begin, look, mend }: Walk,
+  { beforeFile, beforeReplace, beforeIndex }: WalkOptions,
 ): Promise<void> {
-  const index = await readIndexText(place.root);
-  const now = await statesNow(place, moves);
-  const isKnown = (is: FileState, { from, to }: Move): boolean =>
-    (sameFile(is, from) || (again && sameFile(is, to))) && (sameIndex(is, from) || (again && sameIndex(is, to)));
-  const unknown = moves.filter((move) => !isKnown(now.get(move.path)!, move)).map(({ path }) => path);
-  if (unknown.length > 0) throw refuse(unknown);
-  // One that moved before an earlier walk was stopped stands where it goes, and is not in its own way.
-  const differ = moves.filter((move) => !sameFile(now.get(move.path)!, move.to));
-  await refuseInTheWay(place.root, differ);
-  await begin?.();
+  let differ: Move[];
+  try {
+    const now = await statesNow(place, moves);
+    const isKnown = (is: FileState, move: Move): boolean => (sameFile(is, move.from) || (again && sameFile(is, move.to)))
+      && (sameIndex(is, move.from) || (again && sameIndex(is, move.to)));
+    const unknown = moves.filter((move) => !isKnown(now.get(move.path)!, move)).map(({ path }) => path);
+    if (unknown.length > 0) throw refuse(unknown);
+    // One that moved before an earlier walk was stopped stands where it goes, and is not in its own way.
+    differ = moves.filter((move) => !sameFile(now.get(move.path)!, move.to));
+    await refuseInTheWay(place.root, differ);
+    await begin?.();
+  } catch (err) {
+    throw withOutcome(err, UNTOUCHED + besides);
+  }
 
   // First what goes away, so that a folder can take a file's place and a file a folder's.
-  const [empty, wasEmpty] = [new Set(emptyTo), new Set(emptyFrom)];
-  const isRemoval = ({ to }: Move): boolean => to.file === ABSENT;
+  const isRemoval = (move: Move): boolean => move.to.file === ABSENT;
+  const isPresent = (move: Move): boolean => !isRemoval(move);
+  const made = new MadeFolders(place.root);
+  const making: Making = { place, made, id };
   const done: Move[] = [];
   try {
-    for (const move of [...differ.filter(isRemoval), ...differ.filter((one) => !isRemoval(one))]) {
+    for (const move of [...differ.filter(isRemoval), ...differ.filter(isPresent)]) {
       await beforeFile?.(move.path);
-      await makeMove(place, move, empty, wasEmpty);
+      await makeMove({ ...making, beforeReplace }, move, from, to);
       done.push(move);
     }
-    await moved?.();
+    await made.finish(to.folderModes, again ? moves.filter(isPresent).flatMap(({ path }) => foldersAbove(path)) : []);
     await beforeIndex?.();
-    await swapIndex(place, dir, moves.filter((move) => !sameIndex(now.get(move.path)!, move.to)), index);
+    await swapIndex(place, dir, moves, git, async (env) => {
+      await refuseGitMoved(place.root, git);
+      const off = await findOff(place, moves.map((move) => move.to));
+      if (off.length > 0) throw changedMeanwhile(off);
+      await look(env);
+    });
   } catch (err) {
-    const stuck: string[] = [];
-    for (const move of done.reverse()) {
-      await makeMove(place, turned(move), wasEmpty, empty).catch(() => stuck.push(move.path));
-    }
-    if (stuck.length === 0) throw err;
+    await made.open();
+    // What could not be put back is found by looking, below.
+    for (const move of done.reverse()) await makeMove(making, turned(move), to, from).catch(() => undefined);
+    await made.finish(from.folderModes);
+    const stuck = [...await findOff(place, done.map((move) => move.from)), ...await mend?.() ?? []];
+    if (stuck.length === 0) throw withOutcome(err, `, so everything was put back as it was.${besides}`);
     throw new SavePointRefused(
       "not-undone",
-      `It did not work, and some files could not be put back. They are kept in the save point ${basename(dir)}: ${reasonOf(err)}.`,
+      `${reasonOf(asRefusal(err))}. Some files could not be put back as they were. n-dx still has a copy of each in its save points.`,
       stuck, err,
     );
   }
 }
 
-/** Remove the half-written files a killed walk left beside `paths`. */
-export async function clearBeside(root: string, paths: readonly string[]): Promise<void> {
-  for (const path of paths) {
-    const start = basename(besidePrefix(path));
-    for (const name of await readdir(dirname(join(root, path))).catch(() => [])) {
-      const pid = name.startsWith(start) ? name.slice(start.length) : "";
-      if (/^\d+$/.test(pid) && !isPidAlive(Number(pid))) await rm(join(dirname(join(root, path)), name), { force: true });
-    }
-  }
+/** Remove the half-written file a killed walk of the save point `id` left beside one of `paths`. */
+export async function clearBeside(root: string, paths: readonly string[], id: string): Promise<void> {
+  for (const beside of new Set(paths.map((path) => besideName(join(root, path), id)))) await rm(beside, { force: true });
 }

@@ -7,6 +7,7 @@
  * @module hench/process/unsaved-put-back
  */
 
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +20,7 @@ import {
 } from "./unsaved-copy.js";
 import {
   goesByOtherCase, hashFile, hashRecorded, INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, listInnerFiles,
-  readCommitEntries, readIndexEntries, UnsavedFilesUnreadableError, type RecordedEntry,
+  readCommitEntries, readIndexEntries, UnsavedFilesUnreadableError, type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -90,7 +91,8 @@ export async function readNow(
   return now;
 }
 
-const sameEntry = (was: CopiedFile, is: RecordedEntry, committed: ReadonlyMap<string, string>): boolean =>
+/** Whether a file's index entry is the one it goes back to. */
+export const sameEntry = (was: CopiedFile, is: IndexEntry, committed: ReadonlyMap<string, string>): boolean =>
   entryBack(was, committed) === bareEntry(is.index)
   // A file the index does not have can't be marked in it.
   && (entryBack(was, committed) === "" ? undefined : was.flag) === is.flag;
@@ -143,14 +145,18 @@ async function moveUnread(root: string, replaced: string, path: string): Promise
   await rename(join(root, path), to);
 }
 
-/** What {@link putLeaf} calls a file before it takes its place, less the process id. */
-export const besidePrefix = (path: string): string => `${path}.ndx-`;
+/**
+ * What {@link putLeaf} calls a file beside `absPath` before it takes its place.
+ * `id` is one of ours, so nobody else's file has the name.
+ */
+export const besideName = (absPath: string, id: string): string => join(dirname(absPath), `.ndx-${id}`);
 
 /** Put one file or link in place, whole: a reader sees the old one or the new one. `check` can still throw right before that. */
-export async function putLeaf(from: string, to: string, mode: number | null, check?: () => Promise<void>): Promise<void> {
+export async function putLeaf(
+  from: string, to: string, mode: number | null, check?: () => Promise<void>, id: string = randomUUID(),
+): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
-  const beside = `${besidePrefix(to)}${process.pid}`;
-  await rm(beside, REMOVAL);
+  const beside = besideName(to, id);
   try {
     const entry = await lstat(from);
     if (entry.isSymbolicLink()) await symlink(await readlink(from, { encoding: "buffer" }), beside);

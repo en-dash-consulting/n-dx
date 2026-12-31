@@ -319,7 +319,11 @@ hench save-points delete <id> --yes .
 They are plain files in `<git common dir>/ndx/save-points/` that only you can
 read, in no commit or ref, so no push takes them along. Making one changes
 nothing. Files git ignores are not in it, and git repositories inside the project
-are not either: `notHeld` names those.
+are not either: `notHeld` names those. Every file is read, so one that git calls
+unchanged only because a filter leaves its difference out, as for notebook
+outputs, is in it too. Not so when only the line ends differ, or for Git LFS: git
+can write such a file again. Setting aside and bringing back can then give a
+file of the step's the line ends git writes there.
 
 - Every file that had nothing unsaved at the save point and has now counts as
   the step's, also when you changed it meanwhile. The answer lists all of them,
@@ -329,12 +333,21 @@ are not either: `notHeld` names those.
 - It is all or nothing. When one of your own unsaved files is different now, a
   repository inside the project changed, another file is in the way, git is in
   the middle of a merge or the like, or a build runs, nothing is changed.
+- Before it says that it worked, each of your unsaved files is looked at on the
+  disk once more: name, content, kind, permission bits and what is staged. When
+  one is not as it was, or something was edited or committed meanwhile, all is
+  put back and the file is named. Your version is still in the save point.
+- When the step only staged your files, as `git add -A` does, what you had staged
+  is staged again. Bringing back stages them as the step did.
+- A save point is of one project folder. In another one of the same repository it
+  is refused with `other-folder`.
 - The same when the step made git ignore files it wrote, such as `node_modules/`:
   they are named, not copied, so move or delete them first.
 - Bringing back needs each file as setting aside left it.
-- After a crash halfway, the same command finishes it.
+- After a crash halfway, the same command or the opposite one finishes it. Asked
+  again when it is done, either gives the same answer.
 - The newest 20 save points from before a build are kept. What was set aside is
-  never deleted by itself.
+  never deleted by itself, and neither is the save point from before it.
 
 With `--format=json` a refusal is an answer too: `ok: false`, a `code`, a
 sentence in `said` and the `files`; the exit code is 1.

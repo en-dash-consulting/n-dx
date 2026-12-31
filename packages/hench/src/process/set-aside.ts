@@ -6,36 +6,50 @@
  * from before the step and has now is the step's. All of it goes into a second
  * save point first; then each file goes back to what git has, written by git.
  * A person's own unsaved file is never touched: when one is different now,
- * nothing is done.
+ * nothing is done. Only its index entry goes back when the step staged it as it was.
  *
  * Both ways are the same walk over the same files (folder-walk.ts), all or
  * nothing. The second save point is made in step-copy.ts.
+ *
+ * That it worked is said only after looking: `findStepFiles` is asked before
+ * anything moves and again when everything has, by the index as it will be, and
+ * then has to find nothing. It reads the disk, so it also holds for what nobody
+ * thought of.
  *
  * @module hench/process/set-aside
  */
 
 import { existsSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { matchesProjectPath } from "../store/artifacts.js";
 import { stateDirNameUnder } from "../store/paths.js";
+import { warn } from "../types/output.js";
 import {
-  changedMeanwhile, clearBeside, gitBusy, placeOf, refuseInTheWay, turned, walk, type Place, type WalkOptions,
+  changedMeanwhile, clearBeside, findOff, gitBusy, MadeFolders, modeOf, movesStillAt, placeOf, readGitState, refuseInTheWay, turned,
+  UNTOUCHED, walk, type Place, type WalkOptions,
 } from "./folder-walk.js";
 import { operationName } from "./git-operation.js";
+import { readSpelling, sharedNames } from "./path-spelling.js";
 import {
-  aloneInFolder, asRefusal, findSavePoint, readFolder, readSavePoints, SavePointRefused, savePointsDir,
-  type AsidePoint, type BeforePoint, type FolderFacts, type FolderNow,
+  aloneInFolder, asRefusal, findSavePoint, ignoredIn, readFolder, readSavePoints, reasonOf, SavePointRefused, savePointsDir, withOutcome,
+  type AsidePoint, type BeforePoint, type FileState, type FolderNow,
 } from "./save-points.js";
 import { clearScratchLeftovers, realIndexPath } from "./scratch-index.js";
-import { findDamaged, movesOf, saveStep, wasThere, type StoppedRun } from "./step-copy.js";
+import { findDamaged, movesOf, saveStep, wasThere, type StepFiles, type StoppedRun } from "./step-copy.js";
 import { ABSENT } from "./tree-files.js";
-import { dirIn, writeList } from "./unsaved-copy.js";
-import { hashUnsaved, listDirtyEntries, readCommitEntries, readIndexEntries, type RecordedEntry } from "./unsaved-files.js";
+import { dirIn, writeList, type CopiedFile } from "./unsaved-copy.js";
+import {
+  fold, hashFile, hashRecorded, hashUnsaved, readCommitEntries, recordUnsavedEntries, type RecordedEntry,
+} from "./unsaved-files.js";
 import { wasIgnored } from "./unsaved-ignored.js";
-import { readCopyStates, readHead } from "./unsaved-put-back.js";
+import { putLeaf, readHead, sameEntry } from "./unsaved-put-back.js";
 
 /** What the build records in the plan is not the step's to take back. */
 const PLAN_DIRS = (["legacy", "ndx"] as const).map((mode) => `${stateDirNameUnder("rex", mode)}/`);
+
+/** Said beside every refusal when it is so. */
+const UNFINISHED = " An earlier try was stopped before it had finished, and that is still so.";
 
 export interface SetAsideOptions extends WalkOptions {
   run?: StoppedRun;
@@ -63,13 +77,14 @@ async function changedRepositories(
 ): Promise<string[]> {
   const was = new Map(before.repositories.map((one) => [one.path, one]));
   const is = new Map(now.facts.repositories.map((one) => [one.path, one]));
-  const tracked = await readIndexEntries(root);
+  const spellingOf = readSpelling(root);
   const changed = [...is.keys()].filter((path) => !was.has(path));
   for (const { path, file, index, staged } of was.values()) {
-    const entry = tracked.get(path)?.index ?? "";
+    const entry = now.tracked.get(path)?.index ?? "";
     // One that was not staged has the entry of whatever commit the folder is at.
     const sameEntry = entry === (staged ? index : committed.get(path) ?? "");
-    if (!sameEntry || (is.get(path)?.file ?? await hashUnsaved(join(root, path), trackMode)) !== file) changed.push(path);
+    const sameName = file === ABSENT || await spellingOf(path) === (before.spelled[path] ?? path);
+    if (!sameEntry || !sameName || (is.get(path)?.file ?? await hashUnsaved(join(root, path), trackMode)) !== file) changed.push(path);
   }
   return changed;
 }
@@ -84,11 +99,10 @@ async function changedUnseen(
     || before.marked[path]?.flag !== is.marked[path]?.flag || before.marked[path]?.there !== is.marked[path]?.there;
   const candidates = [...paths].filter((path) => !skip(path) && differs(path));
   if (candidates.length === 0) return [];
-  const tracked = await readIndexEntries(root);
   const old = await readCommitEntries(root, before.head);
   const changed: RecordedEntry[] = [];
   for (const path of candidates) {
-    const entry = tracked.get(path);
+    const entry = now.tracked.get(path);
     // One a commit since added, removed or gave another mode is as that commit has it.
     if (!entry || old.get(path)?.slice(0, 6) !== entry.index.slice(0, 6)) continue;
     changed.push({
@@ -99,71 +113,180 @@ async function changedUnseen(
   return changed;
 }
 
-const ignoredIn = ({ ignored }: FolderFacts): Parameters<typeof wasIgnored>[0] =>
-  ({ files: new Map(ignored.files.map((path) => [path, ""])), folders: ignored.folders });
+/** The person's unsaved files at the save point, less what is of the plan. */
+const theirsIn = ({ prefix }: Place, before: BeforePoint): CopiedFile[] =>
+  before.files.filter(({ path }) => !matchesProjectPath(path, PLAN_DIRS, prefix));
 
-/**
- * Refuse when files that only the step's own ignore rules hid are new files now
- * that those rules are gone. `now` is the folder as the step left it. They are
- * not copied, as nothing git ignores is. Those in `moving` are, and the index
- * may lack them until it is swapped. A folder of them is named, not all in it:
- * `node_modules` holds tens of thousands.
- */
-async function refuseUnhidden(
-  { projectDir, prefix }: Place, before: BeforePoint, now: FolderNow, moving: ReadonlySet<string>,
-): Promise<void> {
-  const [was, is] = [ignoredIn(before), ignoredIn(now.facts)];
-  const isHidden = (path: string): boolean => wasIgnored(is, path) && !wasIgnored(was, path);
-  if (![...is.files.keys(), ...is.folders].some(isHidden)) return;
-  const own = new Set([...before.files, ...before.repositories].map(({ path }) => path));
-  const isTheirs = (path: string): boolean => own.has(path) || moving.has(path) || matchesProjectPath(path, PLAN_DIRS, prefix);
-  const shown = (await listDirtyEntries(projectDir)).filter(({ path, index }) => index === "" && isHidden(path) && !isTheirs(path))
-    .map(({ path }) => is.folders.find((folder) => path.startsWith(folder)) ?? path);
-  if (shown.length === 0) return;
-  throw new SavePointRefused(
-    "in-the-way",
-    "The step made git ignore these files, so n-dx keeps no copy of them, and they would stay behind as new files. "
-      + "Everything was left as it was. Move or delete them, then try again.",
-    [...new Set(shown)],
-  );
+/** Whether files of a save point are on the disk as it has them: name, kind, content and permission bits. */
+function readerOfTheirs(
+  { root, trackMode }: Place, before: BeforePoint, listed: ReadonlyMap<string, RecordedEntry>,
+): (file: CopiedFile) => Promise<boolean> {
+  const spellingOf = readSpelling(root);
+  return async (recorded) => {
+    const { path, file, mode } = recorded;
+    if (listed.get(path)?.file !== file && await hashRecorded(root, recorded, trackMode) !== file) return false;
+    if (file === ABSENT) return true;
+    return await modeOf(join(root, path)) === mode && await spellingOf(path) === (before.spelled[path] ?? path);
+  };
 }
 
-/** The step's files. Throws when a file of the person's or a repository is not as it was. */
+const differFrom = (files: readonly string[]): SavePointRefused => new SavePointRefused(
+  "files-differ",
+  "These files were yours and unsaved before the step, and they are different now. Your versions from before the step are still in the "
+    + "save point. n-dx can't tell who changed them",
+  files,
+);
+
+/**
+ * What of the folder is the step's. Throws when a file of the person's or a
+ * repository is not as it was. An index entry of theirs that holds what the file
+ * does is the step's: it staged the file, as `git add -A` does.
+ */
 async function findStepFiles(
   place: Place, before: BeforePoint, now: FolderNow, committed: ReadonlyMap<string, string>,
-): Promise<RecordedEntry[]> {
-  const isPlan = (path: string): boolean => matchesProjectPath(path, PLAN_DIRS, place.prefix);
-  const theirs = before.files.filter(({ path }) => !isPlan(path));
-  const states = await readCopyStates(place.projectDir, theirs);
-  const differ = states.filter((state) => state.file !== "same" || state.index !== "same").map(({ path }) => path);
+): Promise<StepFiles> {
+  const { root, prefix } = place;
+  const isPlan = (path: string): boolean => matchesProjectPath(path, PLAN_DIRS, prefix);
+  const theirs = theirsIn(place, before);
+  const listed = new Map(now.entries.map((entry) => [entry.path, entry]));
+  const isAsRecorded = readerOfTheirs(place, before, listed);
+  let old: ReadonlyMap<string, string> | undefined;
+  const differ: string[] = [];
+  const restage: RecordedEntry[] = [];
+  for (const file of theirs) {
+    const { path } = file;
+    const entry = listed.get(path);
+    const { index = "", flag } = now.tracked.get(path) ?? {};
+    const is = { index: entry?.index ?? index, ...(flag ? { flag } : {}) };
+    if (!(await isAsRecorded(file))) differ.push(path);
+    else if (!sameEntry(file, is, committed)) {
+      old ??= await readCommitEntries(root, before.head);
+      // One that was committed since has another past to go back to than the save point knows.
+      if (entry?.unstaged || flag !== file.flag || old.get(path) !== committed.get(path)) differ.push(path);
+      else restage.push(entry ?? { path, file: file.file, ...is, staged: false, unstaged: false });
+    }
+  }
   const ignored = ignoredIn(before);
   const own = new Set(theirs.map(({ path }) => path));
   const steps = now.entries.filter(({ path }) => !own.has(path) && !isPlan(path));
   // No copy was made of a file git ignored, so nobody can say what it held.
   const taken = steps.filter(({ path }) => wasIgnored(ignored, path)).map(({ path }) => path);
-  if (differ.length + taken.length > 0) {
+  if (differ.length > 0) throw differFrom([...differ, ...taken]);
+  if (taken.length > 0) {
     throw new SavePointRefused(
-      "files-differ",
-      "These files were yours and unsaved before the step, and they are different now. "
-        + "n-dx can't tell who changed them, so nothing was changed.",
-      [...differ, ...taken],
+      "files-differ", "Git ignored these files before the step and follows them now. n-dx keeps no copy of ignored files", taken,
     );
   }
   const repositories = await changedRepositories(place, before, now, committed);
   if (repositories.length > 0) {
     throw new SavePointRefused(
-      "repository-changed",
-      "A git repository inside the project changed during the step. n-dx keeps no copy of those, so nothing was changed.",
-      repositories,
+      "repository-changed", "A git repository inside the project changed during the step. n-dx keeps no copy of those", repositories,
     );
   }
+  // Removing one name of a file removes it by its other name too.
+  const names = new Set(steps.map(({ path }) => fold(path)));
+  const there = new Set([...now.tracked.keys(), ...listed.keys()].filter((path) => names.has(fold(path))));
+  for (const { path, file } of now.entries) if (file === ABSENT) there.delete(path);
+  const shared = await sharedNames(root, there);
+  if (shared.length > 0) {
+    throw new SavePointRefused(
+      "files-differ", "These are two names of one file on this disk, and git takes them for two files", shared,
+    );
+  }
+  steps.push(...await changedUnseen(place, before, now, (path) => listed.has(path) || own.has(path) || isPlan(path)));
+  return { steps, restage };
+}
+
+/** Refuse when git ignores a file of the person's by now: the next save point would not hold it. */
+function refuseIgnored(place: Place, before: BeforePoint, now: FolderNow): void {
   const listed = new Set(now.entries.map(({ path }) => path));
-  return [...steps, ...await changedUnseen(place, before, now, (path) => listed.has(path) || own.has(path) || isPlan(path))];
+  const ignored = theirsIn(place, before)
+    .filter(({ path, file }) => file !== ABSENT && !listed.has(path) && !now.tracked.has(path)).map(({ path }) => path);
+  if (ignored.length === 0) return;
+  throw new SavePointRefused("files-differ", "Git ignores these files of yours since the step, so no save point would hold them", ignored);
+}
+
+/**
+ * The look at the folder once every file has moved: it has exactly the unsaved
+ * files it had at the save point. `env` names the index as it will be.
+ */
+async function lookAgain(
+  place: Place, before: BeforePoint, aside: AsidePoint, committed: ReadonlyMap<string, string>, env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const now = await readFolder(place.projectDir, savePointsDir(place.projectDir), before, env);
+  const { steps, restage } = await findStepFiles(place, before, now, committed);
+  refuseIgnored(place, before, now);
+  const more = [...steps, ...restage].map(({ path }) => path);
+  if (more.length === 0) return;
+  // Files only the step's own ignore rules hid. They are not copied, as nothing git ignores is. A folder of them is
+  // named, not all in it: `node_modules` holds tens of thousands.
+  const hidden = ignoredIn(aside);
+  const shown = more.filter((path) => wasIgnored(hidden, path));
+  if (shown.length > 0) {
+    throw new SavePointRefused(
+      "in-the-way",
+      "The step made git ignore these files, so n-dx keeps no copy of them, and they would stay behind as new files",
+      [...new Set(shown.map((path) => hidden.folders.find((folder) => path.startsWith(folder)) ?? path))],
+      undefined, "Move or delete them, then try again.",
+    );
+  }
+  throw new SavePointRefused("files-differ", "With the step taken out these files would not be as they were before it", more);
+}
+
+/** Put files of the person's that are gone in the folder again, from the save point, and name those that could not be. */
+async function mendTheirs(place: Place, before: BeforePoint, dir: string): Promise<string[]> {
+  const { root, trackMode } = place;
+  const made = new MadeFolders(root);
+  const lost: string[] = [];
+  for (const { path, file, mode } of theirsIn(place, before)) {
+    const [at, held] = [join(root, path), join(dir, "files", path)];
+    const isGone = (): Promise<boolean> => lstat(at).then(() => false, () => true);
+    if (file === ABSENT || !(await isGone())) continue;
+    try {
+      if (await hashFile(held, trackMode) !== file) throw new Error("the save point no longer holds it as it was");
+      await made.above(path, before.folderModes);
+      await putLeaf(held, at, mode, async () => { if (!(await isGone())) throw changedMeanwhile([path]); });
+    } catch (err) {
+      warn(`n-dx could not put ${path} back: ${reasonOf(err)}`);
+      lost.push(path);
+    }
+  }
+  await made.finish(before.folderModes);
+  return lost;
+}
+
+/** Give what `act` does before anything is changed; its errors say that nothing was. */
+async function untouched<T>(besides: string, act: () => Promise<T>): Promise<T> {
+  try {
+    return await act();
+  } catch (err) {
+    throw withOutcome(err, UNTOUCHED + besides);
+  }
+}
+
+/** Write the list of a save point once all it is about is done. */
+async function note(dir: string, aside: AsidePoint, done: string): Promise<AsidePoint> {
+  await writeList(dir, aside).catch((err: unknown) => {
+    throw new SavePointRefused("not-noted", `${done}, but n-dx could not note that: ${reasonOf(err)}. Do it again to finish it.`, [], err);
+  });
+  return aside;
+}
+
+async function refuseDamaged(dir: string, aside: AsidePoint): Promise<void> {
+  const damaged = await findDamaged(dir, aside);
+  if (damaged.length > 0) throw new SavePointRefused("copy-damaged", "The save point no longer holds these files as they were", damaged);
+}
+
+/** Files of `aside` that have another version in the newest commit than when it was made. */
+async function committedSince({ root }: Place, aside: AsidePoint, committed: ReadonlyMap<string, string>): Promise<string[]> {
+  const then = await readCommitEntries(root, aside.head);
+  return [...aside.left, ...aside.restaged].map(({ path }) => path).filter((path) => then.get(path) !== committed.get(path));
 }
 
 /**
  * Set aside what a step left unsaved since the save point `id`. Null when that
- * is nothing. Throws a {@link SavePointRefused} with everything as it was.
+ * is nothing; when it was set aside already, that save point. Throws a
+ * {@link SavePointRefused} with everything as it was.
  */
 export async function setAside(projectDir: string, id: string, options: SetAsideOptions = {}): Promise<AsidePoint | null> {
   const before = await findSavePoint(projectDir, id);
@@ -172,63 +295,96 @@ export async function setAside(projectDir: string, id: string, options: SetAside
   }
   return alone(projectDir, async () => {
     const place = await placeOf(projectDir);
+    const git = await readGitState(place.root);
     const points = savePointsDir(projectDir);
-    const stopped = (await readSavePoints(projectDir))
-      .filter((point): point is AsidePoint => point.kind === "aside" && point.before === id && !point.finished).at(-1);
-    if (stopped) await clearBeside(place.root, stopped.left.map(({ path }) => path));
+    const asides = (await readSavePoints(projectDir)).filter((point): point is AsidePoint => point.kind === "aside" && point.before === id);
+    // One that was being brought back is half in the folder too, and goes out by the same save point.
+    const stopped = asides.filter(({ finished, bringing }) => !finished || bringing).at(-1);
+    if (stopped) await clearBeside(place.root, stopped.left.map(({ path }) => path), stopped.id);
+    const besides = stopped ? UNFINISHED : "";
 
-    const committed = await readHead(place.root);
-    // What a stopped one goes back to is of the commit it was made at, and would undo a newer one.
-    const newer = (stopped?.left ?? []).filter(({ path, index }) => index !== (committed.get(path) ?? "")).map(({ path }) => path);
-    if (newer.length > 0) {
-      throw new SavePointRefused(
-        "changed-meanwhile",
-        "These files were committed after setting the step aside was stopped, so nothing was changed. "
-          + "Bring the step back, then set it aside again.",
-        newer,
-      );
-    }
-    const now = await readFolder(projectDir, points, before);
-    const steps = await findStepFiles(place, before, now, committed);
-    if (!stopped && steps.length === 0) return null;
-    // Before the second save point, which is then not made for nothing.
-    await refuseInTheWay(place.root, stopped ? [] : steps.map(({ path, file }) => (
-      { path, from: { file }, to: { file: wasThere(before, committed, path) ? "" : ABSENT } }
-    )));
+    const found = await untouched(besides, async () => {
+      const committed = await readHead(place.root);
+      // What a stopped one goes back to is of the commit it was made at, and would undo a newer one.
+      const newer = stopped ? await committedSince(place, stopped, committed) : [];
+      if (newer.length > 0) {
+        throw new SavePointRefused(
+          "changed-meanwhile", "These files were committed after setting the step aside was stopped", newer, undefined,
+          "Bring the step back, then set it aside again.",
+        );
+      }
+      const now = await readFolder(projectDir, points, before);
+      const step = await findStepFiles(place, before, now, committed);
+      if (!stopped && step.steps.length + step.restage.length === 0) {
+        refuseIgnored(place, before, now);
+        return undefined;
+      }
+      // Before the second save point, which is then not made for nothing.
+      if (!stopped) {
+        await refuseInTheWay(place.root, step.steps.map(({ path, file }) => (
+          { path, from: { file }, to: { file: wasThere(before, committed, path) ? "" : ABSENT } }
+        )));
+      }
+      return { committed, step, aside: stopped ?? await saveStep(place, before, now, step, committed, options.run) };
+    });
+    // Asked again, perhaps because the answer was lost.
+    if (!found) return asides.filter(({ undone, brought }) => !undone && !brought).at(-1) ?? null;
 
-    const aside = stopped ?? await saveStep(place, before, now, steps, committed, options.run);
+    const { committed, step, aside } = found;
     const dir = dirIn(points, aside.id);
-    const damaged = await findDamaged(dir, aside);
-    if (damaged.length > 0) throw copyDamaged(damaged);
-
-    const known = new Set(aside.left.map(({ path }) => path));
-    const since = steps.map(({ path }) => path).filter((path) => !known.has(path));
+    const known = new Set([...aside.left, ...aside.restaged].map(({ path }) => path));
+    const since = [...step.steps, ...step.restage].map(({ path }) => path).filter((path) => !known.has(path));
     const refuse = (paths: readonly string[]): SavePointRefused => changedMeanwhile([...paths, ...since]);
-    const moves = movesOf(dir, aside, committed);
     try {
+      await untouched(besides, () => refuseDamaged(dir, aside));
+      const { steps, restaged } = movesOf(dir, aside, committed);
       await walk({
-        place, dir, moves, emptyTo: aside.emptyBefore, emptyFrom: aside.emptyFolders, again: stopped !== undefined, refuse,
+        place, dir, id: aside.id, moves: [...steps, ...restaged], git, again: stopped !== undefined, besides, refuse,
+        from: { empty: aside.emptyFolders, folderModes: aside.folderModes },
+        to: { empty: aside.emptyBefore, folderModes: aside.foldersBefore },
         begin: async () => { if (since.length > 0) throw refuse([]); },
-        moved: () => refuseUnhidden(place, before, now, known),
+        look: (env) => lookAgain(place, before, aside, committed, env),
+        mend: () => mendTheirs(place, before, dirIn(points, id)),
       }, options);
     } catch (err) {
       // When all of it is undone the next try starts afresh. A killed one that is refused can still be finished.
-      if (!stopped && asRefusal(err).code !== "not-undone") await writeList(dir, { ...aside, finished: true, undone: true });
+      if (!stopped && asRefusal(err).code !== "not-undone") {
+        await writeList(dir, { ...aside, finished: true, undone: true })
+          // The next try then takes this one up, and finds every file as it was.
+          .catch((failure: unknown) => warn(`n-dx could not note that a step was not set aside: ${reasonOf(failure)}`));
+      }
       throw err;
     }
-    const finished: AsidePoint = { ...aside, finished: true };
-    await writeList(dir, finished);
-    return finished;
+    const { undone: _undone, bringing: _bringing, brought: _brought, ...rest } = aside;
+    return note(dir, { ...rest, finished: true }, "The step was set aside");
   });
 }
 
-const copyDamaged = (paths: readonly string[]): SavePointRefused =>
-  new SavePointRefused("copy-damaged", "The save point no longer holds these files as they were, so nothing was changed.", paths);
+/** The person's own unsaved files as they are now, with a look that throws when one is not any more. */
+async function holdTheirs(place: Place, moving: ReadonlySet<string>): Promise<() => Promise<void>> {
+  const { projectDir, root, prefix } = place;
+  const files: FileState[] = [];
+  const names = new Map<string, string | undefined>();
+  const spellingOf = readSpelling(root);
+  for (const { path, file, index } of await recordUnsavedEntries(projectDir, (one) => one.startsWith(prefix) && !moving.has(one))) {
+    // A repository of its own is not one file, and nothing here goes into it.
+    if (file.startsWith("repo:")) continue;
+    files.push({ path, file, index, mode: file === ABSENT ? null : await modeOf(join(root, path)) });
+    if (file !== ABSENT) names.set(path, await spellingOf(path));
+  }
+  return async () => {
+    const off = new Set(await findOff(place, files));
+    const spelledNow = readSpelling(root);
+    for (const [path, name] of names) if (await spelledNow(path) !== name) off.add(path);
+    if (off.size > 0) throw changedMeanwhile([...off]);
+  };
+}
 
 /**
  * Put what was set aside in the folder again, unsaved, as it was. Throws a
  * {@link SavePointRefused} with everything as it was when one of the files is
- * no longer as setting aside left it.
+ * no longer as setting aside left it. A file of the person's that the step only
+ * staged, and that they changed or staged since, stays as they have it.
  */
 export async function bringBack(projectDir: string, id: string, options: WalkOptions = {}): Promise<AsidePoint> {
   const aside = await findSavePoint(projectDir, id);
@@ -237,28 +393,39 @@ export async function bringBack(projectDir: string, id: string, options: WalkOpt
   }
   return alone(projectDir, async () => {
     const place = await placeOf(projectDir);
+    const git = await readGitState(place.root);
     const dir = dirIn(savePointsDir(projectDir), id);
-    const damaged = await findDamaged(dir, aside);
-    if (damaged.length > 0) throw copyDamaged(damaged);
     const { bringing, ...rest } = aside;
+    const besides = bringing || !aside.finished ? UNFINISHED : "";
     // Set aside only in part, or put back at once: the files may be here already.
     const again = bringing === true || !aside.finished || aside.undone === true;
-    if (again) await clearBeside(place.root, aside.left.map(({ path }) => path));
+    const { steps, restaged } = await untouched(besides, async () => movesOf(dir, aside, await readHead(place.root)));
+    // Asked again, perhaps because the answer was lost.
+    if (aside.brought && !again && (await findOff(place, steps.map(({ from }) => from))).length === 0) return aside;
+
+    if (again) await clearBeside(place.root, aside.left.map(({ path }) => path), id);
+    const { moves, look } = await untouched(besides, async () => {
+      await refuseDamaged(dir, aside);
+      const own = await movesStillAt(place, restaged, again);
+      const all = [...steps, ...own].map(turned);
+      return { moves: all, look: await holdTheirs(place, new Set(all.map(({ path }) => path))) };
+    });
     try {
       await walk({
-        place, dir, moves: movesOf(dir, aside, await readHead(place.root)).map(turned),
-        emptyTo: aside.emptyFolders, emptyFrom: aside.emptyBefore, again,
-        refuse: (paths) => new SavePointRefused(
-          "files-differ", "These files changed since the step was set aside, so nothing was brought back.", paths,
-        ),
+        place, dir, id, moves, git, again, besides, look,
+        from: { empty: aside.emptyBefore, folderModes: aside.foldersBefore },
+        to: { empty: aside.emptyFolders, folderModes: aside.folderModes },
+        refuse: (paths) => new SavePointRefused("files-differ", "These files changed since the step was set aside", paths),
         begin: () => writeList(dir, { ...aside, bringing: true }),
       }, options);
     } catch (err) {
-      if (!again && asRefusal(err).code !== "not-undone") await writeList(dir, rest);
+      if (!again && asRefusal(err).code !== "not-undone") {
+        await writeList(dir, rest)
+          // The next try, either way, then finds every file as setting aside left it.
+          .catch((failure: unknown) => warn(`n-dx could not note that a step was not brought back: ${reasonOf(failure)}`));
+      }
       throw err;
     }
-    const brought: AsidePoint = { ...rest, finished: true, ...(aside.finished ? {} : { undone: true }) };
-    await writeList(dir, brought);
-    return brought;
+    return note(dir, { ...rest, finished: true, brought: true, ...(aside.finished ? {} : { undone: true }) }, "The step was brought back");
   });
 }

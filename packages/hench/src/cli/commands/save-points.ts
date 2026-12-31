@@ -11,7 +11,8 @@ import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { readRunEvents } from "../../agent/lifecycle/run-diagnosis.js";
 import {
-  asRefusal, deleteSavePoint, makeSavePoint, readSavePoints, refuseDuringBuild, SavePointRefused, savePointsDir, worktreeOf, type SavePoint,
+  asRefusal, deleteSavePoint, findSavePoint, isOfFolder, makeSavePoint, readSavePoints, refuseDuringBuild, SavePointRefused,
+  savePointsDir, worktreeOf, type SavePoint,
 } from "../../process/save-points.js";
 import { bringBack, setAside, type SetAsideOptions } from "../../process/set-aside.js";
 import { readTreeFacts } from "../../process/tree-files.js";
@@ -36,8 +37,9 @@ export interface SavePointReport {
   createdAt: string;
   /** The commit the folder was at; null before the first one. */
   head: string | null;
-  /** The folder it is of, and whether that is this one. */
+  /** The repository's folder it is of, the project's in it, and whether they are this one. */
   folder: string;
+  project: string;
   here: boolean;
   /** Its unsaved files; of a step that was set aside, the step's. */
   files: string[];
@@ -51,6 +53,8 @@ export interface SavePointReport {
   unfinished?: boolean;
   /** It could not be set aside, and stayed in the folder. */
   undone?: boolean;
+  /** It was brought back. */
+  brought?: boolean;
 }
 
 type Answer = Record<string, unknown> & { ok: true };
@@ -65,13 +69,14 @@ export function parseSavePointsArgs(positional: readonly string[]): { subcommand
 
 const filesOf = (point: SavePoint): string[] => (point.kind === "aside" ? point.left : point.files).map(({ path }) => path).sort();
 
-function describe(point: SavePoint, here: string): SavePointReport {
+function describe(point: SavePoint, here: boolean): SavePointReport {
   return {
     id: point.id, kind: point.kind, request: point.request, createdAt: point.createdAt, head: point.head ?? null,
-    folder: point.folder, here: point.worktree === here, files: filesOf(point), notHeld: point.repositories.map(({ path }) => path),
+    folder: point.folder, project: point.project, here, files: filesOf(point), notHeld: point.repositories.map(({ path }) => path),
     ...(point.kind === "aside" ? {
       before: point.before, ...(point.run ? { run: point.run } : {}), unnamed: point.unnamed,
-      ...(point.finished ? {} : { unfinished: true }), ...(point.undone ? { undone: true } : {}),
+      ...(point.finished && !point.bringing ? {} : { unfinished: true }), ...(point.undone ? { undone: true } : {}),
+      ...(point.brought ? { brought: true } : {}),
     } : {}),
   };
 }
@@ -114,9 +119,9 @@ async function act(positional: readonly string[], flags: Record<string, string>)
   // Also says when this is no repository, before anything else is asked of git.
   savePointsDir(dir);
   if (subcommand === "list") {
-    const here = await worktreeOf(dir);
+    const [worktree, project] = [await worktreeOf(dir), await repoRelativePrefix(dir)];
     const points = (await readSavePoints(dir)).filter((point) => request === undefined || point.request === request);
-    return { ok: true, savePoints: points.map((point) => describe(point, here)) };
+    return { ok: true, savePoints: points.map((point) => describe(point, isOfFolder(point, worktree, project))) };
   }
   if (!(SAVE_POINTS_SUBCOMMANDS as readonly string[]).includes(subcommand ?? "")) {
     throw usage(subcommand ? `Unknown save-points subcommand: ${subcommand}.` : "Missing subcommand.");
@@ -125,7 +130,7 @@ async function act(positional: readonly string[], flags: Record<string, string>)
     if (!request || request === "true") throw usage("Name the request the save point is for with --for.");
     refuseDuringBuild(dir);
     const point = await makeSavePoint(dir, request);
-    const { head, files, notHeld } = describe(point, point.worktree);
+    const { head, files, notHeld } = describe(point, true);
     return { ok: true, id: point.id, request, head, files, notHeld };
   }
   if (!id) throw usage("Name the save point.");
@@ -136,6 +141,8 @@ async function act(positional: readonly string[], flags: Record<string, string>)
     return { ok: true, id };
   }
   if (subcommand === "bring-back") return { ok: true, id, files: filesOf(await bringBack(dir, id)) };
+  // Before the run is looked for, which is kept in the project folder the save point is of.
+  await findSavePoint(dir, id);
   const run = flags.run === undefined ? undefined : await readStoppedRun(dir, flags.run);
   const aside = await setAside(dir, id, run ? { run } : {});
   return aside
@@ -149,7 +156,7 @@ function say(subcommand: string | undefined, answer: Answer): void {
     const points = answer.savePoints as SavePointReport[];
     if (points.length === 0) result("There are no save points.");
     for (const point of points) {
-      const state = `${point.unfinished ? ", not finished" : ""}${point.undone ? ", not done" : ""}`;
+      const state = `${point.unfinished ? ", not finished" : ""}${point.undone ? ", not done" : ""}${point.brought ? ", brought back" : ""}`;
       const what = point.kind === "before" ? "before a build" : `a step set aside${state}`;
       const where = point.here ? "" : `, in ${point.folder}`;
       result(`${point.id}  ${point.createdAt}  ${what}, ${point.files.length} file(s), request ${point.request}${where}`);

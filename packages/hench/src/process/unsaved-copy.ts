@@ -37,7 +37,8 @@ import {
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
-const PARTIAL_PREFIX = ".partial-";
+/** What a folder of ours that is still being written is called, before the id of the process that does. */
+export const PARTIAL_PREFIX = ".partial-";
 const LIST_FILE = "list.json";
 const REMOVAL = { recursive: true, force: true, maxRetries: 3, retryDelay: 50 };
 

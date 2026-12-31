@@ -12,7 +12,9 @@
  *
  * Beside the files the list says what git does not and what setting a step
  * aside has to put back: unusual permission bits, files git was told not to
- * look at, and folders that were empty.
+ * look at, folders that were empty, and names the disk spells another way. What
+ * is unsaved is asked afresh (fresh-status.ts), so a difference git hides is in
+ * it too.
  *
  * @module hench/process/save-points
  */
@@ -20,21 +22,23 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, type Stats } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { repoRelativePrefix } from "../store/artifacts.js";
 import { resolveHenchPaths } from "../store/paths.js";
 import { getCurrentHead } from "./exec.js";
+import { listAfresh } from "./fresh-status.js";
+import { readSpelling } from "./path-spelling.js";
 import { collectLiveLocks, isPidAlive, locksDirOf } from "./run-liveness.js";
-import { readTreeFacts } from "./tree-files.js";
+import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
   clearUnfinishedIn, createIn, gitDirOf, originOf, readLists, removeIn, UnsavedCopyError, worktreeName, writeCopies,
   type CopiedFile, type CopyOrigin,
 } from "./unsaved-copy.js";
 import {
   hashUnsaved, isInnerRepository, readIndexEntries, readList, recordUnsavedEntries, unsavedRepositories,
-  UnsavedFilesUnreadableError, type RecordedEntry,
+  UnsavedFilesUnreadableError, type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
 import { readIgnored, wasIgnored } from "./unsaved-ignored.js";
 
@@ -49,14 +53,18 @@ export interface InnerRepository extends Pick<UnsavedFile, "path" | "file" | "in
 /** What `git status` does not say about the folder. Paths are repository-relative. */
 export interface FolderFacts {
   repositories: InnerRepository[];
-  /** Permission bits git gives a file and a program here. */
-  plainModes: { file: number; program: number };
+  /** Permission bits git gives a file, a program and a folder here. */
+  plainModes: { file: number; program: number; folder: number };
   /** Files that are as git has them but for their permission bits. */
   modes: Record<string, number>;
   /** Files git was told not to look at: the letter of `git ls-files -v`, and whether the file is there. */
   marked: Record<string, { flag: string; there: boolean }>;
   /** Folders with nothing in them. */
   emptyFolders: string[];
+  /** Permission bits of the folders that have others than git gives them. */
+  folderModes: Record<string, number>;
+  /** Unsaved files and repositories by another spelling on the disk than git's: the disk's. */
+  spelled: Record<string, string>;
   /** Names only. */
   ignored: { files: string[]; folders: string[] };
 }
@@ -73,8 +81,15 @@ export interface FileState {
   flag?: string;
 }
 
+/** `objects` are those of its entry that the save point holds. */
+export interface RestagedFile extends FileState {
+  objects?: string[];
+}
+
 interface SavePointBase extends CopyOrigin, FolderFacts {
   id: string;
+  /** The project's folder in the repository, with a slash at the end; `""` when it is the repository's. */
+  project: string;
   /** The request it is for. */
   request: string;
   /** Every unsaved file of the project. */
@@ -95,14 +110,19 @@ export interface AsidePoint extends SavePointBase {
   left: FileState[];
   /** Those of them the run's own record does not name. */
   unnamed: string[];
-  /** Folders that were empty before the step. */
+  /** Files of the person's whose index entries the step changed, and nothing else: as they go back to. */
+  restaged: RestagedFile[];
+  /** Folders that were empty before the step, and those with other permission bits than usual. */
   emptyBefore: string[];
+  foldersBefore: Record<string, number>;
   /** False while the step is being set aside, also after a process that did so was killed. */
   finished: boolean;
   /** It could not be set aside, and everything was put back. */
   undone?: boolean;
-  /** It is being brought back. */
+  /** It is being brought back, also after a process that did so was killed. */
   bringing?: boolean;
+  /** It was brought back. */
+  brought?: boolean;
 }
 
 export type SavePoint = BeforePoint | AsidePoint;
@@ -110,20 +130,32 @@ export type SavePoint = BeforePoint | AsidePoint;
 export type RefusalCode =
   | "usage" | "needs-yes" | "not-found" | "other-folder" | "no-repository" | "build-running" | "git-busy"
   | "unreadable" | "not-saved" | "files-differ" | "repository-changed" | "in-the-way" | "changed-meanwhile"
-  | "copy-damaged" | "not-written" | "not-undone" | "failed";
+  | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed";
 
-/** Nothing was done, or all of it was undone, unless the code is `not-undone`. The message is a sentence for people. */
+/**
+ * Nothing was done, or all of it was undone, unless the code is `not-undone` or
+ * `not-noted` (all of it was done). The message is a sentence for people, and
+ * `advice` what they can do; {@link withOutcome} puts the two together with what became of the folder.
+ */
 export class SavePointRefused extends Error {
-  constructor(readonly code: RefusalCode, message: string, readonly files: readonly string[] = [], cause?: unknown) {
+  constructor(
+    readonly code: RefusalCode, message: string, readonly files: readonly string[] = [], cause?: unknown, readonly advice = "",
+  ) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "SavePointRefused";
   }
 }
 
+/** Any error as a refusal that also says what became of the folder. Say there only what was looked at. */
+export function withOutcome(err: unknown, outcome: string, code?: RefusalCode): SavePointRefused {
+  const { message, files, advice, ...refusal } = asRefusal(err);
+  return new SavePointRefused(code ?? refusal.code, `${message.replace(/\.$/, "")}${outcome}${advice && ` ${advice}`}`, files, err);
+}
+
 export const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).trim().replace(/\.$/, "");
 
 const cannotRead = (paths: readonly string[], cause: unknown): SavePointRefused =>
-  new SavePointRefused("unreadable", "Some files or folders can't be read, so nothing was done.", paths, cause);
+  new SavePointRefused("unreadable", "Some files or folders can't be read.", paths, cause);
 
 /** Any error of the functions here as a refusal. */
 export function asRefusal(err: unknown): SavePointRefused {
@@ -219,14 +251,18 @@ export async function savePointWorkRefusal(projectDir: string): Promise<string |
 
 /** Permission bits a new file and a new program get here, by trying it in `dir`. */
 async function readPlainModes(dir: string): Promise<FolderFacts["plainModes"]> {
-  const tryMode = async (mode: number): Promise<number> => {
-    const path = join(dir, ".mode");
-    await writeFile(path, "", { mode });
+  const path = join(dir, ".mode");
+  const tried = async (make: () => Promise<unknown>): Promise<number> => {
+    await make();
     const got = (await lstat(path)).mode & 0o7777;
-    await rm(path);
+    await rm(path, { recursive: true });
     return got;
   };
-  return { file: await tryMode(0o666), program: await tryMode(0o777) };
+  return {
+    file: await tried(() => writeFile(path, "", { mode: 0o666 })),
+    program: await tried(() => writeFile(path, "", { mode: 0o777 })),
+    folder: await tried(() => mkdir(path)),
+  };
 }
 
 /** The permission bits git gives a file with this index entry. */
@@ -257,29 +293,64 @@ async function findEmptyFolders(projectDir: string, root: string, skip: Readonly
   return empty;
 }
 
+/** The folders above `paths` that are in the project and have other permission bits than usual. */
+function readFolderModes(root: string, prefix: string, paths: Iterable<string>, plain: number): Record<string, number> {
+  const modes: Record<string, number> = {};
+  const seen = new Set<string>();
+  for (const path of paths) {
+    for (let at = dirname(path); at !== "." && `${at}/` !== prefix && !seen.has(at); at = dirname(at)) {
+      seen.add(at);
+      const entry = lookAt(join(root, at));
+      if (entry?.isDirectory() && (entry.mode & 0o7777) !== plain) modes[at] = entry.mode & 0o7777;
+    }
+  }
+  return modes;
+}
+
+/** Those of `paths` the disk spells another way, with how it does. */
+async function readSpelled(root: string, paths: readonly string[]): Promise<Record<string, string>> {
+  const spellingOf = readSpelling(root);
+  const spelled: Record<string, string> = {};
+  for (const path of paths) {
+    const name = await spellingOf(path);
+    if (name !== undefined && name !== path) spelled[path] = name;
+  }
+  return spelled;
+}
+
+export const ignoredIn = ({ ignored }: Pick<FolderFacts, "ignored">): Parameters<typeof wasIgnored>[0] =>
+  ({ files: new Map(ignored.files.map((path) => [path, ""])), folders: ignored.folders });
+
 /** The folder as it is now. */
 export interface FolderNow {
   /** Its unsaved files, repositories left out. */
   entries: RecordedEntry[];
+  /** Every entry of the index it was asked by. */
+  tracked: Map<string, IndexEntry>;
   facts: FolderFacts;
 }
 
 /**
  * Read the project's folder, and change nothing in it. `dir` is a folder of
- * ours to try permission bits in. A file git ignored at `earlier` and still
- * does not track is left out, also when `.gitignore` changed since.
+ * ours to write in. A file git ignored at `earlier` and still does not track is
+ * left out, also when `.gitignore` changed since; an ignore file that is new
+ * since then and ignored, as one with only `*` ignores itself, is not. `env`
+ * can name another index than the real one.
  */
-export async function readFolder(projectDir: string, dir: string, earlier?: FolderFacts): Promise<FolderNow> {
+export async function readFolder(
+  projectDir: string, dir: string, earlier?: FolderFacts, env?: NodeJS.ProcessEnv,
+): Promise<FolderNow> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const prefix = await repoRelativePrefix(projectDir);
-  const tracked = await readIndexEntries(root);
-  const before = earlier && { files: new Map(earlier.ignored.files.map((path) => [path, ""])), folders: earlier.ignored.folders };
+  const tracked = await readIndexEntries(root, env);
+  const before = earlier && ignoredIn(earlier);
   const isOurs = (path: string): boolean => path.startsWith(prefix) && !(before && !tracked.has(path) && wasIgnored(before, path));
 
-  const recorded = await recordUnsavedEntries(projectDir, isOurs);
+  const listed = await listAfresh({ projectDir, root, prefix, dir, ...(env ? { env } : {}) });
+  const recorded = await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) });
   const byPath = new Map(recorded.map((entry) => [entry.path, entry]));
   const repositories: InnerRepository[] = [];
-  for (const path of await unsavedRepositories(projectDir, recorded)) {
+  for (const path of await unsavedRepositories(projectDir, recorded, env)) {
     if (!path.startsWith(prefix)) continue;
     const entry = byPath.get(path);
     const file = entry && isInnerRepository(entry) ? entry.file : await hashUnsaved(join(root, path), trackMode);
@@ -302,11 +373,22 @@ export async function readFolder(projectDir: string, dir: string, earlier?: Fold
 
   const ignored = await readIgnored(projectDir, (path) => !path.startsWith(prefix));
   const skip = new Set([...inner, ...ignored.folders.map((path) => path.slice(0, -1))]);
+  const entries = recorded.filter(({ path }) => !inner.has(path));
+  if (before) {
+    for (const path of ignored.files.keys()) {
+      if (basename(path) !== ".gitignore" || tracked.has(path) || wasIgnored(before, path)) continue;
+      entries.push({ path, file: await hashUnsaved(join(root, path), trackMode), index: "", staged: false, unstaged: true });
+    }
+  }
+  const there = entries.filter(({ file }) => file !== ABSENT);
   return {
-    entries: recorded.filter(({ path }) => !inner.has(path)),
+    entries,
+    tracked,
     facts: {
       repositories, plainModes, modes, marked,
       emptyFolders: await findEmptyFolders(projectDir, root, skip),
+      folderModes: readFolderModes(root, prefix, [...tracked.keys(), ...there.map(({ path }) => path)], plainModes.folder),
+      spelled: await readSpelled(root, [...there, ...repositories].map(({ path }) => path)),
       ignored: { files: [...ignored.files.keys()], folders: ignored.folders },
     },
   };
@@ -318,20 +400,27 @@ export async function readSavePoints(projectDir: string): Promise<SavePoint[]> {
   return points.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-/** The save point `id`, made in this worktree. */
+/** Whether a save point is of this worktree and of this project folder in it. */
+export const isOfFolder = (point: SavePoint, worktree: string, project: string): boolean =>
+  point.worktree === worktree && point.project === project;
+
+/** The save point `id`, made for this project folder. */
 export async function findSavePoint(projectDir: string, id: string): Promise<SavePoint> {
   const point = (await readSavePoints(projectDir)).find((candidate) => candidate.id === id);
   if (!point) throw new SavePointRefused("not-found", "There is no such save point. It may have been deleted.");
-  if (point.worktree !== await worktreeOf(projectDir)) {
-    throw new SavePointRefused("other-folder", `This save point is of another folder: ${point.folder}.`);
+  if (!isOfFolder(point, await worktreeOf(projectDir), await repoRelativePrefix(projectDir))) {
+    // One without a project folder is from an n-dx that did not say which.
+    throw new SavePointRefused("other-folder", point.project === undefined
+      ? "This save point does not say which project folder it is of, so nothing was changed."
+      : `This save point is of another folder: ${join(point.folder, point.project)}. Nothing was changed.`);
   }
   return point;
 }
 
-/** Delete the oldest save points from before a build. One that a setting aside still under way needs stays. */
+/** Delete the oldest save points from before a build. One from before a step that is set aside stays as long as that does. */
 async function keepNewest(projectDir: string): Promise<void> {
   const points = await readSavePoints(projectDir);
-  const needed = new Set(points.flatMap((point) => (point.kind === "aside" && !point.finished ? [point.before] : [])));
+  const needed = new Set(points.flatMap((point) => (point.kind === "aside" ? [point.before] : [])));
   const before = points.filter((point) => point.kind === "before");
   for (const { id } of before.slice(0, -MOST_BEFORE)) if (!needed.has(id)) await removeIn(savePointsDir(projectDir), id);
 }
@@ -347,7 +436,7 @@ export async function makeSavePoint(projectDir: string, request: string): Promis
       const { entries, facts } = await readFolder(projectDir, dir);
       const files = await writeCopies(projectDir, dir, entries);
       if ((getCurrentHead(projectDir) ?? undefined) !== origin.head) throw new Error("the project moved to another commit meanwhile");
-      return { ...origin, id, kind: "before", request, files, ...facts };
+      return { ...origin, id, kind: "before", project: await repoRelativePrefix(projectDir), request, files, ...facts };
     });
     await keepNewest(projectDir);
     return point;
