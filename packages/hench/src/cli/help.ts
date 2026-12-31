@@ -89,7 +89,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "Other vendors get a fresh reviewer seeded with the task context.\n" +
           "\n" +
           "Model: --review-model wins, then llm.<vendor>.reviewModel, then\n" +
-          "llm.reviewModel, then the vendor default (claude: claude-opus-5-5).\n" +
+          "llm.reviewModel, then the vendor default (claude: claude-opus-5-6).\n" +
           "The execution model is never inherited — pinning a cheap executor\n" +
           "must not silently downgrade the reviewer.\n" +
           "\n" +

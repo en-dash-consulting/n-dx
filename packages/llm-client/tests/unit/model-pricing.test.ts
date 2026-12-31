@@ -72,13 +72,15 @@ describe("resolveModelPricing", () => {
   });
 
   it("expands a Claude CLI shorthand", () => {
-    expect(resolveModelPricing("opus")).toMatchObject({ modelId: "claude-opus-5-5", known: true });
+    expect(resolveModelPricing("opus")).toMatchObject({ modelId: "claude-opus-5-6", known: true });
     expect(resolveModelPricing("fable")).toMatchObject({ modelId: "claude-fable-5-2", known: true });
   });
 
   it.each([
     // Anthropic list pricing (USD per MTok). Cache read departs from the usual
-    // 0.1x on Opus 5.5 and Sonnet 5.5 (0.05x) and Fable 5.1 and 5.2 (0.025x).
+    // 0.1x on Opus and Sonnet 5.5 and 5.6 (0.05x) and Fable 5.1 and 5.2 (0.025x).
+    ["claude-opus-5-6", { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }],
+    ["claude-sonnet-5-6", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 }],
     ["claude-opus-5-5", { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 }],
     ["claude-sonnet-5-5", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 }],
     ["claude-fable-5-2", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 }],
