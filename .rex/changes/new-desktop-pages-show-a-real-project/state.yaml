@@ -52,8 +52,12 @@ items:
     lastModified: "2026-12-31T05:55:11.534Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e710e894-8b1e-4f80-a0a8-0e76d2a8db93":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T09:56:01.677Z"
-    activeIntervals: [{"start":"2026-12-31T09:56:01.677Z"}]
-    lastModified: "2026-12-31T09:56:02.353Z"
+    completedAt: "2026-12-31T10:13:45.711Z"
+    endedAt: "2026-12-31T10:13:45.711Z"
+    activeIntervals: [{"end":"2026-12-31T10:13:45.711Z","start":"2026-12-31T09:56:01.677Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The list of builds and the page of a build are drawn from the records: Rex, the recorded stages, the reviewers with each outcome, trouble in the title, the story and earlier builds."
+    lastModified: "2026-12-31T10:13:45.711Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

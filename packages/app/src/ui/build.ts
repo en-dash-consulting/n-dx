@@ -141,7 +141,15 @@ export const problemsOf = (s: Step) => s.reviews.flatMap((v) => v.problems);
 /** What a step is doing or came to, over its picture. */
 export function headline(r: Req, s: Step): string {
   if (s.state === "done") return s.stages?.includes("saving") ? "This step is saved" : "This step is done";
-  if (!s.stage) return s.state === "working" ? "Starting" : "Not started yet";
+  if (!s.stage) {
+    if (s.state !== "working") return "Not started yet";
+    switch (howOf(r)) {
+      case "going": return "Starting";
+      case "quiet": return "Nothing heard from this step";
+      case "queued": return "Waiting for its turn";
+      default: return "Paused";
+    }
+  }
   if (!isGoing(r, s)) {
     const how = s.state === "next" ? "Stopped" : howOf(r) === "quiet" ? "Last heard" : howOf(r) === "queued" ? "Waiting" : "Paused";
     return `${how} while ${WHILE[s.stage]}`;
@@ -175,28 +183,31 @@ export function stepWord(r: Req, s: Step): string {
 
 /* ----------------------------------------------------------- the reviewers */
 
-export const OUTCOME: Record<Outcome, { said: string; tone: "" | "go" | "ask" }> = {
+const OUTCOME: Record<Outcome, { said: string; tone: "" | "go" | "ask" }> = {
   open: { said: "not settled yet", tone: "ask" }, fixing: { said: "being fixed", tone: "ask" }, fixed: { said: "fixed", tone: "go" },
   later: { said: "left for later", tone: "ask" }, "not a problem": { said: "not worth fixing", tone: "" },
 };
 const ORDER: Outcome[] = ["fixed", "later", "not a problem", "fixing", "open"];
+/** A fix is only being made while the build is known to be going on. After that it is not settled. */
+const knownState = (state: Outcome, going: boolean): Outcome => (state === "fixing" && !going ? "open" : state);
+export const outcomeOf = (p: Problem, going: boolean) => OUTCOME[knownState(p.state, going)];
 /** "2 fixed and 1 left for later" */
-export const tally = (problems: Problem[]) => list(ORDER.flatMap((state) => {
-  const n = problems.filter((p) => p.state === state).length;
+export const tally = (problems: Problem[], going: boolean) => list(ORDER.flatMap((state) => {
+  const n = problems.filter((p) => knownState(p.state, going) === state).length;
   return n ? [`${n} ${OUTCOME[state].said}`] : [];
 }));
 
 /** What one reviewer came to. One that never answered found nothing out, which is not the same as finding nothing. */
-export function reviewSaid({ state, reads, problems }: Review): string {
+export function reviewSaid({ state, reads, problems }: Review, going: boolean): string {
   if (state === "failed") return "never answered";
-  if (problems.length) return `raised ${count(problems.length, "problem")}: ${tally(problems)}`;
-  if (state === "reading") return `reading ${reads}`;
+  if (problems.length) return `raised ${count(problems.length, "problem")}: ${tally(problems, going)}`;
+  if (state === "reading") return going ? `reading ${reads}` : "had not answered yet";
   // What a second opinion said is not in the records, so it is not said that it had nothing to say.
   return reads === "everything" ? "finished reading everything" : "raised nothing";
 }
 
-/** Something was fixed and stayed in, and nobody who read the fix came back with an answer. */
-export const uncheckedFix = (s: Step) => s.state !== "working" && !s.undone && problemsOf(s).some((p) => p.state === "fixed")
+/** Something was fixed and stayed in a finished step, and nobody who read the fix came back with an answer. */
+export const uncheckedFix = (s: Step) => s.state === "done" &&!s.undone && problemsOf(s).some((p) => p.state === "fixed")
   && !s.reviews.some((v) => v.reads === "the fix" && v.state === "finished");
 
 /* ----------------------------------------------------------------- builds */

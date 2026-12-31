@@ -43,10 +43,10 @@ function reviewed(r: Req): Moment | undefined {
   return {
     of: "review", lead,
     rest: [
-      problems.length ? `${tally(problems)}.` : "",
+      problems.length ? `${tally(problems, false)}.` : "",
       undone ? (undone === 1 ? "One fix was undone." : `${undone} fixes were undone.`) : "",
       silent && (answered || second) ? `${count(silent, "reviewer")} never answered.` : "",
-      second && quick.length ? "It got a second opinion too." : "",
+      second && quick.length && (problems.length || answered) ? "It got a second opinion too." : "",
     ].filter(Boolean).join(" "),
   };
 }

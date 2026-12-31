@@ -101,7 +101,8 @@ describe("the reviewers of a step", () => {
     ["open", "not settled yet"], ["fixing", "being fixed"], ["fixed", "fixed"], ["later", "left for later"],
     ["not a problem", "not worth fixing"],
   ])("say what became of a problem that is %s", async (state, said) => {
-    await open(step([{ label: "Reviewer 1", problems: [{ label: "It rings twice", state, where: "bell.ts", why: "It was the clock" }] }]));
+    const reviews = [{ label: "Reviewer 1", problems: [{ label: "It rings twice", state, where: "bell.ts", why: "It was the clock" }] }];
+    await open(buildOf({ steps: [{ state: "working", stage: "fixing", reviews }], runs: [{ state: "working" }] }));
     const problem = main().querySelector("[data-problem]")!;
     expect(problem.querySelector(".nx-chip")!.textContent).toBe(said);
     expect(problem.querySelector("b")!.textContent).toBe("It rings twice");

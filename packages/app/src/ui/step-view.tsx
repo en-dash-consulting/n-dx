@@ -49,7 +49,7 @@ export function StepView({ shop, r, s, back }: { shop: Shop; r: Req; s: Step; ba
       <div className="box"><RexScene work={workOf(r, s)} live={going && !calm} /></div>
       <Strip r={r} s={s} />
       <div className="told">
-        <Reviews s={s} />
+        <Reviews s={s} going={going} />
         {s.log.length ? <Log s={s} /> : s.stage ? <Unread shop={shop} about={["logs"]} /> : null}
       </div>
     </section>
