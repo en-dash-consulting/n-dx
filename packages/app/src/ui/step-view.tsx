@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { StageName } from "../domain/schema.js";
 import { headline, isGoing, markOf, stagesOf, workOf } from "./build.js";
 import { Icon, type IconName } from "./icon.js";
@@ -40,7 +40,7 @@ export function StepView({ shop, r, s, back }: { shop: Shop; r: Req; s: Step; ba
           {said ? <p>{sentence(said)}</p> : null}
           {s.undone ? <p>The fix was undone. The change itself is as it was. {sentence(s.undone)}</p> : null}
           {going && s.startedAt ? <Clock shop={shop} from={s.startedAt} /> : null}
-          {s.state !== "working" && s.seconds !== undefined ? <p>It took {lasted(s.seconds)}.</p> : null}
+          {s.state !== "working" && s.seconds !== undefined ? <p className="nx-dim">It took {lasted(s.seconds)}.</p> : null}
           {s.note ? <p className="nx-dim">{sentence(s.note)}</p> : null}
         </div>
         {back ? <Button small onClick={back}>Back to where the build is</Button> : null}
@@ -55,6 +55,9 @@ export function StepView({ shop, r, s, back }: { shop: Shop; r: Req; s: Step; ba
     </section>
   );
 }
+
+/** How many share a row, so that none is left alone on the next one. */
+const across = (stages: number) => (stages <= 5 ? stages : Math.ceil(stages / 2));
 
 /** Only where there is a picture that moves. */
 export function Still() {
@@ -82,7 +85,7 @@ function Strip({ r, s }: { r: Req; s: Step }) {
   const { calm } = useSession(), stages = stagesOf(s);
   if (!stages.length) return null;
   return (
-    <ol className="nx-stages" aria-label="Stages">
+    <ol className="nx-stages" aria-label="Stages" style={{ "--across": across(stages.length) } as CSSProperties}>
       {stages.map((stage) => {
         const { name, sign, icon } = STAGES[stage], { mark, said } = markOf(r, s, stage), now = mark === "now";
         return (

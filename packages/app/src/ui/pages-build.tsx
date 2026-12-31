@@ -1,7 +1,7 @@
 import { Link, useParams } from "@graview/pages";
 import { useState } from "react";
 import { ActButton, type Hold } from "./act-button.js";
-import { Build } from "./board.js";
+import { Build, Look } from "./board.js";
 import {
   actsFor, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
 } from "./build.js";
@@ -38,11 +38,14 @@ export function Builds({ context }: { context: Ctx }) {
     >
       <Unread shop={shop} about={["runs"]} />
       {shop.inFlight.length ? (
-        <ul className="nx-builds">
-          {shop.inFlight.map((r) => (
-            <li key={r.id}><RexScene work={workOf(r, openStep(r))} live={howOf(r) === "going" && !calm} /><Build r={r} /></li>
-          ))}
-        </ul>
+        <section>
+          <h2 className="sr">Not finished yet</h2>
+          <ul className="nx-builds">
+            {shop.inFlight.map((r) => (
+              <li key={r.id}><RexScene work={workOf(r, openStep(r))} live={howOf(r) === "going" && !calm} /><Build r={r} /></li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {failed.length ? <Rows id="builds-failed" title="Went wrong" shop={shop} of={failed} /> : null}
       {shop.trying.length ? <Rows id="builds-finished" title="Finished, waiting for you" shop={shop} of={shop.trying} /> : null}
@@ -58,7 +61,13 @@ function Rows({ id, title, shop, of }: { id: string; title: string; shop: Shop; 
         {few.map((r) => {
           const began = r.runs[0]?.startedAt;
           const said = [r.trouble ? sentence(r.trouble) : "", began ? `Started ${momentOf(began, shop.now)}.` : ""];
-          return <li key={r.id}><Link to={pathOf(r)}>{r.label}</Link><p className="nx-dim">{said.filter(Boolean).join(" ")}</p></li>;
+          const tries = r.standing === "trying" && !r.trouble;
+          return (
+            <li key={r.id}>
+              <div><Link to={pathOf(r)}>{r.label}</Link><p className="nx-dim">{said.filter(Boolean).join(" ")}</p></div>
+              <Look primary={tries}>{tries ? "Try it" : "Look at it"}</Look>
+            </li>
+          );
         })}
       </ul>
       {more}
@@ -175,6 +184,9 @@ function Steps({ r, seen, pick }: { r: Req; seen: Step | undefined; pick: (id: s
         })}
       </ol>
       {more}
+      {howOf(r) === "going" ? (
+        <p className="nx-stay"><b>You don't need to stay.</b> This keeps going if you close the window.</p>
+      ) : null}
     </Panel>
   );
 }

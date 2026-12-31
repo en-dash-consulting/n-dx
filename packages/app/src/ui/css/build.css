@@ -35,22 +35,23 @@ span.nx-rex svg { height: 70%; }
   background: radial-gradient(60% 75% at 50% 45%, color-mix(in oklab, var(--press) 16%, transparent), transparent 75%);
 }
 
-/* its stages: as many as were recorded, so they share the row and wrap */
+/* its stages: as many as were recorded, so they share the row, or two of them */
 .nx-stages { display: flex; flex-wrap: wrap; gap: 1px; border-block: 1px solid var(--edge); background: var(--edge); }
 .nx-stages > li {
-  flex: 1 1 9rem;
+  flex: 1 1 max(7.5rem, 100% / var(--across) - 1px);
   display: flex;
   align-items: center;
-  gap: .55rem;
+  gap: .5rem;
   min-width: 0;
-  padding: .5rem .7rem;
+  padding: .5rem .55rem;
   border-top: 3px solid transparent;
   background: var(--panel);
 }
 .nx-stages .done { border-color: var(--go); }
 .nx-stages .now { border-color: var(--press); }
 .nx-stages .here { border-color: var(--stop); }
-.nx-stages b { display: block; font-weight: 600; }
+.nx-stages .nx-sign { width: 2.5rem; height: 2.5rem; }
+.nx-stages b { display: block; font-weight: 600; line-height: 1.25; }
 .nx-stages small { font-size: .75rem; color: var(--dim); }
 .nx-stages .done small { color: var(--go); }
 .nx-stages .now small { color: var(--press); }
@@ -120,6 +121,8 @@ span.nx-rex svg { height: 70%; }
 .nx-plan .done i { border-color: var(--go); color: var(--go); }
 .nx-plan .working i { border-color: var(--press); color: var(--press); }
 .nx-plan b { display: block; font-weight: 600; }
+.nx-stay { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--edge); color: var(--dim); text-wrap: pretty; }
+.nx-stay b { color: var(--ink); font-weight: 600; }
 .nx-plan small { display: block; font-size: .8125rem; color: var(--dim); }
 
 /* its builds, one line each */
@@ -144,10 +147,48 @@ span.nx-rex svg { height: 70%; }
 
 /* the list of builds */
 .nx-builds { display: grid; gap: .8rem; }
-.nx-builds li { display: grid; grid-template-columns: 13rem minmax(0, 1fr); align-items: center; gap: 1.1rem; }
+/* The card is the whole row here, with the picture in it. */
+.nx-builds li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: center;
+  gap: 1.1rem;
+  padding: .4rem 1.1rem .4rem .6rem;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.nx-builds li:has(.paused) { border-color: color-mix(in oklab, var(--stop) 40%, var(--edge)); }
+.nx-builds li:hover { border-color: color-mix(in oklab, var(--press) 60%, var(--edge)); }
+.nx-builds li:has(h3 a:focus-visible) { outline: 2px solid var(--press); outline-offset: 2px; }
 .nx-builds .nx-rex { height: 7.5rem; }
+.nx-builds .nx-build {
+  position: static;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+}
+.nx-builds .nx-build > :not(h3, span) { grid-column: 1 / -1; }
 .nx-rows { display: grid; }
-.nx-rows li { padding: .5rem 0; overflow-wrap: anywhere; }
+.nx-rows li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: .55rem 0;
+  overflow-wrap: anywhere;
+}
+.nx-rows li > div { flex: 1; min-width: 0; }
+.nx-rows li > .nx-btn { flex: none; }
+/* The name's link covers its row, which has one place to go. */
+.nx-rows a::after { content: ""; position: absolute; inset: 0; }
+.nx-rows a:focus-visible { outline: 0; }
+.nx-rows li:has(a:focus-visible) { outline: 2px solid var(--press); outline-offset: 2px; border-radius: 6px; }
 .nx-rows li + li { border-top: 1px solid var(--edge); }
 .nx-rows a { font-weight: 600; }
 .nx-rows a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -156,7 +197,8 @@ span.nx-rex svg { height: 70%; }
   .nx-split { grid-template-columns: minmax(0, 1fr); }
 }
 @container main (max-width: 46rem) {
-  .nx-builds li { grid-template-columns: minmax(0, 1fr); }
+  .nx-builds li { grid-template-columns: minmax(0, 1fr); padding: .4rem 1rem 1rem; }
+  .nx-builds .nx-build { grid-template-columns: minmax(0, 1fr); }
   .nx-past li { grid-template-columns: minmax(0, 1fr) auto; }
   .nx-past li > .nx-dim { grid-row: 2; }
 }

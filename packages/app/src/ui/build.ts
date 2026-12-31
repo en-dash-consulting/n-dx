@@ -117,12 +117,11 @@ export const isGoing = (r: Req, s: Step) => s.state === "working" && howOf(r) ==
 /** The stages that were recorded, and the one a build is in, which it has not recorded yet when it just got there. */
 export const stagesOf = (s: Step): StageName[] => STAGE.filter((x) => s.stages?.includes(x) || (s.state !== "done" && s.stage === x));
 
-export type Mark = "now" | "here" | "done" | "reached";
+export type Mark = "now" | "here" | "done";
 /** How a stage of a step is marked, and what its mark says. The one it was last in is never drawn as going on when that is not known. */
 export function markOf(r: Req, s: Step, stage: StageName): { mark: Mark; said: string } {
-  if (s.state === "done") return { mark: "done", said: "done" };
-  const over = s.state === "working" && howOf(r) !== "quiet" ? "done" : "reached";
-  if (stage !== s.stage) return { mark: over, said: over };
+  // A build leaves a stage when it is through with it, however it ended later.
+  if (s.state === "done" || stage !== s.stage) return { mark: "done", said: "done" };
   if (isGoing(r, s)) return { mark: "now", said: "now" };
   if (s.state === "next") return { mark: "here", said: "stopped here" };
   return { mark: "here", said: howOf(r) === "quiet" ? "last heard here" : "paused here" };
@@ -207,7 +206,7 @@ export function reviewSaid({ state, reads, problems }: Review, going: boolean): 
 }
 
 /** Something was fixed and stayed in a finished step, and nobody who read the fix came back with an answer. */
-export const uncheckedFix = (s: Step) => s.state === "done" &&!s.undone && problemsOf(s).some((p) => p.state === "fixed")
+export const uncheckedFix = (s: Step) => s.state === "done" && !s.undone && problemsOf(s).some((p) => p.state === "fixed")
   && !s.reviews.some((v) => v.reads === "the fix" && v.state === "finished");
 
 /* ----------------------------------------------------------------- builds */

@@ -161,7 +161,7 @@ describe("a build that isn't going on", () => {
   it("opens the step that stopped, and says where", async () => {
     await open(TROUBLED["failed"]);
     expect(main().querySelector("h2")!.textContent).toBe("Stopped while testing");
-    expect(all("[data-stage] small")).toEqual(["reached", "reached", "stopped here"]);
+    expect(all("[data-stage] small")).toEqual(["done", "done", "stopped here"]);
     expect(all("[data-run] .nx-chip")).toEqual(["failed"]);
   });
 
@@ -212,6 +212,20 @@ describe("a build that is going on", () => {
     expect(main().querySelector(".nx-clock")!.textContent).toBe("9 minutes so far");
     expect(text()).toContain("Changed 3 files.");
     expect(all("[data-run] .nx-chip")).toEqual(["going on now"]);
+  });
+
+  it("says that nobody has to stay, and only while it goes on", async () => {
+    await open(GOING);
+    expect(times("You don't need to stay.")).toBe(1);
+    for (const which of Object.keys(TROUBLED)) {
+      await open(TROUBLED[which]);
+      expect(times("You don't need to stay.")).toBe(0);
+    }
+  });
+
+  it.each([[5, "5"], [6, "3"], [7, "4"], [8, "4"]])("shares its row between %s stages, %s in each", async (n, across) => {
+    await open(buildOf({ request: { stage: "ready" }, steps: [{ state: "done", stage: "saving", stages: STAGE.slice(0, n) }] }));
+    expect(main().querySelector<HTMLElement>(".nx-stages")!.style.getPropertyValue("--across")).toBe(across);
   });
 
   it("keeps its log one press away, with each time once", async () => {
@@ -281,6 +295,9 @@ describe("the page of builds", () => {
       "/building/photos", "/building/export", "/result/distance",
     ]);
     expect(main().querySelector(".nx-sub")!.textContent).toBe("1 building.");
+    expect(all(".nx-rows li > [aria-hidden]")).toEqual(["Look at it", "Try it"]);
+    const { violations } = await axe.run(main(), { rules: { "color-contrast": { enabled: false } } });
+    expect(violations.map((v) => v.id)).toEqual([]);
   });
 
   it("says nothing is being built only when that could be read", async () => {

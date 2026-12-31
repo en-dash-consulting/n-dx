@@ -131,7 +131,7 @@ function Column({ kind, name, said, count: n, progress, more, heading, children 
 const Standing = ({ r }: { r: Req }) => <Chip tone={STANDING[r.standing].tone}>{STANDING[r.standing].said}</Chip>;
 
 /** What pressing the card does, drawn as a button. It is no stop of its own, since the name already goes there. */
-const Look = ({ children, primary }: { children: string; primary?: boolean }) => (
+export const Look = ({ children, primary }: { children: string; primary?: boolean }) => (
   <span className={`nx-btn small ${primary ? "primary" : ""}`} aria-hidden="true">{children}</span>
 );
 
