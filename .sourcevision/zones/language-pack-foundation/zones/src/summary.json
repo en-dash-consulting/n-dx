@@ -1,27 +1,25 @@
 {
   "id": "language-pack-foundation/src",
-  "name": "Language Kit Foundation",
-  "description": "8 files, primarily TypeScript",
+  "name": "Src",
+  "description": "6 files, primarily TypeScript",
   "files": [
     "packages/lang-kit/src/build-file.ts",
-    "packages/lang-kit/src/iac-kinds.ts",
-    "packages/lang-kit/src/index.ts",
+    "packages/lang-kit/src/java-maven-build.ts",
     "packages/lang-kit/src/java-modules.ts",
-    "packages/lang-kit/src/pack-contract.ts",
-    "packages/lang-kit/src/pack-entry.ts",
-    "packages/lang-kit/src/sql-references.ts",
-    "packages/lang-kit/src/yaml-subset.ts"
+    "packages/lang-kit/src/maven-properties.ts",
+    "packages/lang-kit/src/php-composer.ts",
+    "packages/lang-kit/src/xml-lite.ts"
   ],
   "entryPoints": [
     "packages/lang-kit/src/build-file.ts",
-    "packages/lang-kit/src/index.ts",
+    "packages/lang-kit/src/java-maven-build.ts",
     "packages/lang-kit/src/java-modules.ts",
-    "packages/lang-kit/src/pack-entry.ts",
-    "packages/lang-kit/src/sql-references.ts",
-    "packages/lang-kit/src/yaml-subset.ts"
+    "packages/lang-kit/src/maven-properties.ts",
+    "packages/lang-kit/src/php-composer.ts",
+    "packages/lang-kit/src/xml-lite.ts"
   ],
-  "cohesion": 0.37,
-  "coupling": 0.63,
-  "fileCount": 8,
-  "lineCount": 1719
+  "cohesion": 0.55,
+  "coupling": 0.45,
+  "fileCount": 6,
+  "lineCount": 1442
 }

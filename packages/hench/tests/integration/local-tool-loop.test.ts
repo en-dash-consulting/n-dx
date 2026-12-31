@@ -33,7 +33,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { existsSync } from "node:fs";
@@ -46,6 +46,7 @@ import * as guardModule from "../../src/guard/index.js";
 import * as runLogModule from "../../src/store/run-log.js";
 import { defaultRegistry } from "../../src/prd/llm-gateway.js";
 import type { LLMProvider } from "../../src/prd/llm-gateway.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 /** One scripted chat/completions response body. */
 interface ScriptedTurn {
@@ -172,7 +173,7 @@ describe("Local (OpenAI-compatible) agentic tool-use loop", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   /**

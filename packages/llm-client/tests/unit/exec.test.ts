@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fakeSpawn } from "../helpers/fake-spawn.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const mockExecFile = vi.mocked(execFile);
 const mockExecFileSync = vi.mocked(execFileSync);
@@ -918,7 +919,7 @@ describe("spawnManaged", () => {
       child.emit("close", 0);
       expect((await handle.done).stdout).toBe("");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 
@@ -1816,7 +1817,7 @@ describe("spawnTool — detached with a log file", () => {
       expect(stdio[2]).toBe(stdio[1]);
       expect(existsSync(logFile)).toBe(true);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 

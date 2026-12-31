@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +26,7 @@ import {
   renderCommandEffectsSection,
 } from "../../scripts/build-cli-ui-gap.mjs";
 import { getOrchestratorCommands } from "../../packages/core/help.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 /** Windows checkouts (core.autocrlf=true) give this page CRLF; compare on LF. */
 const norm = (s) => s.replace(/\r\n/g, "\n");
@@ -71,7 +72,7 @@ describe("docs/cli-ui-gap.md command effects section", () => {
       expect(written).toBe(toCrlf(readDoc()));
       expect(written.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 

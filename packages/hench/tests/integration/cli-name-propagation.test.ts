@@ -7,13 +7,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assembleTaskBrief, formatTaskBrief } from "../../src/agent/planning/brief.js";
 import { buildSystemPrompt } from "../../src/agent/planning/prompt.js";
 import { DEFAULT_HENCH_CONFIG } from "../../src/schema/v1.js";
 import { mockStoreWithDefaults } from "../helpers/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 describe("cli.name propagation into prompt context", () => {
   let projectDir: string;
@@ -23,7 +24,7 @@ describe("cli.name propagation into prompt context", () => {
   });
 
   afterEach(() => {
-    rmSync(projectDir, { recursive: true, force: true });
+    removeTempDirSync(projectDir);
   });
 
   it("renders cli.name='myapp' in the prompt context, not 'ndx'", async () => {

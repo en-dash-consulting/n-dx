@@ -46,6 +46,17 @@ error cannot hide it. The message names the rule and says to move the test to
 `tests/integration/`. Reading and writing files, temp directories included,
 is allowed.
 
+**Whose call it was.** Each file's suite runs inside an `AsyncLocalStorage`
+holding its path (an `aroundAll` in the setup file), so in a shared worker a
+call made by work an earlier file left running — a kill, a child's close
+handler, a timer — still fails, but the message names that file as the one to
+fix. The running file's register rows do not excuse it and it never keeps one
+of them alive. Top-level code and imports run before the suite, so a call from
+there has no known owner, and the message says so. A recording
+(`NDX_UNIT_TIER_RECORD`) stores the owner, and `scripts/unit-tier-register.mjs`
+reports a call whose owner is another file as a leak, charged to neither file:
+it writes no row for one and exits 1, `--write` included.
+
 **What a sleep is.** A timer settles a promise when its callback is a
 promise's own resolve or reject (`new Promise((r) => setTimeout(r, ms))`), or
 when it comes from `node:timers/promises` (so `util.promisify(setTimeout)`).
@@ -272,7 +283,7 @@ node scripts/run-all-tests.mjs root-policy --no-slot # skip the host validation 
 - A change to a package's sources selects that package and every workspace package that depends on it. A change under `src/cli/` also selects `root`, whose e2e tests spawn the CLIs. Tests-only changes select that package; docs and Markdown select nothing, **except for the checked-in artifacts a root test validates** (next rule).
 - Some Markdown and JSON under `tests/` and `docs/` is not prose — a root test parses it and fails when it disagrees with the code. The files whose test runs in a root subset are listed in `VALIDATED_ARTIFACTS` (`scripts/lib/select-suites.mjs`) against that subset, and select only it: the inventories `tests/shell-spawn-inventory.md` and `tests/wall-clock-assertion-inventory.md` and the register `tests/unit-tier-register.md` select `root-policy`; `docs/analysis/prompt-token-baseline.md` and `.json` select `root-drift` (`prompt-census`). It is an explicit list, not a `tests/*-inventory.md` glob, so a unit test can check each entry against the test that actually reads it; `tests/unit-test-constant-inventory.md` is absent because no test reads it, and `tests/layout-literal-inventory.md` left the list when its `.n-dx*` ratchet became a wall — the policy test no longer parses it for ceilings, so it is prose now too. A unit test also fails when a root-policy test reads a `tests/*.md` file that has no entry. Before this, such a file changed on its own selected no suite at all and the gate went green on a change CI fails (#546 review finding F2).
 - Documentation pages that a root test reads select the `root-docs` subset (`ROOT_DOCS_TEST_FILES`, about 2 s: `command-docs-parity`, `docs-skill-refs`, `docs-command-refs`, `cli-ui-gap-drift`, `cli-smoke-parity`, `docs-skill-table-drift`), never full `root`. `VALIDATED_DOC_PAGES` maps them as groups, because a list of pages would go stale the day one is added: `README.md`, `packages/core/README.md` and `docs/guide/commands.md` (`command-docs-parity`); every `docs/guide/*.md` except `skills.md`, which it exempts (`docs-skill-refs`); `docs/index.md` and every page under `docs/guide/` and `docs/packages/`, `skills.md` and nested pages included (`docs-command-refs`); `docs/cli-ui-gap.md` (`cli-ui-gap-drift`); `docs/contributing/cli-smoke-parity.md` (`cli-smoke-parity`); `docs/guide/skills.md` (`docs-skill-table-drift`, whose Purpose cells must equal the manifest descriptions verbatim). Other `docs/` pages (architecture, analysis, archive, the rest of contributing) are prose. The groups are hand-written but checked: `tests/unit/select-suites.test.js` scans every root test for the docs pages and directories, and the root and package READMEs, it reads from the repository root (a `join`/`resolve` of a `const` whose name contains `ROOT` or `Root`, or of a path built from one, up to its first non-literal segment; a path constant imported by name from a relative module, as `DOC_PATH` from `scripts/build-cli-ui-gap.mjs`; or `new URL(…, import.meta.url)`; a path built inside a called helper is not seen) and fails on a read no group maps to a subset running that test, so a test that starts reading a new page must add a group. `docs/guide/troubleshooting.md` and `packages/web/README.md` also select `root-drift`, which runs `assistant-parity-smoke`, the test that reads them. `node scripts/run-all-tests.mjs root-docs` runs the subset alone.
-- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy`, `integration-coverage-policy`, `windows-hide-policy`, `credential-isolation-setup-policy` and `unit-tier-register-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
+- Any change under `packages/<dir>/src/` or `packages/<dir>/tests/` also selects `root-policy`. `root-policy` is the ~2 s set of static root tests that police package sources and tests: `architecture-policy`, `domain-isolation`, `shell-spawn-inventory-policy`, `wall-clock-inventory-policy`, `layout-literal-policy`, `obfuscated-code-policy`, `integration-coverage-policy`, `windows-hide-policy`, `credential-isolation-setup-policy`, `unit-tier-register-policy` and `temp-dir-removal-policy` (`ROOT_POLICY_TEST_FILES` in `scripts/lib/select-suites.mjs`). Run it alone with `node scripts/run-all-tests.mjs root-policy`.
 - A change under `packages/<dir>/src/` *also* selects `root-drift` — the ~14 s set of root tests a package-source change can break on its own, because they assert that two definitions agree rather than that code behaves (`ROOT_DRIFT_TEST_FILES`). Its members and the audit that chose them are in [Root-drift membership](#root-drift-membership) below. It is a separate label from `root-policy` because it costs seven times as much; keeping them apart means the cheap policy gate stays cheap and can still be run on its own with `node scripts/run-all-tests.mjs root-drift`. A `tests/`-only change does not select it: no checked-in artifact is generated from a test file.
 - A change to a web hub source that serves extensions — `proxy.ts`, `sidecars.ts`, `extensions.ts` under `packages/web/src/hub/` (`EXTENSION_HUB_FILES`) — also selects `root-extensions`, which runs `tests/e2e/extension-fixture.test.js`, a required test. Dispatch and discovery are core, which selects `root` and so runs it already.
 - The subsets are dropped when `root` is selected (root runs their files already, so they never run twice), and `all` and `packages` include none of them.
@@ -300,6 +311,28 @@ Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`
 - **Adding a test.** A test under a listed directory (an entry ending in `/`) is included already. Otherwise add its path under its suite's label. `tests/integration/macos-tests.test.js` fails when a test file that checks `process.platform` against darwin, calls `detectSandboxBackend(` or mentions Seatbelt or `sandbox-exec` is neither listed nor exempted there with a reason, and when a listed path no longer exists.
 - **`macos` stands alone.** It is never part of `all`, `packages` or `affected`, and cannot be combined with other labels. `--list` prints the files.
 - **Before a release**, start the full macOS run by hand: `gh workflow run macos-full.yml --ref <branch>`. It runs every suite group `ci.yml` runs, on `macos-latest`.
+
+### Required CI check
+
+`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason, when a step of a needed job sets `continue-on-error` without being listed there with a reason, and when any workflow uses the name `CI Gate` outside that job.
+
+main's ruleset requires check names by string. Only a maintainer changes it, in this order:
+
+1. Merge the change that adds `CI Gate`. Requiring it before it is on main would block every PR.
+2. Watch `CI Gate` succeed on a push to main.
+3. In one ruleset edit, add `CI Gate` and remove these ten names:
+   - `Build & Validate`
+   - `CLI Smoke (Windows)`
+   - `Tests (Linux, root+llm-client)`, `Tests (Windows, root+llm-client)`
+   - `Tests (Linux, rex+sourcevision)`, `Tests (Windows, rex+sourcevision)`
+   - `Tests (Linux, hench)`, `Tests (Windows, hench)`
+   - `Tests (Linux, web)`, `Tests (Windows, web)`
+
+   Also remove `Tests (Linux, root+lang)` and `Tests (Windows, root+lang)`, which are present only if they were added before the switch.
+
+   The switch also makes legs block merges that do not today: the five `Linux, Node 26` legs and both `root+lang` legs, because CI Gate needs every leg of `test`.
+
+Open PRs need no special care, because the ruleset already makes them take main before merging. After the switch, renaming a job's check name needs no ruleset edit, except for `CI Gate` itself.
 
 ### Root-drift membership
 
@@ -533,6 +566,111 @@ coverage: the `root-*` subsets run unchanged under `--coverage`, since a
 partial run cannot meet the floor. Coverage stays its own command —
 `pnpm test`, `run-all-tests.mjs` without `--coverage` and hench's test gate
 never enable it, and no vitest config sets `coverage.enabled`.
+
+### Nightly test health
+
+Pull request CI runs no coverage. `.github/workflows/test-health.yml` ("Test
+health") checks every floor on `main` each night at 04:23 UTC, and on the Run
+workflow button:
+
+- **`changed`** skips coverage on a scheduled run only when another run of the
+  workflow on `main` succeeded for the same commit. A failed run, or one
+  started by hand on another branch, does not count, so while a floor is
+  missed or a leg fails, coverage runs again every night for the same commit;
+  that is intended. A run by hand, or a failed lookup, always measures. When
+  coverage is skipped and no numbers were saved, the report says coverage was
+  not measured, never "Nothing wrong", and opens no issue and sends no comment
+  for that alone.
+- **`coverage`** runs one Linux, Node 22 leg each for root, rex, hench, web,
+  sourcevision and llm-client, and one for every other suite. Each leg runs
+  `run-all-tests.mjs <suites> --coverage`, which fails the leg below a floor.
+  Then `scripts/coverage-floors.mjs` writes one JSON file per suite with its
+  floors (read from its vitest config), its numbers, the metrics below, and
+  whether its tests passed. It reads the runner's `.test-logs/results.json`,
+  and it runs after a failure too. A suite without a coverage summary from
+  this run is *not measured*, never fine.
+- **`report`** collects flaky tests every night, also when coverage was
+  skipped, and writes the report to the job summary. On `main` it also keeps
+  one tracking issue current: the issue the workflow's bot opened, carrying a
+  hidden marker (`scripts/lib/test-health-report.mjs`). It rewrites the body
+  every night, also when the issue is closed, so a fixed problem that comes
+  back is new again. It comments only on what is new since the last report.
+  It opens no issue when there is nothing to say, and reopens a closed one
+  only for something new.
+  - **Comment first, then save.** It posts the comment before it saves the
+    body or reopens, so a failed post saves nothing and the next night sends
+    it again.
+  - **No second comment after a failed save.** Each comment carries a hidden
+    marker. The marker names the saved state the comment was planned from
+    (its `savedAt`) and the keys of every line it covers, including the lines
+    counted in "N more". Before posting, the job reads the bot's comments
+    since that `savedAt` and drops the lines they already cover.
+  - **A fixed problem that comes back is new.** A key that a comment covered
+    under an older state never suppresses it.
+  - **An alert that could not be checked stays on record.** A section names
+    what it could not check that night: the cache total when its lookup
+    failed, and for a suite that was not measured its floors and, when its
+    tests did not run, its tests (all coverage when coverage was skipped with
+    no earlier numbers). An earlier alert there stays reported, so it is not
+    new again when the check next runs. Only a check that ran and found
+    nothing clears it. The report names each such alert as reported before
+    and not checked this time, and never counts it as a problem that night.
+    Keys are compared by whole parts, so `web` never covers `web-x`.
+  - **Only keys are hidden.** The markers and the hidden state hold our own
+    keys, never a test name. For a flaky test the key is the failed job's id.
+  - **A failed update still writes the summary.** When the issue cannot be
+    updated, the job summary is still written, and then the job fails.
+
+The flaky-test section (`scripts/lib/flaky-tests.mjs`) recomputes ci.yml's
+last 30 days from GitHub's runs, jobs and annotations each night.
+
+- **Counted, in two columns never added together:**
+  - **Passed on rerun:** a job failed, then passed on a later attempt of the
+    same run.
+  - **Failed on main only:** a push to main failed where the tree matched its
+    PR head's and the same job had passed on that head, and no rerun passed.
+    It was not seen to pass again, so the headline counts it apart.
+- **News once per failed job:** it keeps only the ids of the failed jobs
+  already reported, by the day each failed, for the 30-day window. A failure
+  is news when its job's id is not kept, whenever its rerun finished, so a
+  run still finishing at report time is news the next night. A failure that
+  later passes on rerun keeps its id and is not news again. A complete
+  collection adds to the kept ids, so a run being rerun that night keeps
+  its; an incomplete one sends no news and keeps them as they are.
+- **How executions are counted:** each failed execution counts once per test
+  it names. Failures are read from the attempt that failed, and a job GitHub
+  copied into a later attempt counts as its original.
+- **Kept apart:** jobs that lost their runner, ran out of time, or failed
+  without naming a test are counted apart from the tests.
+- **Not counted:**
+  - jobs cancelled by a person or a newer run;
+  - a pass on another run of the same PR head;
+  - `CI Gate` and `CLI Smoke Parity`, which only repeat other jobs' results.
+- **Limits:** GitHub keeps at most 10 failure annotations per step, so a
+  count can be low. A failed request or the request budget marks the
+  section incomplete, never "no flaky tests".
+
+The Actions cache section reads the repository's cache total from GitHub
+each night. Over GitHub's 10 GB limit it is a problem, so the first report
+over it comments; a failed lookup marks the section incomplete and keeps an
+earlier over-limit alert, which only a total read at or under the limit
+clears. Caches are
+saved only from `main` and restored everywhere, since a cache saved on a pull
+request can be read only by that pull request: the pnpm store through
+`.github/actions/pnpm-install`, the grammar downloads through
+`actions/cache/restore` and a main-only `actions/cache/save`.
+`tests/e2e/ci-cache-saves.test.js` fails any workflow or local action that
+saves a cache another way. Release, desktop and CodeQL workflows keep their own
+rules.
+
+`tests/e2e/test-health-workflow.test.js` fails when a suite `all` selects is
+left out of the legs, and when any other workflow runs coverage. To
+reproduce a leg locally:
+
+```sh
+node scripts/run-all-tests.mjs rex --coverage
+node scripts/coverage-floors.mjs rex --out coverage-results --since 0
+```
 
 ### Overlap between test files
 
@@ -1315,23 +1453,44 @@ not have the same reach:
 | Gate | Input | Runs in CI? |
 |---|---|---|
 | Spawn-only enforcement, intra-package layering, gateway rules, export-count boundaries, dynamic-import declarations, analyzer/test pairing | committed source under `packages/` | ✅ always |
-| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `COHESION_EXCEPTIONS` staleness | `.sourcevision/zones.json`, `.sourcevision/zones/` | ⏭️ skipped — developer machines only |
+| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `CYCLE_EXCEPTIONS` and `COHESION_EXCEPTIONS` staleness, zone pins naming current zones, zone folders matching zones.json | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
 
-The five zone gates depend on analysis output. `.sourcevision/*` is gitignored
-(only `.gitignore` and `hints.md` are tracked) and no CI step runs
-`ndx analyze`, so their input does not exist in CI. They used to `return` on
-missing input, which vitest counts as a **pass** — so they reported green in CI
-while checking nothing, and a `hench-agent` zone sitting at cohesion 0.25 went
-unnoticed. They now call `ctx.skip()`, so the run reports "skipped" rather than
-claiming a check it never made.
+The cycle, coupling and cohesion logic is in `tests/helpers/zone-gates.js`, so
+`tests/unit/zone-gates.test.js` can plant a violation and see each gate fail.
+The cohesion gate judges the top-level zones in zones.json and fails on one
+with no `summary.json`; a pin to a zone zones.json lacks fails, since the gates
+would remap that file to a zone they never judge.
 
-**Why CI does not generate the analysis to enforce them.** Zone IDs and metrics
-are Louvain outputs: they shift between runs as the import graph moves, zones
-merge and split, and the repo's own governance docs tell you to re-read
-`.sourcevision/zones.json` rather than trust a written-down number. Gating CI
-on a threshold over an unstable partition buys flaky failures, not
-architecture. The zone gates are a **local review tool**: run
-`ndx analyze --deep .` and then the suite to exercise them.
+The zone gates read analysis output, and that output is committed:
+`.sourcevision/.gitignore` tracks `zones.json`, `zones/`, `manifest.json` and
+the other files sourcevision reads back, and leaves the rest (`callgraph.json`,
+`history/`, `.cache/`) local. No CI step runs `ndx analyze`; CI judges the
+zones as last committed. `manifest.json` records the commit (`gitSha`) and time
+(`analyzedAt`) of that scan. A checkout without the files — a deleted baseline,
+a partial copy — makes the gates call `ctx.skip()`, never `return`: a bare
+`return` is a vitest **pass**, which is how a `hench-agent` zone at cohesion
+0.25 once went unnoticed.
+
+**Why CI does not generate the analysis itself.** Zone IDs and metrics are
+Louvain outputs: they shift between runs as the import graph moves, and zones
+merge and split. Generating them in CI would let any PR turn a gate red over a
+partition it did not cause. Against a committed baseline the zones CI judges
+change only when someone commits a refresh, so a zone-gate failure appears on
+the refresh PR, where the person who moved the zones can fix it.
+
+**Refreshing the baseline.** Run a full scan, `ndx analyze --deep .`, not
+`--fast`: `--fast` replaces the model-written zone descriptions. Refresh when
+the baseline no longer reflects the code — after a structural change (new or
+moved packages or directories), when changing zone pins or types under
+`sourcevision.zones` in `.n-dx.json`, or when `manifest.json`'s `gitSha` is far
+behind `main`. CI's Build & Validate job warns (never fails) once the baseline
+is more than 30 days or 1,000 commits old: `node scripts/check-analysis-age.mjs`
+runs the same check locally, judging by date alone when the checkout is too
+shallow to count commits. Commit the tracked `.sourcevision/` files in their own PR, then
+run `node_modules/.bin/vitest run tests/e2e/architecture-policy.test.js`. The
+refresh PR must fix any gate it turns red — the code, the zone pins, or a
+justified `COHESION_EXCEPTIONS` entry — before it merges; a refresh never
+lands with a red gate for a later PR to inherit.
 
 The committed-source gates take the opposite treatment. A missing input there
 is not a legitimate absence — it means a declaration has gone stale (a boundary
@@ -1353,6 +1512,32 @@ a list. Pass `windowsHide: true` for piped or ignored stdio,
 operator's terminal, or mark a deliberate exemption with
 `// windows-console: inherit <reason>`. The scanner is also runnable on its
 own: `node scripts/lib/windows-hide-scan.mjs`.
+
+### Temp-directory removal — tests that start processes retry
+
+On Windows a directory cannot be removed while any handle to it is open, and
+a child's handles outlive its reported exit by a moment, so a bare
+`rmSync(dir, { recursive: true })` after a spawn fails with EBUSY although
+every assertion passed. `tests/temp-dir.mjs` is the one implementation:
+`removeTempDir` / `removeTempDirSync` retry 10 times, 100 ms apart
+(`RM_RETRY`). Then they warn naming the path on Windows when the error is a lock
+(EBUSY, EPERM, ENOTEMPTY), and throw for any other error or on POSIX. Use them
+for teardown; spread `RM_RETRY` into the call instead when the removal sets up
+what the test checks and must fail if the directory stays. The package helpers
+`removeTempDir` (web), `removeTmpDir` (root e2e) and `cleanupProjectDir`
+(hench) delegate to it.
+
+A test that times out keeps running while vitest moves on to `afterEach`, so a
+teardown can also race the test's own commands. Route them through a tracker
+that teardown awaits first (`packages/web/tests/helpers/command-tracker.ts`).
+
+`tests/e2e/temp-dir-removal-policy.test.js` (in `root-policy`) fails on a
+recursive removal with neither, in a test file that starts a process, and names
+the file and line. A file starts one when it imports `child_process`, imports a
+known process wrapper (`exec`, `spawnCli` and the rest, listed with their
+modules as `PROCESS_WRAPPERS` in `tests/temp-dir-removal-scan.mjs`), or imports
+a test helper that does. A test checks that each listed module still exports
+each name. An exception names the call and its reason in the test.
 
 ### Family 5 — the suite leaking into the developer's environment
 

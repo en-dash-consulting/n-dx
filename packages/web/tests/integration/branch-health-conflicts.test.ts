@@ -14,14 +14,38 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { exec, type ExecOptions } from "@n-dx/llm-client";
+import { exec as startCommand, type ExecOptions, type ExecResult } from "@n-dx/llm-client";
 import { collectBranchHealth, WorktreeDiffCache, type PredictedConflict } from "../../src/server/branch-health/index.js";
+import { RM_RETRY, removeTempDir } from "../../../../tests/temp-dir.mjs";
+import { trackCommands } from "../helpers/command-tracker.js";
 
 const REX_CLI = resolve(dirname(fileURLToPath(import.meta.url)), "../../../rex/dist/cli/index.js");
 const V2_FIXTURE = resolve(dirname(fileURLToPath(import.meta.url)), "../../../rex/tests/fixtures/v2-tree");
 
+/**
+ * Per-test limit, scaled by the documented load allowance (TESTING.md, Flake
+ * Resistance): 120s at the default multiplier. Each test runs many real git
+ * and rex commands, a few seconds idle; the suite's 30s default ran out on
+ * Windows CI (jobs 143672056910, 150237229619, 154640775977) when the runner
+ * slowed about tenfold for a stretch (see branch-health-collect.test.ts).
+ * Only these tests and their hooks, which run as much git and rex, get it;
+ * the suite default stays.
+ */
+const BUDGET_MULTIPLIER = Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
+const TEST_TIMEOUT_MS = 6_000 * BUDGET_MULTIPLIER;
+
 let root: string;
 let repo: string;
+let commands = trackCommands(startCommand);
+
+/**
+ * Every async command a test starts goes through here, so afterEach can wait
+ * for it: a test that runs out of time is still running git when vitest moves
+ * on to teardown.
+ */
+function exec(cmd: string, args: string[], opts: ExecOptions): Promise<ExecResult> {
+  return commands.run(cmd, args, opts);
+}
 
 function git(...args: string[]): string {
   return execFileSync("git", args, { cwd: repo, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -69,7 +93,7 @@ function runSteps(steps: string[][]): void {
 }
 
 async function predict(): Promise<PredictedConflict[]> {
-  const health = await collectBranchHealth(repo, { githubReads: false });
+  const health = await collectBranchHealth(repo, { githubReads: false, exec });
   expect(health.conflictsUnavailable).toBeNull();
   return health.conflicts;
 }
@@ -81,17 +105,19 @@ function mergeBase(): void {
 }
 
 beforeEach(() => {
+  commands = trackCommands(startCommand);
   initRepo();
-});
+}, TEST_TIMEOUT_MS);
 
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+afterEach(async () => {
+  await commands.settle();
+  await removeTempDir(root);
+}, TEST_TIMEOUT_MS);
 
-describe("prd-children-table on a real v1 tree", () => {
+describe("prd-children-table on a real v1 tree", { timeout: TEST_TIMEOUT_MS }, () => {
   it("is predicted for two branches each adding a child under one parent, and its steps resolve the merge", async () => {
     rex("init", ".");
-    rmSync(join(repo, ".rex", "product"), { recursive: true, force: true });
+    rmSync(join(repo, ".rex", "product"), { ...RM_RETRY, recursive: true, force: true });
     mkdirSync(join(repo, ".rex", "prd_tree"), { recursive: true });
     const epic = JSON.parse(rex("add", "epic", "--title=Parent epic", "--format=json", ".")) as { id: string };
     rex("add", "feature", "--title=First feature", `--parent=${epic.id}`, "--format=json", ".");
@@ -124,7 +150,7 @@ describe("prd-children-table on a real v1 tree", () => {
   });
 });
 
-describe("duplicate-capture on a real v2 tree", () => {
+describe("duplicate-capture on a real v2 tree", { timeout: TEST_TIMEOUT_MS }, () => {
   /**
    * main and feat each `rex add task "Add a widget"` under one change: the
    * same file path, different ids. Main's id is kept; returns feat's (dropped)
@@ -132,7 +158,7 @@ describe("duplicate-capture on a real v2 tree", () => {
    */
   async function captureTwice(): Promise<{ dropped: string; kept: string; folder: string; conflict: PredictedConflict }> {
     rex("init", ".");
-    for (const tree of ["prd_tree", "product", "changes"]) rmSync(join(repo, ".rex", tree), { recursive: true, force: true });
+    for (const tree of ["prd_tree", "product", "changes"]) rmSync(join(repo, ".rex", tree), { ...RM_RETRY, recursive: true, force: true });
     cpSync(V2_FIXTURE, join(repo, ".rex"), { recursive: true });
     // state.yaml rows merge by id through the driver ndx init registers.
     write(".gitattributes", ".rex/**/state.yaml merge=rex-state\n");
@@ -197,7 +223,7 @@ describe("duplicate-capture on a real v2 tree", () => {
 
   it("names only the roots the merged tree holds, so a tree with no changes/ still stages its repair", async () => {
     rex("init", ".");
-    for (const tree of ["prd_tree", "product", "changes"]) rmSync(join(repo, ".rex", tree), { recursive: true, force: true });
+    for (const tree of ["prd_tree", "product", "changes"]) rmSync(join(repo, ".rex", tree), { ...RM_RETRY, recursive: true, force: true });
     cpSync(join(V2_FIXTURE, "product"), join(repo, ".rex", "product"), { recursive: true });
     write(".gitattributes", ".rex/**/state.yaml merge=rex-state\n");
     git("config", "merge.rex-state.driver", `"${process.execPath}" "${REX_CLI}" merge-state %O %A %B %P`);
@@ -250,7 +276,7 @@ describe("duplicate-capture on a real v2 tree", () => {
   });
 });
 
-describe("allowlist-union on a real merge", () => {
+describe("allowlist-union on a real merge", { timeout: TEST_TIMEOUT_MS }, () => {
   // The shape of route-feature-gates.test.ts: both sides add one row after the same line.
   const gates = (...rows: string[]) => [
     "const GATED: ReadonlyArray<[path: string, feature: string]> = [",
@@ -343,7 +369,7 @@ describe("allowlist-union on a real merge", () => {
   });
 });
 
-describe("source conflicts and other worktrees", () => {
+describe("source conflicts and other worktrees", { timeout: TEST_TIMEOUT_MS }, () => {
   it("names the other local worktree whose branch changed the path, and not one that did not", async () => {
     write("src.ts", "one\ntwo\n");
     write("other.ts", "x\n");
@@ -462,7 +488,7 @@ describe("source conflicts and other worktrees", () => {
   });
 });
 
-describe("prd-state on a real merge", () => {
+describe("prd-state on a real merge", { timeout: TEST_TIMEOUT_MS }, () => {
   it("stops at the check step, before git add, when the redone merge leaves conflict markers", async () => {
     write(".rex/changes/c/state.yaml", "items:\n  a: pending\n");
     commitAll("base");
@@ -494,7 +520,7 @@ describe("prd-state on a real merge", () => {
   });
 });
 
-describe("generated on a real merge", () => {
+describe("generated on a real merge", { timeout: TEST_TIMEOUT_MS }, () => {
   it("is classed from web.generatedFiles and ordered after the other conflicts", async () => {
     write("gen/out.txt", "v1\n");
     write("a.txt", "a\n");
@@ -514,6 +540,7 @@ describe("generated on a real merge", () => {
     const health = await collectBranchHealth(repo, {
       githubReads: false,
       generatedFiles: [{ paths: ["gen/**"], command: ["node", "gen.mjs"] }],
+      exec,
     });
     expect(health.conflicts.map((c) => [c.path, c.class])).toEqual([["a.txt", "source"], ["gen/out.txt", "generated"]]);
     expect(readdirSync(repo).sort()).toEqual([".git", "a.txt", "gen"]);

@@ -1,0 +1,17 @@
+---
+id: "5d3d9222-e6ae-4c5e-92cd-da29717fbb77"
+type: "task"
+title: "Wait for the kill when stopping a command fails"
+slug: "wait-for-the-kill-when-stopping-a"
+summary: "If stopping a runaway command hits an error, we currently say the command never started, while it may still be running. We will wait for the stop to finish and report what really happened."
+description: "Review of PR 1268, packages/llm-client/src/exec.ts. `child.once(\"error\")` always finishes with `launched: false, exitCode: 1`, assuming a spawn failure. Node also emits \"error\" on the child when child.kill() fails (syscall \"kill\", for example EPERM). So after a maxBuffer overflow, a timeout or an abort, a failing kill settles the call at once, before the kill ends, and says a running command never launched. And because the listener is `once`, a second kill error in the same escalation has no listener and becomes an uncaught exception.\n\nFIX. Keep the listener on for the child's life (`on`; finish is already idempotent), and decide by what happened:\n- A spawn failure settles as today, `launched: false`, exitCode 1, at once, even when a timeout or abort raced it. Node sets `syscall` to \"spawn <cmd>\" on these.\n- Once a stop was requested (`overflowed`, `timedOut` or `aborted`; use these flags, not the `kill` promise, because a synchronous error can fire before `kill` is assigned), any other error leaves settlement to the stop path. Timeout and abort already settle through stopThenFinish. Overflow settles only from \"close\" today, so the error must also lead to the overflow result once stopChild() is done, in case \"close\" never comes; share one function between the two so the result is identical (`exitCode: null`, ERR_CHILD_PROCESS_STDIO_MAXBUFFER, killed, `launched: true`, treeKill).\n- An error whose syscall is \"kill\" with no stop of ours (a caller that got the child from onSpawn killed it) says nothing about launching: do not settle, leave it to \"close\".\n- An error with no syscall and no stop requested keeps today's behaviour (existing fakes rely on it).\nKeep the comments short and current.\n\nTESTS in packages/llm-client/tests/unit/exec-tree-kill-result.test.ts, following its held-open kill pattern: for overflow, timeout and abort, emit an \"error\" with syscall \"kill\" while terminateProcessTree is held open; assert the call has NOT settled, then finish the kill and assert `launched: true`, exitCode null, the right error and treeKill. For overflow do it with no \"close\" ever emitted. Also: an error emitted synchronously inside the kill; two kill errors in a row do not throw; a spawn ENOENT racing an abort still gives `launched: false`; a kill error with no stop requested waits for \"close\". Show the new tests fail against the old handler before finishing.\n\nThis edits production code: patch changeset for @n-dx/llm-client (read .claude/skills/ndx-release-notes/SKILL.md; .changeset/llm-client-await-tree-kills.md is this branch's related one, extend it if the result reads better as one entry). Run the llm-client exec tests and typecheck."
+acceptanceCriteria:
+  - "A kill error after overflow, timeout or abort does not settle the call before the kill ends, and the result says launched: true"
+  - "An overflow whose child never closes still settles after a kill error"
+  - "Repeated kill errors never become an uncaught exception"
+  - "A real spawn failure still reports launched: false, also when an abort raced it"
+priority: "high"
+tags:
+  - "trust-in-ci"
+source: "ndx-capture"
+---

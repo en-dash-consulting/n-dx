@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -26,6 +26,7 @@ import {
   type CredentialWriteOptions,
 } from "../../src/credential-store.js";
 import { execFileSyncNoShell } from "../../src/exec.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const SECRET = "placeholder-helper-secret";
 const STDERR_TEXT = "placeholder-helper-stderr";
@@ -57,7 +58,7 @@ beforeEach(() => {
   clearCredentialHelperCache();
 });
 afterEach(() => {
-  rmSync(home, { recursive: true, force: true });
+  removeTempDirSync(home);
   clearCredentialHelperCache();
 });
 

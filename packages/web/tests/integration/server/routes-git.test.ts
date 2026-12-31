@@ -14,6 +14,7 @@ import type { Server } from "node:http";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleGitRoute, literalPathspec, parsePorcelainStatus, toGitignorePattern, makeOriginClassifier, scopeOf } from "../../../src/server/routes-git.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 function initGitRepo(dir: string): void {
   execSync("git init", { cwd: dir, stdio: "ignore" });
@@ -100,7 +101,7 @@ describe("/api/git routes", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   describe("GET /api/git/status", () => {

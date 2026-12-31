@@ -40,19 +40,23 @@ Internal:
   packages/lang-sql/src/sql-schema.ts → packages/lang-sql/src/sql-pack.ts {sqlPack}
 
 Incoming (other zones → this zone):
-  ← tests-packages: packages/lang-sql/tests/integration/pack-facts.test.ts → packages/lang-sql/src/sql-facts.ts; packages/lang-sql/tests/integration/pack-facts.test.ts → packages/lang-sql/src/sql-pack.ts; packages/lang-sql/tests/integration/sql-schema.test.ts → packages/lang-sql/src/sql-pack.ts; packages/lang-sql/tests/integration/sql-schema.test.ts → packages/lang-sql/src/sql-schema.ts; packages/lang-sql/tests/unit/index.test.ts → packages/lang-sql/src/index.ts
+  ← tests-packages: packages/lang-sql/tests/integration/pack-facts.test.ts → packages/lang-sql/src/sql-facts.ts; packages/lang-sql/tests/integration/pack-facts.test.ts → packages/lang-sql/src/sql-pack.ts; packages/lang-sql/tests/integration/sql-schema.test.ts → packages/lang-sql/src/sql-pack.ts; packages/lang-sql/tests/integration/sql-schema.test.ts → packages/lang-sql/src/sql-schema.ts; packages/lang-sql/tests/unit/index.test.ts → packages/lang-sql/src/index.ts; packages/lang-sql/tests/unit/sql-grammar-pin.test.ts → packages/lang-sql/src/sql-pack.ts
 
 </imports>
 
 <findings>
 
 [observation] [info] High cohesion (1) — files are tightly interconnected
+[suggestion] [info] The same role gets a different archetype in different packs. lang-sql/src/sql-facts.ts is classified [utility], while lang-terraform/src/terraform-facts.ts is classified [types]. Align the archetype of the <lang>-facts.ts files with set_file_archetype so per-pack comparisons and entry-point counts stay consistent.
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
+- High cohesion (1) — files are tightly interconnected
+- lang-sql has three entrypoint-classified files among six (index.ts, pack.ts, sql-pack.ts). pack.ts and sql-pack.ts are a two-layer wrapper that lang-terraform repeats (pack.ts and terraform-pack.ts).
+- The same role gets a different archetype in different packs. lang-sql/src/sql-facts.ts is classified [utility], while lang-terraform/src/terraform-facts.ts is classified [types]. Align the archetype of the <lang>-facts.ts files with set_file_archetype so per-pack comparisons and entry-point counts stay consistent.
 - [call graph] 5 internal calls, 0 outgoing, 12 incoming (cohesion: 1, coupling: 0)
 
 </insights>

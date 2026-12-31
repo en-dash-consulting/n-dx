@@ -74,7 +74,7 @@ export interface ExecResult {
   launched: boolean;
   /**
    * What the tree kill could see of the process table, when this command was
-   * stopped by its timeout or abort signal under `treeKill`. Absent otherwise,
+   * stopped by its timeout, its abort signal or `maxBuffer` under `treeKill`. Absent otherwise,
    * including when the kill itself threw. A result that is not `complete` means
    * descendants may still be running; see {@link TreeKillResult}.
    */
@@ -249,9 +249,6 @@ export function exec(
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
-    let overflowed: "stdout" | "stderr" | null = null;
-    let timedOut = false;
-    let aborted = false;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let releaseInterrupts: (() => void) | undefined;
@@ -340,22 +337,40 @@ export function exec(
     // tree kill an exited child may have left such a worker behind.
     const spawnedAsGroupLeader = spawnOptions.detached === true;
     let closed = false;
-    const stopChild = async (): Promise<TreeKillResult | undefined> => {
-      if (treeKill) {
-        return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader, outputStillOpen: !closed });
-      }
-      child.kill("SIGKILL");
-      return undefined;
+    // One kill per command, and one reason for it: the cause that started the
+    // kill is what the call reports. A timeout or abort that lands while the
+    // maxBuffer kill runs waits on that kill and leaves its reason alone, and
+    // output past the limit during a timeout or abort kill changes nothing.
+    let stop: StopReason | undefined;
+    let kill: Promise<TreeKillResult | undefined> | undefined;
+    const stopChild = (reason: StopReason): Promise<TreeKillResult | undefined> => {
+      // Set before the kill starts, so a kill error emitted from inside it
+      // already finds a stop of ours.
+      stop ??= reason;
+      kill ??= (async () => {
+        if (treeKill) {
+          return terminateProcessTree(child, { platform: _platform, freeze, spawnedAsGroupLeader, outputStillOpen: !closed });
+        }
+        child.kill("SIGKILL");
+        return undefined;
+      })();
+      return kill;
     };
 
     /**
-     * Settle as killed once {@link stopChild} is done, however the kill went —
-     * the timeout and abort paths both resolve this way (see the timeout path
-     * for why). A tree that outlived its kill is surfaced by child-lifecycle's
-     * diagnostics, not by hanging the caller.
+     * Settle as killed, for the first stop's reason, once its kill is done,
+     * however the kill went. A tree that outlived its kill is surfaced by
+     * child-lifecycle's diagnostics, not by hanging the caller.
+     *
+     * Called by whatever may end a stopped command: the timer and the abort
+     * (which must end the call even if the child never closes), and "close" or
+     * a kill error (which end a maxBuffer stop: the pipes closing says nothing
+     * about the rest of the tree). Deferred a microtask so a kill error emitted
+     * from inside stopChild() waits on that kill once it is stored.
      */
-    const stopThenFinish = (killed: () => Error): void => {
-      void stopChild()
+    const settleStopped = (reason: StopReason): void => {
+      void Promise.resolve()
+        .then(() => kill)
         // Best effort — see above. A kill that threw has no result to carry.
         .catch(() => undefined)
         .then((treeKillResult) => {
@@ -363,11 +378,18 @@ export function exec(
             stdout: text(stdoutChunks),
             stderr: text(stderrChunks),
             exitCode: null,
-            error: killed(),
+            error: stopError(reason, display, timeout),
             launched: true,
             ...(treeKillResult ? { treeKill: treeKillResult } : {}),
           });
         });
+    };
+
+    /** Stop for `reason` unless already stopping, and settle when that kill ends. */
+    const stopThenSettle = (reason: StopReason): void => {
+      const first = (stop ??= reason);
+      void stopChild(first).catch(() => undefined);
+      settleStopped(first);
     };
 
     // maxBuffer is a ceiling, not a suggestion: past it, stop the command rather
@@ -377,9 +399,10 @@ export function exec(
     const collect = (chunks: Buffer[], stream: "stdout" | "stderr") => (chunk: Buffer): void => {
       const total = stream === "stdout" ? (stdoutBytes += chunk.length) : (stderrBytes += chunk.length);
       if (total > maxBuffer) {
-        if (!overflowed) {
-          overflowed = stream;
-          void stopChild();
+        if (!stop) {
+          // "close" or a kill error settles on this kill and reads its outcome;
+          // this handler only keeps a rejection from going unhandled before then.
+          void stopChild({ kind: "overflow", stream }).catch(() => undefined);
         }
         return;
       }
@@ -389,12 +412,18 @@ export function exec(
     child.stdout?.on("data", collect(stdoutChunks, "stdout"));
     child.stderr?.on("data", collect(stderrChunks, "stderr"));
 
-    child.once("error", (error: Error) => {
-      // Spawn failure (ENOENT and friends). execFile surfaced these as a non-null
-      // error with a non-numeric code, which mapped to exitCode 1 — kept, so
-      // exit-code branching is unchanged. `launched: false` is the field that
-      // tells a caller this exitCode describes a command that never started
-      // rather than one that ran and failed.
+    // `on`, not `once`: a failed child.kill() also emits "error", possibly more
+    // than once in one escalation, and an unheard one would be thrown.
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      const spawnFailed = error.syscall?.startsWith("spawn") === true;
+      if (!spawnFailed) {
+        // A stop of ours settles once its kill is done.
+        if (stop) return settleStopped(stop);
+        // Someone else's kill failed; the command did launch, so "close" reports.
+        if (error.syscall === "kill") return;
+      }
+      // Spawn failure (ENOENT and friends): exitCode 1 as execFile gave, and
+      // `launched: false` says the command never started.
       finish({
         stdout: text(stdoutChunks),
         stderr: text(stderrChunks),
@@ -406,29 +435,12 @@ export function exec(
 
     child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
       closed = true;
-      const stdout = text(stdoutChunks);
-      const stderr = text(stderrChunks);
-
-      if (overflowed) {
-        finish({
-          stdout,
-          stderr,
-          exitCode: null,
-          error: Object.assign(new Error(`${overflowed} maxBuffer length exceeded`), {
-            code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
-            killed: true,
-          }),
-          launched: true,
-        });
-        return;
-      }
-
-      // `exitCode: null` means "killed", per ExecResult. Our own timer is one way
-      // that happens; a signal from outside this process is another, and it
+      // `exitCode: null` means "killed", per ExecResult. A stop of ours is one
+      // way that happens; a signal from outside this process is another, and it
       // reports the same way it always did.
       //
-      // When OUR timer fired, resolution belongs to the timeout path, which settles
-      // only after stopChild() has finished. Resolving here instead would settle as
+      // When WE stopped the command, it settles only after the kill has
+      // finished (settleStopped). Resolving on "close" instead would settle as
       // soon as the direct child's pipes closed — and with `shell: true` that is the
       // moment the SHELL dies, while a grandchild may still be alive holding the cwd
       // and any port it bound. The caller then proceeds against a live tree: on
@@ -436,7 +448,9 @@ export function exec(
       // (hench tests/unit/tools/shell.test.ts), and silently as a leaked process
       // everywhere else. An externally delivered signal is not ours to wait on, so
       // it still reports immediately.
-      if (timedOut || aborted) return;
+      if (stop) return settleStopped(stop);
+      const stdout = text(stdoutChunks);
+      const stderr = text(stderrChunks);
       if (signal !== null) {
         finish({
           stdout,
@@ -465,22 +479,19 @@ export function exec(
 
     if (timeout > 0) {
       timer = setTimeout(() => {
-        timedOut = true;
-        // This is the ONLY path that resolves a timeout — the "close" handler now
-        // defers to it (see there for why). So it must always settle, including when
-        // the kill itself fails: a rejected stopChild used to leave nothing to
-        // resolve the promise, which only went unnoticed because "close" was
-        // finishing first. Report the timeout regardless of how the kill went.
-        stopThenFinish(() => killedError(display, timeout, true, null));
+        // The child may never close, so the timer itself must settle the call,
+        // including when the kill fails: a rejected kill used to leave nothing
+        // to resolve the promise. During an earlier stop's kill this only makes
+        // sure that kill ends the call; the reason stays the earlier one.
+        stopThenSettle({ kind: "timeout" });
       }, timeout);
     }
 
     if (abortSignal) {
       const onAbort = (): void => {
-        if (settled || timedOut) return;
-        aborted = true;
+        if (settled) return;
         // Like the timeout path, settle only once the tree has been stopped.
-        stopThenFinish(() => killedError(display, timeout, false, "SIGTERM"));
+        stopThenSettle({ kind: "abort" });
       };
       abortSignal.addEventListener("abort", onAbort, { once: true });
       detachAbort = () => abortSignal.removeEventListener("abort", onAbort);
@@ -504,6 +515,27 @@ export function exec(
       child.stderr?.on("data", (chunk: Buffer) => onData("stderr", chunk.toString()));
     }
   });
+}
+
+/** Why exec stopped a command. The first cause is the one reported. */
+type StopReason =
+  | { kind: "overflow"; stream: "stdout" | "stderr" }
+  | { kind: "timeout" }
+  | { kind: "abort" };
+
+/** The error a command stopped for `reason` settles with. */
+function stopError(reason: StopReason, display: string, timeout: number): Error {
+  switch (reason.kind) {
+    case "overflow":
+      return Object.assign(new Error(`${reason.stream} maxBuffer length exceeded`), {
+        code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+        killed: true,
+      });
+    case "timeout":
+      return killedError(display, timeout, true, null);
+    case "abort":
+      return killedError(display, timeout, false, "SIGTERM");
+  }
 }
 
 /**

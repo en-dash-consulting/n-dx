@@ -11,12 +11,13 @@
 
 import { spawnSync } from "node:child_process";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -34,7 +35,7 @@ const FILES: Record<string, string> = {
 describe("sv analyze --fast routes a nested *_htdocs docroot", { timeout: 120_000 }, () => {
   let dir: string | undefined;
   afterAll(() => {
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    if (dir) removeTempDirSync(dir);
   });
 
   it("writes its pages and front controller to components.json serverRoutes and logs the count", async (ctx) => {

@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { CLI_ERROR_CODES } from "@n-dx/llm-client";
 import { CLIError, formatCLIError, handleCLIError, requireHenchDir, requireClaudeCLI } from "../../../src/cli/errors.js";
 import { TaskNotActionableError } from "../../../src/agent/planning/brief.js";
 import { ClaudeClientError } from "../../../src/prd/llm-gateway.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 describe("CLIError", () => {
   it("stores message and suggestion", () => {
@@ -258,7 +259,7 @@ describe("requireHenchDir", () => {
       expect(() => requireHenchDir(tmp)).toThrow(CLIError);
       expect(() => requireHenchDir(tmp)).toThrow(/Hench directory not found/);
     } finally {
-      rmSync(tmp, { recursive: true });
+      removeTempDirSync(tmp);
     }
   });
 
@@ -274,7 +275,7 @@ describe("requireHenchDir", () => {
       expect(caught).toBeInstanceOf(CLIError);
       expect(caught!.suggestion).toContain("n-dx init");
     } finally {
-      rmSync(tmp, { recursive: true });
+      removeTempDirSync(tmp);
     }
   });
 
@@ -284,7 +285,7 @@ describe("requireHenchDir", () => {
     try {
       expect(() => requireHenchDir(tmp)).not.toThrow();
     } finally {
-      rmSync(tmp, { recursive: true });
+      removeTempDirSync(tmp);
     }
   });
 });

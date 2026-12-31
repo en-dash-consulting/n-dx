@@ -19,7 +19,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -38,6 +38,7 @@ import type { PRDItem } from "../../src/server/rex-gateway.js";
 import type { ServerContext } from "../../src/server/types.js";
 import { handleMcpRoute, closeAllMcpSessions, initMcpRoutes } from "../../src/server/routes-mcp.js";
 import { closeRouteTestServer } from "../helpers/server-route-test-support.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const TASK = "task-held";
 const ITEMS = [
@@ -134,7 +135,7 @@ afterAll(async () => {
   await closeAllMcpSessions();
   for (const s of servers) await closeRouteTestServer(s);
   run?.kill();
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 describe("completion hold over the dashboard's HTTP MCP", () => {

@@ -8,10 +8,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ignoredRootConfigWarning, loadProjectConfig } from "../../packages/core/config.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const CLI_PATH = resolve(import.meta.dirname, "../../packages/core/cli.js");
 
@@ -23,7 +24,7 @@ describe("ignoredRootConfigWarning", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("is silent on the legacy layout, where .n-dx.json is the config", async () => {

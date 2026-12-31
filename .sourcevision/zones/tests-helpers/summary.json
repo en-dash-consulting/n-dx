@@ -4,22 +4,30 @@
   "description": "Non-source files in tests: all-skills.js, posix-shell.js, real-process-tree.js (+2 more)",
   "files": [
     "tests/helpers/all-skills.js",
+    "tests/helpers/github-workflow.js",
+    "tests/helpers/hench-mcp-contract.js",
+    "tests/helpers/listen-loopback.js",
     "tests/helpers/posix-shell.js",
     "tests/helpers/real-process-tree.js",
     "tests/helpers/slug-drift-message.js",
-    "tests/helpers/symlink-support.js"
+    "tests/helpers/symlink-support.js",
+    "tests/helpers/zone-type.js"
   ],
   "entryPoints": [
     "tests/helpers/all-skills.js",
+    "tests/helpers/github-workflow.js",
+    "tests/helpers/hench-mcp-contract.js",
+    "tests/helpers/listen-loopback.js",
     "tests/helpers/posix-shell.js",
     "tests/helpers/real-process-tree.js",
     "tests/helpers/slug-drift-message.js",
-    "tests/helpers/symlink-support.js"
+    "tests/helpers/symlink-support.js",
+    "tests/helpers/zone-type.js"
   ],
   "cohesion": 1,
   "coupling": 0,
-  "fileCount": 5,
-  "lineCount": 526,
+  "fileCount": 9,
+  "lineCount": 979,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

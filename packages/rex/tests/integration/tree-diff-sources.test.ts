@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, chmod } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -26,6 +26,7 @@ import {
 import { writePRD } from "../helpers/rex-dir-test-support.js";
 import { copyV2Fixture, editText } from "../helpers/v2-fixture.js";
 import type { PRDDocument, PRDItem } from "../../src/schema/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const EPIC = "11111111-1111-4111-8111-111111111111";
 const FEATURE_A = "22222222-2222-4222-8222-22222222222a";
@@ -170,7 +171,7 @@ describe("tree-diff against git refs", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("reports every category between two commits, including the move", async () => {
@@ -327,8 +328,8 @@ describe("tree-diff against another checkout", () => {
   });
 
   afterEach(async () => {
-    await rm(anchorDir, { recursive: true, force: true });
-    await rm(workDir, { recursive: true, force: true });
+    await removeTempDir(anchorDir);
+    await removeTempDir(workDir);
   });
 
   it("diffs two directories with no git involved", async () => {
@@ -356,7 +357,7 @@ describe("tree-diff against another checkout", () => {
     try {
       await expect(runJson(workDir, { against: empty })).rejects.toThrow(/No PRD tree/);
     } finally {
-      await rm(empty, { recursive: true, force: true });
+      await removeTempDir(empty);
     }
   });
 });
@@ -369,7 +370,7 @@ describe("tree source resolution", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("reads a directory with no tree as absent rather than throwing", async () => {
@@ -446,7 +447,7 @@ describe("tree-diff on a v2 tree", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("reports the product map delta beside the change list, from a ref", async () => {
@@ -488,7 +489,7 @@ describe("tree-diff on a v2 tree", () => {
       const out = await runJson(v1, { against: v1 });
       expect(out).not.toHaveProperty("map");
     } finally {
-      await rm(v1, { recursive: true, force: true });
+      await removeTempDir(v1);
     }
   });
 });
