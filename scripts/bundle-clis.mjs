@@ -11,9 +11,9 @@
  * publishing. It is a release step, never part of `pnpm build`: a hench
  * bundle carries its own copy of rex and llm-client, so in a checkout
  * rebuilding rex alone would leave hench on old rex code. So it refuses a
- * directory that resolves into the checkout's `packages/` unless asked with
- * `--checkout` (`allowCheckout`), meant only for a checkout that is thrown
- * away afterwards.
+ * package whose folder, `dist` or `dist/cli` resolves into the checkout's
+ * `packages/` unless asked with `--checkout` (`allowCheckout`), meant only for
+ * a checkout that is thrown away afterwards.
  *
  * Layout per package:
  *   dist/cli/index.js   the bundled entry, at the path every launcher spawns
@@ -24,13 +24,29 @@
  *                       rex as a library
  *
  * Every `@n-dx/*` package is bundled in; leaving them out gains almost nothing.
- * Both CLIs are built before either is installed, and each is run with
- * `--help` once installed; any failure restores the originals and throws.
+ * Both packages are checked, then both CLIs are built, before either is
+ * installed, and each is run with `--help` once installed. Any failure restores
+ * the originals and throws; what could not be undone is added to the error.
  *
  * esbuild resolves from the web package, as in scripts/build-iso-skill.mjs.
  */
 
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -80,16 +96,27 @@ function isInside(child, parent) {
   return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep) && !/^[a-zA-Z]:/.test(rel));
 }
 
-/** `dir` resolved, refused when it is in the checkout unless `allowCheckout`. */
+/**
+ * `dir` resolved, refused when it, its `dist` or its `dist/cli` (the folders
+ * written to) is in the checkout, unless `allowCheckout`.
+ */
 function packageDir(dir, allowCheckout) {
   const entry = join(dir, "dist", "cli", "index.js");
   if (!existsSync(entry)) throw new Error(`${relative(process.cwd(), entry) || entry} does not exist`);
-  const real = realpathSync(dir);
-  if (!allowCheckout && isInside(real, realpathSync(join(ROOT, "packages")))) {
-    throw new Error(`refusing to bundle into the checkout: ${dir} resolves to ${real} (only --checkout allows that)`);
+  if (!allowCheckout) {
+    const packages = realpathSync(join(ROOT, "packages"));
+    for (const written of [dir, join(dir, "dist"), join(dir, "dist", "cli")]) {
+      const real = realpathSync(written);
+      if (isInside(real, packages)) {
+        throw new Error(`refusing to bundle into the checkout: ${written} resolves to ${real} (only --checkout allows that)`);
+      }
+    }
   }
-  if (existsSync(join(real, "dist", CHUNK_DIR))) {
-    throw new Error(`${join(real, "dist", CHUNK_DIR)} already exists; is this install bundled already?`);
+  const real = realpathSync(dir);
+  const chunkDir = join(real, "dist", CHUNK_DIR);
+  // lstat: a dangling link there would also send the chunks somewhere else.
+  if (lstatSync(chunkDir, { throwIfNoEntry: false })) {
+    throw new Error(`${chunkDir} already exists; is this install bundled already?`);
   }
   return real;
 }
@@ -162,59 +189,102 @@ export function checkoutPackageDirs() {
  * @returns {Promise<{ name: string, bytes: number, chunks: number }[]>}
  */
 export async function bundlePackages(dirs, { esbuild = loadEsbuild(), smoke = true, log: say = log, allowCheckout = false } = {}) {
+  const packages = BUNDLED_CLIS.map((name) => {
+    if (!dirs[name]) throw new Error(`no package directory for @n-dx/${name}`);
+    return { name, dir: packageDir(dirs[name], allowCheckout) };
+  });
+
   const work = mkdtempSync(join(tmpdir(), "ndx-bundle-clis-"));
+  const removeWork = () => rmSync(work, { recursive: true, force: true });
   const installed = [];
   try {
-    const built = [];
-    for (const name of BUNDLED_CLIS) {
-      if (!dirs[name]) throw new Error(`no package directory for @n-dx/${name}`);
-      const dir = packageDir(dirs[name], allowCheckout);
+    for (const { name, dir } of packages) {
       const outdir = join(work, name);
       try {
         await esbuild.build(esbuildOptions(join(dir, "dist", "cli", "index.js"), outdir));
       } catch (err) {
         throw new Error(`could not bundle @n-dx/${name}: ${formatEsbuildError(err)}`);
       }
-      const entry = join(outdir, "cli", "index.js");
-      if (!existsSync(entry)) throw new Error(`could not bundle @n-dx/${name}: esbuild wrote no cli/index.js`);
-      built.push({ name, dir, outdir });
+      if (!existsSync(join(outdir, "cli", "index.js"))) {
+        throw new Error(`could not bundle @n-dx/${name}: esbuild wrote no cli/index.js`);
+      }
     }
 
-    for (const { name, dir, outdir } of built) {
+    for (const { name, dir } of packages) {
       const target = join(dir, "dist", "cli", "index.js");
-      installed.push({ dir, target, original: readFileSync(target) });
-      cpSync(join(outdir, CHUNK_DIR), join(dir, "dist", CHUNK_DIR), { recursive: true });
-      replaceFile(target, readFileSync(join(outdir, "cli", "index.js")));
+      const chunkDir = join(dir, "dist", CHUNK_DIR);
+      const step = { target, chunkDir, original: readFileSync(target), replaced: false };
+      mkdirSync(chunkDir); // Throws if it appeared since the check, so rollback removes only our own.
+      installed.push(step);
+      cpSync(join(work, name, CHUNK_DIR), chunkDir, { recursive: true });
+      replaceFile(target, readFileSync(join(work, name, "cli", "index.js")));
+      step.replaced = true;
       if (smoke) smokeTest(name, target);
     }
 
-    return built.map(({ name, dir }) => {
+    const result = packages.map(({ name, dir }) => {
       const chunks = listJs(join(dir, "dist", CHUNK_DIR));
       const bytes = [join(dir, "dist", "cli", "index.js"), ...chunks.map((c) => join(dir, "dist", CHUNK_DIR, c))]
         .reduce((n, f) => n + statSync(f).size, 0);
       say(`@n-dx/${name}: dist/cli/index.js + ${chunks.length} chunks (${(bytes / 1e6).toFixed(1)} MB)`);
       return { name, bytes, chunks: chunks.length };
     });
+    removeWork();
+    return result;
   } catch (err) {
-    for (const { dir, target, original } of installed.reverse()) {
-      replaceFile(target, original);
-      rmSync(join(dir, "dist", CHUNK_DIR), { recursive: true, force: true });
-    }
-    throw err;
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+    throw withCleanupErrors(err, runAll([...installed.reverse().map((step) => () => undo(step)), removeWork]));
   }
+}
+
+/**
+ * Put one package back. Chunks go last: an entry that cannot be restored still
+ * needs them.
+ */
+function undo({ target, chunkDir, original, replaced }) {
+  if (replaced) replaceFile(target, original);
+  rmSync(chunkDir, { recursive: true, force: true });
+}
+
+/** Run every step, even after one throws. Returns what was thrown. */
+function runAll(steps) {
+  const errors = [];
+  for (const step of steps) {
+    try {
+      step();
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+  return errors;
+}
+
+/** `err` itself, or with cleanup errors an AggregateError that leads with it. */
+function withCleanupErrors(err, cleanupErrors) {
+  if (cleanupErrors.length === 0) return err;
+  const details = cleanupErrors.map((e) => e.message).join("; ");
+  return new AggregateError([err, ...cleanupErrors], `${err.message} (cleanup also failed: ${details})`, { cause: err });
 }
 
 /**
  * Give `target` new contents under a new inode. `pnpm deploy` hard-links
  * injected workspace files to the checkout's, so writing in place would
  * rewrite `packages/<name>/dist` too; a rename replaces only this link.
+ * The temporary file must be new, so a path this script did not create is
+ * never overwritten or removed.
  */
 function replaceFile(target, data) {
   const temp = `${target}.bundle-tmp`;
-  writeFileSync(temp, data, { mode: statSync(target).mode });
-  renameSync(temp, target);
+  const fd = openSync(temp, "wx", statSync(target).mode);
+  try {
+    try {
+      writeFileSync(fd, data);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, target);
+  } catch (err) {
+    throw withCleanupErrors(err, runAll([() => rmSync(temp, { force: true })]));
+  }
 }
 
 /** Run the installed bundle once; a bundle that cannot start must not ship. */

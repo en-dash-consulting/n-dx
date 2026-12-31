@@ -8,5 +8,12 @@ items:
     lastModified: "2026-12-31T21:46:53.371Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ac621715-1e9f-4e4e-a743-2584b724c870":
-    lastModified: "2026-12-31T21:46:50.577Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:55:26.845Z"
+    completedAt: "2026-12-31T22:00:46.650Z"
+    endedAt: "2026-12-31T22:00:46.650Z"
+    activeIntervals: [{"end":"2026-12-31T22:00:46.650Z","start":"2026-12-31T21:55:26.845Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "bundle-clis checks the real path of each package, dist and dist/cli before building; rollback attempts every package and reports cleanup errors with the original."
+    lastModified: "2026-12-31T22:00:46.650Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

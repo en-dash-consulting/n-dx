@@ -37,6 +37,7 @@ import {
   esbuildOptions,
   loadEsbuild,
 } from "../../scripts/bundle-clis.mjs";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 /** The @n-dx packages rex and hench load at run time. */
@@ -138,7 +139,7 @@ describe("bundleClis on a temporary install", () => {
   }, 240_000);
 
   afterAll(() => {
-    if (base) rmSync(base, { recursive: true, force: true });
+    if (base) removeTempDirSync(base);
   });
 
   it("starts each CLI from a bundle at dist/cli/index.js and keeps the original modules", () => {
@@ -340,7 +341,7 @@ describe("rex and hench packed with bundles", () => {
   }, 240_000);
 
   afterAll(() => {
-    if (base) rmSync(base, { recursive: true, force: true });
+    if (base) removeTempDirSync(base);
   });
 
   it("ships dist/bundle and the bundled entry, and no source map or build stamp", () => {
@@ -417,7 +418,7 @@ describe("bundleClis refusals and failures", () => {
     return dir;
   };
   afterAll(() => {
-    for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps) removeTempDirSync(dir);
   });
 
   /** A minimal install: each CLI prints its name. */
@@ -430,12 +431,54 @@ describe("bundleClis refusals and failures", () => {
     return modules;
   }
 
+  /** An esbuild that writes `entries[name]` (default: an empty module) and one chunk per CLI. */
+  function fakeEsbuild(entries = {}) {
+    return {
+      build: async (opts) => {
+        const name = BUNDLED_CLIS.find((n) => opts.entryPoints[0].in.includes(`${sep}${n}${sep}dist${sep}`));
+        mkdirSync(join(opts.outdir, "cli"), { recursive: true });
+        mkdirSync(join(opts.outdir, CHUNK_DIR), { recursive: true });
+        writeFileSync(join(opts.outdir, "cli", "index.js"), entries[name] ?? "\n");
+        writeFileSync(join(opts.outdir, CHUNK_DIR, "chunk.js"), "\n");
+      },
+    };
+  }
+
+  const chunkDir = (modules, name) => join(modules, "@n-dx", name, "dist", CHUNK_DIR);
+  const readEntries = (modules) => BUNDLED_CLIS.map((name) => readFileSync(cli(modules, name), "utf8"));
+
   it("refuses an install that resolves into the checkout's packages/", async () => {
     const modules = join(temp("ndx-bundle-clis-refuse-"), "node_modules");
     mkdirSync(join(modules, "@n-dx"), { recursive: true });
     for (const name of BUNDLED_CLIS) symlinkSync(join(ROOT, "packages", name), join(modules, "@n-dx", name), "junction");
     const esbuild = { build: () => { throw new Error("must not build"); } };
     await expect(bundleClis(modules, { esbuild, log: quiet })).rejects.toThrow(/refusing to bundle into the checkout/);
+  });
+
+  // The build throws, so the checkout is not written even if the guard misses.
+  it.each(BUNDLED_CLIS.flatMap((name) => [[name, "dist"], [name, join("dist", "cli")]]))(
+    "refuses an install whose %s %s links into the checkout, before building anything",
+    async (name, part) => {
+      const modules = fakeInstall(temp("ndx-bundle-clis-link-"));
+      const link = join(modules, "@n-dx", name, part);
+      rmSync(link, { recursive: true, ...RM_RETRY });
+      symlinkSync(join(ROOT, "packages", name, part), link, "junction");
+      const other = join(modules, "@n-dx", BUNDLED_CLIS.find((n) => n !== name));
+      const otherBefore = snapshot(other);
+      let builds = 0;
+      const esbuild = { build: () => { builds += 1; throw new Error("must not build"); } };
+      await expect(bundleClis(modules, { esbuild, log: quiet })).rejects.toThrow(/refusing to bundle into the checkout/);
+      expect(builds).toBe(0);
+      expect(snapshot(other)).toEqual(otherBefore);
+    },
+  );
+
+  it("refuses a dist/bundle that is a dangling link", async () => {
+    const dir = temp("ndx-bundle-clis-dangling-");
+    const modules = fakeInstall(dir);
+    symlinkSync(join(dir, "elsewhere"), chunkDir(modules, "hench"), "junction");
+    await expect(bundleClis(modules, { esbuild: fakeEsbuild(), log: quiet })).rejects.toThrow(/already exists/);
+    expect(existsSync(join(dir, "elsewhere"))).toBe(false);
   });
 
   it("bundles the checkout's packages only when allowCheckout is given", async () => {
@@ -499,19 +542,49 @@ describe("bundleClis refusals and failures", () => {
 
   it("restores the originals when an installed bundle does not start", async () => {
     const modules = fakeInstall(temp("ndx-bundle-clis-smoke-"));
-    const originals = BUNDLED_CLIS.map((name) => readFileSync(cli(modules, name), "utf8"));
-    const esbuild = {
-      build: async (opts) => {
-        mkdirSync(join(opts.outdir, "cli"), { recursive: true });
-        mkdirSync(join(opts.outdir, CHUNK_DIR), { recursive: true });
-        const broken = opts.entryPoints[0].in.includes(`${sep}hench${sep}`);
-        writeFileSync(join(opts.outdir, "cli", "index.js"), broken ? 'throw new Error("boom");\n' : "\n");
-      },
-    };
+    const originals = readEntries(modules);
+    const esbuild = fakeEsbuild({ hench: 'throw new Error("boom");\n' });
     await expect(bundleClis(modules, { esbuild, log: quiet })).rejects.toThrow(/the @n-dx\/hench bundle does not start .*boom/);
-    BUNDLED_CLIS.forEach((name, i) => {
-      expect(readFileSync(cli(modules, name), "utf8")).toBe(originals[i]);
-      expect(existsSync(join(modules, "@n-dx", name, "dist", CHUNK_DIR))).toBe(false);
-    });
+    expect(readEntries(modules)).toEqual(originals);
+    for (const name of BUNDLED_CLIS) expect(existsSync(chunkDir(modules, name))).toBe(false);
+  });
+
+  it("undoes both packages when hench's entry cannot be written, and succeeds once that is cleared", async () => {
+    const modules = fakeInstall(temp("ndx-bundle-clis-write-"));
+    const originals = readEntries(modules);
+    const blocker = `${cli(modules, "hench")}.bundle-tmp`;
+    mkdirSync(blocker);
+    await expect(bundleClis(modules, { esbuild: fakeEsbuild(), log: quiet })).rejects.toThrow(/EEXIST|EISDIR/);
+    expect(readEntries(modules)).toEqual(originals);
+    for (const name of BUNDLED_CLIS) expect(existsSync(chunkDir(modules, name))).toBe(false);
+    expect(existsSync(blocker), "a path the script did not create is kept").toBe(true);
+
+    rmSync(blocker, { recursive: true, ...RM_RETRY });
+    await bundleClis(modules, { esbuild: fakeEsbuild(), log: quiet });
+    expect(readEntries(modules)).toEqual(["\n", "\n"]);
+    for (const name of BUNDLED_CLIS) expect(readdirSync(chunkDir(modules, name))).toEqual(["chunk.js"]);
+  });
+
+  it("restores the other package when one cannot be restored, and reports both errors", async () => {
+    const modules = fakeInstall(temp("ndx-bundle-clis-restore-"));
+    const [rexOriginal] = readEntries(modules);
+    // hench is undone first; its bundle blocks its own restoration, then fails to start.
+    const hench = [
+      'import { mkdirSync } from "node:fs";',
+      'import { fileURLToPath } from "node:url";',
+      'mkdirSync(fileURLToPath(import.meta.url) + ".bundle-tmp");',
+      'throw new Error("boom");',
+    ].join("\n");
+    writeFileSync(join(modules, "@n-dx", "hench", "package.json"), '{"type":"module"}\n');
+    const err = await bundleClis(modules, { esbuild: fakeEsbuild({ hench }), log: quiet }).then(
+      () => { throw new Error("bundling should have failed"); },
+      (e) => e,
+    );
+    expect(readFileSync(cli(modules, "rex"), "utf8")).toBe(rexOriginal);
+    expect(existsSync(chunkDir(modules, "rex"))).toBe(false);
+    expect(err.message).toMatch(/^the @n-dx\/hench bundle does not start .*boom.*cleanup also failed: .*bundle-tmp/);
+    expect(err).toBeInstanceOf(AggregateError);
+    expect(err.cause.message).toMatch(/does not start/);
+    expect(err.errors).toEqual([err.cause, expect.objectContaining({ code: expect.stringMatching(/EEXIST|EISDIR/) })]);
   });
 });
