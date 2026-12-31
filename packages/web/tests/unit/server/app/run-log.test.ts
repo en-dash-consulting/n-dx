@@ -51,6 +51,14 @@ describe("readLog", () => {
     expect(furthest(new Set())).toBeUndefined();
   });
 
+  it("says where a build is now, which can be a stage before the furthest it reached", () => {
+    const log = readLog([
+      event(0, "brief_loaded"), event(1, "gate", "Test gate failed", { ok: false }), event(2, "review_started", "Quick review started"),
+    ], ROOT);
+    expect(log.stage).toBe("reviewing");
+    expect(furthest(log.stages)).toBe("testing");
+  });
+
   it("leaves out a file written outside the project", () => {
     expect(readLog([edit(0, "/tmp/notes.txt"), edit(1, "/work/shopping/a.ts")], ROOT)).toEqual({ stages: new Set(), lines: [] });
   });

@@ -65,6 +65,16 @@ describe("a request that is being built", () => {
     expect(fixing.of("problem").map((p) => [p.state, p.why])).toEqual([["fixing", undefined], ["not a problem", "q2 reason"]]);
   });
 
+  it("is at the stage it is in now, also when it went back to an earlier one", () => {
+    const back = [
+      ...events,
+      { kind: "gate", at: "2026-12-30T09:01:00.000Z", summary: "Test gate failed", ok: false },
+      { kind: "review_started", at: "2026-12-30T09:02:00.000Z", summary: "Quick review started" },
+    ];
+    expect(compose([running("r1", {}, "live", back)]).step.stage).toBe("reviewing");
+    expect(compose([run("r1", {}, undefined, back)]).step.stage).toBe("saving");
+  });
+
   it("says when a build has gone quiet, and keeps showing it", () => {
     const { request } = compose([running("r1", {}, "unknown")]);
     expect(request).toMatchObject({ stage: "building", trouble: "The build has gone quiet." });
@@ -163,6 +173,11 @@ describe("the reviews of a step", () => {
     expect(of("problem")[0]).toMatchObject({ state: "later", why: "The fix was undone." });
   });
 
+  it("say a problem is left for later once the build that was fixing it is gone", () => {
+    const record = quick({ stage: "fixing", findings: [finding("q1", "deferred")] });
+    expect(compose([running("r1", record, "orphaned")]).of("problem").map((p) => [p.state, p.why])).toEqual([["later", "q1 reason"]]);
+  });
+
   it("show nobody when no reviewer read anything", () => {
     expect(compose([run("r1", quick({ notRun: "no change to review" }))]).of("review")).toEqual([]);
   });
@@ -205,6 +220,16 @@ describe("a build that went wrong", () => {
   it("is not trouble when a person stopped it", () => {
     expect(compose([run("r1", { status: "cancelled", commits: [] })], open).request).not.toHaveProperty("trouble");
   });
+});
+
+it("sends a commit once, with the build that made it, when builds of two requests recorded it", () => {
+  const plan = readRequests(planOf({
+    product: [], changes: [change(), change({ id: "c2", slug: "c2", children: [task("t2", "completed")] })],
+  } as unknown as V2Tree), null);
+  const later = run("r2", { taskId: "t2", startedAt: "2026-12-30T10:00:00.000Z", finishedAt: "2026-12-30T10:05:00.000Z" });
+  const { nodes, edges } = composeRequests(plan, { runs: [later, run("r1")], today: "2026-12-31", stuckAfter: 3, whereIs: () => "here" });
+  expect(nodes.filter((n) => n.kind === "save")).toHaveLength(1);
+  expect(edges.filter((e) => e.kind === "saved-by").map((e) => e.to)).toEqual(["r1"]);
 });
 
 it("leaves out a run whose task is not in the plan", () => {

@@ -33,23 +33,33 @@ const READ_AT_ONCE = 8;
 /** How long to read streams before letting the server answer something else. */
 const HOLD_MS = 20;
 
+/** Every run recorded in a folder. */
+export interface RunsRead {
+  runs: RunFacts[];
+  /** How many records could not be read. */
+  broken: number | "all";
+  /** Differs whenever anything had to be read again. */
+  id: number;
+}
+
 export class RunFiles {
   private readonly files = new Map<string, RunFile>();
   /** The files whose run is the newest of its task: only those show what they did. */
   private newest: string[] = [];
   private reading: Promise<unknown> = Promise.resolve();
   private id = 0;
+  /** The folder is there but could not be listed. What was read before stays. */
+  private unlisted = false;
 
-  /** Every run recorded under `runsDir`. `id` differs whenever anything had to be read again. */
-  read(runsDir: string, projectDir: string): Promise<{ runs: RunFacts[]; broken: number; id: number }> {
+  read(runsDir: string, projectDir: string): Promise<RunsRead> {
     // One at a time: a reader that started earlier may have missed the newest write.
-    const mine = this.reading.then(async () => {
+    const mine = this.reading.then(async (): Promise<RunsRead> => {
       await this.refreshRecords(runsDir);
       await this.refreshStreams(runsDir, projectDir);
       const files = [...this.files.values()];
       return {
         runs: files.flatMap((f) => (f.facts ? [{ ...f.facts, log: f.stream?.log ?? NO_LOG }] : [])),
-        broken: files.filter((f) => f.broken).length,
+        broken: this.unlisted ? "all" : files.filter((f) => f.broken).length,
         id: this.id,
       };
     });
@@ -59,7 +69,10 @@ export class RunFiles {
 
   private async refreshRecords(runsDir: string): Promise<void> {
     const before = this.id;
-    const names = new Set(recordNames(runsDir));
+    const listed = recordNames(runsDir);
+    this.unlisted = listed === null;
+    if (!listed) return;
+    const names = new Set(listed);
     for (const name of this.files.keys()) {
       if (!names.has(name)) {
         this.files.delete(name);
@@ -138,13 +151,12 @@ function eventsPathOf(runsDir: string, name: string, { eventsPath }: RunFile["na
   return typeof eventsPath === "string" && isAbsolute(eventsPath) ? eventsPath : join(runsDir, name.replace(/\.json$/, ".events.jsonl"));
 }
 
-/** Hench writes a run's record as `<run id>.json`. No folder is no runs. */
-function recordNames(runsDir: string): string[] {
+/** Hench writes a run's record as `<run id>.json`. No folder is no runs; null is a folder that could not be listed. */
+function recordNames(runsDir: string): string[] | null {
   try {
     return readdirSync(runsDir).filter((name) => name.endsWith(".json") && !name.startsWith("."));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw err;
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
   }
 }
 

@@ -570,6 +570,8 @@ describe("web → rex gateway contract", () => {
     "resolveStore",
     "prdLayout",
     "rexDirHoldsPrd",
+    // The desktop app's answer says a test checks a line only by rex's own mapping.
+    "mapCriteriaToTests",
     "cascadeParentReset",
     "cascadeParentCompletion",
     "getAvailableBackups",
@@ -1106,7 +1108,7 @@ describe("gateway export auto-detection", () => {
         "isRequirementCategory", "isValidationType",
         "handleEditItem", "handleUpdateTaskStatus", "validateTransition", "aggregateItemTokenUsage", "aggregateItemDurations",
         "serializeDocument", "parseDocument",
-        "parseFolderTree", "resolveSiblingSlugs", "resolveStore", "prdLayout", "rexDirHoldsPrd", "isChangeLayerStore", "completeV2Work", "addChangeNode", "changeInputsFromProposals", "addProposedChanges", "cascadeParentReset", "cascadeParentCompletion",
+        "parseFolderTree", "resolveSiblingSlugs", "resolveStore", "prdLayout", "rexDirHoldsPrd", "mapCriteriaToTests", "isChangeLayerStore", "completeV2Work", "addChangeNode", "changeInputsFromProposals", "addProposedChanges", "cascadeParentReset", "cascadeParentCompletion",
         "getAvailableBackups", "restoreFromBackup", "isValidSnapshotId", "V2RestoreRefusedError",
         "VALID_STATUSES", "VALID_REQUIREMENT_CATEGORIES",
         "VALID_VALIDATION_TYPES", "PRD_CACHE_DIRNAME",

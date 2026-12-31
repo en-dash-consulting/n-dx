@@ -59,6 +59,43 @@ describe("Whereabouts", () => {
     expect(where.of([A])).toBe("pushed");
   });
 
+  it("keeps what it knew when git fails, leaves git alone for a while, then asks again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      let unpushed = [A];
+      let fails = false;
+      const answers = fakeGit(() => unpushed);
+      const ask = vi.fn(async (dir: string, args: string[]) => {
+        if (fails) throw new Error("git rev-parse did not finish");
+        return answers(dir, args);
+      });
+      const where = new Whereabouts(ask);
+      const look = async () => {
+        where.check("/p", [A]);
+        await where.settled();
+        return where.of([A]);
+      };
+      expect(await look()).toBe("here");
+
+      fails = true;
+      unpushed = [];
+      writeFileSync(join(git, "refs/remotes/origin/main"), "pushed\n");
+      expect(await look()).toBe("here");
+      const asked = ask.mock.calls.length;
+      fails = false;
+      expect(await look()).toBe("here");
+      expect(ask).toHaveBeenCalledTimes(asked);
+
+      vi.setSystemTime(Date.now() + 31_000);
+      expect(await look()).toBe("pushed");
+      expect(warned).toHaveBeenCalledTimes(1);
+    } finally {
+      warned.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("never gives git something that is not a commit id", async () => {
     const ask = fakeGit(() => []);
     const where = new Whereabouts(ask);

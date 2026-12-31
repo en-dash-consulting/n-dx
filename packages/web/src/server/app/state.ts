@@ -36,8 +36,8 @@ export interface WorkFacts {
   project: Omit<ProjectFacts, "title">;
   plan: ReadPlan;
   building: Building;
-  /** Run records that could not be read. */
-  unreadRuns: number;
+  /** How many run records could not be read. */
+  unreadRuns: number | "all";
 }
 
 /** The project, and every request with what was built for it. */
@@ -49,12 +49,13 @@ export function composeWork({ project, plan, building, unreadRuns }: WorkFacts):
     nodes: all,
     // A request can come after one that was left out.
     edges: edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
-    gaps: unreadRuns > 0 ? [{ about: "runs", said: runsGap(unreadRuns) }] : [],
+    gaps: unreadRuns !== 0 ? [{ about: "runs", said: runsGap(unreadRuns) }] : [],
     more: leftOut > 0 ? { request: leftOut } : {},
   };
 }
 
-function runsGap(unread: number): string {
+function runsGap(unread: number | "all"): string {
+  if (unread === "all") return "The records of this project's builds could not be read.";
   return unread === 1 ? "The record of one build could not be read." : `The records of ${unread} builds could not be read.`;
 }
 

@@ -32,6 +32,7 @@ describe("withoutRepeats, with nothing recorded about repeats", () => {
     ["the same reviewer", finding("q1", 1, "a.ts:one"), finding("q2", 1, "a.ts:one")],
     ["only a line number", finding("q1", 1, "a.ts:12"), finding("q2", 2, "a.ts:12")],
     ["a line range", finding("q1", 1, "a.ts:12-30"), finding("q2", 2, "a.ts:12-30")],
+    ["a line and column", finding("q1", 1, "a.ts:12:5"), finding("q2", 2, "a.ts:12:5")],
     ["no symbol", finding("q1", 1, "a.ts"), finding("q2", 2, "a.ts")],
     ["no location", finding("q1", 1), finding("q2", 2)],
     ["the check of the fix second", finding("q1", 1, "a.ts:one"), finding("q2", undefined, "a.ts:one")],

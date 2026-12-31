@@ -13,7 +13,7 @@ const NOW = new Date("2026-12-31T00:00:00.000Z");
 const LATER = new Date("2026-12-31T01:00:00.000Z");
 const change = (id: string, fields: Record<string, unknown> = {}) => ({ type: "change", id, title: id, slug: id, ...fields });
 const plan = (changes: unknown[], unread = 0): PlanRead => ({ of: "plan", title: "Shop", tree: { product: [], changes } as unknown as V2Tree, unread });
-const state = (read: PlanRead, now = NOW, unreadRuns = 0): AppState => {
+const state = (read: PlanRead, now = NOW, unreadRuns: number | "all" = 0): AppState => {
   const plan = composePlan(read, null);
   const building = { runs: [], today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown" as const };
   const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns });
@@ -45,6 +45,7 @@ describe("the plan and its builds, answered", () => {
   it("says how many builds' records could not be read", () => {
     expect(state(plan([change("a")]), NOW, 1).gaps).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
     expect(state(plan([change("a")]), NOW, 3).gaps).toEqual([{ about: "runs", said: "The records of 3 builds could not be read." }]);
+    expect(state(plan([change("a")]), NOW, "all").gaps).toEqual([{ about: "runs", said: "The records of this project's builds could not be read." }]);
   });
 
   it.each<[string, PlanRead, string]>([

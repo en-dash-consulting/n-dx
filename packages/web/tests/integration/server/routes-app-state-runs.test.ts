@@ -145,6 +145,22 @@ describe("GET /api/app/state with runs", () => {
     expect(nodeOf(await answer(), "run").id).toBe("r1");
   });
 
+  it("answers with everything else when a record, or the folder of them, cannot be read", async () => {
+    writeRun("r2");
+    // Reading a folder as a file fails for every user, root included.
+    mkdirSync(join(runsDir(), "r1.json"));
+    const one = await answer();
+    expect(one.gaps).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
+    expect(nodeOf(one, "run").id).toBe("r2");
+
+    rmSync(runsDir(), { recursive: true });
+    writeFileSync(runsDir(), "");
+    dropAppGroups(ctx);
+    const none = await answer();
+    expect(none.gaps).toEqual([{ about: "runs", said: "The records of this project's builds could not be read." }]);
+    expect(nodeOf(none, "request")).toBeDefined();
+  });
+
   it.skipIf(process.platform === "win32")("does not follow a record or a link to a stream outside the project", async () => {
     const outside = mkdtempSync(join(tmpdir(), "app-state-outside-"));
     const stream = join(outside, "x.jsonl");
