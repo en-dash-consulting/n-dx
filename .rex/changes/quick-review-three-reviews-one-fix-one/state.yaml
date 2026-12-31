@@ -11,7 +11,14 @@ items:
     lastModified: "2026-12-31T05:52:57.457Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3f7e2de9-f1fb-43a7-9c69-80542d6c666f":
-    lastModified: "2026-12-31T05:53:38.947Z"
+    status: "completed"
+    startedAt: "2026-12-31T06:09:00.400Z"
+    completedAt: "2026-12-31T06:20:02.679Z"
+    endedAt: "2026-12-31T06:20:02.679Z"
+    activeIntervals: [{"end":"2026-12-31T06:20:02.679Z","start":"2026-12-31T06:09:00.400Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Live task route passes run.quickReview on; Review tab, Summary tab and stage strip show it. Phone width and dark mode have a browser spec that could not run in the sandbox."
+    lastModified: "2026-12-31T06:20:02.679Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     status: "completed"

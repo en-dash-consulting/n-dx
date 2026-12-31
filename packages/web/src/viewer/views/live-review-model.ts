@@ -12,6 +12,28 @@
  */
 
 import type { LiveReviewFinding, LiveReviewReport, LiveTaskRun, RunEventLine } from "../hooks/index.js";
+import { isQuickReviewEvent, quickReviewOf, quickReviewPhase } from "./live-quick-review-model.js";
+
+// ── Which reviews the run has ────────────────────────────────────────
+
+/** The review pass's own start and report events, without the quick review's. */
+function passEvents(events: readonly RunEventLine[]): RunEventLine[] {
+  return events.filter((e) => (e.kind === "review_started" || e.kind === "review_report") && !isQuickReviewEvent(e));
+}
+
+/**
+ * Whether the run has an adversarial review: it was started with `--review`
+ * (the run record says so from launch), or the review has begun or been
+ * recorded — which is how a run recorded before that field is recognised.
+ */
+export function hasReviewPass(run: LiveTaskRun, events: readonly RunEventLine[]): boolean {
+  return run.reviewPlan !== null || run.review !== null || passEvents(events).length > 0;
+}
+
+/** Whether the run was reviewed at all: by a review pass, a quick review, or both. */
+export function hasReview(run: LiveTaskRun, events: readonly RunEventLine[]): boolean {
+  return quickReviewOf(run) !== null || hasReviewPass(run, events);
+}
 
 // ── Stage strip ──────────────────────────────────────────────────────
 
@@ -37,10 +59,13 @@ function firstIndex(events: readonly RunEventLine[], kinds: readonly string[]): 
   return events.findIndex((e) => kinds.includes(e.kind));
 }
 
-/** Index of the stage the run is in: the review runs after validation and before the commit. */
-function currentStageIndex(events: readonly RunEventLine[]): number {
-  if (firstIndex(events, ["review_report"]) >= 0) return 3;
-  if (firstIndex(events, ["review_started"]) >= 0) return 2;
+/** Index of the stage the run is in: the reviews run after validation and before the commit, the quick one first. */
+function currentStageIndex(run: LiveTaskRun, events: readonly RunEventLine[]): number {
+  const pass = passEvents(events);
+  if (firstIndex(pass, ["review_report"]) >= 0) return 3;
+  if (pass.length > 0) return 2;
+  const quick = quickReviewOf(run);
+  if (quick) return quick.stage === null && !hasReviewPass(run, events) ? 3 : 2;
   if (firstIndex(events, VALIDATION_KINDS) >= 0) return 1;
   return 0;
 }
@@ -51,7 +76,7 @@ function currentStageIndex(events: readonly RunEventLine[]): number {
  * stopped and the ones before it done.
  */
 export function reviewStages(run: LiveTaskRun, events: readonly RunEventLine[]): ReviewStage[] {
-  const at = currentStageIndex(events);
+  const at = currentStageIndex(run, events);
   const completed = run.status === "completed";
   const running = run.status === "running";
   return STAGES.map((stage, i) => {
@@ -74,14 +99,15 @@ export interface ReviewStatus {
   reason: string | null;
 }
 
-/** Whether the review has started, is running, finished, or could not run. */
+/** Whether the review pass has started, is running, finished, or could not run. */
 export function reviewStatus(run: LiveTaskRun, events: readonly RunEventLine[]): ReviewStatus {
   const failed = run.review?.failed ?? null;
   if (failed) {
     const detail = run.review?.detail;
     return { state: "failed", label: "Review did not complete", reason: detail ? `${failed}: ${detail}` : failed };
   }
-  const reportEvent = events.find((e) => e.kind === "review_report");
+  const pass = passEvents(events);
+  const reportEvent = pass.find((e) => e.kind === "review_report");
   if (run.review || reportEvent) {
     // A report event that is not ok and carries no run record is a failure the record did not keep.
     if (!run.review && reportEvent?.ok === false) {
@@ -89,7 +115,7 @@ export function reviewStatus(run: LiveTaskRun, events: readonly RunEventLine[]):
     }
     return { state: "done", label: "Review finished", reason: null };
   }
-  if (firstIndex(events, ["review_started"]) >= 0) return { state: "running", label: "Reviewing", reason: null };
+  if (pass.length > 0) return { state: "running", label: "Reviewing", reason: null };
   if (run.status === "running") return { state: "waiting", label: "Waiting for the review to start", reason: null };
   return {
     state: "never-started",
@@ -98,8 +124,11 @@ export function reviewStatus(run: LiveTaskRun, events: readonly RunEventLine[]):
   };
 }
 
-/** The tab's marker next to its label: set only before the review has started. */
+/** The tab's marker: running while either review is, waiting before the review pass starts. */
 export function reviewTabMarker(run: LiveTaskRun, events: readonly RunEventLine[]): string | null {
+  const quick = quickReviewOf(run);
+  if (quick && quickReviewPhase(run, quick) === "running") return "running";
+  if (!hasReviewPass(run, events)) return null;
   const { state } = reviewStatus(run, events);
   if (state === "waiting") return "waiting";
   if (state === "running") return "running";
@@ -108,7 +137,7 @@ export function reviewTabMarker(run: LiveTaskRun, events: readonly RunEventLine[
 
 /** The reviewer's own lines from the progress events: started (model, resumed or fresh) and report. */
 export function reviewerActivity(events: readonly RunEventLine[]): RunEventLine[] {
-  return events.filter((e) => e.kind === "review_started" || e.kind === "review_report");
+  return passEvents(events);
 }
 
 /**

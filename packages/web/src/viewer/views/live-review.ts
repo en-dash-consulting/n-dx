@@ -1,7 +1,8 @@
 /**
- * The running-task page's Review tab, for a run started with `--review`: the
- * stage strip above the tabs, the Findings / Reviewer log toggle, and the side
- * column section. Reading is `live-review-model.ts`.
+ * The running-task page's Review tab: the stage strip above the tabs, the
+ * Quick review section (`live-quick-review.ts`) for a run with that step, and,
+ * for a run started with `--review`, the Findings / Reviewer log toggle and
+ * the side column section. Reading is `live-review-model.ts`.
  *
  * Findings view: the reviewer's activity from the progress events, then — once
  * hench has written `.hench/reviews/<runId>.json` — one card per finding.
@@ -19,10 +20,12 @@ import type { LiveReviewFinding, LiveReviewReport, LiveTaskRun, RunEventLine } f
 import { formatTokenCount } from "../utils/format.js";
 import { formatUsd } from "./live-model.js";
 import { LogTab } from "./live-log.js";
+import { QuickReviewSection } from "./live-quick-review.js";
 import {
   actionLabel,
   currentStep,
   findingTitle,
+  hasReviewPass,
   modelSourceLabel,
   outcomeCounts,
   reviewStages,
@@ -137,18 +140,28 @@ function FindingsView({ run, events, navigateTo }: { run: LiveTaskRun; events: R
 
 // ── Tab ──────────────────────────────────────────────────────────────
 
-export function ReviewTab({ run, events, taskId, navigateTo }: {
+interface ReviewTabProps {
   run: LiveTaskRun;
   events: RunEventLine[];
   taskId: string;
   navigateTo: NavigateTo;
-}) {
+}
+
+export function ReviewTab(props: ReviewTabProps) {
+  return h("div", { class: "live-work live-review" },
+    h(QuickReviewSection, { run: props.run }),
+    hasReviewPass(props.run, props.events) ? h(ReviewPass, props) : null,
+  );
+}
+
+/** The adversarial review: its findings, or the reviewer's part of the log. */
+function ReviewPass({ run, events, taskId, navigateTo }: ReviewTabProps) {
   const [view, setView] = useState<ReviewView>("findings");
   const views: Array<{ id: ReviewView; label: string }> = [
     { id: "findings", label: "Findings" },
     { id: "log", label: "Reviewer log" },
   ];
-  return h("div", { class: "live-work live-review" },
+  return h("div", { class: "live-review-pass" },
     h("div", { class: "live-review-toggle", role: "group", "aria-label": "Review view" },
       views.map((v) => h("button", {
         key: v.id,

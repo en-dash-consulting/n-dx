@@ -69,7 +69,7 @@ export function isValidRunId(runId: string): boolean {
 // ── Confinement ─────────────────────────────────────────────────────────────
 
 /** realpath, or null when the path does not exist. */
-function realpathOrNull(path: string): string | null {
+export function realpathOrNull(path: string): string | null {
   try {
     return realpathSync.native(path);
   } catch {

@@ -2133,7 +2133,9 @@ async function runQuickFixSession(
   }
 
   stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
-  emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
+  // The dashboard tells these from the review pass's own events by the summary's
+  // first words (QUICK_REVIEW_EVENT_PREFIX in web's live-quick-review-model.ts).
+  emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing${findings} finding(s)`, { detail: "fresh session" });
   // Paths whose index entry the fix or its repair changed.
   const staged = new Set<string>();
   const spawnAndNoteStaged = async (text: string, before: IndexEntries, resumeId?: string): ReturnType<typeof spawnQuickFix> => {

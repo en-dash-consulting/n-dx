@@ -492,6 +492,13 @@
 .live-stage-stopped { color: var(--orange); }
 .live-tab-marker { font-size: var(--font-sm); color: var(--text-muted); }
 
+.live-review-pass, .live-quick { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.live-quick-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.live-quick-stage { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; padding: 2px var(--space-2); border-radius: var(--radius-sm); color: var(--text-dim); overflow-wrap: anywhere; }
+.live-quick-stage-current { background: var(--accent-subtle); color: var(--text); font-weight: var(--weight-semibold); }
+.live-quick-notes { margin: 0; padding-left: var(--space-4); font-size: var(--font-sm); color: var(--text-dim); }
+/* A reason can hold the end of a test run's output: keep its lines, wrap its long words. */
+.live-quick-text { white-space: pre-line; overflow-wrap: anywhere; }
 .live-review-toggle { display: flex; gap: var(--space-2); }
 .live-review-findings { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .live-review-activity { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }

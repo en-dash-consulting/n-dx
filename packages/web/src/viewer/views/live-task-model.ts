@@ -10,6 +10,8 @@
 import { livenessBadge } from "../hooks/index.js";
 import type { LiveRunSummary, LiveTaskItem, LiveTaskRun, RunEventLine } from "../hooks/index.js";
 import { formatTokenCount } from "../utils/format.js";
+import { quickResult, quickReviewLine, quickReviewOf, quickReviewPhase } from "./live-quick-review-model.js";
+import { hasReviewPass, reviewerActivity } from "./live-review-model.js";
 
 // ── Which run ────────────────────────────────────────────────────────
 
@@ -192,21 +194,12 @@ export interface AfterRunItem {
   detail: string | null;
 }
 
-/**
- * Whether the run has an adversarial review: it was started with `--review`
- * (the run record says so from launch), or the review has begun or been
- * recorded — which is how a run recorded before that field is recognised.
- */
-export function hasReview(run: LiveTaskRun, events: readonly RunEventLine[]): boolean {
-  return run.reviewPlan !== null || run.review !== null || events.some((e) => e.kind === "review_started" || e.kind === "review_report");
-}
-
 function lastOf(events: readonly RunEventLine[], kinds: readonly string[]): RunEventLine | null {
   for (let i = events.length - 1; i >= 0; i--) if (kinds.includes(events[i].kind)) return events[i];
   return null;
 }
 
-/** What happens once the agent stops: the gates, and the review when there is one. */
+/** What happens once the agent stops: the gates, then the quick review and the review pass when there are any. */
 export function afterRunItems(run: LiveTaskRun, events: readonly RunEventLine[]): AfterRunItem[] {
   const gate = lastOf(events, ["gate", "tests_run"]);
   const items: AfterRunItem[] = [{
@@ -215,11 +208,22 @@ export function afterRunItems(run: LiveTaskRun, events: readonly RunEventLine[])
     state: gate ? (gate.ok === false ? "fail" : "ok") : "pending",
     detail: gate?.summary ?? (run.status === "running" ? "Run when the agent finishes" : "None recorded"),
   }];
-  if (hasReview(run, events)) {
-    const report = lastOf(events, ["review_report"]);
+  const quick = quickReviewOf(run);
+  if (quick) {
+    const phase = quickReviewPhase(run, quick);
+    items.push({
+      key: "quick-review",
+      label: "Quick review",
+      state: phase === "running" ? "running" : phase === "interrupted" || quickResult(quick).warn ? "fail" : "ok",
+      detail: quickReviewLine(run, quick),
+    });
+  }
+  if (hasReviewPass(run, events)) {
+    const pass = reviewerActivity(events);
+    const report = lastOf(pass, ["review_report"]);
     const failed = run.review?.failed ?? null;
     const findings = run.review?.findings ?? null;
-    const started = run.review !== null || events.some((e) => e.kind === "review_started" || e.kind === "review_report");
+    const started = run.review !== null || pass.length > 0;
     items.push({
       key: "review",
       label: "Adversarial review",

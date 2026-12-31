@@ -19,7 +19,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { errorResponse, jsonResponse } from "./response-utils.js";
@@ -27,7 +27,7 @@ import { readRunDigests, type RunDigestTokens } from "./routes-worktrees.js";
 import { dashboardExecutionsFor } from "./routes-hench.js";
 import { loadHenchConfig } from "./hench-config-fields.js";
 import { heartbeatAgeMs, isRunStale } from "./run-staleness.js";
-import { isValidRunId, readLogTailLines, resolveRunLogFile } from "./run-tail.js";
+import { isValidRunId, readLogTailLines, realpathOrNull, resolveRunLogFile } from "./run-tail.js";
 import { estimateCostFromTotals, walkTree, prdLayout } from "./rex-gateway.js";
 import { itemTypeOf } from "../shared/index.js";
 import { itemLinkRefs } from "./tracker/link-refs.js";
@@ -118,6 +118,13 @@ export interface LiveTaskRun {
   reviewSpend: LiveTaskReviewSpend | null;
   /** The reviewer's report, once it has written one; null before that and when the review failed. */
   reviewReport: LiveReviewReport | null;
+  /**
+   * The run's quick review as hench saved it (`RunQuickReviewRecord` in hench's
+   * `schema/v1.ts`), unknown fields included, so readers must expect any of it
+   * to be missing. Only its file paths are changed: see {@link quickReviewOf}.
+   * Null when the run has none.
+   */
+  quickReview: Record<string, unknown> | null;
   /** Last non-blank lines of the run's log, colour codes removed. */
   logTail: string[];
 }
@@ -228,6 +235,37 @@ function reviewSpendOf(record: Record<string, unknown>, model: string | null): L
   };
 }
 
+/** `path` relative to the repository, with `/`; undefined when it lies outside or is not a path. */
+function repoRelativePath(projectDir: string, path: unknown): string | undefined {
+  if (typeof path !== "string" || path.length === 0) return undefined;
+  const absolute = resolve(projectDir, path);
+  // Hench may have recorded the resolved form of a directory opened through a link.
+  for (const root of [projectDir, realpathOrNull(projectDir)]) {
+    if (root === null) continue;
+    const rel = relative(root, absolute);
+    if (rel.length > 0 && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) return rel.split(sep).join("/");
+  }
+  return undefined;
+}
+
+/** A copy of `source` with the path at `key` made repo-relative, or left out when it cannot be. */
+function withRepoPath(source: Record<string, unknown>, key: string, projectDir: string): Record<string, unknown> {
+  const { [key]: path, ...rest } = source;
+  const rel = repoRelativePath(projectDir, path);
+  return rel === undefined ? rest : { ...rest, [key]: rel };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The saved `quickReview` block, whole, with its two file paths repo-relative. */
+function quickReviewOf(record: Record<string, unknown>, projectDir: string): Record<string, unknown> | null {
+  if (!isObject(record.quickReview)) return null;
+  const quick = withRepoPath(record.quickReview, "reportPath", projectDir);
+  return isObject(quick.fix) ? { ...quick, fix: withRepoPath(quick.fix, "undonePatch", projectDir) } : quick;
+}
+
 function maxTurnsOf(projectDir: string): number | null {
   const value = loadHenchConfig(projectDir)?.maxTurns;
   return typeof value === "number" && value > 0 ? value : null;
@@ -287,6 +325,7 @@ export function buildLiveTaskSnapshot(
       reviewPlan,
       reviewSpend: reviewSpendOf(record, reviewerModel),
       reviewReport: review || reviewPlan ? readLiveReviewReport(henchDir, digest.id) : null,
+      quickReview: quickReviewOf(record, ctx.projectDir),
       logTail: log ? readLogTailLines(log.path, LIVE_TASK_LOG_TAIL_LINES) : [],
     });
   }

@@ -5,8 +5,8 @@
  * Header: where this is, run n of m (a picker when the task has several),
  * the title, chips — running and elapsed, epic chain, priority, turn, tokens,
  * model, heartbeat — and Copy link, Mark stuck and Stop. The main card has
- * Work, Log and (for a run with an adversarial review) Review tabs; Work is
- * the progress event stream, one line per step, with the log's last lines
+ * Work, Log and (for a run with a quick or an adversarial review) Review tabs;
+ * Work is the progress event stream, one line per step, with the log's last lines
  * under it. The side column has the task and its criteria, its runs, where
  * the run is, what it has spent, and what happens after it.
  *
@@ -41,13 +41,12 @@ import { errorOf } from "../utils/response-error.js";
 import { SideSection, copyPageLink, useFollowScroll } from "./live-shared.js";
 import { LogTab } from "./live-log.js";
 import { ReviewSection, ReviewTab, StageStrip } from "./live-review.js";
-import { reviewStages, reviewTabMarker } from "./live-review-model.js";
+import { hasReview, hasReviewPass, reviewStages, reviewTabMarker } from "./live-review-model.js";
 import { SummaryTab } from "./live-summary.js";
 import {
   afterRunItems,
   criteriaRows,
   editedFiles,
-  hasReview,
   headerChips,
   readRunParam,
   runPosition,
@@ -462,7 +461,7 @@ export function LiveTaskView({ taskId, navigateTo }: LiveTaskViewProps) {
               h(RunsSection, { snapshot, run, onPick }),
               h(WhereSection, { run, events }),
               h(SpendSection, { run }),
-              review ? h(ReviewSection, { run, events }) : null,
+              hasReviewPass(run, events) ? h(ReviewSection, { run, events }) : null,
               h(AfterSection, { run, events }),
             ),
           ),

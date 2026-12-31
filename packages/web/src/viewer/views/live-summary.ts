@@ -20,7 +20,7 @@
  * @module web/viewer/views/live-summary
  */
 
-import { h } from "preact";
+import { Fragment, h } from "preact";
 import type { ComponentChildren } from "preact";
 import { useCallback, useState } from "preact/hooks";
 import type { NavigateTo, ViewId } from "../types.js";
@@ -28,6 +28,8 @@ import type { LiveTaskRun, LiveTaskSnapshot, RunRecordSummary } from "../hooks/i
 import { useProjectMetadata } from "../hooks/index.js";
 import { StartTaskButton } from "../components/index.js";
 import { commitLinkUrl } from "../utils/commit-link.js";
+import { QuickReviewSummary } from "./live-quick-review.js";
+import { quickReviewOf } from "./live-quick-review-model.js";
 import { actionLabel, findingTitle, outcomeCounts, severityClass, splitFindings } from "./live-review-model.js";
 import {
   NOT_RECORDED,
@@ -222,17 +224,33 @@ function Work({ record, onOpenWork }: { record: RunRecordSummary | null; onOpenW
 }
 
 function Review({ run, onOpenReview }: { run: LiveTaskRun; onOpenReview: () => void }) {
+  const quick = quickReviewOf(run);
+  const pass = run.reviewReport !== null || !!run.review?.failed;
+  if (!quick && !pass) return null;
+  return h(Block, { id: "lt-sum-review-h", title: "What the review found" },
+    quick ? h(QuickReviewSummary, { run, quick }) : null,
+    quick && pass ? h("p", { class: "live-review-summary" }, h("strong", null, "Adversarial review:")) : null,
+    pass ? h(ReviewPass, { run }) : null,
+    quick || run.reviewReport
+      ? h("a", {
+        href: "#",
+        class: "live-more",
+        onClick: (e: MouseEvent) => { e.preventDefault(); onOpenReview(); },
+      }, "Open the Review tab")
+      : null,
+  );
+}
+
+/** What the adversarial review reported, or why it did not run. */
+function ReviewPass({ run }: { run: LiveTaskRun }) {
   const report = run.reviewReport;
-  const failed = run.review?.failed ?? null;
-  if (!report && !failed) return null;
   if (!report) {
-    return h(Block, { id: "lt-sum-review-h", title: "What the review found" },
-      h("p", { class: "live-review-reason", role: "status" },
-        `The review did not run: ${failed}${run.review?.detail ? ` — ${run.review.detail}` : ""}`));
+    return h("p", { class: "live-review-reason", role: "status" },
+      `The review did not run: ${run.review?.failed}${run.review?.detail ? ` — ${run.review.detail}` : ""}`);
   }
   const { active } = splitFindings(report);
   const counts = outcomeCounts(report);
-  return h(Block, { id: "lt-sum-review-h", title: "What the review found" },
+  return h(Fragment, null,
     report.summary ? h("p", { class: "live-review-summary" }, report.summary) : null,
     report.findings.length === 0
       ? h("p", { class: "live-muted" }, "The reviewer found nothing.")
@@ -246,11 +264,6 @@ function Review({ run, onOpenReview }: { run: LiveTaskRun; onOpenReview: () => v
             f.action ? h("span", { class: "live-step-detail" }, actionLabel(f.action) ?? f.action) : null,
           ))),
       ],
-    h("a", {
-      href: "#",
-      class: "live-more",
-      onClick: (e: MouseEvent) => { e.preventDefault(); onOpenReview(); },
-    }, "Open the Review tab"),
   );
 }
 

@@ -144,6 +144,44 @@ describe("buildLiveTaskSnapshot", () => {
     const snap = buildLiveTaskSnapshot(ctx(), "missing");
     expect(snap).toMatchObject({ taskId: "missing", task: null, runs: [] });
   });
+
+  describe("quickReview", () => {
+    const quickOf = (quickReview: unknown) => {
+      writeRun("r1", { quickReview });
+      return buildLiveTaskSnapshot(ctx(), "t1").runs[0]!.quickReview;
+    };
+
+    it("passes the saved block on whole, with its two paths repo-relative", () => {
+      const block = {
+        model: "m", reviews: 3, usable: 2, stage: "checking", fromTheFuture: { a: 1 },
+        findings: [{ id: "q1", title: "T", outcome: "fixed", novel: true }],
+        fix: { vendor: "claude", changedFiles: ["a.ts"], undone: "why", later: [1] },
+      };
+      expect(quickOf({
+        ...block,
+        reportPath: join(dir, ".hench", "reviews", "r1-quick.json"),
+        fix: { ...block.fix, undonePatch: join(dir, ".hench", "reviews", "r1.patch") },
+      })).toEqual({
+        ...block,
+        reportPath: ".hench/reviews/r1-quick.json",
+        fix: { ...block.fix, undonePatch: ".hench/reviews/r1.patch" },
+      });
+      // Already relative: unchanged.
+      expect(quickOf({ reportPath: ".hench/reviews/x.json" })).toEqual({ reportPath: ".hench/reviews/x.json" });
+    });
+
+    it("leaves out a path outside the repository, or one that is not text", () => {
+      expect(quickOf({ reviews: 1, reportPath: `${dir}-other/x.json`, fix: { undonePatch: "../x.patch" } })).toEqual({ reviews: 1, fix: {} });
+      expect(quickOf({ reportPath: 7, fix: { undonePatch: null } })).toEqual({ fix: {} });
+    });
+
+    it("is null without one, and survives a block of another shape", () => {
+      expect(quickOf(undefined)).toBeNull();
+      expect(quickOf("later")).toBeNull();
+      expect(quickOf([1])).toBeNull();
+      expect(quickOf({ fix: "none", findings: 3 })).toEqual({ fix: "none", findings: 3 });
+    });
+  });
 });
 
 describe("the routes", () => {
