@@ -245,14 +245,16 @@ function stopSlot(slot: RunSlot): Promise<boolean> {
   }));
 }
 
-/** End what runs in a workspace the server no longer serves, and forget its slot. */
+/**
+ * End what runs in a workspace the server no longer serves, and forget what ran.
+ * The slot itself stays, for its count: a start that still waits is called off by it.
+ */
 export function dropRun(ctx: Where): void {
-  const slot = slots.peek(ctx);
-  if (!slot) return;
+  const slot = slots.get(ctx);
   slot.stopsAsked++;
   // Kept until it is gone, so a server that shuts down meanwhile waits for it.
   void stopSlot(slot).then(() => {
-    if (!slot.status.running && slots.peek(ctx) === slot) slots.delete(ctx);
+    if (!slot.status.running) slot.status = { ...IDLE };
   });
 }
 

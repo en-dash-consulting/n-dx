@@ -65,6 +65,9 @@ const child = spawnCli(bin, args, {
   env: { ...process.env, PYTHONUNBUFFERED: "1" },
   treeKill: true,
 });
+// Node closes `child.stdin` when the command itself ends, and what it started may still have that input.
+// Taken off here, it stays open until this program ends; `child.stdio` still holds it.
+child.stdin = null;
 if (child.pid) tell({ pid: child.pid });
 
 // The command is read no faster than the server takes it. What isn't read waits in the command, not in here.
