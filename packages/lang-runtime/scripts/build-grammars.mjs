@@ -211,7 +211,7 @@ const RETRY_DELAYS_MS = [2000, 4000, 8000];
 const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 
 function isRetryableStatus(status) {
-  return status === 408 || status === 429 || status >= 500;
+  return status === 408 || status === 429 || (status >= 500 && status < 600);
 }
 
 /**

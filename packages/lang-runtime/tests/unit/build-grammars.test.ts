@@ -201,6 +201,7 @@ describe("build-grammars downloads", () => {
     ["HTTP 429", status(429)],
     ["HTTP 500", status(500)],
     ["HTTP 503", status(503)],
+    ["HTTP 599", status(599)],
   ])("retries after %s, then caches the verified bytes", async (_name, firstAttempt) => {
     const { fetch, result } = download(firstAttempt, ok);
     expect((await result).toString()).toBe(BODY);
@@ -256,9 +257,26 @@ describe("build-grammars downloads", () => {
     expect(readdirSync(cacheDir)).toEqual([]);
   });
 
+  it("reports the last failure when the attempts fail in different ways", async () => {
+    const last = new TypeError("fetch failed", { cause: withCode("read ECONNRESET", "ECONNRESET") });
+    const { result } = download(status(503), status(429), status(502), () => Promise.reject(last));
+    const error = await failure(result);
+    expect(error.message).toBe(`GET ${SOURCE} failed after 4 attempts: read ECONNRESET`);
+    expect(error.cause).toBe(last);
+  });
+
   it("fails a 404 after one attempt", async () => {
     const { fetch, result } = download(status(404, "Not Found"), ok);
     expect((await failure(result)).message).toBe(`GET ${SOURCE} failed: 404 Not Found`);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(delays).toEqual([]);
+  });
+
+  it("fails a nonstandard 600 after one attempt", async () => {
+    // Node's fetch passes such a status through, but `new Response()` rejects it.
+    const nonstandard = { ok: false, status: 600, statusText: "", body: null } as Response;
+    const { fetch, result } = download(() => nonstandard, ok);
+    expect((await failure(result)).message).toBe(`GET ${SOURCE} failed: 600`);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(delays).toEqual([]);
   });
