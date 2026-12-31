@@ -879,7 +879,7 @@ describe("LLM_MODEL_CATALOG", () => {
 
   it("lists the current Codex and Google models", () => {
     const codex = LLM_MODEL_CATALOG.codex.map((m) => m.id);
-    for (const id of ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"]) expect(codex).toContain(id);
+    for (const id of ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.1-terra"]) expect(codex).toContain(id);
     const google = LLM_MODEL_CATALOG.google.map((m) => m.id);
     for (const id of ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"]) {
       expect(google).toContain(id);

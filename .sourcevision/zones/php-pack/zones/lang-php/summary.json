@@ -1,0 +1,25 @@
+{
+  "id": "lang-php/lang-php",
+  "name": "Lang Php",
+  "description": "6 files, primarily TypeScript",
+  "files": [
+    "packages/lang-php/src/index.ts",
+    "packages/lang-php/src/pack.ts",
+    "packages/lang-php/src/php-cron.ts",
+    "packages/lang-php/src/php-entry-points.ts",
+    "packages/lang-php/src/php-legacy-syntax.ts",
+    "packages/lang-php/src/php-symbols.ts"
+  ],
+  "entryPoints": [
+    "packages/lang-php/src/index.ts",
+    "packages/lang-php/src/pack.ts",
+    "packages/lang-php/src/php-cron.ts",
+    "packages/lang-php/src/php-entry-points.ts",
+    "packages/lang-php/src/php-legacy-syntax.ts",
+    "packages/lang-php/src/php-symbols.ts"
+  ],
+  "cohesion": 0.38,
+  "coupling": 0.62,
+  "fileCount": 6,
+  "lineCount": 663
+}

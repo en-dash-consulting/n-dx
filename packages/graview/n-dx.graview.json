@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@graview/core/dist/document.schema.json",
   "format": "graview-document",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "name": "n-dx",
   "description": "An n-dx project as one graph: what the product promises, what is changing, where it lives in code, and the work that made it.",
   "version": 1,
@@ -53,9 +53,7 @@
       "commit",
       "component",
       "file"
-    ],
-    "scene": "The map",
-    "pages": "The pages"
+    ]
   },
   "computed": {
     "mapProposed": {
@@ -419,7 +417,11 @@
       },
       "edges": {
         "under": {
-          "to": ["area", "capability", "constraint"],
+          "to": [
+            "area",
+            "capability",
+            "constraint"
+          ],
           "cardinality": "one",
           "description": "what this constraint sits inside",
           "inverse": "the constraints inside it"
@@ -1349,155 +1351,6 @@
       "says": "{title} is done but still has open work under it."
     }
   },
-  "lenses": [
-    {
-      "name": "columns",
-      "title": "Changes by status",
-      "bindings": {
-        "change": {
-          "column": "status"
-        }
-      }
-    },
-    {
-      "name": "calendar",
-      "title": "When runs ran",
-      "bindings": {
-        "run": {
-          "start": "startedAt",
-          "end": "finishedAt"
-        }
-      },
-      "options": {
-        "range": "week"
-      }
-    },
-    {
-      "name": "coverage",
-      "title": "Where capabilities live in code",
-      "on": "capability",
-      "bindings": {
-        "rows": {
-          "kind": "capability"
-        },
-        "columns": {
-          "kind": "zone"
-        },
-        "link": {
-          "edge": "realizedIn"
-        }
-      }
-    },
-    {
-      "name": "calendar",
-      "title": "When changes closed",
-      "bindings": {
-        "change": {
-          "start": "completedAt"
-        }
-      },
-      "options": {
-        "range": "month"
-      }
-    },
-    {
-      "name": "blocks",
-      "title": "Needs attention",
-      "on": "change",
-      "options": {
-        "blocks": [
-          {
-            "headline": "Needs attention"
-          },
-          {
-            "text": "{count(all('change') where inbox == true and status != 'completed' and status != 'cancelled' and status != 'deleted')} in the Inbox, {count(all('change') where status == 'blocked')} blocked, {count(all('capability') where health == 'defective')} capabilities defective."
-          },
-          {
-            "title": "In the Inbox"
-          },
-          {
-            "list": "all('change') where inbox == true and status != 'completed' and status != 'cancelled' and status != 'deleted'",
-            "as": "row",
-            "empty": "Nothing waits in the Inbox."
-          },
-          {
-            "title": "Blocked"
-          },
-          {
-            "list": "all('change') where status == 'blocked'",
-            "as": "row",
-            "empty": "Nothing is blocked."
-          },
-          {
-            "title": "Defective"
-          },
-          {
-            "list": "all('capability') where health == 'defective'",
-            "as": "row",
-            "empty": "Every capability reads ok."
-          }
-        ]
-      }
-    },
-    {
-      "name": "coverage",
-      "title": "What binds what",
-      "on": "constraint",
-      "bindings": {
-        "rows": {
-          "kind": "constraint"
-        },
-        "columns": {
-          "kind": "capability"
-        },
-        "link": {
-          "edge": "appliesTo"
-        }
-      }
-    },
-    {
-      "name": "blocks",
-      "title": "Spend",
-      "on": "run",
-      "options": {
-        "blocks": [
-          {
-            "headline": "Spend"
-          },
-          {
-            "text": "{sum(all('run'), tokens)} tokens across {count(all('run'))} runs; {count(all('run') where status == 'running')} running now."
-          },
-          {
-            "title": "Costliest runs"
-          },
-          {
-            "list": "all('run')",
-            "sort": {
-              "by": "tokens",
-              "direction": "desc"
-            },
-            "limit": 10,
-            "as": "row",
-            "empty": "No runs recorded yet."
-          },
-          {
-            "title": "By outcome"
-          },
-          {
-            "list": "all('run')",
-            "group": "status",
-            "sort": {
-              "by": "startedAt",
-              "direction": "desc"
-            },
-            "limit": 40,
-            "as": "row",
-            "empty": "No runs recorded yet."
-          }
-        ]
-      }
-    }
-  ],
   "views": {
     "home": [
       {
@@ -2301,6 +2154,165 @@
           "empty": "No commit on the graph changed this file."
         }
       ]
-    }
+    },
+    "items": [
+      {
+        "id": "changes-by-status",
+        "title": "Changes by status",
+        "of": "change",
+        "draws": "columns",
+        "bindings": {
+          "change": {
+            "column": "status"
+          }
+        }
+      },
+      {
+        "id": "when-runs-ran",
+        "title": "When runs ran",
+        "of": "run",
+        "draws": "calendar",
+        "bindings": {
+          "run": {
+            "start": "startedAt",
+            "end": "finishedAt"
+          }
+        },
+        "options": {
+          "range": "week"
+        }
+      },
+      {
+        "id": "where-capabilities-live-in-code",
+        "title": "Where capabilities live in code",
+        "of": "capability",
+        "draws": "coverage",
+        "bindings": {
+          "rows": {
+            "kind": "capability"
+          },
+          "columns": {
+            "kind": "zone"
+          },
+          "link": {
+            "edge": "realizedIn"
+          }
+        }
+      },
+      {
+        "id": "when-changes-closed",
+        "title": "When changes closed",
+        "of": "change",
+        "draws": "calendar",
+        "bindings": {
+          "change": {
+            "start": "completedAt"
+          }
+        },
+        "options": {
+          "range": "month"
+        }
+      },
+      {
+        "id": "needs-attention",
+        "title": "Needs attention",
+        "of": "change",
+        "draws": "blocks",
+        "options": {
+          "blocks": [
+            {
+              "headline": "Needs attention"
+            },
+            {
+              "text": "{count(all('change') where inbox == true and status != 'completed' and status != 'cancelled' and status != 'deleted')} in the Inbox, {count(all('change') where status == 'blocked')} blocked, {count(all('capability') where health == 'defective')} capabilities defective."
+            },
+            {
+              "title": "In the Inbox"
+            },
+            {
+              "list": "all('change') where inbox == true and status != 'completed' and status != 'cancelled' and status != 'deleted'",
+              "as": "row",
+              "empty": "Nothing waits in the Inbox."
+            },
+            {
+              "title": "Blocked"
+            },
+            {
+              "list": "all('change') where status == 'blocked'",
+              "as": "row",
+              "empty": "Nothing is blocked."
+            },
+            {
+              "title": "Defective"
+            },
+            {
+              "list": "all('capability') where health == 'defective'",
+              "as": "row",
+              "empty": "Every capability reads ok."
+            }
+          ]
+        }
+      },
+      {
+        "id": "what-binds-what",
+        "title": "What binds what",
+        "of": "constraint",
+        "draws": "coverage",
+        "bindings": {
+          "rows": {
+            "kind": "constraint"
+          },
+          "columns": {
+            "kind": "capability"
+          },
+          "link": {
+            "edge": "appliesTo"
+          }
+        }
+      },
+      {
+        "id": "spend",
+        "title": "Spend",
+        "of": "run",
+        "draws": "blocks",
+        "options": {
+          "blocks": [
+            {
+              "headline": "Spend"
+            },
+            {
+              "text": "{sum(all('run'), tokens)} tokens across {count(all('run'))} runs; {count(all('run') where status == 'running')} running now."
+            },
+            {
+              "title": "Costliest runs"
+            },
+            {
+              "list": "all('run')",
+              "sort": {
+                "by": "tokens",
+                "direction": "desc"
+              },
+              "limit": 10,
+              "as": "row",
+              "empty": "No runs recorded yet."
+            },
+            {
+              "title": "By outcome"
+            },
+            {
+              "list": "all('run')",
+              "group": "status",
+              "sort": {
+                "by": "startedAt",
+                "direction": "desc"
+              },
+              "limit": 40,
+              "as": "row",
+              "empty": "No runs recorded yet."
+            }
+          ]
+        }
+      }
+    ]
   }
 }

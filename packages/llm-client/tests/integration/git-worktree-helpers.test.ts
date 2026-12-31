@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { getWorktreeRoot, getGitCommonDir, listWorktrees, getCurrentHead, getCurrentBranch, gitTracksPath, gitlinkAt } from "../../src/exec.js";
 import { disableCwdCommandSearch } from "../../src/command-path.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 /**
  * getWorktreeRoot / getGitCommonDir against real repositories.
@@ -74,7 +75,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (tmpRoot) rmSync(tmpRoot, { recursive: true, force: true });
+  if (tmpRoot) removeTempDirSync(tmpRoot);
 });
 
 describe("getWorktreeRoot against real repositories", () => {

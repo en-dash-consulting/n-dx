@@ -46,7 +46,7 @@ importers:
         version: 1.0.0-alpha.6
       vitepress:
         specifier: ^1.6.4
-        version: 1.6.4(@algolia/client-search@5.56.0)(@types/node@26.6.12)(lightningcss@1.33.0)(postcss@8.5.35)(search-insights@2.17.3)(typescript@7.0.2)(yaml@2.9.1)
+        version: 1.6.4(@algolia/client-search@5.56.0)(@types/node@26.6.12)(lightningcss@1.33.0)(postcss@8.5.35)(search-insights@2.17.3)(typescript@7.1.2)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -79,7 +79,7 @@ importers:
         version: 3.1.1
       ink:
         specifier: ^8.0.0
-        version: 8.0.0(@types/react@19.3.3)(react@19.3.1)
+        version: 8.0.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -93,11 +93,11 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       electron:
-        specifier: 45.7.0
-        version: 45.7.0
+        specifier: 45.8.2
+        version: 45.8.2
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -118,8 +118,8 @@ importers:
         version: link:../sourcevision
     devDependencies:
       '@graview/core':
-        specifier: 0.1.67
-        version: 0.1.67
+        specifier: 0.4.14
+        version: 0.4.14
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.12
@@ -127,8 +127,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -136,38 +136,35 @@ importers:
   packages/graview-face:
     dependencies:
       '@graview/core':
-        specifier: 0.1.67
-        version: 0.1.67
+        specifier: 0.4.14
+        version: 0.4.14
       '@graview/layout':
-        specifier: 0.1.67
-        version: 0.1.67
+        specifier: 0.4.14
+        version: 0.4.14
       '@graview/pages':
-        specifier: 0.1.67
-        version: 0.1.67(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
+        specifier: 0.4.14
+        version: 0.4.14(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
       '@graview/primitives':
-        specifier: 0.1.67
-        version: 0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
+        specifier: 0.4.14
+        version: 0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
       '@graview/react':
-        specifier: 0.1.67
-        version: 0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
+        specifier: 0.4.14
+        version: 0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
       '@graview/render':
-        specifier: 0.1.67
-        version: 0.1.67
+        specifier: 0.4.14
+        version: 0.4.14
       '@graview/ship':
-        specifier: 0.1.67
-        version: 0.1.67(typescript@7.0.2)
+        specifier: 0.4.14
+        version: 0.4.14(typescript@7.1.2)
       '@graview/tools':
-        specifier: 0.1.67
-        version: 0.1.67(typescript@7.0.2)
+        specifier: 0.4.14
+        version: 0.4.14(typescript@7.1.2)
       react:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-      react-router-dom:
-        specifier: ^7.18.8
-        version: 7.18.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       vite:
         specifier: ^8.4.5
         version: 8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1)
@@ -176,11 +173,11 @@ importers:
         specifier: ^26.6.11
         version: 26.6.12
       '@types/react':
-        specifier: ^19.3.3
-        version: 19.3.3
+        specifier: ^19.3.4
+        version: 19.3.4
       '@types/react-dom':
         specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.3)
+        version: 19.3.0(@types/react@19.3.4)
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
@@ -188,14 +185,14 @@ importers:
         specifier: ^4.14.1
         version: 4.14.1
       graview:
-        specifier: 0.1.67
-        version: 0.1.67(esbuild@0.28.2)(playwright@1.66.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
+        specifier: 0.4.14
+        version: 0.4.14(esbuild@0.28.2)(playwright@1.66.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
       playwright:
-        specifier: ^1.65.2
-        version: 1.66.0
+        specifier: ^1.66.1
+        version: 1.66.1
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -225,8 +222,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -247,8 +244,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -269,8 +266,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -287,8 +284,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -309,8 +306,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -331,8 +328,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -353,8 +350,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -375,8 +372,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -397,8 +394,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -416,8 +413,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -450,8 +447,8 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -511,8 +508,8 @@ importers:
         specifier: ^31.3.0
         version: 31.3.0(@noble/hashes@2.5.0)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -549,8 +546,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@playwright/test':
-        specifier: ^1.65.2
-        version: 1.66.0
+        specifier: ^1.66.1
+        version: 1.66.1
       '@types/d3-force':
         specifier: ^3.0.10
         version: 3.0.10
@@ -573,8 +570,8 @@ importers:
         specifier: ^31.3.0
         version: 31.3.0(@noble/hashes@2.5.0)
       typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(jsdom@31.3.0(@noble/hashes@2.5.0))(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
@@ -1124,18 +1121,18 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@graview/core@0.1.67':
-    resolution: {integrity: sha512-A6Y8KXuxUZaDmY1mUTQBZrtvcJ6bNldHlL1ansJZ5L5g2qAYwYn0Pr0CybZAK9T9fO5GCajF/ViAyXW+Q8vorA==}
-    engines: {node: '>=22'}
+  '@graview/core@0.4.14':
+    resolution: {integrity: sha512-9brtOKQTGfBkmtwNr7rN1epXlm58VrsL6ozjSkc4WJNwdCoq7SVneXv446AR77ctUSPoO00zzoKfyuc/d5Du7Q==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       better-sqlite3: '*'
     peerDependenciesMeta:
       better-sqlite3:
         optional: true
 
-  '@graview/guest@0.1.67':
-    resolution: {integrity: sha512-wtQ1r/HY1rutCwXH79VFIKpKcjbc7ewrzTqu6fmd1gGtCI1b4i6zxgaUxC/RsmZVbJ6vWsDmU95Fs5QF9w40hg==}
-    engines: {node: '>=22'}
+  '@graview/guest@0.4.14':
+    resolution: {integrity: sha512-8JqtYhs1oCpQPbL01nDvakTDsexPSXqqhfUJVP7ZndEZPA4ipWUL4efz/5meOC9E5WU0vRZhNE2N7TQhVONasA==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       esbuild: ^0.25.0
       playwright: '>=1.40'
@@ -1148,54 +1145,59 @@ packages:
       react:
         optional: true
 
-  '@graview/layout@0.1.67':
-    resolution: {integrity: sha512-AsAbGAWLk1FTGrGhuuMm6LkKDm9bXKW4bsoJWGj8Os24eRZ21tkiSk6NDap75xM60HDRP1y9Ia+2CqcMj483VQ==}
-    engines: {node: '>=22'}
+  '@graview/hub@0.4.14':
+    resolution: {integrity: sha512-wR0YF8jGNLzB0anvFdb0Nw5u8Z3lMRGErPcKgApYi1DQf/62KnwhpsPr3UrMhHYXruzQWBTh8tthV+OY9ItX3g==}
+    engines: {node: '>=22.22.0'}
 
-  '@graview/pages@0.1.67':
-    resolution: {integrity: sha512-HSZhZtvlyD90Zlsx4BcXzX40xtWog/9bjFreb747pyXfNK1KmT9POZtEzb0JVt+fhFwnUeg9ZcRES6OYPNN2nw==}
-    engines: {node: '>=22'}
+  '@graview/layout@0.4.14':
+    resolution: {integrity: sha512-zicWa9gimkY+M7rTbJvanpc+hp7IZgmOyuotqeQYRk/b61ViOiiNV8+L2C2X1GsxsQ0TDTWyYI/tRNuAFuQxJA==}
+    engines: {node: '>=22.22.0'}
+
+  '@graview/pages@0.4.14':
+    resolution: {integrity: sha512-MSrkI2rF+0IHspyaELWEq3z+MWseLRQAH9AbTQpx3LOnAXEeSBTKCe9GRA0VU2qwWWS/yAljYUV931EA1NHhlg==}
+    engines: {node: '>=22.22.0'}
+    peerDependencies:
+      react: '>=19.2.7'
+      react-dom: '>=19.2.7'
+
+  '@graview/primitives@0.4.14':
+    resolution: {integrity: sha512-5xBmXSHPDdXio2VCIFmNDszH61BcjWMZRxp4zNwuqsOG+S/oU3By8WwTk9JRqZQc/UcNwqYt3hZt4oWEAUhCHw==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       react: '>=18'
 
-  '@graview/primitives@0.1.67':
-    resolution: {integrity: sha512-7j+j4L1s/kIPPspYVFTvJSDdaAn5Sy0RvwAjQuswCNypWNvpANQ+5Xh3ki5d65EGM8Ah+ta3orkL9F8rqkuf8w==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      react: '>=18'
-
-  '@graview/react@0.1.67':
-    resolution: {integrity: sha512-nzvZVOdo1ptqI0JI6Sk6WrcfWcrqTGq8PM0Aor1lnyJ8CVAN+F/uT6O9RXGjb/x7OKWPePKP+FqgMoMsZJKzrg==}
-    engines: {node: '>=22'}
+  '@graview/react@0.4.14':
+    resolution: {integrity: sha512-M62bscSwp3j/FUaJ1QeGejSAeH9PeHsXPKYZbTeRGPznZpPTyrdKUNXD1jNPNHtTmXcKG5eQRAHs9kq79ulL7Q==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
 
-  '@graview/render@0.1.67':
-    resolution: {integrity: sha512-Y9NiclvBDv3XAUOs2+ojUxP5J8G5h8h5LPQFV5sj4+mgBxRj5swetz4F6jrVVVWMEfHOJYYFvqx0lNqq6kUpow==}
-    engines: {node: '>=22'}
+  '@graview/render@0.4.14':
+    resolution: {integrity: sha512-2aLEqyjJLeeuuE96RYFMxZCJH/gxDdJPWTszz6uFKAETWrnNyPlf0ywHCo5XtqCRppSYeiW8QzT+npbySeg8lw==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       '@webgpu/types': ^0.1.60
     peerDependenciesMeta:
       '@webgpu/types':
         optional: true
 
-  '@graview/ship@0.1.67':
-    resolution: {integrity: sha512-dws4s627C1V1+zbTB76QIxsTfzBj8eokyrbitlCuFgFC0eYb1Vq4AHTF2QZeXPxOaaBfc5ov1Zs5MW0SnGEjZg==}
-    engines: {node: '>=22'}
+  '@graview/ship@0.4.14':
+    resolution: {integrity: sha512-Wcof90knohFbpAFq9IjWI0uRSrs8E+HSSeJ8Wjaab/IYAVktwM7Wr6j7EEy2p6oeS5m+5KQ2mVJDBMlY9yRZWg==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       typescript: '>=5'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@graview/skills@0.1.67':
-    resolution: {integrity: sha512-mxtcu6OaPJ/RyGnQk71NzqFp4QmFinMfQNnE2SrGdlg8TO1N0jWeh9etxXutmKRFDUuFhzgug5BToYhcwICHSw==}
-    engines: {node: '>=22'}
+  '@graview/skills@0.4.14':
+    resolution: {integrity: sha512-+A6XdPpkml/IHgMDWzy68KLozOba5qkMlk1q97DzYlWl1Az1mfUO0Xeb5YYazqSEfG1ctCBz8T39jW1tVr/bcw==}
+    engines: {node: '>=22.22.0'}
 
-  '@graview/tools@0.1.67':
-    resolution: {integrity: sha512-dDyjXMghZrS0gVXw7dp6aeMB6faFCHR7GPShsX+FbGoinOloN6w1cnTnCqTHY4y1wi1ExJxI8z/c+0ggtfiPTg==}
-    engines: {node: '>=22'}
+  '@graview/tools@0.4.14':
+    resolution: {integrity: sha512-TYFJjYgGP15NGaOG/tvdgUgqh0EH06MzBBijqErFnbRG4XHhD7b6W/ZDYWCJpxlSGCEHQb8RH9Y7J0znnTUWww==}
+    engines: {node: '>=22.22.0'}
 
   '@hono/node-server@2.1.13':
     resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
@@ -1263,14 +1265,17 @@ packages:
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
 
-  '@playwright/test@1.66.0':
-    resolution: {integrity: sha512-P+EWb/ZNUIcVi5ohPAEZaNk1udV7Q+aW+AuQ4P2QKKOrU90AGjBL4TV0zZKNTON7KkEX6i7OQJisgwIqfozbAw==}
+  '@playwright/test@1.66.1':
+    resolution: {integrity: sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==}
     engines: {node: '>=20'}
     hasBin: true
 
   '@pnpm/deps.graph-sequencer@1100.0.1':
     resolution: {integrity: sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A==}
     engines: {node: '>=22.13'}
+
+  '@remix-run/route-pattern@0.22.1':
+    resolution: {integrity: sha512-czdGJWh09Lapvcqt7Vb09KlrU2PhRJ8xQaI+AItTuD9aDJ5MAgxnS38lnys6Ll+6RJEqPiaUqTwIQhVLwFvv+w==}
 
   '@remote-dom/core@1.12.0':
     resolution: {integrity: sha512-mK+vo7aHLklGWLtFP0zCP8Itb4cNWcvRvErGLJvg/oGBF4ChuLEexdDtbZPQ5plJoRNhkwSDOwZcFmA/A9O/yA==}
@@ -1601,8 +1606,8 @@ packages:
     peerDependencies:
       '@types/react': ^19.3.0
 
-  '@types/react@19.3.3':
-    resolution: {integrity: sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==}
+  '@types/react@19.3.4':
+    resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
 
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
@@ -1610,122 +1615,128 @@ packages:
   '@types/web-bluetooth@0.0.21':
     resolution: {integrity: sha512-oIQLCGWtcFZy2JW77j9k8nHzAOpqMHLQejDA48XXMWH6tjCQHz5RCFz1bzsmROyL6PUm+LLnUiI4BCn221inxA==}
 
-  '@typescript/typescript-aix-ppc64@7.0.2':
-    resolution: {integrity: sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ==}
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
     engines: {node: '>=16.20.0'}
     cpu: [ppc64]
     os: [aix]
 
-  '@typescript/typescript-darwin-arm64@7.0.2':
-    resolution: {integrity: sha512-gowzar9MwS/aRWp6f3a4KUqzRjAZjOsmGNCM6LcTgXum+dBfgsBVMN+AgvOCCbguXyick6LJhpBszxMebJ8syA==}
+  '@typescript/typescript-android-arm64@7.1.2':
+    resolution: {integrity: sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [android]
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    resolution: {integrity: sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@typescript/typescript-darwin-x64@7.0.2':
-    resolution: {integrity: sha512-SZ9xZInqApNlNGc9s0W1VSsktYSOe9cFqNOIqmN1Gs8SmkjKZYFt017G4VwPxASInODuAdbTW7sXiFUf893RgA==}
+  '@typescript/typescript-darwin-x64@7.1.2':
+    resolution: {integrity: sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@typescript/typescript-freebsd-arm64@7.0.2':
-    resolution: {integrity: sha512-W5NH4y/J0plIIS5b2xvTEkU7JFxyqdMAOgf+Ilhl0vHQXKO5dZoxd+C/jEtq56c4F3wk71RB4BMRQ2XdI+bwYQ==}
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    resolution: {integrity: sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [freebsd]
 
-  '@typescript/typescript-freebsd-x64@7.0.2':
-    resolution: {integrity: sha512-UMGDx5sTpzNw3WiPebH7l90IWfJggEd+egHt/q6p7/Cm3zqoV7VxkGXt+3DxPIw8CcmvAB0j3sVVfbhX+M4Tpw==}
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    resolution: {integrity: sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [freebsd]
 
-  '@typescript/typescript-linux-arm64@7.0.2':
-    resolution: {integrity: sha512-Qh4eU4/y3yDjnfjjyPYihMj5/ODIlmt+Bzu17OI+fiSRDW57QmU5SiN63exPRNJPKUzcc1INa1NXdrJ+MqHjUQ==}
+  '@typescript/typescript-linux-arm64@7.1.2':
+    resolution: {integrity: sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@typescript/typescript-linux-arm@7.0.2':
-    resolution: {integrity: sha512-gffT3xPz9sR7j/YJExkyPntrI0P2EP9XbOyWzth2/Gs0RstK+90RBcO0ncXoXy/beYll1SXw846Nf2zdnEz0QQ==}
+  '@typescript/typescript-linux-arm@7.1.2':
+    resolution: {integrity: sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==}
     engines: {node: '>=16.20.0'}
     cpu: [arm]
     os: [linux]
 
-  '@typescript/typescript-linux-loong64@7.0.2':
-    resolution: {integrity: sha512-uEHck9i8hoAzXPiYRib1O7miOnz23SxIeVl6F4LXox+qov1K35jHcEW6VHKvZI+pyvl7fZEP4MCU5LYvIq1GuQ==}
+  '@typescript/typescript-linux-loong64@7.1.2':
+    resolution: {integrity: sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==}
     engines: {node: '>=16.20.0'}
     cpu: [loong64]
     os: [linux]
 
-  '@typescript/typescript-linux-mips64el@7.0.2':
-    resolution: {integrity: sha512-R4KvAMnE43W5Qeqb0Ly56O3mWMWIAgsMyz36DCaycd5nbg/9kzm0liw3JocfRqyJY0KPmzFjbswozXyW0DnIYA==}
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    resolution: {integrity: sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==}
     engines: {node: '>=16.20.0'}
     cpu: [mips64el]
     os: [linux]
 
-  '@typescript/typescript-linux-ppc64@7.0.2':
-    resolution: {integrity: sha512-DORx5b3sd/4S7eayxm4FQv+A7CrkUIGRaHiwI8oiHTAI1fAPWhF4J0vAlkC8biAlHSVVwxMQ3tjZ2/DVbnQiiA==}
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    resolution: {integrity: sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==}
     engines: {node: '>=16.20.0'}
     cpu: [ppc64]
     os: [linux]
 
-  '@typescript/typescript-linux-riscv64@7.0.2':
-    resolution: {integrity: sha512-wf0jqEDOjrPRnKwYRyyJDRo11KMbvMFrU+q4zqKyChODBzvlkbhNQfKvLxQCcwTpdDaXSHZTVuh0JoCrKCUMHQ==}
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    resolution: {integrity: sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==}
     engines: {node: '>=16.20.0'}
     cpu: [riscv64]
     os: [linux]
 
-  '@typescript/typescript-linux-s390x@7.0.2':
-    resolution: {integrity: sha512-IkwJc3L7yhytWd/ewjyxNDfOmswCm9GWMJT/ue/dU4aZNbwZeYAetq42VyLmsmSjvoX7z74X6ZaYCtzAr0EuGw==}
+  '@typescript/typescript-linux-s390x@7.1.2':
+    resolution: {integrity: sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==}
     engines: {node: '>=16.20.0'}
     cpu: [s390x]
     os: [linux]
 
-  '@typescript/typescript-linux-x64@7.0.2':
-    resolution: {integrity: sha512-EYdf2cNg7rgCWJnxCdJ+F3V39O8ihb37eHAu1LK8oAFizgTQbPOK7zHHXbPt8rX24COqODXeI3sIf0fCXG7H/A==}
+  '@typescript/typescript-linux-x64@7.1.2':
+    resolution: {integrity: sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
 
-  '@typescript/typescript-netbsd-arm64@7.0.2':
-    resolution: {integrity: sha512-+polYF4MF04aPpO5FTkHran9yUQDSXqy5GiSDKpsll5jy3l3+g9QLhpf39T+ePtefhXLOGrLl0QIjkQP6VnelA==}
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [netbsd]
 
-  '@typescript/typescript-netbsd-x64@7.0.2':
-    resolution: {integrity: sha512-8YIT0EHM/3dq10ZOVF/A7pc/YSMtbcecct4rWtexrnSCHOPcpC2KTLXfTCR6vDpnSiY12heNb1GiN/wu+T/FyA==}
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    resolution: {integrity: sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [netbsd]
 
-  '@typescript/typescript-openbsd-arm64@7.0.2':
-    resolution: {integrity: sha512-APT8+ClYnuYm1u9+kgGXoMj2VzWzcymwh2gNSQVySHfkRDGOTVkoWLjCmOQSaO+PoqQ57B0flRp9SA+7GnnkzQ==}
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [openbsd]
 
-  '@typescript/typescript-openbsd-x64@7.0.2':
-    resolution: {integrity: sha512-yX7s+Q0Dln0Dt9tEzZsAjXXR/+ytBM7AlglaqyeMPxQszJ1JhlJdZ6jLA+IzldHtflX81em7lDao1xXu+aRRkg==}
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    resolution: {integrity: sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [openbsd]
 
-  '@typescript/typescript-sunos-x64@7.0.2':
-    resolution: {integrity: sha512-dLJDGaLZ1D4HPQn62u1n8mBDkJREwMsAkCdkwd4Ieqw+x3TUyTsqY0YiBCtE6H6OzzgGk3iuZ3vFWRS+E8/d1g==}
+  '@typescript/typescript-sunos-x64@7.1.2':
+    resolution: {integrity: sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [sunos]
 
-  '@typescript/typescript-win32-arm64@7.0.2':
-    resolution: {integrity: sha512-Gyl1Vy6OsWesLzmq+EP0Fb7b4Nid5232AvcA2SFcdYreldpNtYFFofPjnt62y9hQy7VTaZp65ICJjuAQRaVcIQ==}
+  '@typescript/typescript-win32-arm64@7.1.2':
+    resolution: {integrity: sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@typescript/typescript-win32-x64@7.0.2':
-    resolution: {integrity: sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g==}
+  '@typescript/typescript-win32-x64@7.1.2':
+    resolution: {integrity: sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -2021,6 +2032,9 @@ packages:
     resolution: {integrity: sha512-rcQ1bsQO9799wq24uE5AM2tAILy4gXGIK/njFWcVQkGNZ96edlpY+A7bjwvzjYvLDyzmG1MmMLZhpcsb+klNMQ==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
+  cookie-es@3.1.1:
+    resolution: {integrity: sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg==}
+
   cookie-signature@1.2.2:
     resolution: {integrity: sha512-D76uU73ulSXrD1UXF4KE2TMxVVwhsnCgfAyTg9k8P6KGZjlXKrOLe4dJQKI3Bxi5wjesZoFXJWElNWBjPZMbhg==}
     engines: {node: '>=6.6.0'}
@@ -2028,10 +2042,6 @@ packages:
   cookie@0.7.2:
     resolution: {integrity: sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w==}
     engines: {node: '>= 0.6'}
-
-  cookie@1.1.1:
-    resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
-    engines: {node: '>=18'}
 
   copy-anything@4.0.5:
     resolution: {integrity: sha512-7Vv6asjS4gMOuILabD3l739tsaxFQmC+a7pLZm02zyvs8p977bL3zEgq3yDk5rn9B0PbYgIv++jmHcuUab4RhA==}
@@ -2112,8 +2122,8 @@ packages:
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
-  electron@45.7.0:
-    resolution: {integrity: sha512-NLIUxheb2Q0rw7f046PrNmL/ZcS16PVq3baFNS2qBkfnvB6W2KQc6vYxaUlbmWHHlQI7zagLGajCxzaXRwCxxw==}
+  electron@45.8.2:
+    resolution: {integrity: sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -2286,9 +2296,9 @@ packages:
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
 
-  graview@0.1.67:
-    resolution: {integrity: sha512-ZnKL0P3AM6iPu8XU6R+/DTgvvjmTbQHagOMeSGnIlwxRRDGxP0TOq1/ObTPWL2lHXXkZoUCx/wSTKcorMoQR/Q==}
-    engines: {node: '>=22'}
+  graview@0.4.14:
+    resolution: {integrity: sha512-644AI9W+ohiGuj36C+LiB7bO+RagHiJpC/wpoRHcbs2bROOqaa5jIqneVt5SUbwNdaDictiaertDn/ympvo0bA==}
+    engines: {node: '>=22.22.0'}
     hasBin: true
 
   has-symbols@1.1.0:
@@ -2681,13 +2691,13 @@ packages:
     resolution: {integrity: sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==}
     engines: {node: '>=16.20.0'}
 
-  playwright-core@1.66.0:
-    resolution: {integrity: sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA==}
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
     engines: {node: '>=20'}
     hasBin: true
 
-  playwright@1.66.0:
-    resolution: {integrity: sha512-GG19jftmeefQi14e+ovv4xQP+ZSZubqV7ZMcszvP27vE9Ke2SX/RlwmToHvq+IWCTZnidHuEWgdG3j8tqgwTfg==}
+  playwright@1.66.1:
+    resolution: {integrity: sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -2754,22 +2764,18 @@ packages:
     peerDependencies:
       react: ^19.3.0
 
-  react-router-dom@7.18.8:
-    resolution: {integrity: sha512-tBoMzcF25ShzymD2MtGwU7DZ08PXebgwGbHXS2VZS13Y0Ghm0K0cKxire4/WFaPxcZlpNFJNpa4byabt6l1sAQ==}
-    engines: {node: '>=20.0.0'}
+  react-router@8.5.5:
+    resolution: {integrity: sha512-32uuYM/Yc647w2J5x/nbT+WNZbdoqGdUegH0Pg51nXEGdrt5VppHQzQ1V4cACcFMpdf00ohQw16eCGZwpJvATg==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
-      react: '>=18'
-      react-dom: '>=18'
-
-  react-router@7.18.8:
-    resolution: {integrity: sha512-LnPnMZTy6gMR7HWjFAC30coppvwdLOfLgjG0qCkagWg5lc6mwlZngf1UxIW4iONj/DM91q+uttSr4w298Jytsw==}
-    engines: {node: '>=20.0.0'}
-    peerDependencies:
-      '@types/react': '>=18'
-      react: '>=18'
-      react-dom: '>=18'
+      '@types/react': '>=19.2.0'
+      '@types/react-dom': '>=19.2.0'
+      react: '>=19.2.7'
+      react-dom: '>=19.2.7'
     peerDependenciesMeta:
       '@types/react':
+        optional: true
+      '@types/react-dom':
         optional: true
       react-dom:
         optional: true
@@ -2844,9 +2850,6 @@ packages:
   serve-static@2.2.1:
     resolution: {integrity: sha512-xRXBn0pPqQTVQiC8wyQrKs2MOlX24zQ0POGaj0kultvoOCstBQM5yvOhAVSUwOMjQtTvsPWoNCHfPGwaaQJhTw==}
     engines: {node: '>= 18'}
-
-  set-cookie-parser@2.7.3:
-    resolution: {integrity: sha512-irZHtTqurLna57KQG/s+fzOwv/J6XSH4cs8M/vsrY3uCaQ3S6+QJguAH0WdN47SXlk82voMZ4naWMQf8fdEoIg==}
 
   setprototypeof@1.2.0:
     resolution: {integrity: sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==}
@@ -3017,8 +3020,8 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  typescript@7.0.2:
-    resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
+  typescript@7.1.2:
+    resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -3752,19 +3755,19 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.0
 
-  '@graview/core@0.1.67':
+  '@graview/core@0.4.14':
     dependencies:
       zod: 4.6.7
 
-  '@graview/guest@0.1.67(esbuild@0.28.2)(playwright@1.66.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)':
+  '@graview/guest@0.4.14(esbuild@0.28.2)(playwright@1.66.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/react': 0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
+      '@graview/core': 0.4.14
+      '@graview/react': 0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
       '@remote-dom/core': 1.12.0
       '@remote-dom/polyfill': 1.6.0
     optionalDependencies:
       esbuild: 0.28.2
-      playwright: 1.66.0
+      playwright: 1.66.1
       react: 19.3.1
     transitivePeerDependencies:
       - '@preact/signals-core'
@@ -3774,35 +3777,45 @@ snapshots:
       - react-dom
       - typescript
 
-  '@graview/layout@0.1.67':
+  '@graview/hub@0.4.14(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
+      '@graview/core': 0.4.14
+      '@graview/ship': 0.4.14(typescript@7.1.2)
+      '@graview/tools': 0.4.14(typescript@7.1.2)
+    transitivePeerDependencies:
+      - better-sqlite3
+      - typescript
+
+  '@graview/layout@0.4.14':
+    dependencies:
+      '@graview/core': 0.4.14
     transitivePeerDependencies:
       - better-sqlite3
 
-  '@graview/pages@0.1.67(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)':
+  '@graview/pages@0.4.14(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/layout': 0.1.67
-      '@graview/primitives': 0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
-      '@graview/react': 0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
-      '@graview/tools': 0.1.67(typescript@7.0.2)
+      '@graview/core': 0.4.14
+      '@graview/layout': 0.4.14
+      '@graview/primitives': 0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
+      '@graview/react': 0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
+      '@graview/tools': 0.4.14(typescript@7.1.2)
       react: 19.3.1
-      react-router-dom: 7.18.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react-dom: 19.3.1(react@19.3.1)
+      react-router: 8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     transitivePeerDependencies:
       - '@types/react'
+      - '@types/react-dom'
       - '@webgpu/types'
       - better-sqlite3
-      - react-dom
       - typescript
 
-  '@graview/primitives@0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)':
+  '@graview/primitives@0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/layout': 0.1.67
-      '@graview/react': 0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
-      '@graview/render': 0.1.67
-      '@graview/tools': 0.1.67(typescript@7.0.2)
+      '@graview/core': 0.4.14
+      '@graview/layout': 0.4.14
+      '@graview/react': 0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
+      '@graview/render': 0.4.14
+      '@graview/tools': 0.4.14(typescript@7.1.2)
       react: 19.3.1
     transitivePeerDependencies:
       - '@webgpu/types'
@@ -3810,12 +3823,12 @@ snapshots:
       - react-dom
       - typescript
 
-  '@graview/react@0.1.67(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)':
+  '@graview/react@0.4.14(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/layout': 0.1.67
-      '@graview/render': 0.1.67
-      '@graview/tools': 0.1.67(typescript@7.0.2)
+      '@graview/core': 0.4.14
+      '@graview/layout': 0.4.14
+      '@graview/render': 0.4.14
+      '@graview/tools': 0.4.14(typescript@7.1.2)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
@@ -3823,27 +3836,27 @@ snapshots:
       - better-sqlite3
       - typescript
 
-  '@graview/render@0.1.67':
+  '@graview/render@0.4.14':
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/layout': 0.1.67
+      '@graview/core': 0.4.14
+      '@graview/layout': 0.4.14
     transitivePeerDependencies:
       - better-sqlite3
 
-  '@graview/ship@0.1.67(typescript@7.0.2)':
+  '@graview/ship@0.4.14(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
+      '@graview/core': 0.4.14
     optionalDependencies:
-      typescript: 7.0.2
+      typescript: 7.1.2
     transitivePeerDependencies:
       - better-sqlite3
 
-  '@graview/skills@0.1.67': {}
+  '@graview/skills@0.4.14': {}
 
-  '@graview/tools@0.1.67(typescript@7.0.2)':
+  '@graview/tools@0.4.14(typescript@7.1.2)':
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/ship': 0.1.67(typescript@7.0.2)
+      '@graview/core': 0.4.14
+      '@graview/ship': 0.4.14(typescript@7.1.2)
     transitivePeerDependencies:
       - better-sqlite3
       - typescript
@@ -3915,11 +3928,13 @@ snapshots:
 
   '@oxc-project/types@0.163.0': {}
 
-  '@playwright/test@1.66.0':
+  '@playwright/test@1.66.1':
     dependencies:
-      playwright: 1.66.0
+      playwright: 1.66.1
 
   '@pnpm/deps.graph-sequencer@1100.0.1': {}
+
+  '@remix-run/route-pattern@0.22.1': {}
 
   '@remote-dom/core@1.12.0':
     dependencies:
@@ -4139,11 +4154,11 @@ snapshots:
     dependencies:
       '@types/node': 26.6.12
 
-  '@types/react-dom@19.3.0(@types/react@19.3.3)':
+  '@types/react-dom@19.3.0(@types/react@19.3.4)':
     dependencies:
-      '@types/react': 19.3.3
+      '@types/react': 19.3.4
 
-  '@types/react@19.3.3':
+  '@types/react@19.3.4':
     dependencies:
       csstype: 3.2.3
 
@@ -4151,64 +4166,67 @@ snapshots:
 
   '@types/web-bluetooth@0.0.21': {}
 
-  '@typescript/typescript-aix-ppc64@7.0.2':
+  '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
 
-  '@typescript/typescript-darwin-arm64@7.0.2':
+  '@typescript/typescript-android-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-darwin-x64@7.0.2':
+  '@typescript/typescript-darwin-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-freebsd-arm64@7.0.2':
+  '@typescript/typescript-darwin-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-freebsd-x64@7.0.2':
+  '@typescript/typescript-freebsd-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-arm64@7.0.2':
+  '@typescript/typescript-freebsd-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-arm@7.0.2':
+  '@typescript/typescript-linux-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-loong64@7.0.2':
+  '@typescript/typescript-linux-arm@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-mips64el@7.0.2':
+  '@typescript/typescript-linux-loong64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-ppc64@7.0.2':
+  '@typescript/typescript-linux-mips64el@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-riscv64@7.0.2':
+  '@typescript/typescript-linux-ppc64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-s390x@7.0.2':
+  '@typescript/typescript-linux-riscv64@7.1.2':
     optional: true
 
-  '@typescript/typescript-linux-x64@7.0.2':
+  '@typescript/typescript-linux-s390x@7.1.2':
     optional: true
 
-  '@typescript/typescript-netbsd-arm64@7.0.2':
+  '@typescript/typescript-linux-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-netbsd-x64@7.0.2':
+  '@typescript/typescript-netbsd-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-openbsd-arm64@7.0.2':
+  '@typescript/typescript-netbsd-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-openbsd-x64@7.0.2':
+  '@typescript/typescript-openbsd-arm64@7.1.2':
     optional: true
 
-  '@typescript/typescript-sunos-x64@7.0.2':
+  '@typescript/typescript-openbsd-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-win32-arm64@7.0.2':
+  '@typescript/typescript-sunos-x64@7.1.2':
     optional: true
 
-  '@typescript/typescript-win32-x64@7.0.2':
+  '@typescript/typescript-win32-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-x64@7.1.2':
     optional: true
 
   '@typescript/typescript6@6.0.2':
@@ -4217,10 +4235,10 @@ snapshots:
 
   '@ungap/structured-clone@1.3.3': {}
 
-  '@vitejs/plugin-vue@5.2.4(vite@6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1))(vue@3.5.43(typescript@7.0.2))':
+  '@vitejs/plugin-vue@5.2.4(vite@6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1))(vue@3.5.43(typescript@7.1.2))':
     dependencies:
       vite: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1)
-      vue: 3.5.43(typescript@7.0.2)
+      vue: 3.5.43(typescript@7.1.2)
 
   '@vitest/coverage-v8@5.1.2(vitest@5.1.2)':
     dependencies:
@@ -4325,20 +4343,20 @@ snapshots:
 
   '@vue/shared@3.5.43': {}
 
-  '@vueuse/core@12.8.2(typescript@7.0.2)':
+  '@vueuse/core@12.8.2(typescript@7.1.2)':
     dependencies:
       '@types/web-bluetooth': 0.0.21
       '@vueuse/metadata': 12.8.2
-      '@vueuse/shared': 12.8.2(typescript@7.0.2)
-      vue: 3.5.43(typescript@7.0.2)
+      '@vueuse/shared': 12.8.2(typescript@7.1.2)
+      vue: 3.5.43(typescript@7.1.2)
     transitivePeerDependencies:
       - typescript
 
-  '@vueuse/integrations@12.8.2(focus-trap@7.8.0)(typescript@7.0.2)':
+  '@vueuse/integrations@12.8.2(focus-trap@7.8.0)(typescript@7.1.2)':
     dependencies:
-      '@vueuse/core': 12.8.2(typescript@7.0.2)
-      '@vueuse/shared': 12.8.2(typescript@7.0.2)
-      vue: 3.5.43(typescript@7.0.2)
+      '@vueuse/core': 12.8.2(typescript@7.1.2)
+      '@vueuse/shared': 12.8.2(typescript@7.1.2)
+      vue: 3.5.43(typescript@7.1.2)
     optionalDependencies:
       focus-trap: 7.8.0
     transitivePeerDependencies:
@@ -4346,9 +4364,9 @@ snapshots:
 
   '@vueuse/metadata@12.8.2': {}
 
-  '@vueuse/shared@12.8.2(typescript@7.0.2)':
+  '@vueuse/shared@12.8.2(typescript@7.1.2)':
     dependencies:
-      vue: 3.5.43(typescript@7.0.2)
+      vue: 3.5.43(typescript@7.1.2)
     transitivePeerDependencies:
       - typescript
 
@@ -4496,11 +4514,11 @@ snapshots:
 
   convert-to-spaces@2.0.1: {}
 
+  cookie-es@3.1.1: {}
+
   cookie-signature@1.2.2: {}
 
   cookie@0.7.2: {}
-
-  cookie@1.1.1: {}
 
   copy-anything@4.0.5:
     dependencies:
@@ -4568,7 +4586,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  electron@45.7.0:
+  electron@45.8.2:
     dependencies:
       '@electron-internal/extract-zip': 1.0.11
       '@electron/get': 5.1.0
@@ -4803,13 +4821,14 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  graview@0.1.67(esbuild@0.28.2)(playwright@1.66.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2):
+  graview@0.4.14(esbuild@0.28.2)(playwright@1.66.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2):
     dependencies:
-      '@graview/core': 0.1.67
-      '@graview/guest': 0.1.67(esbuild@0.28.2)(playwright@1.66.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)
-      '@graview/ship': 0.1.67(typescript@7.0.2)
-      '@graview/skills': 0.1.67
-      '@graview/tools': 0.1.67(typescript@7.0.2)
+      '@graview/core': 0.4.14
+      '@graview/guest': 0.4.14(esbuild@0.28.2)(playwright@1.66.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.1.2)
+      '@graview/hub': 0.4.14(typescript@7.1.2)
+      '@graview/ship': 0.4.14(typescript@7.1.2)
+      '@graview/skills': 0.4.14
+      '@graview/tools': 0.4.14(typescript@7.1.2)
     transitivePeerDependencies:
       - '@preact/signals-core'
       - '@webgpu/types'
@@ -4879,7 +4898,7 @@ snapshots:
 
   inherits@2.0.4: {}
 
-  ink@8.0.0(@types/react@19.3.3)(react@19.3.1):
+  ink@8.0.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       '@alcalzone/ansi-tokenize': 0.3.1
       ansi-escapes: 7.3.0
@@ -4906,7 +4925,7 @@ snapshots:
       wrap-ansi: 10.0.2
       yoga-layout: 3.2.1
     optionalDependencies:
-      '@types/react': 19.3.3
+      '@types/react': 19.3.4
 
   ip-address@10.7.7: {}
 
@@ -5195,11 +5214,11 @@ snapshots:
 
   pkce-challenge@5.0.2: {}
 
-  playwright-core@1.66.0: {}
+  playwright-core@1.66.1: {}
 
-  playwright@1.66.0:
+  playwright@1.66.1:
     dependencies:
-      playwright-core: 1.66.0
+      playwright-core: 1.66.1
 
   png-js@3.0.0:
     dependencies:
@@ -5254,21 +5273,14 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-router-dom@7.18.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
+      '@remix-run/route-pattern': 0.22.1
+      cookie-es: 3.1.1
       react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      react-router: 7.18.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-    transitivePeerDependencies:
-      - '@types/react'
-
-  react-router@7.18.8(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
-    dependencies:
-      cookie: 1.1.1
-      react: 19.3.1
-      set-cookie-parser: 2.7.3
     optionalDependencies:
-      '@types/react': 19.3.3
+      '@types/react': 19.3.4
+      '@types/react-dom': 19.3.0(@types/react@19.3.4)
       react-dom: 19.3.1(react@19.3.1)
 
   react@19.3.1: {}
@@ -5399,8 +5411,6 @@ snapshots:
       send: 1.2.1
     transitivePeerDependencies:
       - supports-color
-
-  set-cookie-parser@2.7.3: {}
 
   setprototypeof@1.2.0: {}
 
@@ -5562,28 +5572,29 @@ snapshots:
 
   typescript@6.0.3: {}
 
-  typescript@7.0.2:
+  typescript@7.1.2:
     optionalDependencies:
-      '@typescript/typescript-aix-ppc64': 7.0.2
-      '@typescript/typescript-darwin-arm64': 7.0.2
-      '@typescript/typescript-darwin-x64': 7.0.2
-      '@typescript/typescript-freebsd-arm64': 7.0.2
-      '@typescript/typescript-freebsd-x64': 7.0.2
-      '@typescript/typescript-linux-arm': 7.0.2
-      '@typescript/typescript-linux-arm64': 7.0.2
-      '@typescript/typescript-linux-loong64': 7.0.2
-      '@typescript/typescript-linux-mips64el': 7.0.2
-      '@typescript/typescript-linux-ppc64': 7.0.2
-      '@typescript/typescript-linux-riscv64': 7.0.2
-      '@typescript/typescript-linux-s390x': 7.0.2
-      '@typescript/typescript-linux-x64': 7.0.2
-      '@typescript/typescript-netbsd-arm64': 7.0.2
-      '@typescript/typescript-netbsd-x64': 7.0.2
-      '@typescript/typescript-openbsd-arm64': 7.0.2
-      '@typescript/typescript-openbsd-x64': 7.0.2
-      '@typescript/typescript-sunos-x64': 7.0.2
-      '@typescript/typescript-win32-arm64': 7.0.2
-      '@typescript/typescript-win32-x64': 7.0.2
+      '@typescript/typescript-aix-ppc64': 7.1.2
+      '@typescript/typescript-android-arm64': 7.1.2
+      '@typescript/typescript-darwin-arm64': 7.1.2
+      '@typescript/typescript-darwin-x64': 7.1.2
+      '@typescript/typescript-freebsd-arm64': 7.1.2
+      '@typescript/typescript-freebsd-x64': 7.1.2
+      '@typescript/typescript-linux-arm': 7.1.2
+      '@typescript/typescript-linux-arm64': 7.1.2
+      '@typescript/typescript-linux-loong64': 7.1.2
+      '@typescript/typescript-linux-mips64el': 7.1.2
+      '@typescript/typescript-linux-ppc64': 7.1.2
+      '@typescript/typescript-linux-riscv64': 7.1.2
+      '@typescript/typescript-linux-s390x': 7.1.2
+      '@typescript/typescript-linux-x64': 7.1.2
+      '@typescript/typescript-netbsd-arm64': 7.1.2
+      '@typescript/typescript-netbsd-x64': 7.1.2
+      '@typescript/typescript-openbsd-arm64': 7.1.2
+      '@typescript/typescript-openbsd-x64': 7.1.2
+      '@typescript/typescript-sunos-x64': 7.1.2
+      '@typescript/typescript-win32-arm64': 7.1.2
+      '@typescript/typescript-win32-x64': 7.1.2
 
   undici-types@7.24.6: {}
 
@@ -5664,7 +5675,7 @@ snapshots:
       napi-windows-process-start-time: 0.1.0
       yaml: 2.9.1
 
-  vitepress@1.6.4(@algolia/client-search@5.56.0)(@types/node@26.6.12)(lightningcss@1.33.0)(postcss@8.5.35)(search-insights@2.17.3)(typescript@7.0.2)(yaml@2.9.1):
+  vitepress@1.6.4(@algolia/client-search@5.56.0)(@types/node@26.6.12)(lightningcss@1.33.0)(postcss@8.5.35)(search-insights@2.17.3)(typescript@7.1.2)(yaml@2.9.1):
     dependencies:
       '@docsearch/css': 3.8.2
       '@docsearch/js': 3.8.2(@algolia/client-search@5.56.0)(search-insights@2.17.3)
@@ -5673,17 +5684,17 @@ snapshots:
       '@shikijs/transformers': 2.5.0
       '@shikijs/types': 2.5.0
       '@types/markdown-it': 14.1.2
-      '@vitejs/plugin-vue': 5.2.4(vite@6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1))(vue@3.5.43(typescript@7.0.2))
+      '@vitejs/plugin-vue': 5.2.4(vite@6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1))(vue@3.5.43(typescript@7.1.2))
       '@vue/devtools-api': 7.7.10
       '@vue/shared': 3.5.41
-      '@vueuse/core': 12.8.2(typescript@7.0.2)
-      '@vueuse/integrations': 12.8.2(focus-trap@7.8.0)(typescript@7.0.2)
+      '@vueuse/core': 12.8.2(typescript@7.1.2)
+      '@vueuse/integrations': 12.8.2(focus-trap@7.8.0)(typescript@7.1.2)
       focus-trap: 7.8.0
       mark.js: 8.11.1
       minisearch: 7.2.0
       shiki: 2.5.0
       vite: 6.4.6(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1)
-      vue: 3.5.43(typescript@7.0.2)
+      vue: 3.5.43(typescript@7.1.2)
     optionalDependencies:
       postcss: 8.5.35
     transitivePeerDependencies:
@@ -5741,7 +5752,7 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vue@3.5.43(typescript@7.0.2):
+  vue@3.5.43(typescript@7.1.2):
     dependencies:
       '@vue/compiler-dom': 3.5.43
       '@vue/compiler-sfc': 3.5.43
@@ -5749,7 +5760,7 @@ snapshots:
       '@vue/server-renderer': 3.5.43
       '@vue/shared': 3.5.43
     optionalDependencies:
-      typescript: 7.0.2
+      typescript: 7.1.2
 
   w3c-xmlserializer@6.0.0:
     dependencies:

@@ -6,6 +6,9 @@
 #   → (Windows: smoke collect)
 # The `macos` job collects the macOS smoke artifact and runs the Mac-relevant
 # tests; smoke-parity compares the macOS and Windows smoke artifacts.
+# `face-browser` opens the product face's pages in Chromium.
+# `ci-gate` (check name CI Gate) succeeds only if `build`, every `test` leg and
+# `face-browser` did, so main's ruleset can require that one check.
 #
 # The test suites run in a separate `test` matrix job: five suite groups on
 # Linux and on Windows on Node 22, plus the five on Node 26 on Linux, fifteen
@@ -123,8 +126,9 @@ jobs:
   # and in the `macos` job, whose artifacts smoke-parity compares.
   #
   # `name:` comes from the matrix so the check names — "Build & Validate",
-  # "CLI Smoke (Windows)" — stay exactly what they were. They are
-  # load-bearing for branch protection; keep them stable.
+  # "CLI Smoke (Windows)" — stay exactly what they were. Until main's ruleset
+  # requires CI Gate in their place (TESTING.md), it requires these names by
+  # string; keep them stable.
   #
   # `fail-fast: false`: the default would cancel the other OS legs the moment
   # one fails, hiding whether a defect is platform-specific.
@@ -165,11 +169,14 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
+      # No setup-node cache: it saves from any ref. The pnpm-install action
+      # restores the store everywhere and saves it only from main
+      # (tests/e2e/ci-cache-saves.test.js).
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          package-manager-cache: false
 
       # Before install: the lockfile decides what install fetches, so a gate
       # that runs afterwards has already let the thing it is checking for run.
@@ -181,7 +188,17 @@ jobs:
         run: node scripts/check-lockfile-integrity.mjs
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
+
+      # Advisory: the zone gates read the committed .sourcevision baseline, so
+      # an old one checks a picture of the code that no longer exists. Warns
+      # past 30 days or 1,000 commits; never fails (the script exits 0, and
+      # continue-on-error covers a crash). This leg fetches full history, so
+      # the commit count is available; a shallow checkout judges by date.
+      - name: Committed analysis age
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: node scripts/check-analysis-age.mjs
 
       - name: Check obfuscated code policy
         if: runner.os == 'Linux'
@@ -421,8 +438,8 @@ jobs:
   # 703-711 s beside web's ~400 s (2026-11-13). Root outgrew one job in turn
   # (see the header), so root+llm-client holds its first half and root+lang
   # the second with lang-kit, lang-runtime and the packs. root+llm-client keeps
-  # its name because branch protection requires its checks. Rebalance when
-  # those move.
+  # its name while main's ruleset requires its checks by name (until it
+  # requires CI Gate instead; see TESTING.md). Rebalance when those move.
   #
   # Every group runs on Linux and Windows on every event. macOS is not in this
   # matrix: hosted Macs are scarce, and five Mac jobs lost a runner on most
@@ -450,8 +467,10 @@ jobs:
   # major breaks (runtime APIs, the module loader, native addons) is rarely
   # OS-specific, and doubling Windows would buy little.
   # The `runner` value carries the version so the Node 22 check names stay
-  # what branch protection expects. tests/e2e/ci-node-versions.test.js holds
-  # this shape.
+  # what they were. tests/e2e/ci-node-versions.test.js holds this shape.
+  #
+  # CI Gate (end of file) needs this job, so every leg here, a new group
+  # included, decides it.
   test:
     name: Tests (${{ matrix.runner }}, ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
@@ -539,10 +558,11 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
-          cache: pnpm
+          package-manager-cache: false
 
+      # Restores the pnpm store; saves it only from main (see `build`).
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       # The root suite's globalSetup (tests/e2e/verify-build.js) refuses to run
       # against a missing or stale dist/, and the e2e tests spawn the built CLIs.
@@ -564,7 +584,9 @@ jobs:
       # wasi-sdk and binaryen archives (re-verified on use) and the extracted
       # toolchains, all under packages/lang-runtime/build/cache; the CLI is
       # pointed at those and never downloads into the OS cache dir. Key on the
-      # script, which holds every pin.
+      # script, which holds every pin. Restored on every ref, saved only from
+      # main and only when the exact key missed (tests/e2e/ci-cache-saves.test.js);
+      # standalone-exe.yml falls back to this key.
       - name: Decide whether this group needs grammars
         id: grammars
         shell: bash
@@ -575,9 +597,10 @@ jobs:
           case "$build" in true|false) ;; *) echo "grammar-suites.mjs printed '$build'"; exit 1 ;; esac
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
-      - name: Cache grammar build downloads
+      - name: Restore grammar build downloads
+        id: grammar-cache
         if: steps.grammars.outputs.build == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/lang-runtime/build/cache
           key: grammars-${{ runner.os }}-${{ hashFiles('packages/lang-runtime/scripts/build-grammars.mjs') }}
@@ -588,6 +611,13 @@ jobs:
       - name: Build tree-sitter grammars
         if: steps.grammars.outputs.build == 'true'
         run: pnpm -r --workspace-concurrency=1 run build:grammars
+
+      - name: Save grammar build downloads
+        if: steps.grammars.outputs.build == 'true' && github.ref == 'refs/heads/main' && steps.grammar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/lang-runtime/build/cache
+          key: ${{ steps.grammar-cache.outputs.cache-primary-key }}
 
       # `shell: bash` so the same line works on the Windows leg, whose default
       # shell is PowerShell.
@@ -635,10 +665,12 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: pnpm
+          package-manager-cache: false
 
+      # Saves main's macOS store right after install, so a failing test
+      # below no longer leaves main without one (see `build`).
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/pnpm-install
 
       - name: Build
         run: pnpm build
@@ -662,6 +694,45 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: node scripts/run-all-tests.mjs macos
 
+  # THE PRODUCT FACE, IN A BROWSER. The face's vitest suite renders screens to
+  # strings, which cannot see a page that throws once React mounts it in a
+  # real router: a Graview upgrade once left every page blank while typecheck,
+  # build and all its tests passed. scripts/browser-check.mjs opens the built
+  # face over its test fixture in Chromium (home, every list, a record of each
+  # kind) and checks Graview's Page / Nearby / Map control clears the rail at
+  # desktop and phone width. Linux only: what it checks is the page, not the OS.
+  face-browser:
+    name: Product face in a browser
+    runs-on: ubuntu-latest
+    # Same gate as `build` (see the comment there).
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install dependencies
+        uses: ./.github/actions/pnpm-install
+
+      - name: Build the face
+        run: pnpm --filter @n-dx/graview-face build
+
+      - name: Install Chromium
+        run: pnpm --filter @n-dx/graview-face exec playwright install --with-deps chromium
+
+      - name: Open the pages
+        run: pnpm --filter @n-dx/graview-face run browser
+
   smoke-parity:
     name: CLI Smoke Parity
     runs-on: ubuntu-latest
@@ -681,6 +752,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          package-manager-cache: false
 
       - name: Download macOS smoke artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -701,3 +773,61 @@ jobs:
       # platform is red.
       - name: Compare smoke artifacts
         run: node scripts/cli-smoke-parity.mjs compare --mac smoke-macos/ndx-cli-smoke-macos.json --windows smoke-windows/ndx-cli-smoke-windows.json
+
+  # THE ONE CHECK main'S RULESET NEEDS TO REQUIRE (TESTING.md, "Required CI
+  # check"). It succeeds only if every job it needs succeeded.
+  # `needs.test.result` covers every leg of the matrix, so a group added to
+  # `test` is covered with no edit here or in the ruleset.
+  #
+  # Left out on purpose (tests/e2e/ci-gate.test.js holds this list):
+  #  - consume-label: housekeeping, not CI; it runs only on the label event.
+  #  - macos: not required yet (#1257). Hosted Macs are scarce, and one lost
+  #    runner would block a merge. Its files still run on Linux and Windows.
+  #  - smoke-parity: needs `macos`, so it fails or skips whenever macos does.
+  #
+  # `always()`: a needed job that failed, was skipped or was cancelled must
+  # still produce a failing gate, never a skipped one. Anything but `success`
+  # fails it. A needed job must not set job-level `continue-on-error`: its
+  # result would read success after a failure. Nor may any of its steps,
+  # except those ci-gate.test.js lists with a reason (today build's
+  # Committed analysis age): a tolerated test step would pass every leg.
+  #
+  # The name comes from a one-entry matrix, as `build`'s does. GitHub counts a
+  # skipped required check as passed, and any label other than ci:run starts a
+  # run in which every job is skipped. A skipped matrix job reports under its
+  # unexpanded name (`${{ matrix.name }}`, run 51799526837), so that run never
+  # reports a check named CI Gate. A plain `name: CI Gate` would report it
+  # skipped on the PR's latest commit and let an untested PR merge. Making the
+  # gate fail on those runs instead would turn a tested PR red whenever someone
+  # adds a label.
+  #
+  # No checkout and no install: the script runs on the runner's own Node, and
+  # the results reach it through `env:`, never interpolated into `run:`.
+  ci-gate:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    if: always() && (github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run'))
+    needs:
+      - build
+      - test
+      - face-browser
+    timeout-minutes: 2
+    strategy:
+      matrix:
+        name: [CI Gate]
+
+    steps:
+      - name: Require every needed job to succeed
+        shell: node {0}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          const results = Object.entries(JSON.parse(process.env.NEEDS)).map(([job, need]) => [job, need.result]);
+          for (const [job, result] of results) console.log(`${job}: ${result}`);
+          const failed = results.filter(([, result]) => result !== "success").map(([job]) => job);
+          if (results.length === 0) failed.push("(no needed jobs)");
+          if (failed.length > 0) {
+            console.log(`::error::CI Gate: not successful: ${failed.join(", ")}`);
+            process.exit(1);
+          }
+          console.log("CI Gate: every needed job succeeded.");

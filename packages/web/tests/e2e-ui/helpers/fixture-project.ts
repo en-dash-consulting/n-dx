@@ -13,11 +13,12 @@
  */
 
 import { execFile, execFileSync, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { describeIncompleteTreeKill, terminateProcessTree } from "@n-dx/llm-client";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 import { spawnDashboardServer } from "./dashboard-spawn.mjs";
 
 // packages/web/tests/e2e-ui/helpers -> repo root is 5 levels up.
@@ -148,7 +149,7 @@ export async function createFixtureProject(options: FixtureOptions = {}): Promis
  * the directory any more.
  */
 export async function cleanupFixtureProject(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
+  await removeTempDir(dir);
 }
 
 export async function getFreePort(): Promise<number> {

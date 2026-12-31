@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { join } from "node:path";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import {
   isTestFile,
@@ -10,6 +10,7 @@ import {
   buildScopedCommand,
 } from "../../../src/tools/test-runner.js";
 import { osPath } from "../../helpers/index.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // isTestFile — Go patterns
@@ -110,7 +111,7 @@ describe("findRelevantTests — Go", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("finds co-located _test.go file for a .go source file", async () => {

@@ -1,0 +1,37 @@
+{
+  "id": "sourcevision/analyzers-2/analyzers-2",
+  "name": "Analyzers 2",
+  "description": "12 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/analyzers/callgraph.ts",
+    "packages/sourcevision/src/analyzers/csharp-callgraph.ts",
+    "packages/sourcevision/src/analyzers/csharp-imports.ts",
+    "packages/sourcevision/src/analyzers/inventory.ts",
+    "packages/sourcevision/src/analyzers/minified.ts",
+    "packages/sourcevision/src/analyzers/mirrors.ts",
+    "packages/sourcevision/src/analyzers/sdlc-profile.ts",
+    "packages/sourcevision/src/analyzers/third-party.ts",
+    "packages/sourcevision/src/language/detect.ts",
+    "packages/sourcevision/src/language/sql-dialects.ts",
+    "packages/sourcevision/src/util/project-walk.ts",
+    "packages/sourcevision/src/util/sort.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/analyzers/callgraph.ts",
+    "packages/sourcevision/src/analyzers/csharp-callgraph.ts",
+    "packages/sourcevision/src/analyzers/csharp-imports.ts",
+    "packages/sourcevision/src/analyzers/inventory.ts",
+    "packages/sourcevision/src/analyzers/minified.ts",
+    "packages/sourcevision/src/analyzers/mirrors.ts",
+    "packages/sourcevision/src/analyzers/sdlc-profile.ts",
+    "packages/sourcevision/src/analyzers/third-party.ts",
+    "packages/sourcevision/src/language/detect.ts",
+    "packages/sourcevision/src/language/sql-dialects.ts",
+    "packages/sourcevision/src/util/project-walk.ts",
+    "packages/sourcevision/src/util/sort.ts"
+  ],
+  "cohesion": 0.55,
+  "coupling": 0.45,
+  "fileCount": 12,
+  "lineCount": 6181
+}

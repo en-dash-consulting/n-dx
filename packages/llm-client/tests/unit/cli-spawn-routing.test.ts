@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCliClient } from "../../src/cli-provider.js";
 import { buildWindowsCliCommandLine, execFileSyncCli, spawnCli } from "../../src/exec.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const isWindows = process.platform === "win32";
 
@@ -51,7 +52,7 @@ describe("CLI spawn routing — spawnCli (GH #37/#68/#69)", () => {
       const result = await client.complete({ prompt: "hi", model: "claude-sonnet-4-6" });
       expect(result.text).toBe("ROUTED_OK");
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      removeTempDirSync(root);
     }
   });
 

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, symlinkSync } from "node:fs";
 import { DEFAULT_TIMEOUT, hermeticEnv, withHarnessEnv } from "./e2e-helpers.js";
+import { RM_RETRY, removeTempDir } from "../temp-dir.mjs";
 
 const isWin = process.platform === "win32";
 
@@ -185,7 +186,7 @@ describe("n-dx config", () => {
 
   afterEach(async () => {
     process.env.N_DX_HOME = savedNdxHome;
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   // ── Positional disambiguation ──────────────────────────────────────────────
@@ -274,7 +275,7 @@ describe("n-dx config", () => {
     });
 
     afterAll(async () => {
-      await rm(showAllDir, { recursive: true, force: true });
+      await removeTempDir(showAllDir);
     });
 
     it("displays all package configs", () => {
@@ -303,7 +304,7 @@ describe("n-dx config", () => {
     });
 
     it("skips missing packages gracefully", async () => {
-      await rm(join(tmpDir, ".sourcevision"), { recursive: true });
+      await rm(join(tmpDir, ".sourcevision"), { ...RM_RETRY, recursive: true });
       const output = run(["--json", tmpDir]);
       const parsed = JSON.parse(output);
       expect(parsed.sourcevision).toBeUndefined();
@@ -765,7 +766,7 @@ describe("n-dx config", () => {
         const parsed = JSON.parse(output);
         expect(parsed.rex.project).toBe("from-ndx");
       } finally {
-        await rm(freshDir, { recursive: true, force: true });
+        await removeTempDir(freshDir);
       }
     });
 
@@ -2360,7 +2361,7 @@ describe("n-dx config", () => {
         const stderr = runFail([emptyDir]);
         expect(stderr).toContain("No n-dx configuration found");
       } finally {
-        await rm(emptyDir, { recursive: true, force: true });
+        await removeTempDir(emptyDir);
       }
     });
   });

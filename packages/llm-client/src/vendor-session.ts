@@ -223,6 +223,9 @@ function createSession(
       let stderr = "";
       let buffer = "";
       let settled = false;
+      // The kill started when a fork reports its parent's id. The turn settles
+      // only after it, so it cannot outlive sendTurn.
+      let identityKill: Promise<unknown> | undefined;
 
       const emit = (event: RuntimeEvent): void => {
         events.push(event);
@@ -255,9 +258,17 @@ function createSession(
           const id = driver.extractSessionId(raw);
           if (id && pending?.fork && id === pending.sessionId) {
             failure = "Fork did not report a distinct child session id";
-            if (child) void terminateProcessTree(child, {
-              forceKillTimeoutMs: INTERRUPT_GRACE_MS, scanTimeoutMs: INTERRUPT_SCAN_MS,
-            });
+            if (child && !identityKill) {
+              // Best effort, like every interrupt here: the turn has already
+              // failed, and a kill that threw, synchronously or not, has
+              // nothing to add to it beyond not hanging the turn.
+              const target = child;
+              identityKill = Promise.resolve()
+                .then(() => terminateProcessTree(target, {
+                  forceKillTimeoutMs: INTERRUPT_GRACE_MS, scanTimeoutMs: INTERRUPT_SCAN_MS,
+                }))
+                .catch(() => undefined);
+            }
             return;
           }
           turnSessionId = id;
@@ -324,7 +335,7 @@ function createSession(
               ?? (stderr.trim() || `${driver.vendor} exited with code ${exitCode}`))
           : undefined;
 
-        resolve({
+        const result: SessionTurnResult = {
           turn,
           status,
           sessionId: pending?.fork ? undefined : sessionId,
@@ -333,7 +344,9 @@ function createSession(
           text: completion ?? lastAssistant,
           error,
           exitCode,
-        });
+        };
+        if (identityKill) void identityKill.then(() => resolve(result));
+        else resolve(result);
       };
 
       proc.on("error", (err) => {

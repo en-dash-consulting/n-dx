@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { underMount } from "../dev/hub-mount.js";
+import { removeTempDirSync } from "../../../tests/temp-dir.mjs";
 
 const BIN = resolve(import.meta.dirname, "../bin/serve.js");
 const MOUNT = "/x/graview-face/";
@@ -204,7 +205,7 @@ describe("bin/serve.js with an explicitly injected project projection", () => {
 
   afterAll(() => {
     child?.kill();
-    rmSync(scratch, { recursive: true, force: true });
+    removeTempDirSync(scratch);
   });
 
   it("listens on 127.0.0.1, where the hub probes, and answers the bare mount with the page", async () => {
@@ -337,7 +338,7 @@ describe("bin/serve.js under the keyed mount the hub announces", () => {
 
   afterAll(() => {
     child?.kill();
-    rmSync(scratch, { recursive: true, force: true });
+    removeTempDirSync(scratch);
   });
 
   it("asks for every script under the key, since a browser's script requests carry no header", async () => {

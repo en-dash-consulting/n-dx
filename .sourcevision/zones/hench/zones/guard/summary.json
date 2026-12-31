@@ -1,0 +1,37 @@
+{
+  "id": "hench/guard",
+  "name": "Guard",
+  "description": "12 files, primarily TypeScript",
+  "files": [
+    "packages/hench/src/cli/sandbox-offer.ts",
+    "packages/hench/src/guard/commands.ts",
+    "packages/hench/src/guard/contracts.ts",
+    "packages/hench/src/guard/env.ts",
+    "packages/hench/src/guard/index.ts",
+    "packages/hench/src/guard/paths.ts",
+    "packages/hench/src/guard/policy.ts",
+    "packages/hench/src/tools/contracts.ts",
+    "packages/hench/src/tools/dispatch.ts",
+    "packages/hench/src/tools/files.ts",
+    "packages/hench/src/tools/git.ts",
+    "packages/hench/src/tools/shell.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/src/cli/sandbox-offer.ts",
+    "packages/hench/src/guard/commands.ts",
+    "packages/hench/src/guard/contracts.ts",
+    "packages/hench/src/guard/env.ts",
+    "packages/hench/src/guard/index.ts",
+    "packages/hench/src/guard/paths.ts",
+    "packages/hench/src/guard/policy.ts",
+    "packages/hench/src/tools/contracts.ts",
+    "packages/hench/src/tools/dispatch.ts",
+    "packages/hench/src/tools/files.ts",
+    "packages/hench/src/tools/git.ts",
+    "packages/hench/src/tools/shell.ts"
+  ],
+  "cohesion": 0.56,
+  "coupling": 0.44,
+  "fileCount": 12,
+  "lineCount": 2458
+}

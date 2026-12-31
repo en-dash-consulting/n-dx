@@ -1055,10 +1055,8 @@ export interface LlmCatalogResponse {
 
 /**
  * Codex's built-in selection catalog, independent of pricing coverage.
- * Retain the pre-pricing-refresh set and explicitly include the new defaults
- * introduced by this catalog change, plus the current models added by name
- * on 2026-12-03 (6.1 Terra, 6.2 Astra, 6.2 Sol). Other ids require a successful live
- * listing; pricing metadata alone does not establish model availability.
+ * Include each tier default explicitly. Other ids outside this list require
+ * a successful live listing to establish model availability.
  */
 const BUILT_IN_CODEX_MODELS = [
   "gpt-5.4-mini",
@@ -1070,6 +1068,7 @@ const BUILT_IN_CODEX_MODELS = [
   "gpt-6.1-terra",
   "gpt-6.2-astra",
   "gpt-6.2-sol",
+  "gpt-6.3-astra",
 ] as const;
 
 /** Built-in selection ids, sorted; Claude and Google retain their tier/cost union. */

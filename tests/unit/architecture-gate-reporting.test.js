@@ -3,17 +3,16 @@
  *
  * `architecture-policy.test.js` opened ten of its cases with
  * `if (!existsSync(x)) return;`. A bare `return` inside `it()` is a **pass** —
- * so the zone cohesion gate reported green in CI while checking nothing:
- * `.sourcevision/*` is gitignored (only `.gitignore` and `hints.md` are
- * tracked) and no CI step runs `ndx analyze`, so its input never exists there.
- * It only ever failed on a developer machine that had analysed locally, which
- * is how a `hench-agent` zone at cohesion 0.25 sat unnoticed.
+ * so the zone cohesion gate reported green while checking nothing whenever
+ * the analysis was missing, which is how a `hench-agent` zone at cohesion
+ * 0.25 sat unnoticed. The zone gates now read the committed `.sourcevision/`
+ * baseline and run in CI against it.
  *
  * The two kinds of missing input need opposite treatment, and lumping them
  * together is what hid the problem:
  *
- *   - A **gitignored analysis artifact** is legitimately absent. The gate
- *     cannot run, and must be reported skipped.
+ *   - An **analysis artifact** can be legitimately absent (a checkout without
+ *     the baseline). The gate cannot run, and must be reported skipped.
  *   - A **committed source path** is not legitimately absent. If
  *     `packages/rex/src/core` or a file named in a boundary declaration has
  *     gone missing, the gate silently stopping is itself the bug — the
@@ -82,7 +81,7 @@ describe("architecture gates report honestly when they cannot run", () => {
     ).toEqual([]);
   });
 
-  it("gates over gitignored analysis artifacts skip with a reason", () => {
+  it("gates over analysis artifacts skip with a reason", () => {
     // One per .sourcevision-dependent gate: zones.json x2, zones/ x2.
     const skips = SRC.match(/ctx\.skip\(/g) ?? [];
     expect(

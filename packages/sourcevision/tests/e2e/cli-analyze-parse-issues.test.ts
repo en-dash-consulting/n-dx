@@ -11,12 +11,13 @@
 
 import { spawnSync } from "node:child_process";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const MIB = 1024 * 1024;
@@ -38,7 +39,7 @@ function analyze(dir: string) {
 
 describe("sv analyze --fast reports PHP files that do not parse cleanly", { timeout: 120_000 }, () => {
   afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs.splice(0)) removeTempDirSync(dir);
   });
 
   it("counts and lists each kind in imports.json, prints one notice line, and exits 0", async (ctx) => {

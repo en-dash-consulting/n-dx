@@ -1,0 +1,29 @@
+{
+  "id": "viewer/web-hooks/web",
+  "name": "Web",
+  "description": "8 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/schema/v1.ts",
+    "packages/web/src/viewer/components/assignee-model.ts",
+    "packages/web/src/viewer/components/assignee.ts",
+    "packages/web/src/viewer/components/data-display/findings-list.ts",
+    "packages/web/src/viewer/components/data-display/zone-map.ts",
+    "packages/web/src/viewer/components/prd-tree/add-item-form.ts",
+    "packages/web/src/viewer/components/search-filter.ts",
+    "packages/web/src/viewer/external.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/schema/v1.ts",
+    "packages/web/src/viewer/components/assignee-model.ts",
+    "packages/web/src/viewer/components/assignee.ts",
+    "packages/web/src/viewer/components/data-display/findings-list.ts",
+    "packages/web/src/viewer/components/data-display/zone-map.ts",
+    "packages/web/src/viewer/components/prd-tree/add-item-form.ts",
+    "packages/web/src/viewer/components/search-filter.ts",
+    "packages/web/src/viewer/external.ts"
+  ],
+  "cohesion": 0.67,
+  "coupling": 0.33,
+  "fileCount": 8,
+  "lineCount": 1949
+}

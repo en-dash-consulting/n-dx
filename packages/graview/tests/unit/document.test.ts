@@ -18,9 +18,10 @@ const REQUIRED_LENSES = ["columns", "coverage", "calendar", "blocks"];
 describe("n-dx.graview.json", () => {
   const doc = loadDocument();
 
-  it("is a graview-document v1 within the format's limits", () => {
+  it("is a graview-document in format 2 within the format's limits", () => {
     expect(doc.format).toBe("graview-document");
-    expect(doc.formatVersion).toBe(1);
+    expect(doc.formatVersion).toBe(2);
+    expect(doc["lenses"], "format 2 keeps titled views under views.items").toBeUndefined();
     expect(Object.keys(doc.kinds).length).toBeGreaterThan(0);
     expect(Object.keys(doc.kinds).length).toBeLessThanOrEqual(40);
     expect(readFileSync(DOCUMENT_PATH).byteLength).toBeLessThan(256 * 1024);
@@ -93,19 +94,22 @@ describe("n-dx.graview.json", () => {
     }
   });
 
-  it("opens with the titled lenses the projection promises, over declared kinds and fields", () => {
-    const names = new Set((doc.lenses ?? []).map((l) => l.name));
-    for (const lens of REQUIRED_LENSES) expect(names.has(lens), `lens "${lens}" missing`).toBe(true);
-    for (const lens of doc.lenses ?? []) {
-      expect(lens.title, `lens ${lens.name} has no title, so it is not a place`).toBeTruthy();
-      if (lens.on) expect(doc.kinds[lens.on]).toBeDefined();
-      if (lens.name === "columns" || lens.name === "timeline" || lens.name === "calendar") {
+  it("opens with the titled views the projection promises, over declared kinds and fields", () => {
+    const views = doc.views?.items ?? [];
+    const draws = new Set(views.map((v) => v.draws));
+    for (const lens of REQUIRED_LENSES) expect(draws.has(lens), `no view draws "${lens}"`).toBe(true);
+    // The status board of changes is a columns view.
+    expect(views.some((v) => v.draws === "columns" && v.of === "change")).toBe(true);
+    for (const lens of views) {
+      expect(lens.title, `view ${lens.id} has no title, so it is not a place`).toBeTruthy();
+      if (lens.of) expect(doc.kinds[lens.of]).toBeDefined();
+      if (lens.draws === "columns" || lens.draws === "timeline" || lens.draws === "calendar") {
         for (const [kind, roles] of Object.entries(lens.bindings ?? {})) {
           expect(doc.kinds[kind]).toBeDefined();
-          for (const field of Object.values(roles as Record<string, string>)) expect(doc.kinds[kind]!.fields[field], `${lens.name} binds ${kind}.${field}`).toBeDefined();
+          for (const field of Object.values(roles as Record<string, string>)) expect(doc.kinds[kind]!.fields[field], `${lens.draws} binds ${kind}.${field}`).toBeDefined();
         }
       }
-      if (lens.name === "coverage") {
+      if (lens.draws === "coverage") {
         const b = lens.bindings as { rows: { kind: string }; columns: { kind: string }; link: { edge: string } };
         expect(doc.kinds[b.rows.kind]!.edges?.[b.link.edge]?.to).toContain(b.columns.kind);
       }

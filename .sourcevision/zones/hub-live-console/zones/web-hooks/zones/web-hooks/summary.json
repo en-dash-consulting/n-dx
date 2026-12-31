@@ -1,0 +1,33 @@
+{
+  "id": "viewer/web-hooks/web-hooks",
+  "name": "Web Hooks",
+  "description": "10 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/base-path.ts",
+    "packages/web/src/viewer/components/logos.ts",
+    "packages/web/src/viewer/components/prd-tree/execution-panel.ts",
+    "packages/web/src/viewer/hooks/use-live-analyze.ts",
+    "packages/web/src/viewer/hooks/use-live-task.ts",
+    "packages/web/src/viewer/hooks/use-live.ts",
+    "packages/web/src/viewer/hooks/use-prd-changed-refresh.ts",
+    "packages/web/src/viewer/hooks/use-product-read.ts",
+    "packages/web/src/viewer/live-feed-socket.ts",
+    "packages/web/src/viewer/session.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/base-path.ts",
+    "packages/web/src/viewer/components/logos.ts",
+    "packages/web/src/viewer/components/prd-tree/execution-panel.ts",
+    "packages/web/src/viewer/hooks/use-live-analyze.ts",
+    "packages/web/src/viewer/hooks/use-live-task.ts",
+    "packages/web/src/viewer/hooks/use-live.ts",
+    "packages/web/src/viewer/hooks/use-prd-changed-refresh.ts",
+    "packages/web/src/viewer/hooks/use-product-read.ts",
+    "packages/web/src/viewer/live-feed-socket.ts",
+    "packages/web/src/viewer/session.ts"
+  ],
+  "cohesion": 0.68,
+  "coupling": 0.32,
+  "fileCount": 10,
+  "lineCount": 2081
+}

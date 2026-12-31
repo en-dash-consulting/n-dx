@@ -32,11 +32,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, readFile, writeFile, chmod, stat } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, chmod, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { withHarnessEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const isWin = process.platform === "win32";
 const PATH_SEP = isWin ? ";" : ":";
@@ -108,8 +109,8 @@ describe("ndx init: target-repo README generation", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
-    await rm(binDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
+    await removeTempDir(binDir);
   });
 
   async function writeManifest(projectName, description = "A synthetic project for ndx init regression tests") {
@@ -298,8 +299,8 @@ describe("ndx init: README section template", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
-    await rm(binDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
+    await removeTempDir(binDir);
   });
 
   /**

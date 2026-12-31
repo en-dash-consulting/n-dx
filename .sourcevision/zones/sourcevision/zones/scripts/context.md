@@ -5,10 +5,10 @@
 <zone>
 
 Zone: Scripts (`sourcevision/scripts`)
-Files: 23, Cohesion: 1.00, Coupling: 0.00
-Description: 23 files, primarily JavaScript
-Entry points: packages/sourcevision/scripts/java-scip.mjs, packages/sourcevision/scripts/workspace-pack.mjs
-Lines: 2603
+Files: 25, Cohesion: 0.95, Coupling: 0.05
+Description: 25 files, primarily JavaScript
+Entry points: packages/sourcevision/scripts/java-corpus.mjs, packages/sourcevision/scripts/java-scip.mjs, packages/sourcevision/scripts/php-resolve-counts.mjs, packages/sourcevision/scripts/workspace-pack.mjs
+Lines: 2877
 
 </zone>
 
@@ -17,14 +17,16 @@ Lines: 2603
 packages/sourcevision/scripts/bench-java-parse.mjs (JavaScript, 134 lines, build)
 packages/sourcevision/scripts/corpus-sample.mjs (JavaScript, 29 lines, build)
 packages/sourcevision/scripts/database-corpus-report.mjs (JavaScript, 150 lines, build)
-packages/sourcevision/scripts/go-corpus-clone.mjs (JavaScript, 50 lines, build)
-packages/sourcevision/scripts/go-corpus-report.mjs (JavaScript, 232 lines, build)
-packages/sourcevision/scripts/go-corpus.mjs (JavaScript, 30 lines, build)
 packages/sourcevision/scripts/java-corpus-clone.mjs (JavaScript, 59 lines, build)
 packages/sourcevision/scripts/java-corpus-report.mjs (JavaScript, 130 lines, build)
 packages/sourcevision/scripts/java-corpus.mjs (JavaScript, 54 lines, build)
 packages/sourcevision/scripts/java-scip-compare.mjs (JavaScript, 147 lines, build)
 packages/sourcevision/scripts/java-scip.mjs (JavaScript, 204 lines, build)
+packages/sourcevision/scripts/php-corpus-clone.mjs (JavaScript, 16 lines, build)
+packages/sourcevision/scripts/php-corpus-report.mjs (JavaScript, 231 lines, build)
+packages/sourcevision/scripts/php-corpus.mjs (JavaScript, 30 lines, build)
+packages/sourcevision/scripts/php-resolve-counts.mjs (JavaScript, 41 lines, build)
+packages/sourcevision/scripts/php-resolve-report.mjs (JavaScript, 268 lines, build)
 packages/sourcevision/scripts/python-build-report.mjs (JavaScript, 104 lines, build)
 packages/sourcevision/scripts/python-corpus-clone.mjs (JavaScript, 16 lines, build)
 packages/sourcevision/scripts/python-corpus-report.mjs (JavaScript, 152 lines, build)
@@ -44,20 +46,23 @@ packages/sourcevision/scripts/workspace-pack.mjs (JavaScript, 30 lines, build)
 
 Internal:
   packages/sourcevision/scripts/bench-java-parse.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
-  packages/sourcevision/scripts/database-corpus-report.mjs → packages/sourcevision/scripts/go-corpus.mjs {*}
   packages/sourcevision/scripts/database-corpus-report.mjs → packages/sourcevision/scripts/java-corpus.mjs {*}
   packages/sourcevision/scripts/database-corpus-report.mjs → packages/sourcevision/scripts/tf-corpus.mjs {*}
   packages/sourcevision/scripts/database-corpus-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
-  packages/sourcevision/scripts/go-corpus-clone.mjs → packages/sourcevision/scripts/go-corpus.mjs {checkedOutSha, corpusDir, loadCorpus}
-  packages/sourcevision/scripts/go-corpus-report.mjs → packages/sourcevision/scripts/go-corpus.mjs {CLONE_COMMAND, CORPUS_DIR_ENV, checkedOutSha, corpusDir, loadCorpus}
-  packages/sourcevision/scripts/go-corpus-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack, workspaceLoader}
-  packages/sourcevision/scripts/go-corpus.mjs → packages/sourcevision/scripts/java-corpus.mjs {checkedOutSha}
   packages/sourcevision/scripts/java-corpus-clone.mjs → packages/sourcevision/scripts/java-corpus.mjs {checkedOutSha, corpusDir, loadCorpus}
   packages/sourcevision/scripts/java-corpus-report.mjs → packages/sourcevision/scripts/java-corpus.mjs {CLONE_COMMAND, CORPUS_DIR_ENV, checkedOutSha, corpusDir, loadCorpus}
   packages/sourcevision/scripts/java-corpus-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
   packages/sourcevision/scripts/java-scip-compare.mjs → packages/sourcevision/scripts/java-corpus.mjs {CLONE_COMMAND, CORPUS_DIR_ENV, checkedOutSha, corpusDir, loadCorpus}
   packages/sourcevision/scripts/java-scip-compare.mjs → packages/sourcevision/scripts/java-scip.mjs {compareEdges, edgeKey, isBuildOutputDir, proposeThreshold, readScipDocuments, scipEdges, selectComparedFiles}
   packages/sourcevision/scripts/java-scip-compare.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack, workspaceLoader}
+  packages/sourcevision/scripts/php-corpus-clone.mjs → packages/sourcevision/scripts/java-corpus-clone.mjs {cloneCorpus}
+  packages/sourcevision/scripts/php-corpus-clone.mjs → packages/sourcevision/scripts/php-corpus.mjs {corpusDir, loadCorpus}
+  packages/sourcevision/scripts/php-corpus-report.mjs → packages/sourcevision/scripts/php-corpus.mjs {CLONE_COMMAND, CORPUS_DIR_ENV, checkedOutSha, corpusDir, loadCorpus}
+  packages/sourcevision/scripts/php-corpus-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
+  packages/sourcevision/scripts/php-corpus.mjs → packages/sourcevision/scripts/java-corpus.mjs {checkedOutSha}
+  packages/sourcevision/scripts/php-resolve-report.mjs → packages/sourcevision/scripts/php-corpus.mjs {CLONE_COMMAND, CORPUS_DIR_ENV, checkedOutSha, corpusDir, loadCorpus}
+  packages/sourcevision/scripts/php-resolve-report.mjs → packages/sourcevision/scripts/php-resolve-counts.mjs {countReference, newReferenceCounts}
+  packages/sourcevision/scripts/php-resolve-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
   packages/sourcevision/scripts/python-build-report.mjs → packages/sourcevision/scripts/python-corpus.mjs {CLONE_COMMAND, CORPUS_DIR_ENV, checkedOutSha, corpusDir, loadCorpus}
   packages/sourcevision/scripts/python-build-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
   packages/sourcevision/scripts/python-corpus-clone.mjs → packages/sourcevision/scripts/java-corpus-clone.mjs {cloneCorpus}
@@ -79,7 +84,6 @@ Internal:
   packages/sourcevision/scripts/sql-corpus-report.mjs → packages/sourcevision/scripts/java-corpus.mjs {checkedOutSha, CLONE_COMMAND, corpusDir, loadCorpus}
   packages/sourcevision/scripts/tf-corpus-report.mjs → packages/sourcevision/scripts/tf-corpus.mjs {checkedOutSha, cloneCommand, loadCorpus, repoDir}
   packages/sourcevision/scripts/tf-corpus-report.mjs → packages/sourcevision/scripts/workspace-pack.mjs {importWorkspacePack}
-  packages/sourcevision/scripts/tf-corpus.mjs → packages/sourcevision/scripts/go-corpus.mjs {goCorpusDir}
   packages/sourcevision/scripts/tf-corpus.mjs → packages/sourcevision/scripts/java-corpus.mjs {checkedOutSha}
 
 </imports>

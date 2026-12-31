@@ -11,10 +11,11 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { withHarnessEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -152,17 +153,14 @@ export async function createTmpDir(prefix = "ndx-e2e-") {
 }
 
 /**
- * Remove a temporary directory recursively.
- *
- * Retries on failure: the CLI children these tests spawn run with `cwd` inside
- * the temp dir, so on Windows the directory can still be handle-locked for a
- * moment after the process has been told to exit and `rmdir` fails with EBUSY.
- * The retry budget (10 × 100 ms) is the same one the child-cleanup suites use.
+ * Remove a temporary directory recursively, retrying while a CLI child these
+ * tests spawned (often with `cwd` inside it) still holds it on Windows.
+ * Budget and failure rule: tests/temp-dir.mjs.
  *
  * @param {string} dir - Directory to remove
  */
 export async function removeTmpDir(dir) {
-  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await removeTempDir(dir);
 }
 
 /**

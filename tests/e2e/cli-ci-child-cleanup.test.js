@@ -51,9 +51,10 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { hermeticEnv } from "../hermetic-harness.mjs";
@@ -115,8 +116,18 @@ const RECORD_RECHECK_MS = 25;
  */
 const CHILD_STARTUP_GRACE_MS = 3_000 * BUDGET_MULTIPLIER;
 
-/** How long teardown waits for an already-killed child to leave the process table. */
+/** How long teardown waits for a double to stop running before naming it a survivor. */
 const ORPHAN_REAP_GRACE_MS = 2_000 * BUDGET_MULTIPLIER;
+
+/**
+ * How long a double's `beat-<pid>` file may go unwritten before teardown counts
+ * it as gone. A running double rewrites it every 50ms, so only an event loop
+ * stalled this long reads as an exit; scaled so a loaded machine is not one.
+ */
+const BEAT_QUIET_MS = 100 * BUDGET_MULTIPLIER;
+
+/** Written beside the PID file to make every double exit; see ci-child-double.mjs. */
+const STOP_FILE = "stop";
 
 /** How long a normally-completed ci child gets to exit once its parent has. */
 const NORMAL_EXIT_GRACE_MS = 500 * BUDGET_MULTIPLIER;
@@ -191,6 +202,35 @@ async function readPidRecords(pidFile) {
         return [];
       }
     });
+}
+
+/**
+ * The doubles among `records` still running after `graceMs`, judged by what
+ * each double writes and never by its PID: gone once it has left its
+ * `exited-<pid>` marker, or its `beat-<pid>` file has been quiet for
+ * {@link BEAT_QUIET_MS} (a SIGKILL leaves no marker). Returns at once when all
+ * are gone, so a passing run pays nothing. One grace period covers every
+ * record, so several survivors cannot sum past the hook timeout and turn a
+ * named list into "hook timed out".
+ *
+ * @param {Array<{ pid: number, dir: string }>} records
+ * @param {number} graceMs
+ */
+async function doublesStillRunning(records, graceMs) {
+  const deadline = Date.now() + graceMs;
+  let running = records;
+  for (;;) {
+    const now = Date.now();
+    const next = [];
+    for (const record of running) {
+      if (existsSync(join(record.dir, `exited-${record.pid}`))) continue;
+      const beat = await stat(join(record.dir, `beat-${record.pid}`)).catch(() => null);
+      if (beat && now - beat.mtimeMs < BEAT_QUIET_MS) next.push(record);
+    }
+    running = next;
+    if (running.length === 0 || now >= deadline) return running;
+    await new Promise((resolve) => setTimeout(resolve, RECORD_RECHECK_MS));
+  }
 }
 
 /**
@@ -418,44 +458,31 @@ describe("n-dx ci child-process cleanup regression coverage", () => {
       }
     }
 
-    // 2. The fixture doubles, unconditionally and by PID. `hang` mode ignores
-    //    SIGTERM by design, so this goes straight to SIGKILL. Without it a
-    //    failing or timing-out case leaves a node process reparented to PID 1
-    //    on every single run — a sweep of one dev machine found 31 of them
-    //    holding 431 MB, the oldest alive for over 11 hours.
-    const candidates = [];
-    for (const run of activeRuns) {
-      for (const record of await readPidRecords(run.pidFile)) {
-        if (isPidRunning(record.pid)) candidates.push(record);
-      }
-    }
-
-    // Bounded grace before calling one a survivor: a child SIGKILLed moments
-    // before its parent exited can still answer signal 0 while it is a zombie
-    // awaiting reparenting, and signal 0 cannot tell the two apart.
+    // 2. The fixture doubles, unconditionally. Without this a failing or
+    //    timing-out case leaves a node process reparented to PID 1 on every
+    //    single run — a sweep of one dev machine found 31 of them holding
+    //    431 MB, the oldest alive for over 11 hours.
     //
-    // Concurrently, because the grace now scales with BUDGET_MULTIPLIER. Run in
-    // series these would sum, and a handful of survivors would outrun the hook
-    // timeout — turning a loud, named survivor list into an opaque "hook timed
-    // out". The waits are independent, so one grace period covers all of them.
-    // Nothing is paid in the green case: a reaped PID never becomes a candidate.
-    const stillAlive = await Promise.all(
-      candidates.map((record) =>
-        waitForPidExit(record.pid, ORPHAN_REAP_GRACE_MS).then(() => null, () => record),
-      ),
-    );
-
-    const survivors = [];
-    for (const record of stillAlive) {
-      if (!record) continue;
-
-      survivors.push(`${record.pid} (${(record.argv ?? []).join(" ")})`);
-      try {
-        process.kill(record.pid, "SIGKILL");
-      } catch {
-        // Raced us to exit.
-      }
+    //    No recorded PID is signalled, not even with signal 0: by now it may
+    //    name a parallel test's process (Windows reuses freed PIDs within
+    //    seconds), which would be a false survivor and a wrong kill. Each
+    //    double reports for itself instead; see ci-child-double.mjs.
+    //
+    //    Survivors are found BEFORE the stop file is written: the stop file
+    //    ends every double, the orphan `ndx ci` failed to reap included, so
+    //    looking afterwards would hide the leak this suite exists to catch.
+    const records = [];
+    for (const run of activeRuns) {
+      const dir = dirname(run.pidFile);
+      for (const record of await readPidRecords(run.pidFile)) records.push({ ...record, dir });
     }
+    const survivors = (await doublesStillRunning(records, ORPHAN_REAP_GRACE_MS)).map(
+      (record) => `${record.pid} (${(record.argv ?? []).join(" ")})`,
+    );
+    for (const run of activeRuns) await writeFile(join(dirname(run.pidFile), STOP_FILE), "");
+    const unstopped = (await doublesStillRunning(records, ORPHAN_REAP_GRACE_MS)).map(
+      (record) => `${record.pid} (${(record.argv ?? []).join(" ")})`,
+    );
 
     // 3. Only now is tmpDir removable. The CLI parent is spawned with
     //    `cwd: tmpDir` and every double inherits it, and on Windows a live
@@ -477,10 +504,11 @@ describe("n-dx ci child-process cleanup regression coverage", () => {
     // holds it briefly, and that is nobody's process to wait for.
     await rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
-    // Loud, not silent. The processes above have already been reaped, so this
+    // Loud, not silent. The stop file has already ended the doubles, so this
     // never leaks regardless — but a regression that reintroduces the leak has
     // to fail a test rather than accumulate quietly across suite runs.
     expect(survivors).toEqual([]);
+    expect(unstopped, "doubles still running after their stop file").toEqual([]);
   });
 
   it("terminates the ci subprocess after a successful run", async () => {

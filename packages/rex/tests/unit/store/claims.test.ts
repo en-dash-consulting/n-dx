@@ -12,6 +12,7 @@ import {
   NOOP_CLAIMS_STORE,
   DEFAULT_CLAIM_TTL_MS,
 } from "../../../src/store/claims.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 /**
  * Claims in the git common dir: what every worktree of a repository can see.
@@ -54,7 +55,7 @@ beforeAll(() => {
 
 afterAll(() => {
   for (const c of children) c.kill();
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 afterEach(() => {

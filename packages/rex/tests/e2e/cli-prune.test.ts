@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { cp, mkdtemp, rm, readFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -43,7 +44,7 @@ describe("rex prune", { timeout: 120_000 }, () => {
   });
 
   afterAll(async () => {
-    await rm(templateDir, { recursive: true, force: true });
+    await removeTempDir(templateDir);
   });
 
   beforeEach(async () => {
@@ -52,7 +53,7 @@ describe("rex prune", { timeout: 120_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("reports nothing to prune on empty PRD", () => {

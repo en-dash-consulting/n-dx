@@ -8,8 +8,12 @@ import { type Principal } from "@graview/core";
 import { placesOf } from "@graview/core/seat";
 import { describePlace } from "@graview/core/describe";
 import { compileDocumentFiles, type DocumentFiles } from "@graview/core/testing";
+import { MemoryRouter, PagesRoutes } from "@graview/pages";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, beforeAll } from "vitest";
 import type { App } from "../src/app.js";
+import { declaredKinds } from "../src/model/graph.js";
 import { pages } from "../src/ui/pages.js";
 import { views } from "../src/ui/views.js";
 import { attention, standing } from "../src/model/work.js";
@@ -39,7 +43,7 @@ describe("the declaration n-dx emits", () => {
     for (const kind of kinds) expect(app.schema.kinds as readonly string[]).toContain(kind);
   });
 
-  it("titles its lenses, so each is a place", () => {
+  it("titles its views, so each is a place", () => {
     const places = placesOf(app).filter((p) => p.lens);
     expect(places.map((p) => p.lens).sort()).toEqual(["blocks", "blocks", "calendar", "calendar", "columns", "coverage", "coverage"]);
   });
@@ -63,6 +67,23 @@ describe("this face", () => {
   it("builds its views and its page registry over the compiled app", () => {
     expect(views(app)).toBeTruthy();
     expect(pages(app)).toBeTruthy();
+  });
+
+  it("offers no Messages page: Graview's message kind is in no rail, list or record", () => {
+    expect(app.schema.kinds as readonly string[]).toContain("message");
+    expect(declaredKinds(app.schema)).not.toContain("message");
+    const context = { store, principal: SEAT, brand: app.brand };
+    const at = (path: string) =>
+      renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [path] }, createElement(PagesRoutes, { context, registry: pages(app) } as unknown as Parameters<typeof PagesRoutes>[0])));
+    const home = at("/");
+    expect(home).toContain('href="/attention"');
+    expect(home).not.toContain('href="/messages"');
+    expect(home).not.toMatch(/>Messages</);
+    for (const path of ["/messages", "/messages/m1"]) {
+      const page = at(path);
+      expect(page, path).toContain("Nothing lives at this address.");
+      expect(page, path).not.toMatch(/>Messages</);
+    }
   });
 
   it("reads the numbers the home shows from the store", () => {

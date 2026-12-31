@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, readdir, writeFile, mkdir, symlink, realpath } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, writeFile, mkdir, symlink, realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
@@ -25,6 +25,7 @@ import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
 import { SCHEMA_VERSION } from "../../src/schema/index.js";
 import type { PRDItem } from "../../src/schema/index.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
@@ -106,7 +107,7 @@ describe("rex migrate-plan", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("writes the plan and its summary, and leaves the PRD tree untouched", async () => {
