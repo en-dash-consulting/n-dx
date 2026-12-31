@@ -8,7 +8,14 @@ items:
     lastModified: "2026-12-31T05:54:53.499Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dedcc14e-1397-437f-bf02-6783927efe37":
-    lastModified: "2026-12-31T05:54:00.141Z"
+    status: "completed"
+    startedAt: "2026-12-31T05:57:27.880Z"
+    completedAt: "2026-12-31T06:11:21.045Z"
+    endedAt: "2026-12-31T06:11:21.045Z"
+    activeIntervals: [{"end":"2026-12-31T06:11:21.045Z","start":"2026-12-31T05:57:27.880Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "GET /api/app/state composes the plan's records in packages/web/src/server/app/, with ETag/304, gaps, tests and a changeset."
+    lastModified: "2026-12-31T06:11:21.045Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ea45ac8c-118e-4a62-a874-1715d78a6597":
     lastModified: "2026-12-31T05:54:02.006Z"

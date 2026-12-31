@@ -129,3 +129,6 @@ export type { SidecarCriterion, SidecarPlacement, SidecarPlacementCheck, Sidecar
 export type { SidecarCallProblem, SidecarExternalCall, SidecarFieldOption } from "./sidecar-card.js";
 export { identityKey, parseIdentity } from "./people.js";
 export type { KnownPerson, PersonSource } from "./people.js";
+export { APP_CONTRACT, APP_STATE_PATH, APP_ACT_PATH, APP_PAGES_PATH, APP_KINDS } from "./app-contract.js";
+export type { AppKind, AppNode, AppEdge, AppGap, AppState, AgreedLine, TryIt, WhereItIs } from "./app-contract.js";
+export type { Draft, Asking, Reading, AppActs, AppActName, BuildRisk, Need, WayOn, ActReply } from "./app-contract.js";

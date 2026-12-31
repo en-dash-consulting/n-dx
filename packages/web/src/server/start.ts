@@ -31,6 +31,7 @@ import { startMcpSchemaWatcher } from "./mcp-schema-watcher.js";
 import { debounce, guardWatcher } from "./watcher-guard.js";
 import { createSourcevisionMcpServer } from "./domain-gateway.js";
 import { handleProjectRoute } from "./routes-project.js";
+import { handleAppStateRoute } from "./app/routes-app-state.js";
 import { handleGitRoute } from "./routes-git.js";
 import { handleBranchHealthRoute } from "./routes-branch-health.js";
 import { handleChangesetsRoute } from "./routes-changesets.js";
@@ -350,12 +351,14 @@ export async function refreshPRDCache(rexDir: string): Promise<void> {
   const treeRoot = join(rexDir, PRD_TREE_DIRNAME);
   const prdMdPath = join(rexDir, "prd.md");
 
-  let doc: { schema: string; title: string; items: unknown[]; product?: V2Tree["product"] } | null = null;
+  let doc: { schema: string; title: string; items: unknown[]; product?: V2Tree["product"]; unread?: number } | null = null;
 
   if (await prdLayout(rexDir) === "v2") {
     // v2: the cache is the change layer projected as v1 items.
     try {
-      doc = { ...await (await resolveStore(rexDir)).loadDocument(), product: (await loadPrdModel(rexDir)).tree.product };
+      const { tree, warnings } = await loadPrdModel(rexDir);
+      const unread = warnings.filter((w) => w.skipped).length;
+      doc = { ...await (await resolveStore(rexDir)).loadDocument(), product: tree.product, ...(unread > 0 ? { unread } : {}) };
     } catch (err) {
       console.warn(`[prd-cache] v2 projection error: ${(err as Error).message}`);
     }
@@ -888,6 +891,7 @@ async function handleApiRoutes(
   if (handleLiveWorkRoute(req, res)) return true;
   if (await handleMcpRoute(req, res, ctx)) return true;
   if (await handleProjectRoute(req, res, ctx)) return true;
+  if (await handleAppStateRoute(req, res, ctx)) return true;
   if (await handleScopedRoute(true, () => handleGitRoute(req, res, ctx))) return true;
   if (await handleScopedRoute(true, () => handleBranchHealthRoute(req, res, ctx))) return true;
   if (await handleScopedRoute(true, () => handleRunCommandsRoute(req, res, ctx))) return true;

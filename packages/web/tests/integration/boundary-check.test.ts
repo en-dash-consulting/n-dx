@@ -582,9 +582,13 @@ describe("server/client boundary", () => {
       }
     }
 
+    // Contracts whose second consumer is another package holding its own copy.
+    // One still needs its consumer here. See src/shared/AGENTS.md.
+    const TWINNED_CONTRACTS = new Set(["app-contract"]);
+
     const violations: string[] = [];
     for (const [mod, zones] of consumers) {
-      if (zones.size < 2) {
+      if (zones.size < (TWINNED_CONTRACTS.has(mod) ? 1 : 2)) {
         violations.push(
           `shared/${mod}.ts has ${zones.size} consumer zone(s) [${[...zones].join(", ")}] — requires at least 2`
         );

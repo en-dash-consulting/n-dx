@@ -70,8 +70,12 @@ export const PRD_CACHE_DIR = PRD_CACHE_DIRNAME;
 /** Path to the ephemeral JSON cache inside the rex directory. */
 export const PRD_CACHE_JSON = "prd.json";
 
-/** The watcher keeps the product layer for v2 selection beside its change projection. */
-export type CachedPRDDocument = PRDDocument & { product?: V2Tree["product"] };
+/**
+ * The watcher keeps the product layer for v2 selection beside its change
+ * projection, and how many of the plan's records it had to skip as unreadable
+ * (absent when none).
+ */
+export type CachedPRDDocument = PRDDocument & { product?: V2Tree["product"]; unread?: number };
 
 function prdMdPath(rexDir: string): string {
   return join(rexDir, PRD_MD_FILENAME);
@@ -214,8 +218,10 @@ export function refreshPRDCache(rexDir: string, doc: CachedPRDDocument): void {
   try {
     const cacheDir = join(rexDir, PRD_CACHE_DIR);
     mkdirSync(cacheDir, { recursive: true });
-    const product = doc.product ?? (isV2Tree(rexDir) ? loadPRDSync(rexDir)?.product : undefined);
-    writeFileSync(join(cacheDir, PRD_CACHE_JSON), JSON.stringify({ ...doc, ...(product ? { product } : {}) }, null, 2) + "\n", "utf-8");
+    // A store's document is the change layer alone; keep what the watcher read beside it.
+    const held = !doc.product && isV2Tree(rexDir) ? loadPRDSync(rexDir) : null;
+    const beside = held?.product ? { product: held.product, ...(held.unread ? { unread: held.unread } : {}) } : {};
+    writeFileSync(join(cacheDir, PRD_CACHE_JSON), JSON.stringify({ ...doc, ...beside }, null, 2) + "\n", "utf-8");
   } catch {
     // Cache write failure is non-fatal — the watcher will refresh it eventually.
   }
