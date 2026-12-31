@@ -34,7 +34,9 @@
  * GET    /api/hench/config                — current workflow configuration with field metadata
  * PUT    /api/hench/config                — update workflow configuration (partial or full)
  * POST   /api/hench/config/accept         — take n-dx's own config as reviewed, without a run
- *                                            (`ndx config accept`; 409 while a run is active)
+ *                                            (`ndx config accept`; 409 while a run is active);
+ *                                            { token } binds it to what was shown
+ * GET    /api/hench/config/changes        — what changed in it since the last run, and that token
  * GET    /api/hench/templates             — list all workflow templates (built-in + user)
  * GET    /api/hench/templates/:id         — get template details
  * POST   /api/hench/templates             — create/update a user-defined template
@@ -80,6 +82,7 @@ import {
   configRunHolder,
   protectedConfigChangedSinceRun,
   protectedConfigChanges,
+  protectedConfigRecordPath,
   withConfigWriteLock,
   CLI_ERROR_CODES,
   type ManagedChild,
@@ -1370,6 +1373,10 @@ function routeConfig(rc: RouteContext): boolean | Promise<boolean> | null {
   if (rc.path === "config" && rc.method === "PUT") {
     return handleConfigUpdate(rc.req, rc.res, rc.ctx);
   }
+  if (rc.path === "config/changes" && rc.method === "GET") {
+    jsonResponse(rc.res, 200, configChangesShown(rc.ctx.projectDir));
+    return true;
+  }
   if (rc.path === "config/accept" && rc.method === "POST") {
     return handleConfigAccept(rc.req, rc.res, rc.ctx);
   }
@@ -1429,6 +1436,23 @@ function configChangedRefusal(projectDir: string): Record<string, unknown> | nul
   };
 }
 
+/** hench's token of the changes: see `ProtectedConfigChanges`. */
+const CONFIG_CHANGES_TOKEN = /^[0-9a-f]{32}$/;
+
+/**
+ * GET /api/hench/config/changes — the config files that changed since the last
+ * run and no n-dx command wrote, with the token of what is in them now. Never
+ * what is in one. Reads only.
+ *
+ * When the record of the last run is itself lost, what changed is not known:
+ * `recordLost`, and no path, since the record's is in the user's home folder.
+ */
+function configChangesShown(projectDir: string): { paths: string[]; recordLost?: true; token: string } {
+  const { paths, token } = protectedConfigChanges(projectDir);
+  const lost = paths.includes(protectedConfigRecordPath(projectDir));
+  return lost ? { paths: [], recordLost: true, token } : { paths, token };
+}
+
 /**
  * POST /api/hench/config/accept — take n-dx's own config, as it is now, as
  * reviewed: what `ndx work --accept-config-changes` does before a run,
@@ -1448,6 +1472,11 @@ function configChangedRefusal(projectDir: string): Record<string, unknown> | nul
  * check and hench's accept is refused the same way. Without `paths` (an older
  * client) whatever changed is accepted, as before.
  *
+ * Body `{ token }` (with or without `paths`): the token GET config/changes gave
+ * with what was shown. Only what still has it is accepted, so a file that was
+ * shown and then changed again is refused too. The 409 then has what GET would
+ * answer now. When nothing differs any more, the 200 has an empty `accepted`.
+ *
  * 200 `{ accepted, remaining }`: the paths taken as reviewed, and any that
  * still differ (a write that landed after the accept).
  */
@@ -1455,6 +1484,11 @@ async function handleConfigAccept(req: IncomingMessage, res: ServerResponse, ctx
   const body = await readJsonBody(req, res);
   if (!body) return true;
   const shown = Array.isArray(body.paths) ? body.paths.filter((p): p is string => typeof p === "string") : null;
+  const token = body.token;
+  if (token !== undefined && !(typeof token === "string" && CONFIG_CHANGES_TOKEN.test(token))) {
+    errorResponse(res, 400, "token must be the one GET /api/hench/config/changes gave");
+    return true;
+  }
   const { activeExecutions, startingTasks } = stateForCtx(ctx);
   const hold = configRunHolder(ctx.projectDir);
   if (hold || startingTasks.size > 0 || countDashboardRunning(activeExecutions) > 0) {
@@ -1468,13 +1502,25 @@ async function handleConfigAccept(req: IncomingMessage, res: ServerResponse, ctx
     return true;
   }
   const current = protectedConfigChanges(ctx.projectDir);
-  if (shown && !samePathSet(shown, current.paths)) {
+  if (token !== undefined) {
+    // Every file is back as the last run left it: nothing stands in the way of a run.
+    if (current.paths.length === 0) {
+      jsonResponse(res, 200, { accepted: [], remaining: [] });
+      return true;
+    }
+    const now = configChangesShown(ctx.projectDir);
+    if (token !== now.token || (shown && !samePathSet(shown, now.paths))) {
+      jsonResponse(res, 409, changedAgainBody(now.paths, now));
+      return true;
+    }
+  } else if (shown && !samePathSet(shown, current.paths)) {
     jsonResponse(res, 409, changedAgainBody(current.paths));
     return true;
   }
   const { bin, args: prefixArgs } = resolveNdxBin(ctx);
   const cli = readCliName(ctx.projectDir);
-  const expect = shown ? [`--expect=${current.token}`] : [];
+  const expected = token ?? (shown ? current.token : undefined);
+  const expect = expected === undefined ? [] : [`--expect=${expected}`];
   const result = await exec(
     bin,
     [...prefixArgs, "config", "accept", "--format=json", ...expect, ctx.projectDir],
@@ -1485,7 +1531,8 @@ async function handleConfigAccept(req: IncomingMessage, res: ServerResponse, ctx
     // hench refuses when the changes moved after the check above: show the new list.
     const moved = configChangedFromRunOutput(`${result.stderr}\n${result.stdout}`);
     if (moved) {
-      jsonResponse(res, 409, changedAgainBody(moved.paths));
+      const now = configChangesShown(ctx.projectDir);
+      jsonResponse(res, 409, token === undefined ? changedAgainBody(moved.paths) : changedAgainBody(now.paths, now));
       return true;
     }
     // hench refuses on its own when a run took the hold after the check above.
@@ -1501,7 +1548,10 @@ async function handleConfigAccept(req: IncomingMessage, res: ServerResponse, ctx
   } catch {
     // The record was written (exit 0); only the list of paths is lost.
   }
-  jsonResponse(res, 200, { accepted, remaining: protectedConfigChangedSinceRun(ctx.projectDir) });
+  // The lost record's own path is in the user's home folder: a page that asked by token never gets it.
+  const record = protectedConfigRecordPath(ctx.projectDir);
+  const said = (paths: string[]): string[] => (token === undefined ? paths : paths.filter((p) => p !== record));
+  jsonResponse(res, 200, { accepted: said(accepted), remaining: said(protectedConfigChangedSinceRun(ctx.projectDir)) });
   return true;
 }
 
@@ -1511,14 +1561,15 @@ function samePathSet(a: readonly string[], b: readonly string[]): boolean {
   return left.size === right.size && [...left].every((p) => right.has(p));
 }
 
-/** The 409 for an accept whose shown changes are not the ones on disk now. */
-function changedAgainBody(paths: readonly string[]): Record<string, unknown> {
+/** The 409 for an accept whose shown changes are not the ones on disk now. `now` is what GET config/changes answers. */
+function changedAgainBody(paths: readonly string[], now: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     error:
       "n-dx's config changed again since these changes were shown, so nothing was accepted. " +
       "Review the files listed now, then accept again.",
     code: "config-changed-again",
     configChanged: true,
+    ...now,
     paths,
   };
 }

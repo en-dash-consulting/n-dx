@@ -16,6 +16,9 @@
  *   GET    /api/hub/live-work       — token only: whether stopping the hub would end
  *                                     anything, across every project (live-work.ts)
  *   GET    /api/hub/queue           — admission limits, what is running, what is waiting
+ *   DELETE /api/hub/queue/:taskId   — only under /p/<id>/, with the worktree's slot or header when
+ *                                     it was asked for in one: take that waiting run out; 404 when
+ *                                     this project has none. One that starts or runs is not touched
  *   GET    /api/hub/overview        — every project with its child's live status, for the home page
  *                                     (with ?hubSession=1, whether the hub session can run)
  *   GET    /api/hub/new-project     — where a new project would go: the suggested
@@ -505,8 +508,10 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
   // Dropping it is therefore the whole adjustment. Left on, the path matches
   // nothing here, falls through to the proxy, and 404s at a project server
   // that has never heard of `/api/hub` — which the strip renders as "no hub",
-  // silently showing nothing on every worktree page.
-  const { url } = stripWorkspaceSlot(afterPrefix);
+  // silently showing nothing on every worktree page. The one route that is
+  // about a worktree's own work, `DELETE /queue/:taskId`, reads its key below.
+  const slot = stripWorkspaceSlot(afterPrefix);
+  const { url } = slot;
 
   if (url !== HUB_PREFIX && !url.startsWith(`${HUB_PREFIX}/`)) return false;
   const path = url.slice(HUB_PREFIX.length);
@@ -655,6 +660,22 @@ export async function handleHubRoute(req: IncomingMessage, res: ServerResponse, 
   if (path === "/queue" && method === "GET") {
     await hub.admission.measure();
     json(res, 200, hub.queueSnapshot(scopedProjectId ?? undefined));
+    return true;
+  }
+
+  // Only a project's own waiting runs, in the worktree the address names (the
+  // slot or the header, as the execute request's own): from the root, or for
+  // another project's entry, there is nothing to find.
+  const waitingMatch = path.match(/^\/queue\/([^/]+)$/);
+  if (waitingMatch && method === "DELETE") {
+    const taskId = safeDecodeSegment(waitingMatch[1]);
+    const header = req.headers["x-ndx-workspace"];
+    const workspace = (Array.isArray(header) ? header[0] : header) || slot.key || null;
+    if (scopedProjectId === null || !hub.admission.takeOut({ projectId: scopedProjectId, workspace, taskId })) {
+      error(res, 404, "Nothing of this project waits in the queue under that id");
+      return true;
+    }
+    json(res, 200, { taskId, workspace, removed: true });
     return true;
   }
 

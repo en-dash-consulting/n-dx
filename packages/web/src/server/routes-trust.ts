@@ -3,7 +3,9 @@
  * as execution config, and the one place a user accepts it from the UI.
  *
  *   GET  /api/trust          evaluation: state, findings, inventory, sources
- *   POST /api/trust/accept   record the current digest as trusted; returns the new evaluation
+ *   POST /api/trust/accept   record the current digest as trusted; returns the new evaluation.
+ *                            Body `{ digest }` (optional): the one GET gave with what was shown.
+ *                            With any other digest now: 409, the evaluation as it is, nothing recorded
  *   POST /api/trust/revoke   forget the decision; returns the new evaluation
  *
  * The evaluation comes from `@n-dx/llm-client`'s `repo-trust` module, the
@@ -19,10 +21,11 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { clearRepoTrust, evaluateRepoTrust, recordRepoTrust } from "@n-dx/llm-client";
+import { clearRepoTrust, evaluateRepoTrust, recordRepoTrust, RepoTrustMovedError } from "@n-dx/llm-client";
 import type { RepoTrustEvaluation } from "@n-dx/llm-client";
+import { isRecord } from "../shared/index.js";
 import type { ServerContext } from "./types.js";
-import { jsonResponse, errorResponse } from "./response-utils.js";
+import { jsonResponse, errorResponse, readBody } from "./response-utils.js";
 import { invalidateAuthCheckCache } from "./routes-commands.js";
 
 const TRUST_PATH = "/api/trust";
@@ -56,6 +59,20 @@ export function toTrustResponse(ev: RepoTrustEvaluation): TrustResponse {
   };
 }
 
+/** Undefined when none was sent, which trusts what is there now. One that can't be used is never taken for that. */
+function shownDigest(body: string): { digest: string } | "unusable" | undefined {
+  if (!body.trim()) return undefined;
+  let sent: unknown;
+  try {
+    sent = JSON.parse(body);
+  } catch {
+    return "unusable";
+  }
+  if (!isRecord(sent)) return "unusable";
+  if (!("digest" in sent)) return undefined;
+  return typeof sent.digest === "string" && sent.digest ? { digest: sent.digest } : "unusable";
+}
+
 export async function handleTrustRoute(
   req: IncomingMessage,
   res: ServerResponse,
@@ -71,7 +88,18 @@ export async function handleTrustRoute(
       return true;
     }
     if (url === `${TRUST_PATH}/accept` && method === "POST") {
-      recordRepoTrust(ctx.projectDir);
+      const shown = shownDigest(await readBody(req));
+      if (shown === "unusable") {
+        errorResponse(res, 400, "digest must be the one GET /api/trust gave");
+        return true;
+      }
+      try {
+        recordRepoTrust(ctx.projectDir, shown === undefined ? {} : { expectDigest: shown.digest });
+      } catch (err) {
+        if (!(err instanceof RepoTrustMovedError)) throw err;
+        jsonResponse(res, 409, toTrustResponse(evaluateRepoTrust(ctx.projectDir)));
+        return true;
+      }
       invalidateAuthCheckCache(ctx.projectDir);
       jsonResponse(res, 200, toTrustResponse(evaluateRepoTrust(ctx.projectDir)));
       return true;

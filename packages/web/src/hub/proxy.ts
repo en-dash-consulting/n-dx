@@ -61,6 +61,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { Duplex } from "node:stream";
 import {
+  APP_STATE_PATH,
   AUTH_HEADER_NAME,
   FEATURE_DISABLED_HEADER,
   HUB_ADMISSION_HEADER,
@@ -1071,8 +1072,8 @@ async function homeExtensionViews(hub: HubHost): Promise<ExtensionView[]> {
 }
 
 /**
- * The admission header for a `GET /api/live` or a prep read, measured now; none for anything
- * else. Measured rather than read from the gate's last decision, which may be
+ * The admission header for a `GET /api/live`, the desktop app's state or a prep read,
+ * measured now; none for anything else. Measured rather than read from the gate's last decision, which may be
  * minutes old on an idle machine — the same reason `GET /api/hub/queue` does.
  *
  * The queue rides along narrowed to the project being proxied, the same
@@ -1088,7 +1089,7 @@ async function admissionHeadersFor(
 ): Promise<OutgoingHttpHeaders> {
   if ((req.method || "GET") !== "GET") return {};
   const path = stripWorkspaceSlot(decision.path.split("?")[0]).url;
-  if (path !== LIVE_PATH && !PREP_PATH.test(path)) return {};
+  if (path !== LIVE_PATH && path !== APP_STATE_PATH && !PREP_PATH.test(path)) return {};
   await hub.admission.measure();
   const snapshot = hub.admission.snapshot();
   const projectId = decision.project.id;
@@ -1099,7 +1100,7 @@ async function admissionHeadersFor(
       queued: snapshot.entries.length,
       // The header keeps only each entry's identifying fields (formatHubAdmissionHeader),
       // so the run options a queued entry replays never ride along.
-      queue: snapshot.entries.filter((entry) => entry.projectId === projectId),
+      queue: snapshot.entries.map((entry, i) => ({ ...entry, position: i + 1 })).filter((entry) => entry.projectId === projectId),
       availableBytes: snapshot.availableBytes,
       pressure: snapshot.pressure,
       memoryPaused: snapshot.memoryPaused,

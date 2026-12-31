@@ -80,6 +80,34 @@ describe("trust routes", () => {
     expect((await revoked.json()).state).toBe("untrusted");
   });
 
+  const accept = (body: string) => fetch(`http://127.0.0.1:${port}/api/trust/accept`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body,
+  });
+  const stateNow = async () => (await (await fetch(`http://127.0.0.1:${port}/api/trust`)).json()).state;
+
+  it("POST /api/trust/accept with the digest that was shown trusts only that", async () => {
+    const shown = await (await fetch(`http://127.0.0.1:${port}/api/trust`)).json();
+    await writeFile(
+      join(tmpDir, ".hench", "config.json"),
+      JSON.stringify({ guard: { ...WIDENED_GUARD, allowedCommands: [...WIDENED_GUARD.allowedCommands, "sudo"] } }),
+    );
+
+    const moved = await accept(JSON.stringify({ digest: shown.digest }));
+    expect(moved.status).toBe(409);
+    const now = await moved.json();
+    expect(now).toMatchObject({ state: "untrusted", restricted: true, digest: expect.any(String) });
+    expect(now.digest).not.toBe(shown.digest);
+    expect(await stateNow()).toBe("untrusted");
+
+    expect((await accept(JSON.stringify({ digest: now.digest }))).status).toBe(200);
+    expect(await stateNow()).toBe("trusted");
+  });
+
+  it.each(["not json", "[]", '{"digest":7}', '{"digest":""}'])("refuses the body %s and trusts nothing", async (body) => {
+    expect((await accept(body)).status).toBe(400);
+    expect(await stateNow()).toBe("untrusted");
+  });
+
   it("answers 405 for other methods and ignores unrelated paths", async () => {
     expect((await fetch(`http://127.0.0.1:${port}/api/trust`, { method: "DELETE" })).status).toBe(405);
     expect((await fetch(`http://127.0.0.1:${port}/api/trust/accept`)).status).toBe(405);

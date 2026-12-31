@@ -280,9 +280,10 @@ passwords.
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
 - The run does not start when a file cannot be read or copied
-  (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
-  repository of its own, a submodule included: its branches, stash and ignored
-  files could not all be kept (`unsaved-repository`).
+  (`unsaved-unreadable` in `--resolve`), when the disk has no room for the copy
+  (`unsaved-no-room`), or when an unsaved folder is a git repository of its own,
+  a submodule included: its branches, stash and ignored files could not all be
+  kept (`unsaved-repository`).
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:

@@ -44,7 +44,7 @@ describe("hub admission header queue", () => {
     const admission: HubAdmissionHeader = {
       ...counts,
       queue: [
-        { taskId: "task-a", workspace: null, enqueuedAt: "2026-10-14T10:00:00.000Z" },
+        { taskId: "task-a", workspace: null, enqueuedAt: "2026-10-14T10:00:00.000Z", position: 2 },
         { taskId: "task-b", workspace: "side", enqueuedAt: "2026-10-14T10:01:00.000Z", mode: "iterations", iterations: 3 },
       ],
     };

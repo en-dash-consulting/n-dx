@@ -135,6 +135,7 @@ The table below is the maintained reference for exported `CLI_ERROR_CODES`. Test
 | `NDX_CLI_SOURCEVISION_MANIFEST_NOT_FOUND` | SourceVision-specific manifest data is missing. | Yes | Regenerate or supply the manifest before rerunning the command. |
 | `NDX_CLI_TIMEOUT` | An LLM API request or network operation timed out before completing. | Yes | Retry with a shorter input or increase the timeout configuration. |
 | `NDX_CLI_UNKNOWN_COMMAND` | The CLI command or subcommand is not recognized. | Yes | Fix the command spelling or use help output to find the supported command. |
+| `NDX_CLI_UNSAVED_NO_ROOM` | `--keep-unsaved` refused to start because the disk has no room for a copy of the unsaved files. | Yes | Free disk space and start the run again; nothing was changed. |
 
 ## Contributor Guidance
 
