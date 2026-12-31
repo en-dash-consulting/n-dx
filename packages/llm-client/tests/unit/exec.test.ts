@@ -1497,6 +1497,15 @@ describe("spawnCli", () => {
     expect(spawnOpts.windowsVerbatimArguments).toBeUndefined();
   });
 
+  it("leads its own process group only when asked, and only where there are groups", () => {
+    mockSpawn.mockReturnValue(createMockChild() as never);
+    for (const [treeKill, _platform] of [[true, "linux"], [false, "linux"], [true, "win32"]] as const) {
+      spawnCli("app", [], { treeKill, _platform });
+    }
+    const detached = mockSpawn.mock.calls.map((call) => (call[2] as { detached?: boolean }).detached);
+    expect(detached).toEqual([true, undefined, undefined]);
+  });
+
   it("on Windows, spawns via cmd.exe with windowsVerbatimArguments and no shell", () => {
     const child = createMockChild();
     mockSpawn.mockReturnValue(child as never);

@@ -132,6 +132,14 @@ describe("run command detection", () => {
       expect(cmd.kind).toBe("run");
     });
 
+    it("serves a Django project, whose manage.py alone only prints its help", async () => {
+      await writeFile(join(dir, "requirements.txt"), "django\n");
+      await writeFile(join(dir, "manage.py"), "");
+      expect(detectCommands(dir)[0]).toMatchObject({
+        id: "python:manage.py", args: ["manage.py", "runserver"], label: expect.stringMatching(/ manage\.py runserver$/),
+      });
+    });
+
     it("offers no Python command without a recognisable entry point", async () => {
       await writeFile(join(dir, "pyproject.toml"), "[project]\nname = \"x\"\n");
       expect(detectCommands(dir)).toEqual([]);
@@ -181,6 +189,32 @@ describe("findLocalUrl", () => {
 
   it("ignores a remote URL", () => {
     expect(findLocalUrl("see https://example.com:8080/docs")).toBeNull();
+  });
+
+  it.each([
+    ["(http://localhost:3000)", "http://localhost:3000"],
+    ["Open <http://localhost:3000/>.", "http://localhost:3000/"],
+    ["[http://localhost:3000/app], then", "http://localhost:3000/app"],
+    ["on http://localhost:3000/; ready", "http://localhost:3000/"],
+    ["Ready on http://localhost:3000...", "http://localhost:3000"],
+    ["http://192.168.0.2:3000,http://localhost:3000/a,http://localhost:4000", "http://localhost:3000/a"],
+  ])("leaves out what a sentence puts after it: %s", (said, url) => {
+    expect(findLocalUrl(said)).toBe(url);
+  });
+
+  it.each(["http://localhost:8888/lab?token=a1b2", "http://localhost:8888?token=a1b2", "http://localhost:8888/#/start"])(
+    "keeps the query and the part after #: %s", (url) => expect(findLocalUrl(`at ${url}\n`)).toBe(url),
+  );
+
+  it("ignores one inside another address", () => {
+    const login = "Sign in at https://example.com/login?back=http://localhost:4755/cb";
+    expect(findLocalUrl(login)).toBeNull();
+    expect(findLocalUrl(`${login}\nReady on http://localhost:3000`)).toBe("http://localhost:3000");
+  });
+
+  it("ignores one longer than 2,000 characters, and a port that can't be", () => {
+    expect(findLocalUrl(`http://localhost:3000/${"a".repeat(2_000)} http://localhost:4000`)).toBe("http://localhost:4000");
+    expect(findLocalUrl("http://localhost:123456/")).toBeNull();
   });
 });
 

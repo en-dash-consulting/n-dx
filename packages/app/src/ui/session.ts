@@ -22,6 +22,8 @@ export interface Session {
   log: Said[];
   /** What to say in the corner, by the id of the need it is about. The newest first. */
   notices: string[];
+  /** What was undone or stopped, or put `back`, each said in the corner until that is answered. The newest last. */
+  took: { id: string; back?: boolean }[];
   /** They would rather find their own way to a first change. */
   alone: boolean;
   /** They asked for the pictures of a build to hold still. */
@@ -32,7 +34,7 @@ export interface Session {
 
 export const START: Session = {
   narrow: false, open: false, rail: false, shown: ["needs", "building", "projects", "computer"], closed: [], picking: false,
-  scheme: "dark", guide: false, log: [], notices: [], alone: false, calm: false, showing: {},
+  scheme: "dark", guide: false, log: [], notices: [], took: [], alone: false, calm: false, showing: {},
 };
 
 let state: Session = START;

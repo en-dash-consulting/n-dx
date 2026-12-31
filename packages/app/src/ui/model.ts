@@ -1,5 +1,5 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import type { AppActName, WhereItIs } from "../contract.js";
+import type { AgreedLine, AppActName, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { splitOf, weekOf, type Rec, type Records } from "../domain/usage.js";
@@ -48,6 +48,8 @@ export interface Req {
   id: string; label: string; stage: string; standing: Standing;
   done: string[]; question?: string; answer?: string; trouble?: string; troubleWhy?: string; stuck?: boolean; elsewhere?: boolean;
   size?: number; keptOn?: string; holder?: string;
+  /** What was agreed once it is built, with who can say each line is so. */
+  lines?: AgreedLine[];
   /** The words it was asked for in. */
   said?: string;
   /** What it was when it was set aside. */

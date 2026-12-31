@@ -1833,6 +1833,13 @@ export interface SpawnCliOptions {
    */
   searchPathOnly?: boolean;
   /**
+   * Start the child with {@link treeKillSpawnOptions}: on POSIX as the leader
+   * of its own process group, so {@link terminateProcessTree} (told
+   * `spawnedAsGroupLeader`) still finds what it started once it has exited
+   * itself. A terminal's Ctrl-C then no longer reaches it. Off by default.
+   */
+  treeKill?: boolean;
+  /**
    * @internal Override platform detection — for unit tests only.
    * Production callers must never pass this.
    */
@@ -2232,5 +2239,5 @@ export function spawnCli(
   }
 
   logCliInvocation({ binary: cliBinary, args, cwd, via: "spawnCli", platform: _platform });
-  return spawn(cliBinary, args, { cwd, env, stdio, windowsHide });
+  return spawn(cliBinary, args, { cwd, env, stdio, windowsHide, ...(opts.treeKill ? treeKillSpawnOptions(_platform) : {}) });
 }

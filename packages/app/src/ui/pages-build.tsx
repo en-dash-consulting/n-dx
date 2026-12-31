@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Build, Look } from "./board.js";
 import {
-  actsFor, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
+  actsFor, againLine, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
 } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Go, More, Page, Panel, useFew } from "./kit.js";
@@ -13,6 +13,7 @@ import { RexScene } from "./rex/scene.js";
 import { useSession } from "./session.js";
 import { StepView, Still } from "./step-view.js";
 import { Story, storyOf } from "./story.js";
+import { tookOut } from "./undo.js";
 import { Unread } from "./unread.js";
 import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
@@ -93,7 +94,7 @@ function One({ shop, r }: { shop: Shop; r: Req }) {
   const [picked, pick] = useState<string>();
   const how = howOf(r), at = openStep(r), seen = r.steps.find((s) => s.id === picked && s.stage) ?? at;
   const flying = how === "going" || how === "paused" || how === "queued";
-  const why = whyOf(r, shop.missing("runs"));
+  const why = [whyOf(r, shop.missing("runs")), againLine(shop, r)].filter(Boolean).join(" ");
   return (
     <Page
       trail={[BUILDS, { label: r.label }]} title={titleOf(r)} sub={why || r.plain} actions={<Acts shop={shop} r={r} />}
@@ -153,6 +154,7 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
         <ActButton
           key={act} act={act} args={{ id: r.id }} busy={busy} look={act === "stop-build" ? "" : "primary"}
           disabled={act !== "stop-build" && shop.stopped} onHold={onHold(act)}
+          onDone={(done) => { if (done.act === "stop-build") tookOut(r.id); }}
         >
           {act === "build-now" && r.runs.length ? "Build it again" : said}
         </ActButton>

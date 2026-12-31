@@ -1,6 +1,8 @@
-import type { ActReply } from "../../src/contract.js";
+import type { ActReply, TryIt } from "../../src/contract.js";
 import { fixture } from "../../src/source/fixture.js";
+import { TRUST_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
+import { BYPASS, LONG, NEW_KIND, type FakeSettings } from "../../tests/fake/trust.js";
 
 /*
  * WHAT THE BROWSER CHECK OPENS: every page that is drawn, over the invented
@@ -33,6 +35,17 @@ const BUSY: ActReply = {
 /** The question about sharing, with nothing agreed on and no part. */
 const unsettled = (server: FakeServer) => server.change({ edges: fixture.edges.filter((e) => e.from !== "sharing") });
 
+/** Changes the request that is ready to try. */
+const distance = (fields: Record<string, unknown>) => (server: FakeServer) =>
+  server.change({ nodes: fixture.nodes.map((n) => (n.id === "distance" ? { ...n, ...fields } : n)) });
+/** Has the project's own app in one of its states. */
+const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
+
+const CONFIG = [".n-dx.json", ".mcp.json"];
+const may = (settings: Partial<FakeSettings>) => (server: FakeServer) => server.trust.change(settings);
+const allowed = (server: FakeServer) => server.trust.allowed();
+const unreadable = (server: FakeServer) => { server.trust.instead[TRUST_PATH] = () => Response.json({}); };
+
 export const PAGES: Opened[] = [
   { name: "Home", route: "/", path: "/" },
   { name: "Asking, before anything is typed", route: "/ask", path: "/ask" },
@@ -55,10 +68,34 @@ export const PAGES: Opened[] = [
   { name: "A request", route: "/requests/:id", path: "/requests/search" },
   { name: "Builds", route: "/building", path: "/building" },
   { name: "A build", route: "/building/:id", path: "/building/photos" },
+  { name: "A result, ready to try", route: "/result/:id", path: "/result/distance" },
+  { name: "A result, its app stopped", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "stopped" }) },
+  { name: "A result, its app starting", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "starting" }) },
+  // Not with an address: nothing answers there, and a request that fails is a problem.
+  { name: "A result, its app without an address", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "running" }) },
+  {
+    name: "A result, its app didn't start", route: "/result/:id", path: "/result/distance",
+    given: itsApp({ state: "failed", said: "Something else uses its port." }),
+  },
+  {
+    name: "A result, with something wrong", route: "/result/:id", path: "/result/distance",
+    given: distance({ trouble: "Some tests do not pass with this change.", troubleWhy: "They fail in files the build changed." }),
+  },
+  { name: "A result, kept", route: "/result/:id", path: "/result/weather" },
+  { name: "A result, set aside", route: "/result/:id", path: "/result/distance", given: distance({ stage: "out", outWas: "kept" }) },
   { name: "Project health", route: "/health", path: "/health" },
   { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
   { name: "Usage", route: "/usage", path: "/usage" },
   { name: "This computer", route: "/computer", path: "/computer" },
+  { name: "What it may do", route: "/trust", path: "/trust" },
+  { name: "What it may do, allowed before", route: "/trust", path: "/trust", given: may({ allowed: "an older one" }) },
+  { name: "What it may do, allowed", route: "/trust", path: "/trust", given: allowed },
+  { name: "What it may do, nothing is wider", route: "/trust", path: "/trust", given: may({ findings: [] }) },
+  { name: "What it may do, with no words for it", route: "/trust", path: "/trust", given: may({ findings: [NEW_KIND] }) },
+  { name: "What it may do, a long name", route: "/trust", path: "/trust", given: may({ findings: [BYPASS, LONG] }) },
+  { name: "What it may do, not readable", route: "/trust", path: "/trust", given: unreadable },
+  { name: "Settings that changed", route: "/trust", path: "/trust", given: may({ findings: [], changed: CONFIG }) },
+  { name: "Settings that changed, not known which", route: "/trust", path: "/trust", given: may({ findings: [], changed: "lost" }) },
   { name: "Find over Home", route: "/", path: "/", over: "find" },
   { name: "The Guide over Home", route: "/", path: "/", over: "guide" },
 ];

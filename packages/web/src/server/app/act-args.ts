@@ -47,7 +47,7 @@ const draft: z.ZodType<Draft> = z.strictObject({
 }, { error: MIXED_UP });
 
 /** The acts this server has. */
-export type ServedAct = "read" | "save" | "agree" | "sort-into" | "build-sooner";
+export type ServedAct = "read" | "save" | "agree" | "sort-into" | "build-sooner" | "try-it" | "stop-trying";
 
 const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   read: z.strictObject({ said: words(MAX_SAID, NO_WORDS), before, question, answer }, { error: MIXED_UP }),
@@ -63,6 +63,8 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   "sort-into": z.strictObject({ id, part: id, fix: yesOrNo, fixes: id.optional() }, { error: MIXED_UP })
     .refine(({ fix, fixes }) => fix !== false || fixes === undefined, MIXED_UP),
   "build-sooner": z.strictObject({ id }, { error: MIXED_UP }),
+  "try-it": z.strictObject({ id }, { error: MIXED_UP }),
+  "stop-trying": z.strictObject({}, { error: MIXED_UP }),
 };
 
 /** Everything the person was asked and answered about their words, oldest first. */

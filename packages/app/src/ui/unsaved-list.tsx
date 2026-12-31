@@ -4,7 +4,9 @@ import { addressOf } from "./asking.js";
 import { useWholeTab, type Tab } from "./kept.js";
 import { Button, More, Panel } from "./kit.js";
 import type { Shop } from "./model.js";
-import { discard, discardUnsent, isAtRisk, leftBeside, settling, unsavedIn, unsentIn, type BringBack, type Piece } from "./unsaved.js";
+import {
+  discard, discardTweak, discardUnsent, isAtRisk, leftBeside, settling, tweaking, tweaksIn, unsavedIn, unsentIn, type BringBack, type Piece,
+} from "./unsaved.js";
 import { brief, figure } from "./words.js";
 
 /* WHERE SOMEBODY FINDS WHAT THEY TYPED AND DIDN'T SAVE: the list on /ask, and the lines on other pages that lead there. */
@@ -14,6 +16,7 @@ interface Row { key: string; to: string; title: string; notes: string[]; drop: (
 function noteOf(shop: Shop, { of, text }: Piece): string {
   if (of === "answer") return `Your answer: “${brief(text)}”`;
   if (of === "line") return `Your finish line: “${brief(text)}”`;
+  if (of === "tweak") return `Your tweak: “${brief(text)}”`;
   if (of === "words") return `Other words: “${brief(text)}”`;
   if (!text) return "You chose no part.";
   return `The part you chose: ${shop.parts.find((p) => p.id === text)?.label ?? "one that isn't here anymore"}`;
@@ -28,6 +31,10 @@ function rowsOf(shop: Shop, tab: Tab): Row[] {
     ...unsentIn(tab, shop.requests).map(({ id, unsent, left }) => ({
       key: settling(id), to: `/ask/${id}`, title: shop.requests.find((r) => r.id === id)?.label ?? unsent.label ?? "A request",
       drop: () => discardUnsent(id, unsent, tab), notes: left.map((p) => noteOf(shop, p)),
+    })),
+    ...tweaksIn(tab).map(({ id, said, label }) => ({
+      key: tweaking(id), to: `/result/${id}`, title: shop.requests.find((r) => r.id === id)?.label ?? label ?? "A request",
+      drop: () => discardTweak(id, tab), notes: [noteOf(shop, { of: "tweak", text: said })],
     })),
   ];
 }
@@ -70,7 +77,7 @@ export function NotSaved({ shop }: { shop: Shop }) {
 
 /** One line on Home while something is in that list. */
 export function NotSavedLine({ shop }: { shop: Shop }) {
-  const tab = useWholeTab(), n = unsavedIn(tab).length + unsentIn(tab, shop.requests).length;
+  const tab = useWholeTab(), n = unsavedIn(tab).length + unsentIn(tab, shop.requests).length + tweaksIn(tab).length;
   if (!n) return null;
   const said = n === 1 ? "One thing you typed isn't saved yet." : `${figure(n)} things you typed aren't saved yet.`;
   return <p>{said} <More to="/ask">{n === 1 ? "See it" : "See them"}</More></p>;

@@ -1,6 +1,7 @@
 import { Link, PageFind, useLocation, usePlaceHere } from "@graview/pages";
 import { useEffect, useRef, type ReactNode } from "react";
 import { FirstChange, isFirst } from "./first-change.js";
+import { Found } from "./found.js";
 import { GuideButton, GuidePanel } from "./guide.js";
 import { Icon } from "./icon.js";
 import { Dot } from "./kit.js";
@@ -49,8 +50,8 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
         {/* Hidden and not gone while the Guide covers it, so what was typed on it is still there after. */}
         <main className="nx-main" ref={page} tabIndex={-1} hidden={s.guide && s.narrow}>
           <AtRisk />
-          {isFirst(shop) &&!s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
-          {children}
+          {isFirst(shop) && !s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
+          {pathname === "/search" ? <Found shop={shop}>{children}</Found> : children}
         </main>
         {s.guide ? <GuidePanel shop={shop} /> : null}
       </div>

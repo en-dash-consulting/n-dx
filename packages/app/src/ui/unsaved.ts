@@ -41,7 +41,7 @@ export interface Entry {
   took?: string[];
 }
 
-export interface Piece { of: "words" | "answer" | "line" | "part"; text: string; about?: string }
+export interface Piece { of: "words" | "answer" | "line" | "part" | "tweak"; text: string; about?: string }
 interface Saved { id?: string; key: string; root: string; said: string; pieces: string[] }
 const SAVES = "saves";
 /** What is typed on Home or on an empty Ask. */
@@ -332,5 +332,28 @@ export const unsentIn = (tab: Tab, requests: Req[]): { id: string; unsent: Unsen
     return { id, unsent, left: piecesUnsent(unsent) };
   }).filter((row) => row.left.length);
 
+/* ------------------------------------------------- a tweak of a result */
+
+/** What was typed on /result/<id> and isn't sent yet. The name is for when the request is no longer there to ask. */
+interface Tweak { said: string; label?: string }
+const TWEAK = "tweak:";
+export const tweaking = (id: string) => `${TWEAK}${id}`;
+export function useTweak(id: string, label?: string): readonly [string, (said: string) => void] {
+  const [{ said }, keep] = useKept<Tweak>(tweaking(id), { said: "" }), tab = useTab();
+  return [said, (next) => (next ? keep({ said: next, ...(label ? { label } : {}) }) : tab.drop(tweaking(id)))];
+}
+/** Lets go of the words that were sent, and of no others. */
+export function tweakSent(id: string, said: string, tab: Tab): void {
+  if (tab.get<Tweak>(tweaking(id))?.said.trim() === said) tab.drop(tweaking(id));
+}
+export function discardTweak(id: string, tab: Tab): BringBack {
+  const key = tweaking(id), was = tab.get<Tweak>(key);
+  tab.drop(key);
+  // Where something was typed since, both stay.
+  return () => was && tab.set(key, { ...was, said: [was.said, tab.get<Tweak>(key)?.said].filter((x) => x?.trim()).join("\n") });
+}
+export const tweaksIn = (tab: Tab): (Tweak & { id: string })[] =>
+  tab.keys(TWEAK).map((key) => ({ id: key.slice(TWEAK.length), ...tab.get<Tweak>(key)! })).filter(({ said }) => said.trim());
+
 /** Whether a reload would lose something that was typed, because this browser doesn't keep it. */
-export const isAtRisk = (tab: Tab) => [ASKED, SETTLING, TYPING].some((start) => tab.keys(start).some((key) => !tab.stored(key)));
+export const isAtRisk = (tab: Tab) => [ASKED, SETTLING, TWEAK, TYPING].some((start) => tab.keys(start).some((key) => !tab.stored(key)));

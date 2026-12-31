@@ -34,6 +34,10 @@ export const project = defineNode("project", {
     open: z.boolean().optional(),
     /** The day its first result was kept, counting the older ones an answer leaves out. */
     firstKept: isoDate.optional(),
+    /** Its own app, when it has a command that starts it: the contract's TryIt. */
+    tryIt: z.object({
+      state: z.enum(["stopped", "starting", "running", "failed"]), url: z.string().optional(), said: z.string().optional(),
+    }).optional(),
   }),
   edges: {
     "builds-with": {
@@ -41,7 +45,7 @@ export const project = defineNode("project", {
     },
   },
   plural: "Projects",
-  display: { glance: ["summary", "users", "runsOn"] },
+  display: { glance: ["summary", "users", "runsOn"], hide: ["tryIt"] },
   label: (n) => n.label,
 });
 

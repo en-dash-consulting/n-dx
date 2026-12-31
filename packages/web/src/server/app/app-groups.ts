@@ -32,6 +32,7 @@ import type { ProjectFacts } from "./product.js";
 import type { RunFacts } from "./run-facts.js";
 import { RunFiles } from "./run-files.js";
 import { composePlan, composeWork, type PlanRead, type ReadPlan } from "./state.js";
+import { Trying } from "./try-acts.js";
 import { Whereabouts } from "./where.js";
 
 /** One workspace's kept values: one of each, whatever happens. */
@@ -41,6 +42,7 @@ class Slot {
   readonly runs = new RunFiles();
   readonly stuckAfter = new Kept<number>();
   readonly where = new Whereabouts();
+  readonly trying = new Trying();
   readonly work = new Kept<{ group: Group; runs: Set<string> }>();
   readonly code = new CodeGroup();
   readonly usage = new UsageGroup();
@@ -78,7 +80,10 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
 
   const today = now.toISOString().slice(0, 10);
-  const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
+  const trying = slot.trying.get(ctx, now.getTime());
+  const key = [
+    plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today, trying,
+  ];
   const work = await slot.work.get(JSON.stringify(key), () => {
     const records = composeWork({
       project: project.value,
@@ -86,6 +91,7 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
       building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
       unreadRuns: broken,
       unreadLogs: silent,
+      trying,
     });
     return { group: groupOf(records), runs: new Set(records.nodes.filter((n) => n.kind === "run").map((n) => n.id)) };
   });

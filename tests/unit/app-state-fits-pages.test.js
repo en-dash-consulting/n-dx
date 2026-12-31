@@ -76,6 +76,8 @@ const work = composeWork({
   building: { runs, today: "2026-04-04", stuckAfter: 3, whereIs: () => "here" },
   unreadRuns: 0,
   unreadLogs: 0,
+  // No state has both an address and a sentence; here for every field to be checked.
+  trying: { tryIt: { state: "running", url: "http://localhost:4000/", said: "It ended by itself." }, can: ["stop-trying"] },
 });
 
 const zone = (id, files) => ({ id, name: id, description: "", files, entryPoints: [], cohesion: 1, coupling: 0 });
@@ -153,7 +155,7 @@ describe("an answer made by a project's own server", () => {
     const fields = {};
     for (const { id: _, kind, ...rest } of answer.nodes) fields[kind] = [...new Set([...(fields[kind] ?? []), ...Object.keys(rest)])].sort();
     expect(fields).toEqual({
-      project: ["firstKept", "label", "open", "summary"],
+      project: ["firstKept", "label", "open", "summary", "tryIt"],
       part: ["label", "one", "order"],
       ability: ["label", "order", "state"],
       rule: ["label"],
