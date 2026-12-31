@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-31T00:40:07.208Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "19f9a254-3347-4432-8b98-cdaa56537c84":
-    lastModified: "2026-12-31T00:39:43.534Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:57:03.874Z"
+    completedAt: "2026-12-31T01:08:17.634Z"
+    endedAt: "2026-12-31T01:08:17.634Z"
+    activeIntervals: [{"end":"2026-12-31T01:08:17.634Z","start":"2026-12-31T00:57:03.874Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "scripts/bundle-clis.mjs bundles rex and hench CLIs into build-exe's staged install; integration test covers parity, hench lookups, licence comments, failures and checkout safety."
+    lastModified: "2026-12-31T01:08:17.634Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "22f42ba0-4e18-404f-b493-29f7e40d0fbe":
     createdAt: "2026-12-31T00:39:13.817Z"

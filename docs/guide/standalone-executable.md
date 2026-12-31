@@ -111,7 +111,15 @@ Executables land in `dist-exe/<target>/`. The build:
 2. deploys `@n-dx/core` with its production dependencies from the lockfile
    (`pnpm deploy`), the same files an npm install contains;
 3. builds any missing language-pack grammars (`build:grammars`);
-4. packs the install into one compressed payload, then injects it, together
+4. replaces the rex and hench CLI entries (`dist/cli/index.js`) in that install
+   with esbuild bundles, their shared chunks in `dist/bundle/`
+   (`scripts/bundle-clis.mjs`). A short command then loads a few files instead
+   of hundreds, which matters most in n-dx Desktop's sealed runtime, where each
+   loaded module is checked. The original modules stay for packages that import
+   rex as a library, and the checkout's own `packages/*/dist` is never changed.
+   The bundles compress to about 1–2 MB of the payload. A bundle that fails to build
+   or start fails the whole build;
+5. packs the install into one compressed payload, then injects it, together
    with `scripts/exe/launcher.cjs`, into a Node.js binary as a
    [Single Executable Application](https://nodejs.org/api/single-executable-applications.html).
 
