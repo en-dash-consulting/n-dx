@@ -1,0 +1,203 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { cleanupProjectDir } from "../helpers/index.js";
+import {
+  createScriptedClaudeCli,
+  setupScriptedProject,
+  initLine,
+  toolUseLine,
+  resultLine,
+  type ScriptedClaudeCli,
+  type ScriptedTurn,
+} from "../helpers/scripted-claude-cli.js";
+import { loadConfig } from "../../src/store/config.js";
+
+/**
+ * The quick review step inside a real `cliLoop`: after the task validates, the
+ * configured number of reviewers are called, each with the brief and the
+ * diff, and what they report lands on the run. The task completes whatever
+ * the reviewers do.
+ */
+
+const WORK_SESSION = "sess-work-quick";
+
+describe("cliLoop — quick review", () => {
+  let projectDir: string;
+  let henchDir: string;
+  let rexDir: string;
+  let cli: ScriptedClaudeCli;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ projectDir, henchDir, rexDir } = await setupScriptedProject("hench-quick-review-"));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    cli = createScriptedClaudeCli(actual.spawn);
+    vi.doMock("node:child_process", () => ({ ...actual, spawn: cli.spawn }));
+  });
+
+  afterEach(async () => {
+    vi.doUnmock("node:child_process");
+    vi.restoreAllMocks();
+    await cleanupProjectDir(projectDir);
+  });
+
+  /**
+   * The work session adds a file and its test and commits them, as the
+   * scripted project's agent does (`autoCommit`). The reviewers' diff is
+   * against the commit the run started at, so it still holds both.
+   */
+  const workWritesNewFile: ScriptedTurn = () => {
+    writeFileSync(join(projectDir, "feature.ts"), "export const feature = 'quick';\n", "utf-8");
+    mkdirSync(join(projectDir, "tests"), { recursive: true });
+    writeFileSync(join(projectDir, "tests", "feature.test.ts"), "TEST BODY\n", "utf-8");
+    execFileSync("git", ["add", "feature.ts", "tests/feature.test.ts"], { cwd: projectDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "feat: the feature"], { cwd: projectDir, stdio: "ignore" });
+    return {
+      lines: [
+        initLine(WORK_SESSION),
+        toolUseLine(WORK_SESSION, "Bash", { command: "git commit -m 'feat: the feature'" }),
+        resultLine(WORK_SESSION, "Committed."),
+      ],
+    };
+  };
+
+  const reviewerSays = (text: string): ScriptedTurn => () => ({
+    lines: [{ type: "result", result: text, usage: { input_tokens: 50, output_tokens: 5 } }],
+  });
+  const reviewerFails: ScriptedTurn = () => ({ lines: [], code: 1 });
+
+  const FINDINGS = JSON.stringify({
+    findings: [{ title: "feature is a string", location: "feature.ts", severity: "medium", verdict: "should-fix",
+      scenario: "count(feature) -> NaN", expected: "a number" }],
+    summary: "attacked feature.ts",
+  });
+
+  async function runLoop(extra: Record<string, unknown> = {}) {
+    const { createStore } = await import("@n-dx/rex/dist/store/index.js");
+    const { cliLoop } = await import("../../src/agent/lifecycle/cli-loop.js");
+    const config = await loadConfig(henchDir);
+    return cliLoop({
+      config,
+      store: createStore("file", rexDir),
+      projectDir,
+      henchDir,
+      taskId: "task-1",
+      autonomous: true,
+      yes: true,
+      ...extra,
+    });
+  }
+
+  it("calls the configured reviewers with no tools, the brief and the diff, and records what they found", async () => {
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS), reviewerSays("no JSON here"), reviewerSays(FINDINGS));
+
+    const { run } = await runLoop({ quickReview: { reviews: 3 } });
+
+    expect(cli.invocations).toHaveLength(4);
+    const reviewers = cli.invocations.slice(1);
+    for (const call of reviewers) {
+      expect(call.args).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config", "--setting-sources=", "--disable-slash-commands"]));
+      expect(call.args).not.toContain("--resume");
+      expect(call.stdin).toContain("## Task: Scripted task");
+      expect(call.stdin).toContain("+export const feature = 'quick';");
+      expect(call.stdin).toContain("- tests/feature.test.ts");
+      expect(call.stdin).not.toContain("TEST BODY");
+    }
+    expect(run.status).toBe("completed");
+    expect(run.quickReview).toMatchObject({ reviews: 3, usable: 2 });
+    expect(run.quickReview!.notRun).toBeUndefined();
+    expect(run.quickReview!.findings.map((f) => f.outcome)).toEqual(["deferred", "deferred"]);
+    // Which reviewer drew the unreadable reply depends on which prompt reached
+    // the scripted CLI first: the calls run at the same time.
+    expect(run.quickReview!.failures).toEqual([expect.stringMatching(/^reviewer [123]: the reply held no usable report/)]);
+  });
+
+  it("names the operator's files from before the run, both names of a rename, without their contents", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
+    writeFileSync(join(projectDir, "old.ts"), "export const kept = 1;\nexport const moved = 2;\n", "utf-8");
+    git("add", "mine.ts", "old.ts");
+    git("commit", "-m", "chore: operator files");
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    git("mv", "old.ts", "new.ts");
+    // The run rewrites the renamed file, so git no longer pairs its two names.
+    cli.script((...args) => {
+      writeFileSync(join(projectDir, "new.ts"), "rewritten by the run, nothing in common\n", "utf-8");
+      return workWritesNewFile(...args);
+    }, reviewerSays('{"findings":[]}'));
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    const message = cli.invocations[1]!.stdin;
+    expect(message).toContain("+export const feature = 'quick';");
+    expect(message).not.toMatch(/OPERATOR EDIT|export const moved|rewritten by the run/);
+    expect(run.quickReview!.preRunFiles).toEqual(["mine.ts", "new.ts", "old.ts"]);
+  });
+
+  it("shows no file the run added when it moved one of the operator's from before the run", async () => {
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    cli.script((...args) => {
+      renameSync(join(projectDir, "mine.ts"), join(projectDir, "moved.ts"));
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.preRunFiles).toEqual(["feature.ts", "moved.ts", "tests/feature.test.ts"]);
+    expect(run.quickReview!.notRun).toMatch(/^every changed file may hold changes from before the run/);
+  });
+
+  it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS), reviewerSays(FINDINGS));
+
+    const { run } = await runLoop({ quickReview: { reviews: 2 } });
+    const quick = run.quickReview!;
+
+    // The full findings, at .hench/reviews/<run-id>-quick.json.
+    expect(quick.reportPath).toBe(join(henchDir, "reviews", `${run.id}-quick.json`));
+    const report = JSON.parse(readFileSync(quick.reportPath!, "utf-8"));
+    expect(report.findings).toEqual(quick.findings);
+    expect(quick.findings.map((f) => f.id)).toEqual(["q1", "q2"]);
+    expect(quick.reviewersByFile).toEqual({ "feature.ts": 2 });
+    expect(quick.reviewersByTitle).toEqual({ "feature is a string": 2 });
+
+    // The step's share, and one turn per call on the review model.
+    expect(quick.spend).toEqual({ turns: 2, input: 100, output: 10, cacheCreationInput: 0, cacheReadInput: 0 });
+    expect(quick.costUsd).toBeGreaterThan(0);
+    expect(quick.durationMs).toBeGreaterThanOrEqual(0);
+    const quickTurns = run.turnTokenUsage!.filter((t) => t.model === quick.model);
+    expect(quickTurns.map((t) => [t.input, t.output])).toEqual([[50, 5], [50, 5]]);
+
+    // What `ndx usage` reads back from the saved run.
+    const { extractHenchTokenEvents } = await import("@n-dx/rex/dist/core/token-usage.js");
+    const events = (await extractHenchTokenEvents(projectDir)).filter((e) => e.model === quick.model);
+    expect(events.reduce((sum, e) => sum + e.outputTokens, 0)).toBe(10);
+  });
+
+  it("completes the task and records that the quick review did not run when every reviewer fails", async () => {
+    cli.script(workWritesNewFile, reviewerFails, reviewerFails);
+
+    const { run } = await runLoop({ quickReview: { reviews: 2 } });
+
+    expect(run.status).toBe("completed");
+    expect(run.quickReview?.notRun).toMatch(/none of the 2 reviewer\(s\) returned a usable report/);
+    expect(run.quickReview?.failures).toHaveLength(2);
+  });
+
+  it("starts no reviewer when quick review is off", async () => {
+    cli.script(workWritesNewFile);
+
+    const { run } = await runLoop();
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe("completed");
+    expect(run.quickReview).toBeUndefined();
+  });
+});

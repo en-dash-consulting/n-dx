@@ -69,6 +69,9 @@ import {
 } from "../analysis/adversarial-review.js";
 import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
+import { runQuickReviewStep } from "./quick-review-step.js";
+import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
+import { collectQuickReviewDiff, pathsOnDisk, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -152,6 +155,7 @@ import {
   captureBaselineDirectories,
   type DirectoryBaseline,
   captureBaselineDirty,
+  captureBaselineRenameSources,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -229,6 +233,11 @@ export interface CliLoopOptions extends SharedLoopOptions {
    * `run.maxTurns`, `hench.maxTurns`). Falls back to `config.maxTurns`.
    */
   maxTurns?: number;
+  /**
+   * The quick review step (`hench.quickReview` / `--quick-review`), as the
+   * run resolved it: absent when it is off. See `quick-review-step.ts`.
+   */
+  quickReview?: { reviews: number };
 }
 
 export interface CliLoopResult {
@@ -1765,6 +1774,43 @@ export function chargeReviewToRun(
   chargeSpawnToRun(run, result, reviewModel);
 }
 
+/**
+ * Charge one quick reviewer call to the run, per turn and in total. A call is
+ * one `complete()` with no tools, so its usage is one measured turn, tagged
+ * with the review model so `ndx usage` prices it there. The step's own share
+ * is kept on `run.quickReview.spend` by the step.
+ *
+ * @internal Exported for testing.
+ */
+export function chargeQuickReviewToRun(run: RunRecord, usage: TokenUsage, model: string, vendor: string): void {
+  chargeSpawnToRun(run, {
+    tokenUsage: usage,
+    turnTokenUsage: [{ turn: 1, ...usage, vendor, model }],
+  }, model);
+}
+
+/**
+ * The run's spend so far, as the spend gate sees it: the executor's attempts
+ * (`accumulated`), plus what reviewer, fix and quick reviewer calls charged
+ * straight to the record, each at its own model's price. Those never pass
+ * through `accumulated`.
+ *
+ * @internal Exported for testing.
+ */
+export function currentRunSpendUsd(opts: {
+  accumulated: Pick<AccumulatedState, "tokenUsage" | "turnTokenUsage">;
+  run: Pick<RunRecord, "reviewSpend" | "quickReview">;
+  model: string | undefined;
+  reviewModel: string | undefined;
+}): number {
+  const { accumulated, run, model, reviewModel } = opts;
+  return priceRunUsd({ tokenUsage: accumulated.tokenUsage, turnTokenUsage: accumulated.turnTokenUsage, model })
+    + (run.reviewSpend ? priceRunUsd({ tokenUsage: run.reviewSpend, model: reviewModel ?? model }) : 0)
+    + (run.quickReview?.spend
+      ? priceRunUsd({ tokenUsage: run.quickReview.spend, model: run.quickReview.model || model })
+      : 0);
+}
+
 function noteUsageDiagnostics(run: RunRecord, result: Pick<SpawnResult, "usageNotes">): void {
   if (!result.usageNotes?.length) return;
   run.diagnostics ??= { tokenDiagnosticStatus: "unavailable", parseMode: "json", notes: [] };
@@ -2383,6 +2429,8 @@ interface SuccessContext {
   readOnlyRetryAvailable?: boolean;
   /** Task files earlier attempts already committed to the branch (#539). */
   priorAttemptWork?: PriorAttemptWork;
+  /** The quick review step, or undefined when it is off. Runs before the review pass. */
+  quickReview?: (run: RunRecord) => Promise<void>;
 }
 
 /**
@@ -2445,6 +2493,10 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
   }
 
   if (validation.valid) {
+    // Quick review first: fresh reviewers read the validated diff. It never
+    // fails the task; what it found is recorded on the run.
+    if (ctx.quickReview) await ctx.quickReview(run);
+
     // Adversarial review pass — runs BEFORE the diff gate and before the
     // commit prompt, so any must-fix repairs it makes are part of what the
     // human approves and part of the commit the run produces.
@@ -2894,17 +2946,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     limits: { maxCostUsdPerRun: config.maxCostUsdPerRun, maxCostUsdPerDay: config.maxCostUsdPerDay },
     henchDir,
     runId: run.id,
-    // Executor attempts so far, plus whatever reviewer and fix spawns have
-    // charged straight to the record (those never pass through `accumulated`).
-    currentRunUsd: () =>
-      priceRunUsd({
-        tokenUsage: accumulated.tokenUsage,
-        turnTokenUsage: accumulated.turnTokenUsage,
-        model: eventModel,
-      }) + (run.reviewSpend ? priceRunUsd({
-        tokenUsage: run.reviewSpend,
-        model: reviewModel ?? eventModel,
-      }) : 0),
+    currentRunUsd: () => currentRunSpendUsd({ accumulated, run, model: eventModel, reviewModel }),
   });
   const spawnBounds: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate"> = {
     ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
@@ -2986,6 +3028,50 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+
+  // Quick review: fresh reviewers of the executor's own vendor, on the review
+  // model, each one model call with no tools. Bounded like every other
+  // session of the run: its interrupt and time limit reach each call, and the
+  // cost limits are checked before the first.
+  const quickReviewOpts = opts.quickReview;
+  const quickReviewBaseline = quickReviewOpts
+    ? {
+        baselineUntracked,
+        baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)],
+        baselineOnDisk: await pathsOnDisk(projectDir, [...new Set([...baselineUntracked, ...baselineDirty])]),
+      }
+    : undefined;
+  const quickReview = quickReviewOpts
+    ? (() => {
+        const model = resolveReviewModel(vendor, llmConfig, undefined);
+        const reviewer = quickReviewSupported(vendor)
+          ? createQuickReviewer({
+              vendor, llmConfig, cliBinary, cliEnv, model,
+              effort: resolveTaskModel("agent.review", llmConfig, { vendor }).effort,
+              timeoutMs: sessionTimeout,
+              ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+            })
+          : undefined;
+        return async (run: RunRecord) => {
+          await runQuickReviewStep({
+            run, reviews: quickReviewOpts.reviews, model,
+            taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base: startingHead,
+            preflight: async () => {
+              if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
+              if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
+              return (await spendGate?.())?.message;
+            },
+            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...quickReviewBaseline }),
+            review: (prompt) => reviewer!(prompt),
+            charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
+            price: (spend) => priceRunUsd({ tokenUsage: spend, model }),
+            writeReport: (findings) =>
+              writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
+            saveReply: (reviewerNumber, text) => writeQuickReviewReply(henchDir, run.id, reviewerNumber, text),
+          });
+        };
+      })()
+    : undefined;
 
   // The previous run failed only at the test gate with its work committed:
   // re-run the gate instead of an agent session (#539). No heartbeat, warm
@@ -3680,6 +3766,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           tokenBudget: config.tokenBudget,
           approveDiff: opts.approveDiff,
           reviewPass: reviewPassContext,
+          quickReview,
           selfHeal: config.selfHeal,
           rollbackOnFailure: opts.rollbackOnFailure,
           yes: opts.yes,

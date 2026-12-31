@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { DEFAULT_HENCH_CONFIG, PROJECT_LANGUAGES, DEFAULT_PROMPT_AGENT_TO_MARK_IN_PROGRESS, DEFAULT_PRUNE_CONFIG, DEFAULT_RETRY_CONFIG, MAX_REVIEW_ROUNDS, MIN_PRUNE_PAIRS, MIN_REVIEW_ROUNDS } from "./v1.js";
+import { DEFAULT_HENCH_CONFIG, PROJECT_LANGUAGES, DEFAULT_PROMPT_AGENT_TO_MARK_IN_PROGRESS, DEFAULT_PRUNE_CONFIG, DEFAULT_RETRY_CONFIG, MAX_QUICK_REVIEWS, MAX_REVIEW_ROUNDS, MIN_PRUNE_PAIRS, MIN_QUICK_REVIEWS, MIN_REVIEW_ROUNDS } from "./v1.js";
 import { DEFAULT_WRITE_SHRINK_MIN_BYTES, DEFAULT_WRITE_SHRINK_RATIO } from "./v1.js";
 import type { HenchConfig } from "./v1.js";
 import { guardBaselineForLanguage } from "../prd/llm-gateway.js";
@@ -222,6 +222,13 @@ export const HenchConfigSchema = z.object({
       mode: z.enum(["off", "self", "pair"]).optional(),
       vendor: z.enum(["claude", "codex"]).optional(),
       rounds: z.number().int().min(MIN_REVIEW_ROUNDS).max(MAX_REVIEW_ROUNDS).optional(),
+    })
+    .optional(),
+  // No defaults, like review: the run-settings resolver applies them.
+  quickReview: z
+    .object({
+      enabled: z.boolean().optional(),
+      reviews: z.number().int().min(MIN_QUICK_REVIEWS).max(MAX_QUICK_REVIEWS).optional(),
     })
     .optional(),
   // No defaults, like review: the escalation resolver applies them.
@@ -516,6 +523,28 @@ export const RunRecordSchema = z.object({
   guardAudit: z.object({}).passthrough().optional(),
   // One entry per pair-review fix round; the fields ride along untouched.
   reviewRounds: z.array(z.object({ round: z.number() }).passthrough()).optional(),
+  // The quick review step. Passthrough and all-optional like `review`: the
+  // record gains fields as the step grows (the fix and its check), and an
+  // older run must still load.
+  quickReview: z
+    .object({
+      model: z.string().optional(),
+      reviews: z.number().optional(),
+      usable: z.number().optional(),
+      failures: z.array(z.string()).optional(),
+      omittedFiles: z.array(z.string()).optional(),
+      preRunFiles: z.array(z.string()).optional(),
+      notRun: z.string().optional(),
+      findings: z.array(z.object({}).passthrough()).optional(),
+      reviewersByFile: z.record(z.string(), z.number()).optional(),
+      reviewersByTitle: z.record(z.string(), z.number()).optional(),
+      durationMs: z.number().optional(),
+      spend: z.object({}).passthrough().optional(),
+      costUsd: z.number().optional(),
+      reportPath: z.string().optional(),
+    })
+    .passthrough()
+    .optional(),
   actor: z.string().optional(),
   host: z.string().optional(),
   logPath: z.string().optional(),

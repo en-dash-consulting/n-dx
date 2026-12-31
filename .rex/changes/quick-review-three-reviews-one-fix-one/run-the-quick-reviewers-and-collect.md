@@ -13,6 +13,7 @@ acceptanceCriteria:
   - "An over-long diff is cut between files, and the files left out are named in the brief and on the run"
   - "One failed or unreadable report does not stop the step; when all fail, the task completes and the summary says the quick review did not run"
   - "An interrupt, the session time limit and the cost limits stop the reviewers as they stop any other session of the run"
+  - "The help text, the configuration guide, the dashboard's setting description and the unreleased changeset say that findings are only reported for now, not fixed"
 priority: "high"
 run: {"tier":"heavy"}
 tags:

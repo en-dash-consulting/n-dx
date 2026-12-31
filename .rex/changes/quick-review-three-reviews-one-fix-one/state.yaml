@@ -1,23 +1,80 @@
 schema: "rex/v2"
 items:
+  "0cc2269c-1040-4184-b669-601aff34778c":
+    status: "completed"
+    startedAt: "2026-12-31T21:42:37.051Z"
+    completedAt: "2026-12-31T21:46:43.454Z"
+    endedAt: "2026-12-31T21:46:43.454Z"
+    activeIntervals: [{"end":"2026-12-31T21:46:43.454Z","start":"2026-12-31T21:42:37.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "When a file from before the run is gone after it, quick reviewers get the names of the files the run added, not their contents."
+    lastModified: "2026-12-31T21:46:43.454Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     lastModified: "2026-12-31T00:25:57.569Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "27960e29-e0c2-47ba-8033-a7b3d76d123d":
+    status: "completed"
+    startedAt: "2026-12-31T21:35:50.043Z"
+    completedAt: "2026-12-31T21:41:08.523Z"
+    endedAt: "2026-12-31T21:41:08.523Z"
+    activeIntervals: [{"end":"2026-12-31T21:41:08.523Z","start":"2026-12-31T21:35:50.043Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
+    lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     lastModified: "2026-12-31T00:25:54.486Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
-    lastModified: "2026-12-31T00:25:48.318Z"
+    lastModified: "2026-12-31T01:25:55.774Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "612a8b31-6bb2-4f19-91c8-58bb3ff1d3ef":
+    status: "completed"
+    startedAt: "2026-12-31T21:20:28.770Z"
+    completedAt: "2026-12-31T21:28:31.160Z"
+    endedAt: "2026-12-31T21:28:31.160Z"
+    activeIntervals: [{"end":"2026-12-31T21:28:31.160Z","start":"2026-12-31T21:20:28.770Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Symlinks shown as link text, files dirty before the run named and never shown, malformed findings count as a failed reviewer."
+    lastModified: "2026-12-31T21:28:31.160Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "707637a9-d6fa-4077-a1d1-9c23d3581518":
+    status: "completed"
+    startedAt: "2026-12-31T21:29:28.282Z"
+    completedAt: "2026-12-31T21:34:50.234Z"
+    endedAt: "2026-12-31T21:34:50.234Z"
+    activeIntervals: [{"end":"2026-12-31T21:34:50.234Z","start":"2026-12-31T21:29:28.282Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The quick review refusal uses the task's own provider and is made before the claim."
+    lastModified: "2026-12-31T21:34:50.234Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T21:17:28.021Z"
+    lastModified: "2026-12-31T21:41:44.985Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "be3ca862-8fb4-4a0e-985d-5728f343a652":
+    status: "completed"
+    startedAt: "2026-12-31T01:45:57.538Z"
+    completedAt: "2026-12-31T01:48:04.832Z"
+    endedAt: "2026-12-31T01:48:04.832Z"
+    activeIntervals: [{"end":"2026-12-31T01:48:04.832Z","start":"2026-12-31T01:45:57.538Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Codex spawnOnce re-checks the signal right before spawn; hench review pending names the run record and omits quick.reportPath when no quick report was written. Commit f4d4f85c7."
+    lastModified: "2026-12-31T01:48:04.832Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d89cf879-9011-4ad2-96eb-28f941ee256b":
-    lastModified: "2026-12-31T00:25:27.679Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:46:41.299Z"
+    completedAt: "2026-12-31T01:03:22.911Z"
+    endedAt: "2026-12-31T01:03:22.911Z"
+    activeIntervals: [{"end":"2026-12-31T01:03:22.911Z","start":"2026-12-31T00:46:41.299Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Quick reviewers run after validation and before the review pass; findings reported (deferred/dropped) on run.quickReview, not fixed."
+    lastModified: "2026-12-31T01:03:22.911Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
     lastModified: "2026-12-31T00:25:51.395Z"
@@ -29,11 +86,35 @@ items:
     lastModified: "2026-12-31T00:26:03.766Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "efa337db-724e-4022-9399-2a27327dabc0":
-    lastModified: "2026-12-31T00:25:42.159Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:38:59.485Z"
+    completedAt: "2026-12-31T00:45:57.328Z"
+    endedAt: "2026-12-31T00:45:57.328Z"
+    activeIntervals: [{"end":"2026-12-31T00:45:57.328Z","start":"2026-12-31T00:38:59.485Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added hench.quickReview.enabled/reviews (schema, zod, CONFIG_FIELDS, web field list, core validators and BOOLEAN/NUMBER settings), --quick-review/--no-quick-review resolved in run-settings, API refusal/warning, --resolve quickReview block, help text, docs, tests, changeset."
+    lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T00:26:09.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
+    status: "completed"
+    startedAt: "2026-12-31T01:26:36.429Z"
+    completedAt: "2026-12-31T01:35:25.921Z"
+    endedAt: "2026-12-31T01:35:25.921Z"
+    activeIntervals: [{"end":"2026-12-31T01:35:25.921Z","start":"2026-12-31T01:26:36.429Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Claude reviewers get QUICK_REVIEW_PROMPT as --system-prompt (file on Windows) with --no-session-persistence; diff collected with pinned git flags and names from --name-only -z; subfolder bookkeeping filter uses repoPrefix; Codex caller timeout not retried; unusable replies saved; pre-check throw recorded as not run."
+    lastModified: "2026-12-31T01:35:25.921Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
-    lastModified: "2026-12-31T00:25:45.227Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:04:15.200Z"
+    completedAt: "2026-12-31T01:12:31.806Z"
+    endedAt: "2026-12-31T01:12:31.806Z"
+    activeIntervals: [{"end":"2026-12-31T01:12:31.806Z","start":"2026-12-31T01:04:15.200Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "run.quickReview gains q ids, reviewer counts per file/title, duration, spend, cost, reportPath; findings written to .hench/reviews/<run-id>-quick.json; hench review pending lists q findings; calls charged per turn and in total; spend gate counts quick spend; summary prints cost."
+    lastModified: "2026-12-31T01:12:31.806Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

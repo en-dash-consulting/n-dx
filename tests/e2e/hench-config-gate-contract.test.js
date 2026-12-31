@@ -191,6 +191,8 @@ describe("dashboard hench-config gate agrees with hench's schema", () => {
       "review.mode": "pair",
       "review.vendor": "codex",
       "review.rounds": 3,
+      "quickReview.enabled": true,
+      "quickReview.reviews": 5,
       "escalation.enabled": true,
       "escalation.after": 2,
       "escalation.vendor": "claude",
