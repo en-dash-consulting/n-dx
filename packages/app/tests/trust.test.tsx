@@ -45,7 +45,7 @@ describe("what the project may do", () => {
       "The AI can run programs it normally can't: docker, terraform",
       "The AI may do 43 things without asking first.",
       "Builds run with less checking: 110 requests or steps came with settings for it. "
-      + "Of those, 110 skip the project's tests and 2 set for themselves when the AI asks before it acts.",
+      + "Of those, all skip the project's tests and 2 let the AI change files without asking first.",
     ]);
     expect(said()).toContain("n-dx won't build here until this is allowed. The rest of the app works as before.");
     expect(said()).toContain("This is for this folder on this computer, until these settings change.");
@@ -258,6 +258,8 @@ describe("settings that changed since the last build", () => {
     await drawn.press(ALLOW);
     expect(heading()).toBe("Your project's settings changed");
     expect(document.activeElement!.closest("h1")).not.toBeNull();
+    // The first press worked, which another question alone doesn't tell.
+    expect(alert()).toBe("What your project may do is allowed now. There is one more question before it can build.");
     await drawn.press(THESE);
     expect(posts().map((p) => p.path)).toEqual([TRUST_ACCEPT_PATH, CHANGES_ACCEPT_PATH]);
     isBack();
@@ -304,6 +306,15 @@ describe("settings that changed since the last build", () => {
     await drawn.press("Allow them as they are");
     expect(posts().at(-1)!.body).toEqual({ paths: [], token: "token-2" });
     isBack();
+  });
+
+  it("are never said to be listed when the record went missing while they were read", async () => {
+    server.trust.change({ findings: [], changed: FILES });
+    await fromBuild();
+    server.trust.change({ changed: "lost" });
+    await drawn.press(THESE);
+    expect(alert()).toBe(`${WHILE} Which ones isn't known.`);
+    expect(server.trust.recorded).toEqual([]);
   });
 
   it("never show where n-dx keeps its own record", async () => {

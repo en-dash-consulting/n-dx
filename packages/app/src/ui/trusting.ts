@@ -27,6 +27,7 @@ export const isAsked = (trust: Trust) => trust.state === "untrusted" || trust.st
 export const isOpen = (changes: Changes | undefined): changes is Changes => !!changes && (changes.lost || changes.paths.length > 0);
 
 const CHANGED = "These settings changed while you were reading.";
+const MORE = "What your project may do is allowed now. There is one more question before it can build.";
 const SAID = {
   failed: "That didn't work, so this may not be allowed yet.",
   unanswered: "Your project didn't answer, so this may not have been done.",
@@ -36,7 +37,8 @@ const SAID = {
 /** What the page shows once the settings changed, or that it can't show it. */
 function nowShown(trust: Trust | undefined, changes: Changes | undefined) {
   if (!trust || (!isAsked(trust) && !changes)) return "What is different now can't be read yet.";
-  return !isAsked(trust) && isOpen(changes) ? "This is what changed by now." : "This is how they are now.";
+  if (isAsked(trust) || !isOpen(changes)) return "This is how they are now.";
+  return changes.lost ? "Which ones isn't known." : "This is what changed by now.";
 }
 
 export function useTrust() {
@@ -84,7 +86,8 @@ export function useTrust() {
       if (reply.of === "others") {
         return show({ trust, changes, said: `${CHANGED} They were allowed as they are now, which is what you see here.` });
       }
-      if (isOpen(changes)) return show({ trust, changes });
+      // The press worked, and the page still asks something: without this it reads as if nothing had happened.
+      if (isOpen(changes)) return show({ trust, changes, said: MORE });
       leave();
     }),
     allowChanges: (changes: Changes) => during(async () => {

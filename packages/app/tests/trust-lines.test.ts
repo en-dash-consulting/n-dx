@@ -62,7 +62,7 @@ describe("what a wider setting means", () => {
       "This project has programs of its own start on your computer while the AI works.",
       "The AI can run programs it normally can't:",
       "The AI may do 1 thing without asking first.",
-      "Builds run with less checking: 2 requests or steps came with settings for it. Of those, 2 skip the project's tests.",
+      "Builds run with less checking: 2 requests or steps came with settings for it. Of those, all skip the project's tests.",
     ]);
   });
 

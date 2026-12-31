@@ -72,13 +72,17 @@ function saved(values: string[]): Said[] {
       one: "has no limit on how much of your plan it uses", many: "have no limit on how much of your plan they use",
     },
     {
-      is: (v) => /permissionMode=(?!bypassPermissions)/.test(v),
+      is: (v) => v.includes("permissionMode=acceptEdits"),
+      one: "lets the AI change files without asking first", many: "let the AI change files without asking first",
+    },
+    {
+      is: (v) => /permissionMode=(?!bypassPermissions|acceptEdits)/.test(v),
       one: "sets for itself when the AI asks before it acts", many: "set for themselves when the AI asks before it acts",
     },
   ];
   const rest = values.filter((v) => !never.includes(v) || kinds.some(({ is }) => is(v)));
   const what = kinds.map(({ is, one, many }) => ({ n: rest.filter(is).length, one, many })).filter(({ n }) => n)
-    .map(({ n, one, many }) => count(n, one, many));
+    .map(({ n, one, many }) => (n > 1 && n === rest.length ? `all ${many}` : count(n, one, many)));
   const some = (n: number) => count(n, "request or step", "requests or steps");
   return [
     ...(never.length ? [{ rank: NEVER_ASKS, said: `${BYPASS} while it builds ${some(never.length)} of this project.`, of: never }] : []),

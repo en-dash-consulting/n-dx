@@ -191,7 +191,7 @@ export function follow({ store, take }: Records, door: Door): Live {
     }
   };
 
-  const seenAgain =() => (hidden() ? clearTimeout(timer) : void look());
+  const seenAgain = () => (hidden() ? clearTimeout(timer) : void look());
   const stop = () => {
     going = false;
     clearTimeout(timer);

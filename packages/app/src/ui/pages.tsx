@@ -46,7 +46,8 @@ export function pages() {
     .route("/trust", page(TrustPage))
     .section(["part", "ability", "rule"], "About this project", { path: "/about" })
     .section(["request", "step", "review", "problem", "run", "save"], "Pending work", { path: "/pending" })
-    .section(["code", "finding", "check"], "Project health", { path: "/health" });}
+    .section(["code", "finding", "check"], "Project health", { path: "/health" });
+}
 
 /** Graview's own views for every kind, for the records it draws. */
 export const views = () => registerDefaultViews(schema, createViews(schema));
