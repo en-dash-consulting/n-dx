@@ -5,26 +5,25 @@
 <zone>
 
 Zone: Src 2 (`language-pack-foundation/src-2`)
-Files: 11, Cohesion: 0.70, Coupling: 0.30
-Description: 11 files, primarily TypeScript
-Entry points: packages/lang-kit/src/csharp.ts, packages/lang-kit/src/detect.ts, packages/lang-kit/src/go.ts, packages/lang-kit/src/java.ts, packages/lang-kit/src/python.ts, packages/lang-kit/src/registry.ts, packages/lang-kit/src/swift.ts, packages/lang-kit/src/terraform.ts, packages/lang-kit/src/typescript.ts
-Lines: 1363
+Files: 10, Cohesion: 0.72, Coupling: 0.28
+Description: 10 files, primarily TypeScript
+Entry points: packages/lang-kit/src/csharp.ts, packages/lang-kit/src/detect.ts, packages/lang-kit/src/go.ts, packages/lang-kit/src/java.ts, packages/lang-kit/src/php.ts, packages/lang-kit/src/python.ts, packages/lang-kit/src/registry.ts, packages/lang-kit/src/swift.ts, packages/lang-kit/src/terraform.ts, packages/lang-kit/src/typescript.ts
+Lines: 1815
 
 </zone>
 
 <files>
 
 packages/lang-kit/src/csharp.ts (TypeScript, 69 lines, source)
-packages/lang-kit/src/detect.ts (TypeScript, 529 lines, source)
+packages/lang-kit/src/detect.ts (TypeScript, 770 lines, source)
 packages/lang-kit/src/go.ts (TypeScript, 92 lines, source)
 packages/lang-kit/src/java.ts (TypeScript, 90 lines, source)
+packages/lang-kit/src/php.ts (TypeScript, 158 lines, source)
 packages/lang-kit/src/python.ts (TypeScript, 93 lines, source)
-packages/lang-kit/src/registry.ts (TypeScript, 142 lines, source)
+packages/lang-kit/src/registry.ts (TypeScript, 238 lines, source)
 packages/lang-kit/src/swift.ts (TypeScript, 68 lines, source)
 packages/lang-kit/src/terraform.ts (TypeScript, 62 lines, source)
-packages/lang-kit/src/typescript.ts (TypeScript, 165 lines, source)
-packages/lang-kit/vitest.config.ts (TypeScript, 23 lines, config)
-packages/lang-python/vitest.config.ts (TypeScript, 30 lines, config)
+packages/lang-kit/src/typescript.ts (TypeScript, 175 lines, source)
 
 </files>
 
@@ -35,6 +34,7 @@ Internal:
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/csharp.ts {csharpConfig}
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/go.ts {goConfig}
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/java.ts {javaConfig, javaSecondaryConfig}
+  packages/lang-kit/src/detect.ts → packages/lang-kit/src/php.ts {phpConfig, PHP_REPOSITORY_ONLY_EXTENSIONS}
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/python.ts {pythonConfig}
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/registry.ts {GeneratedHeaderRule, LanguageConfig}
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/swift.ts {swiftConfig}
@@ -42,6 +42,8 @@ Internal:
   packages/lang-kit/src/detect.ts → packages/lang-kit/src/typescript.ts {typescriptConfig}
   packages/lang-kit/src/go.ts → packages/lang-kit/src/registry.ts {LanguageConfig}
   packages/lang-kit/src/java.ts → packages/lang-kit/src/registry.ts {LanguageConfig}
+  packages/lang-kit/src/php.ts → packages/lang-kit/src/registry.ts {LanguageConfig}
+  packages/lang-kit/src/php.ts → packages/lang-kit/src/typescript.ts {TYPESCRIPT_GENERATED_FILE_PATTERNS, TYPESCRIPT_SKIP_DIRECTORIES}
   packages/lang-kit/src/python.ts → packages/lang-kit/src/registry.ts {LanguageConfig}
   packages/lang-kit/src/swift.ts → packages/lang-kit/src/registry.ts {LanguageConfig}
   packages/lang-kit/src/terraform.ts → packages/lang-kit/src/registry.ts {LanguageConfig}

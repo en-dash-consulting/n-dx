@@ -19,7 +19,8 @@
  * So this runner executes each suite independently, never short-circuits, prints
  * a per-suite summary, and exits non-zero if ANY suite failed.
  *
- * It also keeps every suite's output in `.test-logs/`. That is the other half
+ * It also keeps every suite's output in `.test-logs/`, and each suite's
+ * verdict in `.test-logs/results.json`. That is the other half
  * of the same problem: a result line tells you rex failed, and by the time
  * anyone looks the assertion that failed is gone with the scrollback. See
  * {@link runSuite}.
@@ -66,7 +67,7 @@
  * not hench config.
  */
 
-import { mkdirSync, createWriteStream } from "node:fs";
+import { mkdirSync, createWriteStream, writeFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,6 +105,8 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
  * up unable to tell which produced a file.
  */
 const LOG_DIR = join(ROOT, ".test-logs");
+/** `{ suites: [{ suite, label, passed, log }] }` for the last run that finished; see the summary. */
+const RESULTS_PATH = join(LOG_DIR, "results.json");
 
 /** `@n-dx/rex` -> `n-dx-rex`, `root (tests/**)` -> `root-tests`. */
 function logFileFor(label) {
@@ -491,6 +494,12 @@ console.log(
   (failed.length > 0 ? ` — failed: ${failed.map((f) => f.label).join(", ")}` : ""),
 );
 console.log(`test-gate: failed-suites=${failed.map((f) => f.short).join(",")}`);
+// The same verdicts for scripts: scripts/coverage-floors.mjs reads it to tell a
+// failing test from a coverage floor.
+writeFileSync(
+  RESULTS_PATH,
+  `${JSON.stringify({ suites: results.map(({ short, label, ok, logPath }) => ({ suite: short, label, passed: ok, log: relative(ROOT, logPath) })) }, null, 2)}\n`,
+);
 if (!slot) console.log(`Validation slot: ${slotNotTaken}`);
 else if (slot.nested) console.log("Validation slot: ran inside the slot of the process that started this runner");
 else console.log(`Validation slot: queued ${seconds(slot.queueWaitMs)}`);

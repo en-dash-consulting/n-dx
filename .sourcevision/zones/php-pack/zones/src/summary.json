@@ -1,0 +1,32 @@
+{
+  "id": "lang-php/src",
+  "name": "Src",
+  "description": "10 files, primarily TypeScript, JavaScript",
+  "files": [
+    "packages/lang-php/scripts/php-parse-errors.mjs",
+    "packages/lang-php/src/php-assignments.ts",
+    "packages/lang-php/src/php-autoloaders.ts",
+    "packages/lang-php/src/php-config.ts",
+    "packages/lang-php/src/php-database-flow.ts",
+    "packages/lang-php/src/php-dynamic-code.ts",
+    "packages/lang-php/src/php-include-notices.ts",
+    "packages/lang-php/src/php-includes.ts",
+    "packages/lang-php/src/php-outbound.ts",
+    "packages/lang-php/src/php-sql.ts"
+  ],
+  "entryPoints": [
+    "packages/lang-php/src/php-assignments.ts",
+    "packages/lang-php/src/php-autoloaders.ts",
+    "packages/lang-php/src/php-config.ts",
+    "packages/lang-php/src/php-database-flow.ts",
+    "packages/lang-php/src/php-dynamic-code.ts",
+    "packages/lang-php/src/php-include-notices.ts",
+    "packages/lang-php/src/php-includes.ts",
+    "packages/lang-php/src/php-outbound.ts",
+    "packages/lang-php/src/php-sql.ts"
+  ],
+  "cohesion": 0.62,
+  "coupling": 0.38,
+  "fileCount": 10,
+  "lineCount": 5599
+}

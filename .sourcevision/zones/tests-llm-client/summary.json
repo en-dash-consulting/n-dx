@@ -1,0 +1,30 @@
+{
+  "id": "tests-llm-client",
+  "name": "Tests Llm Client",
+  "description": "Non-source files in packages: config-write-lock.test.ts, credential-store-writers.test.ts, fake-cli.ts (+3 more)",
+  "files": [
+    "packages/llm-client/tests/e2e/config-write-lock.test.ts",
+    "packages/llm-client/tests/e2e/credential-store-writers.test.ts",
+    "packages/llm-client/tests/helpers/fake-cli.ts",
+    "packages/llm-client/tests/helpers/fake-spawn.ts",
+    "packages/llm-client/tests/helpers/posix-shell.ts",
+    "packages/llm-client/tests/helpers/until-started.ts"
+  ],
+  "entryPoints": [
+    "packages/llm-client/tests/helpers/fake-cli.ts",
+    "packages/llm-client/tests/helpers/fake-spawn.ts",
+    "packages/llm-client/tests/helpers/posix-shell.ts",
+    "packages/llm-client/tests/helpers/until-started.ts"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 6,
+  "lineCount": 549,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

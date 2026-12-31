@@ -6,10 +6,11 @@
 
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { POSIX_SHELL, describeNeedsPosixShell } from "../helpers/posix-shell.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const script = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8")).scripts["version-packages"];
@@ -62,7 +63,7 @@ describe("version-packages", () => {
         expect(result.error).toBeUndefined();
         return result;
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        removeTempDirSync(dir);
       }
     }
 

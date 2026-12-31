@@ -7,14 +7,14 @@
  * exercised against a fake CLI that prints what core prints.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer as createHttpServer } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { SIDECAR_START_TIMEOUT_MS, SidecarManager, isPidAlive, ndxCliPlanner, startHub } from "../../src/hub/index.js";
+import { SIDECAR_PORT_ATTEMPTS, SIDECAR_START_TIMEOUT_MS, SidecarManager, isPidAlive, ndxCliPlanner, startHub } from "../../src/hub/index.js";
 import type { HubHandle, PlanResult, SidecarManagerOptions, SidecarPlan } from "../../src/hub/index.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 
@@ -23,6 +23,8 @@ const FIXTURE = [
   `const mode = process.env.SIDECAR_MODE;`,
   `process.stdin.resume(); process.stdin.on("end", () => process.exit(0));`,
   `const admitted = (req) => req.headers["x-ndx-sidecar-secret"] === process.env.NDX_SIDECAR_SECRET;`,
+  // With SIDECAR_EXITED, records its pid there as it exits on its own: proof of the exit that a reused pid cannot fake.
+  `if (process.env.SIDECAR_EXITED) process.on("exit", () => require("node:fs").appendFileSync(process.env.SIDECAR_EXITED, process.pid + "\\n"));`,
   // Ignores the stop request: only the force kill after the grace ends it.
   `if (mode === "stubborn") process.on("SIGTERM", () => console.log("ignoring SIGTERM"));`,
   `if (mode === "crash") { console.log("crashing"); process.exit(3); }`,
@@ -43,7 +45,22 @@ const FIXTURE = [
   `  };`,
   `  bindOnceTaken();`,
   `}`,
+  // Holds its own port, so its server's listen fails with EADDRINUSE on every start.
+  `else if (mode === "port-taken") {`,
+  `  const net = require("node:net");`,
+  `  const port = Number(process.env.PORT);`,
+  `  net.createServer().listen(port, "127.0.0.1", () => {`,
+  `    const server = net.createServer();`,
+  `    server.on("error", (err) => { console.log("listen failed: " + err.message); process.exit(1); });`,
+  `    server.listen(port, "127.0.0.1");`,
+  `  });`,
+  `}`,
+  // Takes every health request and never answers it, so the hub stays inside that poll.
+  `else if (mode === "hang-health") {`,
+  `  http.createServer((req) => { if (req.url === "/healthz") console.log("health asked"); }).listen(Number(process.env.PORT), "127.0.0.1");`,
+  `}`,
   `else {`,
+  `  const serve = () => {`,
   `  const server = http.createServer((req, res) => {`,
   `    if (!admitted(req)) { res.writeHead(403).end("Forbidden"); return; }`,
   `    if (req.url === "/healthz") { res.writeHead(200); res.end("ok"); return; }`,
@@ -60,7 +77,13 @@ const FIXTURE = [
   `    if (req.url === "/ws-hold") { socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n"); socket.on("end", () => socket.end()); return; }`,
   `    socket.end("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n" + JSON.stringify({ path: req.url, headers: req.headers }));`,
   `  });`,
+  `  server.on("error", (err) => { console.log("listen failed: " + err.message); process.exit(1); });`,
   `  server.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("listening on " + process.env.PORT));`,
+  `  };`,
+  // With SIDECAR_GO, binds only once that file exists, so a test can take the port first.
+  `  const go = process.env.SIDECAR_GO;`,
+  `  const waitForGo = () => (require("node:fs").existsSync(go) ? serve() : setTimeout(waitForGo, 10));`,
+  `  if (go) waitForGo(); else serve();`,
   `}`,
 ].join("\n");
 
@@ -78,12 +101,13 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (hubs.length) await hubs.pop()!.close({ stopChildren: true });
   while (managers.length) await managers.pop()!.stopAll();
   await removeTempDir(dir);
 });
 
-function planFor(name: string, mode = "ok", idleStopMinutes = 15): SidecarPlan {
+function planFor(name: string, mode = "ok", idleStopMinutes = 15, env: Record<string, string> = {}): SidecarPlan {
   return {
     name,
     execPath: process.execPath,
@@ -91,12 +115,15 @@ function planFor(name: string, mode = "ok", idleStopMinutes = 15): SidecarPlan {
     // Not `dir`: Windows locks a live process's cwd, so a sidecar still
     // exiting at teardown would keep the temp dir from being removed.
     cwd: tmpdir(),
-    env: { ...process.env, NDX_EXTENSION_NAME: name, SIDECAR_MODE: mode },
+    env: { ...process.env, NDX_EXTENSION_NAME: name, SIDECAR_MODE: mode, ...env },
     health: "/healthz",
     idleStopMinutes,
     logFile: join(dir, "ext", name, "logs", "sidecar.log"),
   };
 }
+
+/** The suite's start timeout: `manager`'s default. */
+const START_TIMEOUT_MS = 10_000;
 
 /** A manager whose plan is `mode` for every name, counting how often it was asked. */
 function manager(mode = "ok", overrides: Partial<SidecarManagerOptions> = {}): { m: SidecarManager; asked: () => number } {
@@ -108,13 +135,23 @@ function manager(mode = "ok", overrides: Partial<SidecarManagerOptions> = {}): {
     },
     memoryFloorBytes: 0,
     freeMemory: () => null,
-    startTimeoutMs: 10_000,
+    startTimeoutMs: START_TIMEOUT_MS,
     healthPollMs: 50,
     stopGraceMs: 2_000,
     ...overrides,
   });
   managers.push(m);
   return { m, asked: () => asked };
+}
+
+/**
+ * Moves `Date.now` forward by `ms` from here on, so a start deadline (computed
+ * from it) passes at the exact point a test needs, not after a real wait.
+ * The suite's afterEach restores it, whether the test passed or not.
+ */
+function advanceClock(ms: number): void {
+  const realNow = Date.now.bind(Date);
+  vi.spyOn(Date, "now").mockImplementation(() => realNow() + ms);
 }
 
 /** A `log` option and a promise of the first line containing `text`: a gate on the event, not on a clock. */
@@ -124,6 +161,12 @@ function logGate(text: string): { log: (message: string) => void; seen: Promise<
     resolveSeen = resolve;
   });
   return { log: (message) => { if (message.includes(text)) resolveSeen(); }, seen };
+}
+
+/** Every port the hub started the sidecar on, from its "starting … on port" lines. */
+function startedPorts(logFile: string): number[] {
+  if (!existsSync(logFile)) return [];
+  return Array.from(readFileSync(logFile, "utf-8").matchAll(/starting .* on port (\d+)/g), (match) => Number(match[1]));
 }
 
 describe("SidecarManager", () => {
@@ -218,6 +261,173 @@ describe("SidecarManager", () => {
       squatter.closeAllConnections();
       squatter.close();
     }
+  });
+
+  it("starts a sidecar again on another port when a holder that does not answer health takes its port first", async () => {
+    const go = join(dir, "go");
+    const { m } = manager("ok", { healthPollMs: 20, plan: async (name) => ({ ok: true, plan: planFor(name, "ok", 15, { SIDECAR_GO: go }) }) });
+    const logFile = planFor("recon").logFile;
+    const pending = m.ensure("recon");
+
+    // The port of the first start, from its line in the log; the fixture binds only once `go` exists.
+    let lost = 0;
+    while (!lost) {
+      [lost = 0] = startedPorts(logFile);
+      if (!lost) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const holder = createHttpServer((_req, res) => {
+      res.writeHead(404);
+      res.end("not recon");
+    });
+    holder.listen(lost, "127.0.0.1");
+    await once(holder, "listening");
+    writeFileSync(go, "");
+    try {
+      const result = await pending;
+      expect(result).toMatchObject({ ok: true });
+      const port = (result as { port: number }).port;
+      expect(port).not.toBe(lost);
+      expect(startedPorts(logFile)).toEqual([lost, port]);
+      expect(m.list()[0]).toMatchObject({ state: "running", port, recentCrashes: 0 });
+      expect(readFileSync(logFile, "utf-8")).toContain(`listen failed: listen EADDRINUSE: address already in use 127.0.0.1:${lost}`);
+    } finally {
+      holder.closeAllConnections();
+      holder.close();
+    }
+  });
+
+  it("answers 503 and records one crash when every start loses its port", async () => {
+    const { m } = manager("port-taken", { healthPollMs: 20 });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 503, logFile });
+    expect((result as { error: string }).error).toBe(`The recon sidecar exited with code 1 before answering /healthz. See ${logFile}`);
+    expect(startedPorts(logFile)).toHaveLength(SIDECAR_PORT_ATTEMPTS);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+  });
+
+  it("starts once and records one crash when a sidecar exits before answering for another reason", async () => {
+    const { m } = manager("crash", { healthPollMs: 20 });
+    const logFile = planFor("recon").logFile;
+    expect(await m.ensure("recon")).toMatchObject({ ok: false, status: 503 });
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+  });
+
+  it("leaves a sidecar stopped during a retry on another port stopped, with no crash and no process", async () => {
+    let m!: SidecarManager;
+    let stopped: Promise<boolean> | null = null;
+    let retried = "";
+    const exited = join(dir, "exited");
+    ({ m } = manager("port-taken", {
+      healthPollMs: 20,
+      plan: async (name) => ({ ok: true, plan: planFor(name, "port-taken", 15, { SIDECAR_EXITED: exited }) }),
+      log: (message) => {
+        // Logged after the lost start's exit and before the next port is asked for.
+        if (!message.includes("lost port")) return;
+        retried = message;
+        stopped = m.stop("recon");
+      },
+    }));
+    const logFile = planFor("recon").logFile;
+
+    expect(await m.ensure("recon")).toMatchObject({ ok: false, status: 404, reason: "refused" });
+    expect(await stopped).toBe(true);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
+    expect(startedPorts(logFile)).toHaveLength(1);
+    // The lost start's own exit record, written by that process as it exited.
+    expect(readFileSync(exited, "utf-8").split("\n")).toContain(/\(pid (\d+)\)/.exec(retried)![1]);
+  });
+
+  it("answers a plan refused after a lost port as on a first start, with one start and no crash", async () => {
+    let disabled = false;
+    let asked = 0;
+    const { m } = manager("port-taken", {
+      healthPollMs: 20,
+      // The extension is disabled once the first start has lost its port.
+      log: (message) => { if (message.includes("lost port")) disabled = true; },
+      plan: async (name): Promise<PlanResult> => {
+        asked++;
+        return disabled
+          ? { ok: false, reason: "refused", error: "Error: the sidecar of recon is not started: it is disabled" }
+          : { ok: true, plan: planFor(name, "port-taken") };
+      },
+    });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 404, reason: "refused", error: "Error: the sidecar of recon is not started: it is disabled" });
+    expect(asked).toBe(2);
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
+  });
+
+  it("starts no retry when available memory falls to the floor after a lost port, and records no crash", async () => {
+    let low = false;
+    const { m, asked } = manager("port-taken", {
+      healthPollMs: 20,
+      memoryFloorBytes: 2 * 1024 ** 3,
+      freeMemory: () => (low ? 2 * 1024 ** 3 : null),
+      log: (message) => { if (message.includes("lost port")) low = true; },
+    });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 503 });
+    expect((result as { error: string }).error).toMatch(/^Not starting the recon sidecar: 2048 MB of memory is available, at or below the hub's memory floor of 2048 MB/);
+    expect(asked()).toBe(1);
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
+  });
+
+  it.each([
+    ["a first start", 1],
+    ["a retry on another port", 2],
+  ])("answers a stop during %s's last health poll, past the deadline, as a stop with no crash", async (_start, starts) => {
+    let asked = 0;
+    const { m } = manager("hang-health", {
+      healthPollMs: 20,
+      // The health request hangs; the deadline, not this, must end the poll.
+      healthTimeoutMs: 60_000,
+      plan: async (name) => {
+        asked++;
+        return { ok: true, plan: planFor(name, asked < starts ? "port-taken" : "hang-health") };
+      },
+    });
+    const logFile = planFor("recon").logFile;
+    let settled = false;
+    const pending = m.ensure("recon").finally(() => { settled = true; });
+
+    // Logged by the fixture as it takes the health request it never answers: the hub is inside that poll.
+    while (!settled && !(existsSync(logFile) && readFileSync(logFile, "utf-8").includes("health asked"))) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // Past the deadline, which was set before the first spawn, without waiting out the start time.
+    advanceClock(START_TIMEOUT_MS + 1);
+    const stopped = await m.stop("recon");
+    const result = await pending;
+
+    expect(stopped).toBe(true);
+    expect(result).toMatchObject({ ok: false, status: 503, error: `The recon sidecar was stopped before answering /healthz. See ${logFile}` });
+    expect(startedPorts(logFile)).toHaveLength(starts);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0, lastError: expect.stringContaining("stopped before answering") });
+  });
+
+  it("spawns no retry once the start time has run out, answering one timeout and recording one crash", async () => {
+    let asked = 0;
+    const { m } = manager("port-taken", {
+      healthPollMs: 20,
+      plan: async (name) => {
+        asked++;
+        // The deadline was set before the first spawn: the re-plan moves the clock past it.
+        if (asked === 2) advanceClock(START_TIMEOUT_MS + 1);
+        return { ok: true, plan: planFor(name, "port-taken") };
+      },
+    });
+    const logFile = planFor("recon").logFile;
+    const result = await m.ensure("recon");
+    expect(result).toMatchObject({ ok: false, status: 503, error: `The recon sidecar did not answer /healthz within ${START_TIMEOUT_MS / 1000}s. See ${logFile}` });
+    expect(asked).toBe(2);
+    expect(startedPorts(logFile)).toHaveLength(1);
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
   });
 
   it("stops an idle sidecar after idleStopMinutes, but never one with a request in flight or an open WebSocket", async () => {
@@ -355,7 +565,8 @@ describe("SidecarManager", () => {
         return { ok: true, plan: planFor(name) };
       },
     });
-    await m.ensure("recon");
+    // A failed first start would also leave it stopped with a crash: report it here.
+    expect(await m.ensure("recon")).toMatchObject({ ok: true });
     hold = new Promise<void>((resolve) => {
       release = resolve;
     });

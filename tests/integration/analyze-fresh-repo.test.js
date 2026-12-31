@@ -10,11 +10,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hermeticEnv } from "../hermetic-harness.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const CLI = fileURLToPath(new URL("../../packages/core/cli.js", import.meta.url));
 const GITIGNORE = "node_modules/\n# keep\n";
@@ -54,7 +55,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(repo, { recursive: true, force: true });
+  removeTempDirSync(repo);
 });
 
 describe("ndx analyze in a repository ndx init never touched", () => {
@@ -87,7 +88,7 @@ describe("ndx analyze in a repository ndx init never touched", () => {
       expect(changedPaths().filter((p) => !p.startsWith(".ndx/sourcevision/"))).toEqual([]);
       expect(readFileSync(join(repo, ".gitignore"), "utf8")).toBe(GITIGNORE);
     } finally {
-      rmSync(join(fake, ".."), { recursive: true, force: true });
+      removeTempDirSync(join(fake, ".."));
     }
   });
 

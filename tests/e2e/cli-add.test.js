@@ -3,6 +3,7 @@ import { cp, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runResult, createTmpDir, removeTmpDir, setupRexDir } from "./e2e-helpers.js";
+import { RM_RETRY } from "../temp-dir.mjs";
 
 const V2_FIXTURE = fileURLToPath(new URL("../../packages/rex/tests/fixtures/v2-tree", import.meta.url));
 
@@ -94,7 +95,7 @@ describe("ndx add CLI delegation", { timeout: 30_000 }, () => {
   });
 
   it("on a v2 tree, creates a change and names its placement", async () => {
-    await rm(join(tmpDir, ".rex"), { recursive: true, force: true });
+    await rm(join(tmpDir, ".rex"), { ...RM_RETRY, recursive: true, force: true });
     await cp(V2_FIXTURE, join(tmpDir, ".rex"), { recursive: true });
     const { code, stdout, stderr } = runResult(
       ["add", "--title=Support refunds when paying by card", "--criterion=A refund reaches the card"],

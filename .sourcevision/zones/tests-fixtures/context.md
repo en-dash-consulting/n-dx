@@ -5,10 +5,11 @@
 <zone>
 
 Zone: Tests Fixtures (`tests-fixtures`)
-Files: 49, Cohesion: 1.00, Coupling: 0.00
+Files: 78, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in tests: child-double.mjs, spawn-preload.mjs, ci-child-double.mjs (+46 more)
-Lines: 911
+Entry points: tests/fixtures/no-network/loopback.mjs
+Lines: 1473
 
 </zone>
 
@@ -19,9 +20,26 @@ tests/fixtures/agent-run-env/spawn-preload.mjs (JavaScript, 25 lines, test)
 tests/fixtures/ci-child-cleanup/ci-child-double.mjs (JavaScript, 59 lines, test)
 tests/fixtures/ci-child-cleanup/ci-spawn-preload.mjs (JavaScript, 66 lines, test)
 tests/fixtures/ci-child-cleanup/docs-build-stub.mjs (JavaScript, 29 lines, test)
+tests/fixtures/exit-trace/dies.fixture.js (JavaScript, 9 lines, test)
+tests/fixtures/exit-trace/vitest.config.mjs (JavaScript, 7 lines, test)
+tests/fixtures/hermetic/network-leak.fixture.js (JavaScript, 19 lines, test)
+tests/fixtures/hermetic/report-env.mjs (JavaScript, 82 lines, test)
+tests/fixtures/hermetic/shared-tmpdir-worker.mjs (JavaScript, 33 lines, test)
+tests/fixtures/hermetic/vitest.config.mjs (JavaScript, 18 lines, test)
+tests/fixtures/hermetic/worker-dirs.fixture.js (JavaScript, 17 lines, test)
+tests/fixtures/hermetic/worker-dirs.mjs (JavaScript, 21 lines, test)
+tests/fixtures/no-network/fetch-recorder.mjs (JavaScript, 95 lines, test)
+tests/fixtures/no-network/loopback.mjs (JavaScript, 48 lines, test)
 tests/fixtures/orphan-child-cleanup/orphan-child-double.mjs (JavaScript, 39 lines, test)
 tests/fixtures/orphan-child-cleanup/orphan-grandchild.mjs (JavaScript, 13 lines, test)
 tests/fixtures/orphan-child-cleanup/orphan-spawn-preload.mjs (JavaScript, 35 lines, test)
+tests/fixtures/per-test-coverage/add.fixture.js (JavaScript, 7 lines, test)
+tests/fixtures/per-test-coverage/cli.fixture.js (JavaScript, 9 lines, test)
+tests/fixtures/per-test-coverage/fake-builtins.fixture.js (JavaScript, 24 lines, test)
+tests/fixtures/per-test-coverage/mul.fixture.js (JavaScript, 6 lines, test)
+tests/fixtures/per-test-coverage/src/cli.mjs (JavaScript, 6 lines, test)
+tests/fixtures/per-test-coverage/src/math.js (JavaScript, 11 lines, test)
+tests/fixtures/per-test-coverage/vitest.config.mjs (JavaScript, 26 lines, test)
 tests/fixtures/sourcevision-child-cleanup/sourcevision-child-double.mjs (JavaScript, 28 lines, test)
 tests/fixtures/sourcevision-child-cleanup/sourcevision-spawn-preload.mjs (JavaScript, 28 lines, test)
 tests/fixtures/sv-evals/medium-app/src/client/App.tsx (TypeScript, 14 lines, test)
@@ -63,12 +81,28 @@ tests/fixtures/sv-evals/toy-app/src/models/user.ts (TypeScript, 11 lines, test)
 tests/fixtures/sv-evals/toy-app/src/services/api.ts (TypeScript, 17 lines, test)
 tests/fixtures/sv-evals/toy-app/src/types.ts (TypeScript, 17 lines, test)
 tests/fixtures/sv-evals/toy-app/src/utils/format.ts (TypeScript, 12 lines, test)
+tests/fixtures/unit-tier-guard/cjs-spawn.cjs (JavaScript, 7 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/code-wait.case.js (JavaScript, 10 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/hook-sleep.case.js (JavaScript, 13 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/limit.case.js (JavaScript, 17 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/registered.case.js (JavaScript, 7 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/sleeps.case.js (JavaScript, 6 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/spawns.case.js (JavaScript, 7 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/stale-skipped.case.js (JavaScript, 11 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/stale.case.js (JavaScript, 7 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/swallowed.case.js (JavaScript, 11 lines, test)
+tests/fixtures/unit-tier-guard/tests/unit/temp-dir.case.js (JavaScript, 14 lines, test)
+tests/fixtures/unit-tier-guard/vitest.config.mjs (JavaScript, 14 lines, test)
 
 </files>
 
 <imports>
 
 Internal:
+  tests/fixtures/no-network/fetch-recorder.mjs → tests/fixtures/no-network/loopback.mjs {connectTarget, isLocalConnect, isLoopback}
+  tests/fixtures/per-test-coverage/add.fixture.js → tests/fixtures/per-test-coverage/src/math.js {add}
+  tests/fixtures/per-test-coverage/fake-builtins.fixture.js → tests/fixtures/per-test-coverage/src/math.js {sub}
+  tests/fixtures/per-test-coverage/mul.fixture.js → tests/fixtures/per-test-coverage/src/math.js {mul}
   tests/fixtures/sv-evals/medium-app/src/client/App.tsx → tests/fixtures/sv-evals/medium-app/src/client/components/Nav.tsx {Nav}
   tests/fixtures/sv-evals/medium-app/src/client/App.tsx → tests/fixtures/sv-evals/medium-app/src/client/pages/HomePage.tsx {HomePage}
   tests/fixtures/sv-evals/medium-app/src/client/App.tsx → tests/fixtures/sv-evals/medium-app/src/client/pages/UserPage.tsx {UserPage}
@@ -122,19 +156,25 @@ Internal:
   tests/fixtures/sv-evals/toy-app/src/services/api.ts → tests/fixtures/sv-evals/toy-app/src/types.ts {AppConfig, ApiResponse, User}
   tests/fixtures/sv-evals/toy-app/src/services/api.ts → tests/fixtures/sv-evals/toy-app/src/utils/format.ts {formatName}
 
+Outgoing (this zone → other zones):
+  → tests-2: tests/fixtures/hermetic/network-leak.fixture.js → tests/hermetic-harness.mjs; tests/fixtures/hermetic/shared-tmpdir-worker.mjs → tests/hermetic-harness.mjs; tests/fixtures/hermetic/worker-dirs.fixture.js → tests/hermetic-harness.mjs; tests/fixtures/hermetic/worker-dirs.mjs → tests/hermetic-harness.mjs; tests/fixtures/unit-tier-guard/vitest.config.mjs → tests/hidden-child-process-alias.mjs
+
+Incoming (other zones → this zone):
+  ← tests-2: tests/unit-tier-guard.mjs → tests/fixtures/no-network/loopback.mjs
+
 </imports>
 
 <findings>
 
 [observation] [info] High cohesion (1) — files are tightly interconnected
-[suggestion] [info] Zone "tests-fixtures" has files across 23 directories — consider consolidating under a dedicated directory
+[suggestion] [info] Zone "tests-fixtures" has files across 30 directories — consider consolidating under a dedicated directory
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- Zone "tests-fixtures" has files across 23 directories — consider consolidating under a dedicated directory
-- [call graph] 25 internal calls, 0 outgoing, 0 incoming (cohesion: 1, coupling: 0)
+- Zone "tests-fixtures" has files across 30 directories — consider consolidating under a dedicated directory
+- [call graph] 40 internal calls, 4 outgoing, 3 incoming (cohesion: 0.91, coupling: 0.09)
 
 </insights>

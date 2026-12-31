@@ -5,30 +5,41 @@
 <zone>
 
 Zone: Src 2 (`llm-client/src-2`)
-Files: 5, Cohesion: 0.53, Coupling: 0.47
-Description: 5 files, primarily TypeScript
-Entry points: packages/llm-client/src/claude-effort.ts, packages/llm-client/src/cli-brand.ts, packages/llm-client/src/help-format.ts, packages/llm-client/src/output.ts, packages/llm-client/src/vendor-header.ts
-Lines: 1060
+Files: 9, Cohesion: 0.49, Coupling: 0.51
+Description: 9 files, primarily TypeScript
+Entry points: packages/llm-client/src/cli-log.ts, packages/llm-client/src/codex-model-list.ts, packages/llm-client/src/codex-scratch-env.ts, packages/llm-client/src/command-path.ts, packages/llm-client/src/exec.ts, packages/llm-client/src/interrupt-forwarding.ts, packages/llm-client/src/parent-watch.ts, packages/llm-client/src/process-tree.ts, packages/llm-client/src/workspace-roots.ts
+Lines: 4735
 
 </zone>
 
 <files>
 
-packages/llm-client/src/claude-effort.ts (TypeScript, 165 lines, source)
-packages/llm-client/src/cli-brand.ts (TypeScript, 57 lines, source)
-packages/llm-client/src/help-format.ts (TypeScript, 553 lines, source)
-packages/llm-client/src/output.ts (TypeScript, 134 lines, source)
-packages/llm-client/src/vendor-header.ts (TypeScript, 151 lines, source)
+packages/llm-client/src/cli-log.ts (TypeScript, 216 lines, source)
+packages/llm-client/src/codex-model-list.ts (TypeScript, 106 lines, source)
+packages/llm-client/src/codex-scratch-env.ts (TypeScript, 162 lines, source)
+packages/llm-client/src/command-path.ts (TypeScript, 200 lines, source)
+packages/llm-client/src/exec.ts (TypeScript, 2236 lines, source)
+packages/llm-client/src/interrupt-forwarding.ts (TypeScript, 157 lines, source)
+packages/llm-client/src/parent-watch.ts (TypeScript, 158 lines, source)
+packages/llm-client/src/process-tree.ts (TypeScript, 1380 lines, source)
+packages/llm-client/src/workspace-roots.ts (TypeScript, 120 lines, source)
 
 </files>
 
 <imports>
 
 Internal:
-  packages/llm-client/src/claude-effort.ts → packages/llm-client/src/output.ts {warn}
-  packages/llm-client/src/cli-brand.ts → packages/llm-client/src/help-format.ts {carolinaBlue, green, red, dim}
-  packages/llm-client/src/cli-brand.ts → packages/llm-client/src/output.ts {isQuiet}
-  packages/llm-client/src/vendor-header.ts → packages/llm-client/src/help-format.ts {yellow}
-  packages/llm-client/src/vendor-header.ts → packages/llm-client/src/output.ts {info, warn}
+  packages/llm-client/src/codex-model-list.ts → packages/llm-client/src/exec.ts {spawnCli}
+  packages/llm-client/src/codex-model-list.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree}
+  packages/llm-client/src/codex-scratch-env.ts → packages/llm-client/src/exec.ts {diagnoseCliInvocation, diagnoseCliNotFound, spawnCli}
+  packages/llm-client/src/codex-scratch-env.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/cli-log.ts {logCliInvocation}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/command-path.ts {isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/interrupt-forwarding.ts {forwardsInterrupts, processInterruptForwarder}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/parent-watch.ts {PARENT_PID_ENV}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/process-tree.ts {parentWatchSpawnOptions, terminateProcessTree, treeKillSpawnOptions}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/process-tree.ts {TreeKillResult}
+  packages/llm-client/src/parent-watch.ts → packages/llm-client/src/process-tree.ts {terminateOwnTree}
+  packages/llm-client/src/workspace-roots.ts → packages/llm-client/src/exec.ts {getGitCommonDir, getWorktreeRoot}
 
 </imports>

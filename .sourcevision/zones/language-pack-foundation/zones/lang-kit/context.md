@@ -5,21 +5,28 @@
 <zone>
 
 Zone: Lang Kit (`language-pack-foundation/lang-kit`)
-Files: 6, Cohesion: 0.50, Coupling: 0.50
-Description: 6 files, primarily TypeScript
-Entry points: packages/lang-kit/src/build-model.ts, packages/lang-kit/src/go-build.ts, packages/lang-kit/src/gradle-catalog.ts, packages/lang-kit/src/gradle-script.ts, packages/lang-kit/src/java-gradle-build.ts, packages/lang-kit/src/toml-lite.ts
-Lines: 1713
+Files: 13, Cohesion: 0.62, Coupling: 0.38
+Description: 13 files, primarily TypeScript
+Entry points: packages/lang-kit/src/build-model.ts, packages/lang-kit/src/go-build.ts, packages/lang-kit/src/gradle-catalog.ts, packages/lang-kit/src/gradle-script.ts, packages/lang-kit/src/ini-lite.ts, packages/lang-kit/src/java-gradle-build.ts, packages/lang-kit/src/python-build.ts, packages/lang-kit/src/python-requirements.ts, packages/lang-kit/src/python-setup-py.ts, packages/lang-kit/src/toml-lite.ts
+Lines: 3229
 
 </zone>
 
 <files>
 
 packages/lang-kit/src/build-model.ts (TypeScript, 76 lines, source)
-packages/lang-kit/src/go-build.ts (TypeScript, 398 lines, source)
+packages/lang-kit/src/dir-glob.ts (TypeScript, 134 lines, source)
+packages/lang-kit/src/go-build.ts (TypeScript, 409 lines, source)
 packages/lang-kit/src/gradle-catalog.ts (TypeScript, 197 lines, source)
 packages/lang-kit/src/gradle-script.ts (TypeScript, 246 lines, source)
-packages/lang-kit/src/java-gradle-build.ts (TypeScript, 446 lines, source)
+packages/lang-kit/src/ini-lite.ts (TypeScript, 98 lines, source)
+packages/lang-kit/src/java-gradle-build.ts (TypeScript, 462 lines, source)
+packages/lang-kit/src/python-build.ts (TypeScript, 568 lines, source)
+packages/lang-kit/src/python-requirements.ts (TypeScript, 286 lines, source)
+packages/lang-kit/src/python-setup-py.ts (TypeScript, 328 lines, source)
 packages/lang-kit/src/toml-lite.ts (TypeScript, 350 lines, source)
+packages/lang-kit/vitest.config.ts (TypeScript, 34 lines, config)
+packages/lang-python/vitest.config.ts (TypeScript, 41 lines, config)
 
 </files>
 
@@ -35,5 +42,15 @@ Internal:
   packages/lang-kit/src/java-gradle-build.ts → packages/lang-kit/src/gradle-catalog.ts {CatalogLibrary, VersionCatalog}
   packages/lang-kit/src/java-gradle-build.ts → packages/lang-kit/src/gradle-script.ts {GradleScript, leadingStringLiteral, stringLiteral}
   packages/lang-kit/src/java-gradle-build.ts → packages/lang-kit/src/gradle-script.ts {Span}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/dir-glob.ts {compileDirGlob}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/ini-lite.ts {parseIni}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/ini-lite.ts {IniValue}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/python-requirements.ts {dependencyOf, readRequirementsFiles, requirementDependency}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/python-requirements.ts {PythonDependency, PythonReference, ReadRepoText}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/python-setup-py.ts {NON_LITERAL, readSetupCall}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/python-setup-py.ts {PyLiteral, SetupArgument}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/toml-lite.ts {TomlSyntaxError, parseTomlLocated}
+  packages/lang-kit/src/python-build.ts → packages/lang-kit/src/toml-lite.ts {LocatedToml, TomlTable, TomlValue}
+  packages/lang-kit/src/python-requirements.ts → packages/lang-kit/src/build-model.ts {BuildDependency}
 
 </imports>

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUN_OUTCOME_ENV, UPDATE_HOLD_ENV, takeHeldForUpdateOutcome, writeUpdateHold } from "@n-dx/llm-client";
@@ -19,6 +19,7 @@ import type { PRDDocument } from "@n-dx/rex";
 import { resolveStore } from "../../src/prd/rex-gateway.js";
 import type { RunRecord } from "../../src/schema/index.js";
 import { cleanupProjectDir, commitGitFixtureBaseline, setupProjectDir } from "../helpers/index.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const ran: string[] = [];
 /** Set by a test: the hold file the stub writes while the first task runs. */
@@ -115,7 +116,7 @@ afterEach(async () => {
   delete process.env[UPDATE_HOLD_ENV];
   delete process.env[RUN_OUTCOME_ENV];
   process.exitCode = undefined;
-  rmSync(home, { recursive: true, force: true });
+  removeTempDirSync(home);
   if (projectDir) await cleanupProjectDir(projectDir);
 });
 

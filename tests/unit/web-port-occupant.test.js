@@ -44,6 +44,7 @@ import {
   selectKillTarget,
   runWeb,
 } from "../../packages/core/web.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 /**
  * Absolute, platform-native fixture directories.
@@ -336,7 +337,7 @@ describe("classifyPortOccupant", () => {
     let link;
 
     afterEach(async () => {
-      if (real) await rm(real, { recursive: true, force: true });
+      if (real) await removeTempDir(real);
       if (link) await rm(link, { force: true });
       real = null;
       link = null;
@@ -374,7 +375,7 @@ describe("classifyPortOccupant", () => {
           projectDir: realpathSync.native(other),
         });
       } finally {
-        await rm(other, { recursive: true, force: true });
+        await removeTempDir(other);
       }
     });
 
@@ -631,7 +632,7 @@ describe("runWeb, on a busy port", () => {
           if (!before[signal].includes(fn)) process.removeListener(signal, fn);
         }
       }
-      await rm(process.env.NDX_HOME, { recursive: true, force: true });
+      await removeTempDir(process.env.NDX_HOME);
       if (homeBefore === undefined) delete process.env.NDX_HOME;
       else process.env.NDX_HOME = homeBefore;
     }
@@ -639,7 +640,7 @@ describe("runWeb, on a busy port", () => {
 
   let dir;
   afterEach(async () => {
-    if (dir) await rm(dir, { recursive: true, force: true });
+    if (dir) await removeTempDir(dir);
     dir = null;
   });
 
@@ -755,7 +756,7 @@ describe("waitForPortFile", () => {
   const PORT_FILES = (dir) => ({ port: join(dir, ".n-dx-web.port") });
   let portDir;
   afterEach(async () => {
-    if (portDir) await rm(portDir, { recursive: true, force: true });
+    if (portDir) await removeTempDir(portDir);
     portDir = null;
   });
 

@@ -1,0 +1,35 @@
+{
+  "id": "sourcevision/analyzers-2/analyzers",
+  "name": "Analyzers",
+  "description": "11 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/analyzers/branch-work-classifier.ts",
+    "packages/sourcevision/src/analyzers/branch-work-filter.ts",
+    "packages/sourcevision/src/analyzers/branch-work-store.ts",
+    "packages/sourcevision/src/analyzers/infrastructure.ts",
+    "packages/sourcevision/src/analyzers/project-profile.ts",
+    "packages/sourcevision/src/analyzers/readiness-score.ts",
+    "packages/sourcevision/src/cli/commands/readiness.ts",
+    "packages/sourcevision/src/export/iso-declared.ts",
+    "packages/sourcevision/src/generators/pr-markdown-template.ts",
+    "packages/sourcevision/src/schema/v1.ts",
+    "packages/sourcevision/src/schema/validate.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/analyzers/branch-work-classifier.ts",
+    "packages/sourcevision/src/analyzers/branch-work-filter.ts",
+    "packages/sourcevision/src/analyzers/branch-work-store.ts",
+    "packages/sourcevision/src/analyzers/infrastructure.ts",
+    "packages/sourcevision/src/analyzers/project-profile.ts",
+    "packages/sourcevision/src/analyzers/readiness-score.ts",
+    "packages/sourcevision/src/cli/commands/readiness.ts",
+    "packages/sourcevision/src/export/iso-declared.ts",
+    "packages/sourcevision/src/generators/pr-markdown-template.ts",
+    "packages/sourcevision/src/schema/v1.ts",
+    "packages/sourcevision/src/schema/validate.ts"
+  ],
+  "cohesion": 0.53,
+  "coupling": 0.47,
+  "fileCount": 11,
+  "lineCount": 6048
+}

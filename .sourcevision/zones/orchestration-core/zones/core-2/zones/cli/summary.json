@@ -1,0 +1,25 @@
+{
+  "id": "core/core-2/cli",
+  "name": "Cli",
+  "description": "6 files, primarily JavaScript",
+  "files": [
+    "packages/core/cli-brand.js",
+    "packages/core/cli-ink.js",
+    "packages/core/help.js",
+    "packages/core/init-summary.js",
+    "packages/core/sample-app.js",
+    "packages/core/update-check.js"
+  ],
+  "entryPoints": [
+    "packages/core/cli-brand.js",
+    "packages/core/cli-ink.js",
+    "packages/core/help.js",
+    "packages/core/init-summary.js",
+    "packages/core/sample-app.js",
+    "packages/core/update-check.js"
+  ],
+  "cohesion": 0.4,
+  "coupling": 0.6,
+  "fileCount": 6,
+  "lineCount": 3922
+}

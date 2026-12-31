@@ -6,13 +6,14 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIXTURE_CHANGE, FIXTURE_TASK, completeFixtureTask, copyV2Fixture } from "../helpers/v2-fixture.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
@@ -29,7 +30,7 @@ beforeEach(async () => {
   tmp = await mkdtemp(join(tmpdir(), "rex-cli-v2-verbs-"));
 });
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeTempDir(tmp);
 });
 
 describe("on a v2 tree", () => {

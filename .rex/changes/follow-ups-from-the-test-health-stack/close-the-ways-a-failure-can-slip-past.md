@@ -1,0 +1,18 @@
+---
+id: "89368b98-0cb0-4190-b394-5b21bb36a54e"
+type: "task"
+title: "Close the ways a failure can slip past CI Gate"
+slug: "close-the-ways-a-failure-can-slip-past"
+summary: "Reviewers found three ways our single required check could pass while tests fail. New tests catch each one before the check becomes required, and the switch-over steps now say what starts blocking merges."
+description: "Review of PR 1264 (2026-12-29); each point was confirmed on 2026-12-30. Change tests, the shared parser and docs only; no workflow changes behaviour.\n\n1. STEP-LEVEL continue-on-error. Adding `continue-on-error: true` to the `Run ${{ matrix.suites }}` step of `test` lets every leg pass with failing tests, and every test stays green. In tests/e2e/ci-gate.test.js, allow step-level continue-on-error in a job CI Gate needs only for steps in a short list, keyed by job and step name with a reason, the way EXCLUDED works. Today that is one: `build` / `Committed analysis age` (advisory; the script exits 0 and this covers a crash). A stale entry fails. Any value counts, `false` too, so an expression cannot slip through. Reword the comment above the job-level test, which says step-level uses are fine, and the matching lines beside the ci-gate job in ci.yml. This narrows the choice made in 103eb4a6-0732-45ed-b052-ff37ad9c27d6.\n\n2. JOB HEADERS WITH A COMMENT. parseJobs in tests/helpers/github-workflow.js matches `  name:` with nothing after it, so `  extra-tests: # new suite` is read as part of the job above and escapes the inventory. Accept a trailing comment, and quoted job ids, and THROW on any other line at two-space indent inside `jobs:` that is not blank or a comment, naming the line, so an unrecognised header can never be skipped in silence. The same gap is in jobIds and jobBlock in tests/e2e/ci-draft-pr-gate.test.js: use the shared parser there instead of a second copy where that is simple. Also look at `jobs:` itself with a trailing comment, and at steps: parseSteps matches `      - ` only, and a step whose first key is not `name` must still be seen by point 1. Every current workflow must still parse; tests that read workflows are listed by `grep -rl github-workflow tests`.\n\n3. THE NAME CI Gate. The ruleset matches a check by name and app, not by file. Fail when `CI Gate` (any case) appears outside comments in any .github/workflows/*.yml other than in ci.yml's ci-gate job: as a job name, a matrix value or anything else. Add CI Gate to the required names in ci-draft-pr-gate.test.js \"does not reuse a required check name\".\n\n4. TESTING.md \"Required CI check\": after the list of names to remove, say that the switch also makes the five Node 26 legs and both `root+lang` legs block merges, which they do not today. Check the number against ci.yml's matrix.\n\nFor 1 to 3 test the checks themselves on small planted workflow text (a tolerated test step, an unlisted job with a commented header, an unrecognised header, a second workflow with a matrix value of CI Gate), so each is shown to fail. Move a check into a function that takes text where needed. No changeset: only tests, docs and comments change."
+acceptanceCriteria:
+  - "continue-on-error on the step that runs the tests, or on any unlisted step of a needed job, fails a test"
+  - "A job whose header carries a trailing comment appears in the inventory, and an unrecognised header fails loudly"
+  - "CI Gate used as a name anywhere but ci.yml's ci-gate job fails a test"
+  - "TESTING.md says the Node 26 and root+lang legs start blocking merges"
+  - "Each new check has a planted case that makes it fail"
+priority: "high"
+tags:
+  - "trust-in-ci"
+source: "ndx-capture"
+---

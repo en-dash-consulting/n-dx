@@ -1,0 +1,22 @@
+{
+  "id": "lang-php/php",
+  "name": "Php",
+  "description": "5 files, primarily TypeScript",
+  "files": [
+    "packages/lang-php/src/package-paths.ts",
+    "packages/lang-php/src/php-builtins.ts",
+    "packages/lang-php/src/php-declarations.ts",
+    "packages/lang-php/src/php-pack.ts",
+    "packages/lang-php/vitest.config.ts"
+  ],
+  "entryPoints": [
+    "packages/lang-php/src/package-paths.ts",
+    "packages/lang-php/src/php-builtins.ts",
+    "packages/lang-php/src/php-declarations.ts",
+    "packages/lang-php/src/php-pack.ts"
+  ],
+  "cohesion": 0.21,
+  "coupling": 0.79,
+  "fileCount": 5,
+  "lineCount": 462
+}
