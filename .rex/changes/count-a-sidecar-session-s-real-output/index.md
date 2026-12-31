@@ -1,0 +1,34 @@
+---
+id: "ee54029f-f1aa-48e4-bc06-b36e6e1a43ef"
+type: "change"
+title: "Count a Sidecar session's real output: let the shared session driver complete its messages from the Claude result line"
+slug: "count-a-sidecar-session-s-real-output"
+shortTitle: "Count Sidecar output tokens in full"
+summary: "Sidecar conversations with Claude in the dashboard show far fewer output tokens, and a lower cost, than they really used. This makes each conversation report what it really used, without upsetting the point at which a long conversation is refreshed."
+intent: "**Defect.** `claudeUsageEvent` in `packages/llm-client/src/vendor-session-driver.ts` returns null for the Claude `result` line when any message in the turn reported usage (`turnHasUsage`). A message's `output_tokens` is only a placeholder from the start of the message; the real output total is only on the `result` line. So the dashboard Sidecar, the driver's only `usageEvent` caller (through `packages/llm-client/src/vendor-session.ts`), records output tokens and cost far too low. Input and cache counts are right today.\n\n**Facts measured on Claude Code 2.1.336.** `result.usage` covers the main conversation of this process since the previous `result` line. It is not cumulative on `--resume`. Subagent messages (`parent_tool_use_id` set) are not in it. One process can print several `result` lines. See the module comment of `packages/llm-client/src/usage-dedup.ts`.\n\n**Fix in the driver.** Use the method hench already uses: `UsageMessageFilter.take(rawJson, usage)`, as in `takeUncountedUsage` in `packages/hench/src/agent/lifecycle/cli-loop.ts` (read it, do not edit it: open pull requests change that file). Parse the usage as today, return null when it is unavailable, then emit a `token_usage` event for what `take` returns, or nothing when it returns null. Keep the parsed diagnostic status and cache provenance on the event. Codex keeps `accept` and its present totals.\n\n`turnHasUsage` then has no use: remove the parameter from `VendorSessionDriver.usageEvent` and its caller, and correct its doc comment.\n\n**Trap 1: the filter outlives a turn.** `vendor-session.ts` makes one `UsageMessageFilter` per session, but each turn is its own CLI process and `result.usage` covers one process. `take` keeps a running sum that only a `result` line resets. A turn that is interrupted, or crashes, before its `result` line would leave its messages in that sum, and the next turn's `result` line would then be reduced by them. Give each turn its own filter, as hench does per spawn, and correct the comment there.\n\n**Trap 2: two consumers treat the last usage event as the last call's context size.** After the fix the turn's last `token_usage` event is usually the `result` line's remainder, which holds output tokens only, so its context size is 0.\n- `packages/web/src/server/sidecar/session-registry.ts`, `runTurn`: `ended = contextTokens(event.tokenUsage)`. A zero here means no turn ever passes the context ceiling, so the checkpoint and refresh never run.\n- `packages/web/src/viewer/hooks/use-sidecar.ts`, `latestContextTokens`: the drawer's context figure would read 0.\nBoth must take the context from the latest usage event that carries input or cache tokens, and skip an output-only one. A stream with usage only on its `result` line still measures from that line, as today. Update the comments that say a `token_usage` event is one call's usage (`packages/web/src/viewer/hooks/sidecar-types.ts`, `context-refresh.ts` if needed). Search for any other reader of `token_usage` events or of `SessionTurnResult.tokenUsage` that assumes one source per turn.\n\n**Tests.** Feed real-shaped streams through `startVendorSession` / `resumeVendorSession` with the injected `spawn`, not only through `usageEvent`. The recorded streams are in `packages/hench/tests/helpers/claude-usage-streams.ts` (`NEW_SESSION`, `RESUMED_SESSION`, `TWO_RESULTS`, `SPLIT_SUBAGENT_SESSION`). `@n-dx/llm-client` is the foundation tier, so its tests must not import from hench: keep a small copy under `packages/llm-client/tests/helpers/`. The existing unit test \"uses the Claude result total only when no message reported usage\" asserts the defect and has to change. For the Sidecar, extend the scripted streams in `packages/web/tests/unit/server/routes-sidecar-spend.test.ts` and `sidecar-context-refresh.test.ts`, and `packages/web/tests/unit/viewer/hub-session-drawer.test.ts` for the drawer.\n\n**Out of scope.** `cli-loop.ts`, subagent output (the stream has only placeholders for it), and rewriting saved ledger lines or session totals."
+acceptanceCriteria:
+  - "A test runs the recorded new-session stream through a vendor session and the turn's token usage is exactly 6 input, 294 output, 9034 cache-write and 93778 cache-read; it fails on the code before the fix."
+  - "A test runs the recorded resumed-session stream through resumeVendorSession and the turn's token usage is exactly 4 / 131 / 296 / 68952; it fails on the code before the fix."
+  - "A test runs the recorded stream with two result lines and the turn's token usage is exactly 8 / 193 / 6691 / 96811; it fails on the code before the fix."
+  - "The recorded subagent stream totals 6 / 363 / 32295 / 62373 with a 1-hour cache-write share of 6534: subagent lines count once and are not subtracted from the main conversation (test)."
+  - "A stream whose only usage is on the result line counts it once, in full (test)."
+  - "When a turn is stopped before its result line, the next turn of the same session still reports its own full usage (test)."
+  - "Codex turn totals are unchanged (test)."
+  - "When a Claude turn whose last call is above the context ceiling ends with a result line that adds only output tokens, the Sidecar still checkpoints, and the recorded context size is the last call's (test that fails if the last usage event is used)."
+  - "The drawer's context figure skips a usage event that carries only output tokens (test)."
+  - "A Sidecar turn's ledger line and the session's estimated cost use the result line's output total, and the 1-hour cache-write share still sets the cache-write price (test)."
+  - "VendorSessionDriver.usageEvent no longer takes turnHasUsage, and cli-loop.ts is not changed."
+  - "A patch changeset for @n-dx/llm-client and @n-dx/web says that output tokens and cost shown for new Claude Sidecar turns are higher than before and why, that input, cache and Codex figures are unchanged, and that turns already recorded keep their old numbers."
+touches:
+  - "5f775d38-468c-42a8-9c81-2a1ce800a983"
+  - "1710be37-554f-47bf-a9e0-609a6ab90768"
+priority: "high"
+discoveredFrom: {"item":"3558be9b-a150-4c01-bb13-090ab4e9a7ad"}
+tags:
+  - "llm-client"
+  - "web"
+  - "sidecar"
+  - "usage"
+  - "cost"
+source: "side-session: usage double count"
+---
