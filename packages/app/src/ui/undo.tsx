@@ -21,14 +21,20 @@ const drop = (id: string, back: boolean) => session.set(({ took }) => ({ took: t
 /** Says in the corner that this was undone or stopped. For an act's `onDone`, which comes once the records show it. */
 export const tookOut = (id: string) => say({ id });
 
-interface UndoProps { shop: Shop; r: Req; disabled: boolean; onHold: (why: Hold | undefined) => void }
-export function Undo({ shop, r, disabled, onHold }: UndoProps) {
+interface UndoProps {
+  shop: Shop; r: Req; disabled: boolean; onHold: (why: Hold | undefined) => void;
+  /** Told while the question is there, since it is the only thing to answer then. */
+  onAsk: (asking: boolean) => void;
+}
+export function Undo({ shop, r, disabled, onHold, onAsk }: UndoProps) {
   const [asking, setAsking] = useState(false), button = useRef<HTMLButtonElement>(null), left = useRef(false);
   /** Why the button that undoes at once stays, though the result was kept since it was pressed. */
   const [held, setHeld] = useState<Hold>();
   useEffect(() => {
     if (left.current) button.current?.focus();
     left.current = false;
+    onAsk(asking);
+    return () => onAsk(false);
   }, [asking]);
   if (asking) {
     const leave = () => {
@@ -56,7 +62,7 @@ export function Undo({ shop, r, disabled, onHold }: UndoProps) {
 }
 
 /** The question, in the place of Undo. The answer that changes nothing has the keyboard. */
-function Sure({ shop, r, onHold, onLeave }: Omit<UndoProps, "disabled"> & { onLeave: () => void }) {
+function Sure({ shop, r, onHold, onLeave }: Omit<UndoProps, "disabled" | "onAsk"> & { onLeave: () => void }) {
   const stay = useRef<HTMLButtonElement>(null), about = useId(), [sending, setSending] = useState(false);
   useEffect(() => stay.current?.focus(), []);
   const hold = (why: Hold | undefined) => {

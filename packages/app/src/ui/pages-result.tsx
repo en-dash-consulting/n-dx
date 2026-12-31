@@ -200,7 +200,7 @@ function pressesOf(shop: Shop, r: Req, view: View): Press[] {
 interface DecisionProps { shop: Shop; r: Req; view: View; just: boolean; onKeep: (kept: boolean) => void }
 /** In view however long the page is. What was pressed stays while it has something to say, though the request has moved on. */
 function Decision({ shop, r, view, just, onKeep }: DecisionProps) {
-  const [held, setHeld] = useState<{ press: Press; why: Hold }>(), fit = pressesOf(shop, r, view);
+  const [held, setHeld] = useState<{ press: Press; why: Hold }>(), [asking, setAsking] = useState(false), fit = pressesOf(shop, r, view);
   const hold = (press: Press) => (why: Hold | undefined) => {
     setHeld(why && { press, why });
     if (press === "keep" && why) onKeep(why === "sending");
@@ -209,11 +209,13 @@ function Decision({ shop, r, view, just, onKeep }: DecisionProps) {
   /** One decision at a time. */
   const waits = (press: Press) => held?.why === "sending" && held.press !== press;
   if (!fit.length && !held && !just) return null;
-  const said = view === "trying" && drawn("undo") ? "You can undo it later, too." : waitsForPlan(shop, r) ? NO_PLAN : "";
+  // Not beside a refusal, which can say that it can't be undone.
+  const later = view === "trying" && drawn("undo") && held?.why !== "refused";
+  const said = later ? "You can undo it later, too." : waitsForPlan(shop, r) ? NO_PLAN : "";
   return (
     <Decide said={said}>
       <div className="nx-actions">
-        {drawn("undo") ? <Undo shop={shop} r={r} disabled={waits("undo")} onHold={hold("undo")} /> : null}
+        {drawn("undo") ? <Undo shop={shop} r={r} disabled={waits("undo")} onHold={hold("undo")} onAsk={setAsking} /> : null}
         {drawn("keep") ? (
           <ActButton
             act="keep" args={{ id: r.id }} look={r.trouble ? "" : "primary"} busy="Keeping it…" disabled={waits("keep")}
@@ -223,7 +225,7 @@ function Decision({ shop, r, view, just, onKeep }: DecisionProps) {
           </ActButton>
         ) : null}
         {drawn("back") ? <PutBack shop={shop} r={r} look="primary" onHold={hold("back")} /> : null}
-        {just ? <Go look="primary" to="/">Go to Home</Go> : null}
+        {just && !asking ? <Go look="primary" to="/">Go to Home</Go> : null}
       </div>
     </Decide>
   );

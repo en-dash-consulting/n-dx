@@ -7,8 +7,8 @@ import { fixture } from "../src/source/fixture.js";
 import { changed, draw, type Drawn } from "./draw.js";
 
 const PATHS = [
-  "/", "/ask", "/ask?said=Something", "/ask?said=Let+me+put+a+drawing+on+a+walk", "/ask?said=Can+I+print+a+walk%3F", "/ask/sharing", "/trust",
-"/building", "/building/photos", "/result/distance", "/result/weather", "/about", "/about/logbook",
+  "/", "/ask", "/ask?said=Something", "/ask?said=Let+me+put+a+drawing+on+a+walk", "/ask?said=Can+I+print+a+walk%3F",
+  "/ask/sharing", "/trust", "/building", "/building/photos", "/result/distance", "/result/weather", "/about", "/about/logbook",
   "/about/changes", "/pending", "/health", "/usage", "/computer", "/requests/search",
 ];
 

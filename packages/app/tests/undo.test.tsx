@@ -71,6 +71,17 @@ describe("the question before a kept change is taken out", () => {
     expect(at()).toBe("Undo");
   });
 
+  it("is the only thing to answer right after keeping it", async () => {
+    await open(fixture, "/result/distance");
+    await drawn.press("Keep it");
+    const bar = () => [...main().querySelectorAll(".nx-decide :is(button, a)")].map((b) => b.textContent);
+    expect(bar()).toEqual(["Undo", "Go to Home"]);
+    await drawn.press("Undo");
+    expect(bar()).toEqual(["Leave it in", "Take it out"]);
+    await drawn.press("Leave it in");
+    expect(bar()).toEqual(["Undo", "Go to Home"]);
+  });
+
   it("closes when the person goes to another page", async () => {
     await open();
     await drawn.press("Undo");
@@ -102,6 +113,8 @@ describe("an undo that is refused", () => {
       expect(said.textContent).toContain("Later changes rely on this one");
       expect([heading(), main().querySelector(".nx-agreed")!.textContent]).toEqual([before, agreed]);
       expect(message()).toBeNull();
+      // Nothing beside it promises that it can be undone later.
+      expect(main().textContent).not.toContain("You can undo it later");
     });
 });
 

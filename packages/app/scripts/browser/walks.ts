@@ -70,7 +70,7 @@ async function clearOf(one: Locator, other: Locator): Promise<void> {
   if (!apart) throw new Error("the message lies over the decision");
 }
 
-const REFUSED ="The last build left changes that are not saved yet.", WAY_ON = "See this computer";
+const REFUSED = "The last build left changes that are not saved yet.", WAY_ON = "See this computer";
 /** The names of the cards on Home. */
 const cards = async (page: Page) => (await page.locator("main h3").allTextContents()).join("\n");
 

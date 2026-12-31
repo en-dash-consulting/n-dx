@@ -64,7 +64,13 @@ form.nx-panel > label { font-weight: 600; }
 }
 .nx .nx-options button:hover { border-color: var(--press); }
 
-/* The decision stays in view while the rest is longer than the window. It takes back the space at the end of the page. */
+/*
+ * The decision is the last line of the window, however short or long the page is, so it is always in the same place and
+ * the notices above it never lie over it. It takes back the space at the end of the page.
+ */
+.nx-main:not([hidden]):has(.nx-decide) { display: flex; flex-direction: column; }
+.nx-main:has(.nx-decide) > * { flex: none; width: 100%; }
+.nx-main > .nx-page:has(> .nx-decide) { flex: 1 0 auto; display: flex; flex-direction: column; }
 .nx-decide {
   position: sticky;
   bottom: 0;
@@ -72,16 +78,24 @@ form.nx-panel > label { font-weight: 600; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: .6rem 1.5rem;
-  margin: 0 -1rem -3rem;
+  margin: auto -1rem -3rem;
   padding: .9rem 1rem 1.1rem;
   border-top: 1px solid var(--edge);
   background: var(--ground);
 }
-.nx-decide > .nx-refused { flex: 1 0 100%; }
+.nx-decide > p { margin-inline-end: auto; }
+.nx-decide > .nx-actions { justify-content: flex-end; }
+.nx-decide > .nx-refused, .nx-decide > .nx-actions:has(> .nx-refused, > .nx-sure) { flex: 1 0 100%; }
+/* Why not is under all the buttons, so they stay beside each other. */
+.nx-decide > .nx-actions > .nx-refused { order: 1; flex: 1 0 100%; }
 /* Whatever gets the keyboard is not left behind it. */
-.nx-main:has(.nx-decide) { scroll-padding-bottom: max(9rem, var(--nx-decide, 0px) + 1rem); }
+.nx-main { --nx-behind: max(9rem, var(--nx-decide, 0px) + 1rem); }
+.nx-main:has(.nx-decide) { scroll-padding-bottom: var(--nx-behind); }
+/* What is in it is in view already, so the page stays where it is. And a new title comes with the trail above it. */
+.nx-decide * { scroll-margin-bottom: calc(-1 * var(--nx-behind)); }
+.nx-heading { scroll-margin-top: 6rem; }
 /* In a very low window, or at a very large size, it would cover what it is about. */
 @media (max-height: 30rem) { .nx-decide { position: static; } }
 

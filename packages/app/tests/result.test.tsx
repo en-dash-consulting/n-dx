@@ -71,6 +71,18 @@ describe("a line that was agreed", () => {
     expect(boxes()[0]!.getAttribute("aria-checked")).toBe("false");
   });
 
+  it("says who checks it: under each line where a test checks some, and once above them where none does", async () => {
+    await open(result());
+    const list = () => panel("It's done when")!.textContent!;
+    expect(list()).toContain("Tests check what they can. The rest is yours to look at in your own app.");
+    expect(list()).toContain("Yours to check");
+    await drawn.close();
+    await open(result({ lines: [yours("One"), yours("Two", true)] }));
+    expect(list()).toContain("No passing test is recorded for this, so it is yours to look at in your own app.");
+    expect(list()).not.toContain("Yours to check");
+    expect(list()).toContain("You checked this");
+  });
+
   it("stays as it was when the tick is refused, and says so there", async () => {
     await open(result());
     drawn.server.replies.tick = { ok: false, said: "That line was changed.", ways: [{ label: "See pending work", open: "/pending" }] };
