@@ -17,6 +17,8 @@ blockquote.nx-said > .nx-btn { grid-column: 2; grid-row: 1 / span 2; align-self:
 .nx-said p { font-size: 1.0625rem; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
 .nx-would { display: grid; gap: .3rem; }
 .nx-would > p { font-size: 1.25rem; line-height: 1.45; max-width: 46rem; overflow-wrap: anywhere; }
+.nx-would > .nx-granted { font-size: .9375rem; color: var(--dim); }
+.nx-would > .nx-granted b { font-weight: 600; color: var(--ink); }
 .nx-page .nx-would h2 { font: 600 .75rem/1.5 var(--graview-font-body); }
 
 form.nx-panel > label { font-weight: 600; }

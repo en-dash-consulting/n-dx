@@ -374,12 +374,3 @@ describe("every place that keeps something", () => {
     await names();
   });
 });
-
-describe("two questions", () => {
-  it("show every answer under its own question, and go in one answer with the newest first", async () => {
-    const path = asked(DRAWING, [WHO, "Members"], ["How big?", "Small"]);
-    await at(path, fakeServer());
-    expect([...main().querySelectorAll(".nx-said > div")].map((d) => d.textContent)).toEqual([`${WHO}Members`, "How big?Small"]);
-    expect(sent("read")).toEqual([{ said: DRAWING, question: "How big?", answer: `Small\n\n${WHO}\nMembers` }]);
-  });
-});

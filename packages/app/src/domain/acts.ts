@@ -57,8 +57,9 @@ const mustBe = (ctx: Doing, id: string, stages: readonly string[], why: string) 
 
 const draft = z.object({
   label: text, plain: z.string(), done: z.array(text).min(1), plan: z.array(text), part: nodeRef(["part"]).optional(),
-  fix: z.boolean().optional(),
+  fix: z.boolean().optional(), assumed: text.optional(),
 });
+const answered = z.object({ question: text.optional(), answer: text });
 
 /** The longest name a request takes from what was typed, as the server has it. */
 const NAME = 120;
@@ -69,7 +70,8 @@ const save = defineMutation("save", {
   creates: ["request"],
   connects: ["about"],
   input: z.object({
-    said: text, question: text.optional(), answer: text.optional(), draft: draft.optional(), build: z.boolean().optional(),
+    said: text, before: z.array(answered).optional(), question: text.optional(), answer: text.optional(),
+    draft: draft.optional(), build: z.boolean().optional(),
   }),
   describe: (args) => `${args.build ? "Build" : "Save"} “${args.draft?.label ?? args.said}”`,
   apply(ctx, { said, answer, draft: drafted, build }) {

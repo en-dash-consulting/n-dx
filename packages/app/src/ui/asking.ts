@@ -30,15 +30,13 @@ export function byQuestion(answers: Answered[]): { question: string; answers: st
   return rounds;
 }
 
-/**
- * How it is sent. The contract takes one question with its answer, so what was
- * answered before goes along under the newest answer, each under its question.
- */
+/** How it is sent: the newest question with its answer, and the ones before it. After two the server asks nothing more. */
 export function sentAs({ said, answers }: Typed): AppActs["read"] {
-  const [last, ...before] = byQuestion(answers).reverse();
-  if (!last) return { said };
-  const under = before.map((round) => [round.question, ...round.answers].filter(Boolean).join("\n"));
-  return { said, ...(last.question ? { question: last.question } : {}), answer: [last.answers.join("\n"), ...under].join("\n\n") };
+  const before = byQuestion(answers).map((round) => ({
+    ...(round.question ? { question: round.question } : {}), answer: round.answers.join("\n"),
+  }));
+  const last = before.pop();
+  return last ? { said, ...(before.length ? { before } : {}), ...last } : { said };
 }
 
 /** What everything about these words and answers is kept under. */

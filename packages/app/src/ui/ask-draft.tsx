@@ -30,6 +30,7 @@ export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
       <section className="nx-would">
         <h2 className="nx-eyebrow">What will be different</h2>
         <p>{draft.plain}</p>
+        {draft.assumed ? <p className="nx-granted"><b>Taken for granted:</b> {draft.assumed}</p> : null}
       </section>
       <Panel title="It's done when" sub="Change a line, add one, or take one out.">
         <Lines lines={lines} locked={locked} onChange={(next) => keep({ done: next })} />
@@ -42,7 +43,9 @@ export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
       ) : null}
       {shop.parts.length ? (
         <Panel>
-          <PartChoice shop={shop} none="Not sure yet" part={part ?? ""} locked={locked} onPick={(next) => keep({ part: next })} />
+          <PartChoice
+            shop={shop} none="Not sure yet" part={part ?? ""} locked={locked} onPick={(next) => keep({ part: next, chosen: Date.now() })}
+          />
         </Panel>
       ) : null}
       {shop.can("save") ? (

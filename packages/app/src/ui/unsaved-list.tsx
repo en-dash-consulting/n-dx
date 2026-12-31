@@ -44,7 +44,7 @@ export function NotSaved({ shop }: { shop: Shop }) {
               <Link to={to}>{brief(title)}</Link>
               {notes.map((note) => <p key={note} className="nx-dim">{note}</p>)}
             </div>
-            <Button small aria-label={`Let go of ${brief(title)}`} onClick={drop}>Let go of it</Button>
+            <Button small aria-label={`Let go of it: ${brief(title)}`} onClick={drop}>Let go of it</Button>
           </li>
         ))}
       </ul>

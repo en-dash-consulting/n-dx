@@ -27,8 +27,8 @@ export interface Entry {
   lines?: string[];
   /** The part they chose, and "" for none. */
   part?: string;
-  /** The part that last came along from other words, to tell a newer choice there from one that was here already. */
-  carried?: string;
+  /** When they chose it. It is taken along with the part, so that the newest choice wins wherever it was made. */
+  chosen?: number;
   /** An answer of their own that isn't sent yet. */
   answer?: string;
   /** The words as they are being changed. Empty when they are not. */
@@ -122,10 +122,11 @@ export function letGo(key: string, tab: Tab): void {
 }
 
 /** Writes down what a save sent, and lets go of what has nothing else in it. Whatever was typed since stays. */
-export function saved(key: string, typed: Typed, { answer, draft }: AppActs["save"], id: string | undefined, tab: Tab): void {
+export function saved(key: string, typed: Typed, { before, answer, draft }: AppActs["save"], id: string | undefined, tab: Tab): void {
   const entry = tab.get<Entry>(key) ?? { typed, at: 0 }, root = rootOf(entry), { said } = typed;
+  const all = sentAs(typed), sentThem = JSON.stringify([before, answer]) === JSON.stringify([all.before, all.answer]);
   const pieces: Piece[] = [
-    words(said), ...(answer === sentAs(typed).answer ? typed.answers.map(answered) : []),
+    words(said), ...(sentThem ? typed.answers.map(answered) : []),
     ...linesOf(draft?.done ?? []).map((text): Piece => ({ of: "line", text })),
     ...(draft ? [{ of: "part" as const, text: draft.part ?? "" }] : []),
   ];
@@ -149,15 +150,14 @@ export function savedAs(typed: Typed, tab: Tab): string | undefined {
 
 /** Goes on from an entry to other words or one more answer, with the finish lines and the part that are theirs. */
 export function goOn(from: Entry, to: Typed, tab: Tab): void {
-  const key = keyOf(to), there = tab.get<Entry>(key), { said } = from.typed;
-  const own = ownLines(from), part = ownPart(from), changed = to.said !== said;
+  const key = keyOf(to), there = tab.get<Entry>(key), { part, chosen = 0, typed: { said } } = from;
+  const own = ownLines(from), changed = to.said !== said;
   const and = (lines: string[]) => [...lines, ...own.filter((line) => !lines.includes(line))];
   const next: Entry = {
     root: rootOf(from), ...there, typed: to, at: Date.now(), replaced: false,
     ...(there?.done ? { done: and(there.done) } : { lines: and(there?.lines ?? []) }),
   };
-  // The same one as last time is no new choice, and what was chosen here since stays.
-  if (part !== undefined && part !== there?.carried) next.part = next.carried = part;
+  if (part !== undefined && chosen > (there?.chosen ?? 0)) Object.assign(next, { part, chosen });
   tab.set(key, next);
   // The old words are replaced under every answer they were given.
   for (const { key: name, entry } of changed ? entriesIn(tab) : []) {
