@@ -376,13 +376,15 @@ export function priceAnalyzeUsage(progress: AnalyzeProgressReport | null): numbe
   const totals: BillableTokens = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
   for (const usage of buckets) {
     const bucket = (byModel[usage.model || "unknown"] ??= { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
-    const cacheWrites = usage.cacheCreationTokens ?? 0;
+    // The second name of each is the one older progress files use, as in `priceRunLedger`.
+    const cacheWrites = usage.cacheCreationTokens ?? usage.cacheCreationInputTokens ?? 0;
+    const cacheReads = usage.cacheReadTokens ?? usage.cacheReadInputTokens ?? 0;
     for (const target of [bucket, totals]) {
       target.inputTokens += usage.inputTokens;
       target.outputTokens += usage.outputTokens;
       target.cacheCreationTokens += cacheWrites;
       addCacheWrite1h(target, cacheWrite1hShare(cacheWrites, usage.cacheCreation1hTokens));
-      target.cacheReadTokens += usage.cacheReadTokens ?? 0;
+      target.cacheReadTokens += cacheReads;
     }
   }
   return estimateCostFromTotals(totals, byModel).totalRaw;

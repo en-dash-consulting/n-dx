@@ -708,6 +708,13 @@ describe("usage marks", () => {
       expect(readUsageDelta(all, { lastUuid: "b", consumed: 2 }).tokenUsage).toEqual(usage(2, 50, 30));
     });
 
+    it("caps each message's share at its own writes, whatever the message order", () => {
+      const lines = [line("a", 100, 0), line("b", 10, 110)];
+      for (const ordered of [lines, [...lines].reverse()]) {
+        expect(snapshotTranscriptUsage(ordered.join("\n")).totals).toEqual(usage(2, 110, 10));
+      }
+    });
+
     it("takes a nested record's share off the enclosing mark", () => {
       const marks = withClaimExcluded(all, { T1: mark }, {
         from: { lastUuid: "b", consumed: 2 }, to: { lastUuid: "c", consumed: 3 },

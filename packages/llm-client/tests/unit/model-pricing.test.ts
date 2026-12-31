@@ -228,6 +228,7 @@ describe("priceTokens", () => {
       ["none of them", 0, 5],
       ["an unrecorded share", undefined, 5],
       ["a share larger than the write count", 3_000_000, 8],
+      ["a negative share", -2_000_000, 5],
     ])("prices %s on Opus 5.6", (_label, share, usd) => {
       const cost = writes("claude-opus-5-6", share);
       expect(cost.cacheWriteCost).toBe(usd);
@@ -269,6 +270,18 @@ describe("priceTokens", () => {
       expect(reviewed("claude-opus-5", "no-such-model")).toBe(false);
       // Nothing was priced at the run's model.
       expect(reviewed("no-such-model", "claude-opus-5")).toBe(true);
+    });
+
+    it("treats a row's negative 1-hour share as none", () => {
+      const writes = (cacheCreationInput: number, cacheCreation1hInput: number) => ({ cacheCreationInput, cacheCreation1hInput });
+      const run = (share: number): PricedRun => ({
+        model: "claude-opus-5-6",
+        tokenUsage: writes(3_000_000, 1_500_000),
+        turnTokenUsage: [writes(1_000_000, share), writes(1_000_000, 1_000_000)],
+      });
+      expect(uncoveredRunUsage(run(-2_000_000))).toEqual(uncoveredRunUsage(run(0)));
+      // $5 for the damaged row, $8 for the other, $6.50 for the half-1-hour rest.
+      expect(priceRunUsage(run(-2_000_000)).totalRaw).toBeCloseTo(19.5, 10);
     });
 
     it("treats fields of the wrong type as missing", () => {

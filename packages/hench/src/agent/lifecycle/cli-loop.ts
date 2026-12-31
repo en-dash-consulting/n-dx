@@ -670,7 +670,8 @@ function isClaudeResultLine(rawJson: Record<string, unknown>, vendor: LLMVendor)
  *
  * Claude repeats a message once per content block, and every copy's output
  * count is a placeholder from the start of the message. The `result` line
- * completes the messages, so it counts only what it adds to them. Codex usage
+ * completes the messages, so it counts only what it adds to them; the filter
+ * sees one without usage too, because it still ends the turn. Codex usage
  * carries no message id and counts whole.
  */
 function takeUncountedUsage(
@@ -679,7 +680,10 @@ function takeUncountedUsage(
   seen?: UsageMessageFilter,
 ): TokenParseResult | null {
   const payload = findUsagePayload(rawJson);
-  if (!payload) return null;
+  if (!payload) {
+    if (vendor === LLM_VENDOR.CLAUDE) seen?.take(rawJson, null);
+    return null;
+  }
 
   // The stream parser also reads the `total_*` names some CLI versions use, so
   // a result line needs no second, fallback reading.

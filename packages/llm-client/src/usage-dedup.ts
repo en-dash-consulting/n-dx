@@ -140,19 +140,21 @@ export class UsageMessageFilter {
 
   /**
    * The part of a Claude stream line's usage not counted yet, or null when
-   * there is none. `usage` is the line's own usage, already parsed.
+   * there is none. `usage` is the line's own usage, already parsed, or null
+   * when it carries none.
    *
    * A message counts in full the first time. A `result` line counts only what
    * it adds to the main-conversation messages since the previous one; see the
-   * module note.
+   * module note. One without usage counts nothing but still ends that interval,
+   * so pass every `result` line.
    */
-  take(rawJson: Record<string, unknown>, usage: TokenUsage): TokenUsage | null {
+  take(rawJson: Record<string, unknown>, usage: TokenUsage | null): TokenUsage | null {
     if (rawJson.type === "result") {
-      const remainder = subtractTokenUsage(usage, this.sinceResult);
+      const remainder = usage && subtractTokenUsage(usage, this.sinceResult);
       this.sinceResult = { input: 0, output: 0 };
-      return Object.values(remainder).some((count) => count > 0) ? remainder : null;
+      return remainder && Object.values(remainder).some((count) => count > 0) ? remainder : null;
     }
-    if (!this.accept(rawJson)) return null;
+    if (!usage || !this.accept(rawJson)) return null;
     const fromSubagent = rawJson.parent_tool_use_id !== null && rawJson.parent_tool_use_id !== undefined;
     if (!fromSubagent) this.sinceResult = addTokenUsage(this.sinceResult, usage);
     return usage;

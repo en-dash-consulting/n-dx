@@ -63,6 +63,11 @@ describe("priceRunUsd", () => {
     expect(priceRunUsd({ tokenUsage, turnTokenUsage, model: "claude-opus-5-6" })).toBe(10);
   });
 
+  it("does not let a negative 1-hour share lower the cost", () => {
+    const tokenUsage = { input: 0, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: -2_000_000 };
+    expect(priceRunUsd({ tokenUsage, model: "claude-opus-5-6" })).toBe(5);
+  });
+
   it("never prices an unknown model as free", () => {
     expect(priceRunUsd({ tokenUsage: { input: 1_000_000, output: 0 }, model: "not-a-model" })).toBeGreaterThan(0);
   });

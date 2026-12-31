@@ -126,6 +126,20 @@ describe.each([
     expect(result.turnTokenUsage).toHaveLength(1);
   });
 
+  it("ends a turn at a result line without usage, and counts none of its messages again", async () => {
+    const message = messageLine("msg_1", [0, 16, 0, 0]);
+    const { result, liveProgress } = await spawnStream([
+      message,
+      { type: "result", num_turns: 1 },
+      message,
+      usageResultLine(1, [0, 40, 0, 0]),
+    ]);
+
+    expect(result.tokenUsage).toEqual({ input: 0, output: 56 });
+    expect(result.turnTokenUsage.map((row) => row.output)).toEqual([16, 40]);
+    expect(liveProgress.tokenUsage).toEqual({ input: 0, output: 56 });
+  });
+
   it("reports the messages of a session that ends without a result line", async () => {
     const { result } = await spawnStream(NEW_SESSION.lines.slice(0, -1));
 

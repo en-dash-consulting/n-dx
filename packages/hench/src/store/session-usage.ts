@@ -282,9 +282,11 @@ function sumUsage(entries: TranscriptEntry[]): { totals: CountedTokenUsage; mode
     const usage = entry.message?.usage ?? {};
     totals.input += numeric(usage.input_tokens);
     totals.output += numeric(usage.output_tokens);
-    totals.cacheCreationInput += numeric(usage.cache_creation_input_tokens);
+    const writes = numeric(usage.cache_creation_input_tokens);
+    totals.cacheCreationInput += writes;
     const split = usage.cache_creation as Record<string, unknown> | null | undefined;
-    addCacheWrite1h(totals, numeric(split?.ephemeral_1h_input_tokens));
+    // Capped per message: against the running total, the result would depend on message order.
+    addCacheWrite1h(totals, Math.max(0, Math.min(numeric(split?.ephemeral_1h_input_tokens), writes)));
     totals.cacheReadInput += numeric(usage.cache_read_input_tokens);
   }
   return { totals, model };

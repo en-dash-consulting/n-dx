@@ -149,9 +149,9 @@ export interface TokenCostBreakdown {
  * order-of-magnitude error — and it hid the one term the cost work exists to
  * move.
  *
- * `cacheWriteCost` covers both cache durations. The 1-hour share is capped at
- * the cache-write count, and a model without a 1-hour rate prices it as an
- * ordinary cache write.
+ * `cacheWriteCost` covers both cache durations. The 1-hour share is read
+ * through {@link cacheWrite1hShare}, and a model without a 1-hour rate prices
+ * it as an ordinary cache write.
  */
 export function priceTokens(
   tokens: BillableTokens,
@@ -159,7 +159,7 @@ export function priceTokens(
 ): TokenCostBreakdown {
   const inputCost = (tokens.inputTokens / 1_000_000) * pricing.inputPerMillion;
   const outputCost = (tokens.outputTokens / 1_000_000) * pricing.outputPerMillion;
-  const write1h = Math.min(tokens.cacheCreation1hTokens ?? 0, tokens.cacheCreationTokens);
+  const { cacheCreation1hTokens: write1h = 0 } = cacheWrite1hShare(tokens.cacheCreationTokens, tokens.cacheCreation1hTokens);
   const write1hRate = pricing.cacheWrite1hPerMillion ?? pricing.cacheWritePerMillion;
   const cacheWriteCost =
     ((tokens.cacheCreationTokens - write1h) / 1_000_000) * pricing.cacheWritePerMillion +

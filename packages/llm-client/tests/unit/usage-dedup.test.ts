@@ -119,6 +119,20 @@ describe("UsageMessageFilter.take", () => {
     expect(seen.take(result, { input: 3, output: 4 })).toEqual({ input: 3, output: 4 });
   });
 
+  it("ends the interval at a result line without usage, and still knows its messages", () => {
+    const seen = new UsageMessageFilter();
+    seen.take(message("msg_01"), { input: 2, output: 16 });
+    expect(seen.take(result, null)).toBeNull();
+    expect(seen.take(message("msg_01"), { input: 2, output: 16 })).toBeNull();
+    expect(seen.take(result, { input: 2, output: 40 })).toEqual({ input: 2, output: 40 });
+  });
+
+  it("does not record a message that carried no usage", () => {
+    const seen = new UsageMessageFilter();
+    expect(seen.take(message("msg_01"), null)).toBeNull();
+    expect(seen.take(message("msg_01"), { input: 2, output: 1 })).toEqual({ input: 2, output: 1 });
+  });
+
   it("lets the result line add only the 1-hour cache writes its messages left out", () => {
     const seen = new UsageMessageFilter();
     seen.take(message("msg_01"), { input: 2, output: 1, cacheCreationInput: 50, cacheCreation1hInput: 50 });
