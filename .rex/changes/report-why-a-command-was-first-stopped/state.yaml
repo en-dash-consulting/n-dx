@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "4eb80377-ead5-47a5-b24b-0ccd99146cc4":
+    status: "completed"
+    startedAt: "2026-12-31T01:08:42.450Z"
+    completedAt: "2026-12-31T01:08:42.450Z"
+    endedAt: "2026-12-31T01:08:42.450Z"
+    activeIntervals: [{"end":"2026-12-31T01:08:42.450Z","start":"2026-12-31T01:08:42.450Z"}]
+    appliedAt: "2026-12-31T01:08:42.450Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T01:03:49.040Z"
-    lastModified: "2026-12-31T01:04:01.792Z"
+    lastModified: "2026-12-31T01:08:42.450Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d948ddbb-b9aa-4b62-a439-ef4a90f84428":
-    lastModified: "2026-12-31T01:04:06.457Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:04:21.550Z"
+    completedAt: "2026-12-31T01:08:42.450Z"
+    endedAt: "2026-12-31T01:08:42.450Z"
+    activeIntervals: [{"end":"2026-12-31T01:08:42.450Z","start":"2026-12-31T01:04:21.550Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "exec latches one StopReason with the kill; a single settleStopped builds the error from it."
+    lastModified: "2026-12-31T01:08:42.450Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
