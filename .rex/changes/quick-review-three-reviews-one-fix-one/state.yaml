@@ -20,6 +20,9 @@ items:
     resolutionDetail: "Added the backslash to repoPathStripper's escape character class; no behaviour change."
     lastModified: "2026-12-31T19:45:02.687Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "14693864-f5dd-46ab-8e4a-21b2271b7ddb":
+    lastModified: "2026-12-31T22:57:49.464Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     status: "completed"
     startedAt: "2026-12-31T05:46:31.465Z"
@@ -132,7 +135,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T21:53:50.371Z"
+    lastModified: "2026-12-31T22:57:24.901Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -143,6 +146,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "One pattern replaces the path walk; a connection picked during a save is kept; the Work tab of a dead run marks no current step."
     lastModified: "2026-12-31T09:16:09.998Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b0dffe06-7062-4535-be47-ade4e655c149":
+    lastModified: "2026-12-31T22:57:09.672Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
