@@ -58,10 +58,10 @@ const LOST = { state: "working", startedAt: "2026-06-17T09:31:00Z" };
 
 /** Every way a build can be in trouble or in the way. */
 export const TROUBLED: Record<string, AppState> = {
-  failed: buildOf({ request: { stage: "ready", ...FAILED }, steps: [STOPPED], runs: [{ failed: true, seconds: 610 }] }),
+  failed: buildOf({ request: { stage: "ready", held: "failed", ...FAILED }, steps: [STOPPED], runs: [{ failed: true, seconds: 610 }] }),
   stuck: buildOf({
     request: {
-      stage: "ready", stuck: true, trouble: FAILED.trouble,
+      stage: "ready", held: "failed", stuck: true, trouble: FAILED.trouble,
       troubleWhy: `${FAILED.troubleWhy} It has gone wrong 3 times in a row, so it won't be started again on its own.`,
     },
     steps: [STOPPED], runs: [{ failed: true }, { failed: true }, { failed: true }],

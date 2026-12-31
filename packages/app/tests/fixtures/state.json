@@ -25,8 +25,8 @@
     { "id": "distance-1", "kind": "step", "label": "Show both distances", "state": "done", "stage": "saving", "order": 0, "seconds": 95 },
 
     { "id": "sharing", "kind": "request", "label": "Share a route by link", "said": "send a route to a friend", "stage": "idea", "question": "Should a link stop working after a while?", "order": 2 },
-    { "id": "search", "kind": "request", "label": "Search the logbook", "said": "find an old walk", "stage": "ready", "done": "Typing a place lists the walks there", "size": 2, "order": 3 },
-    { "id": "export", "kind": "request", "label": "Print a year of walks", "said": "print my year", "stage": "ready", "done": "One page lists every walk of a year", "size": 4, "order": 4 },
+    { "id": "search", "kind": "request", "label": "Search the logbook", "said": "find an old walk", "stage": "ready", "done": "Typing a place lists the walks there", "size": 2, "order": 3, "turn": 1 },
+    { "id": "export", "kind": "request", "label": "Print a year of walks", "said": "print my year", "stage": "ready", "done": "One page lists every walk of a year", "size": 4, "order": 4, "turn": 2 },
     { "id": "weather", "kind": "request", "label": "Weather on the day", "said": "note the weather", "stage": "kept", "done": "A walk says what the weather was", "keptOn": "2026-06-16", "where": "here", "size": 1, "order": 5 },
     { "id": "sign-in", "kind": "request", "label": "Sign in with a code", "said": "no more passwords", "stage": "kept", "done": "A code by mail signs a member in", "keptOn": "2026-06-04", "where": "pushed", "size": 2, "order": 6 },
 

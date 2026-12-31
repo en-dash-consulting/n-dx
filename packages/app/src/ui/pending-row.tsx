@@ -3,8 +3,8 @@ import { useState, type RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
 import { Button, Chip, Go } from "./kit.js";
-import { pathOf, type Req, type Shop } from "./model.js";
-import { brief, figure, sentence, STANDING } from "./words.js";
+import { canBuild, pathOf, type Req, type Shop } from "./model.js";
+import { brief, figure, sentence, STANDING, whyNotInLine } from "./words.js";
 
 /*
  * ONE REQUEST THAT ISN'T BUILT YET: its name, one line about it, and why it
@@ -61,8 +61,10 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   if (r.standing === "shape") return <p>Nobody has said yet how to tell when it's finished.</p>;
   if (r.standing === "held" && r.trouble) return <p>{sentence(`${r.holder} has this`)}</p>;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
-  if (!first) return null;
-  return <p>Starts once <Link to={pathOf(first)}>{brief(first.label, 100)}</Link> {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
+  const why = whyNotInLine(r);
+  if (!first) return why ? <p>{why}</p> : null;
+  const lead = why ? `${why} It can be built once` : "Starts once";
+  return <p>{lead} <Link to={pathOf(first)}>{brief(first.label, 100)}</Link> {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
 }
 
 function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
@@ -75,7 +77,7 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
       </ActButton>
     );
   }
-  if (r.standing !== "ready") return null;
+  if (!canBuild(r)) return null;
   return (
     <ActButton
       small act="build-now" args={{ id: r.id }} name={`Build it: ${r.label}`} busy="Starting…" disabled={shop.stopped} onHold={onHold}

@@ -1,6 +1,7 @@
 import { APP_ACT_PATH, APP_CONTRACT, APP_STATE_PATH } from "../contract.js";
 import type { ActReply, AppActName, AppActs, AppState } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
+import { dayHere } from "../domain/day.js";
 import type { Records, Said } from "./store.js";
 
 /*
@@ -56,7 +57,6 @@ export interface Live {
 }
 
 const hidden = () => document.visibilityState === "hidden";
-const dayOf = (iso: string) => iso.slice(0, 10);
 
 /** Reads a reply that came from the server, or throws when it is not one. */
 function replyIn(body: unknown): ActReply {
@@ -86,10 +86,10 @@ export function follow({ store, take }: Records, door: Door): Live {
     listeners.forEach((tell) => tell());
   };
 
-  /** Nothing changed, but a day may have passed, and the pages count days from the server's clock. */
+  /** Nothing changed, but a day may have passed here, and the pages count days from the server's clock. */
   const unchanged = (date: string | null) => {
     const { said } = seen, now = date ? new Date(date).toISOString() : undefined;
-    show("following", said && now && dayOf(now) !== dayOf(said.now) ? { ...said, now, heardAt: Date.now() } : said);
+    show("following", said && now && dayHere(now) !== dayHere(said.now) ? { ...said, now, heardAt: Date.now() } : said);
   };
 
   const put = (answer: AppState, etag: string | null) => {
