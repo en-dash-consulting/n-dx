@@ -16,13 +16,14 @@ import type { V2Tree } from "../rex-gateway.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { aheadRefusal, routeRefusal } from "./build-check.js";
-import { inTheWay, nextStep, notBuildable, retry, wanted, type Wanted } from "./build-folder.js";
+import { inTheWay, isGoingOn, nextStep, notBuildable, retry, wanted, type Wanted } from "./build-folder.js";
 import { builtAlready, busyWith, lastTryInFolder, notStarted, restricted } from "./build-refusals.js";
 import { finishHalfDone, startStep } from "./build-start.js";
-import { buildOf, isBusy, type Build } from "./build-store.js";
-import { waitingHere, type Through } from "./hub-link.js";
+import { buildOf, isBusy } from "./build-store.js";
+import type { Through } from "./hub-link.js";
 import type { PlanEdit } from "./plan-acts.js";
 import { ActRefused } from "./refusal.js";
+import { isStep } from "./requests.js";
 
 /** Writes one edit of the plan. */
 export type Write = (edit: (tree: V2Tree, now: Date) => PlanEdit) => Promise<string>;
@@ -63,7 +64,8 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, write: W
   const { asked } = now, { id } = asked;
   const known = buildOf(ctx, id);
   if (known && isBusy(known) && await isGoingOn(ctx, known)) return { ok: true, id };
-  const previous = known && !isBusy(known) ? known : undefined;
+  // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
+  const previous = buildOf(ctx, id);
 
   const next = nextStep(now);
   if (next.of === "built") throw builtAlready(id);
@@ -78,19 +80,11 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, write: W
   const isRetry = next.status === "failing";
   const refused = (isRetry ? null : await routeRefusal(ctx, asked, next.id)) ?? await aheadRefusal(ctx, asked, next.id);
   if (refused) throw refused;
-  if (isRetry) await write((tree) => retry(tree, id, next.id));
+  // The later ones too: nobody presses anything between two steps.
+  const failing = (now.request.children ?? []).filter((step) => isStep(step) && step.status === "failing").map((step) => step.id);
+  if (isRetry && !failing.includes(next.id)) failing.push(next.id);
+  if (failing.length > 0) await write((tree) => retry(tree, id, failing));
   const refusal = await startStep(ctx, through, asked, next.id, previous);
   if (refusal) throw refusal;
   return { ok: true, id };
-}
-
-/** Whether a build we know of is still coming. One that waited can have been taken out of the queue by somebody else. */
-async function isGoingOn(ctx: ServerContext, known: Build): Promise<boolean> {
-  if (known.phase !== "waiting") return true;
-  const waiting = await waitingHere(known);
-  if (waiting === null || waiting.includes(known.step)) return true;
-  // It may be starting this very moment.
-  await new Promise((resolve) => setTimeout(resolve, 1_000));
-  const now = buildOf(ctx, known.request);
-  return now !== undefined && isBusy(now) && now.phase !== "waiting";
 }

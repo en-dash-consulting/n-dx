@@ -149,6 +149,25 @@ export function endBuild(ctx: Where, { request }: Pick<Build, "request">): void 
   write(store);
 }
 
+/** The hub gives up on a start long before this. Later, a start of the step is somebody's new one. */
+const CALLED_OFF_MS = 5 * 60_000;
+
+/** When a build was called off whose start may still be on its way here from the hub, by folder and step. */
+const calledOff = new Map<string, number>();
+const startKey = ({ projectDir }: Where, step: string): string => JSON.stringify([projectDir, step]);
+
+/** Have the start of `step` that may still arrive refused, whatever became of its record by then. */
+export function callOff(ctx: Where, step: string): void {
+  calledOff.set(startKey(ctx, step), Date.now());
+}
+
+/** Whether the start of `step` that arrived was called off. Asking uses it up. */
+export function takeCallOff(ctx: Where, step: string): boolean {
+  const key = startKey(ctx, step), at = calledOff.get(key);
+  calledOff.delete(key);
+  return at !== undefined && Date.now() - at < CALLED_OFF_MS;
+}
+
 function write({ path, builds }: { path: string; builds: ReadonlyMap<string, Build> }): void {
   try {
     if (builds.size === 0) return rmSync(path, { force: true });
@@ -164,4 +183,5 @@ function write({ path, builds }: { path: string; builds: ReadonlyMap<string, Bui
 /** Read every record from disk again, as a server that was just started does. @internal for tests */
 export function resetBuildStore(): void {
   stores.clear();
+  calledOff.clear();
 }

@@ -75,7 +75,9 @@ export async function readKept(projectDir: string, known: readonly KeptFiles[], 
     const before = known.find((k) => k.run === copy.run);
     if (!before && !(since !== undefined && createdAt >= since)) continue;
     if (same && !copy.replaced && await letGo(projectDir, copy.run)) continue;
-    kept.push({ ...copy, newer: before?.newer ?? [] });
+    // Once its files were all put back, what differs from it is what the person did since.
+    const isSettled = before !== undefined && before.replaced && before.files.length === 0;
+    kept.push({ ...copy, files: isSettled ? [] : copy.files, newer: before?.newer ?? [] });
   }
   return kept;
 }

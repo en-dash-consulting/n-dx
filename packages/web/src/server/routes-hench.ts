@@ -2983,6 +2983,11 @@ export function hasExecutionInFlight(projectDir: string): boolean {
   return (workspaceStates.get(runsDir)?.activeExecutions.size ?? 0) > 0;
 }
 
+/** Whether a start of `taskId` has arrived in this workspace and is not spawned or refused yet. */
+export function isTaskStarting(ctx: ServerContext, taskId: string): boolean {
+  return stateForCtx(ctx).startingTasks.has(taskId);
+}
+
 /**
  * Dashboard executions this server is starting or running, across every
  * workspace it serves — what `GET /api/live-work` reports as `runs`. A task

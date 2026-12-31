@@ -15,9 +15,9 @@ import { dashboardExecutionsFor, SERVER_INSTANCE_ID, terminateTaskExecution } fr
 import { runStatusOf } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import { liveRunOf, nextStep, wanted, type Wanted } from "./build-folder.js";
-import { endAll, newestRunOf, processesOf, stillThere } from "./build-processes.js";
+import { endAll, newestRunOf, processesOf, stillThere, writtenAt } from "./build-processes.js";
 import { sendingOf, withoutTrouble } from "./build-start.js";
-import { buildOf, endBuild, isBusy, putBuild, type Build } from "./build-store.js";
+import { buildOf, callOff, endBuild, isBusy, putBuild, type Build } from "./build-store.js";
 import { takeOutOfQueue, waitingHere, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { listed } from "./plain.js";
@@ -87,7 +87,11 @@ async function stopOurs(ctx: ServerContext, through: Through, build: Build): Pro
         { label: "Try again", act: "stop-build", args: { id } },
       ]);
     }
-    if (!taken) await new Promise((resolve) => setTimeout(resolve, ARRIVES_WITHIN_MS));
+    if (!taken) {
+      // One that takes longer is refused all the same.
+      callOff(ctx, step);
+      await new Promise((resolve) => setTimeout(resolve, ARRIVES_WITHIN_MS));
+    }
   }
   // It can have started in the moment between.
   stopping = buildOf(ctx, id) ?? stopping;
@@ -114,7 +118,10 @@ async function stopRunning(ctx: ServerContext, through: Through, build: Build): 
   const { status, body } = await terminateTaskExecution(ctx, step, through.broadcast);
   if (status !== 200) console.warn(`[app-build] stopping a build answered ${status}: ${String(body.error)}`);
   const wrote = newestRunOf(projectDir, step, startedAt);
-  const left = await endAll([...before, ...processesOf(projectDir, wrote), ...(typeof body.pid === "number" ? [body.pid] : [])]);
+  const since = processesOf(projectDir, wrote).filter((pid) => !before.includes(pid));
+  // The one number that is not from a record is that of the process this server itself just ended.
+  const own = typeof body.pid === "number" && ![...before, ...since].includes(body.pid) ? [body.pid] : [];
+  const left = [...await endAll(before, writtenAt(run)), ...await endAll(since, writtenAt(wrote)), ...await endAll(own)];
 
   const known: Build = { ...build, ...(wrote?.id ? { run: wrote.id } : {}) };
   if (left.length > 0) {
@@ -125,8 +132,11 @@ async function stopRunning(ctx: ServerContext, through: Through, build: Build): 
 
 /** Only ever for a record that says trying again can work. */
 async function tryAgain(ctx: ServerContext, build: Build): Promise<ActReply> {
-  if (build.pids && (await stillThere(build.pids, build.leftAt ?? build.askedAt)).length > 0) {
-    return stays(ctx, build, { code: NOT_ENDED, files: [] });
+  // A build that ended by itself, or with its server, can have left its AI behind. Only its record names that.
+  const last = newestRunOf(ctx.projectDir, build.step, build.startedAt);
+  const { pids = processesOf(ctx.projectDir, last), leftAt = writtenAt(last) } = build;
+  if ((await stillThere(pids, leftAt)).length > 0) {
+    return stays(ctx, { ...build, pids, leftAt }, { code: NOT_ENDED, files: [] });
   }
   return setAside(ctx, build, false);
 }

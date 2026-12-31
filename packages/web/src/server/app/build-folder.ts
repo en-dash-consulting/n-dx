@@ -9,15 +9,15 @@ import type { AppActs } from "../../shared/index.js";
 import { errorMessage } from "../response-utils.js";
 import { computeTimestampUpdates, isAppliedChange, loadPrdModel, prdLayout, rexDirHoldsPrd } from "../rex-gateway.js";
 import type { ItemStatus, PRDItem, RuleNode, V2Tree } from "../rex-gateway.js";
-import { dashboardExecutionsFor } from "../routes-hench.js";
+import { dashboardExecutionsFor, isTaskStarting } from "../routes-hench.js";
 import { shownTitle } from "../prd-io.js";
 import type { ServerContext } from "../types.js";
 import { runsNow } from "./app-groups.js";
 import {
-  builtAlready, busyWith, hasQuestion, inTheProject, mayStillWork, notInPlan, oldPlan, planUnreadable, waitsForSomething, waitsUntil,
-  type Asked, type Named,
+  builtAlready, busyWith, hasQuestion, inTheProject, mayStillWork, notInPlan, notStarted, oldPlan, planUnreadable, waitsForSomething,
+  waitsUntil, type Asked, type Named,
 } from "./build-refusals.js";
-import { buildsIn, isBusy } from "./build-store.js";
+import { buildOf, buildsIn, callOff, isBusy, putBuild, type Build } from "./build-store.js";
 import type { JudgedRun } from "./builds.js";
 import { waitingHere, type Through } from "./hub-link.js";
 import type { PlanEdit } from "./plan-acts.js";
@@ -85,12 +85,12 @@ export function nextStep({ asked, plan, request }: Wanted): Next {
   return ready ? { of: "step", id: ready.id, status: ready.status } : waitsFor(waits(left[0]!));
 }
 
-/** A step that failed too often is started by nobody. Pressing the button is the retry, so it is pending again. */
-export function retry(tree: V2Tree, request: string, step: string): PlanEdit {
-  const next = structuredClone(tree);
-  const node = planOf(next).index.resolve(step);
-  if (node) {
-    Object.assign(node, computeTimestampUpdates(node.status as ItemStatus, "pending", node as unknown as PRDItem), { status: "pending" });
+/** A step that failed too often is started by nobody. Pressing the button is the retry, so each of `steps` is pending again. */
+export function retry(tree: V2Tree, request: string, steps: readonly string[]): PlanEdit {
+  const next = structuredClone(tree), { index } = planOf(next);
+  for (const step of steps) {
+    const node = index.resolve(step);
+    if (node) Object.assign(node, computeTimestampUpdates(node.status as ItemStatus, "pending", node as unknown as PRDItem), { status: "pending" });
   }
   return { tree: next, id: request, log: { event: "item_edited", detail: "Set back to pending to build it again (via app)" } };
 }
@@ -107,6 +107,26 @@ export const whenStarted = (run: Pick<JudgedRun, "startedAt"> | undefined): stri
   (run?.startedAt ? `on ${momentSaid(Date.parse(run.startedAt), Date.now())}` : undefined);
 
 /**
+ * Whether a busy build we know of is still coming. One that waited can have
+ * been taken out of the queue by somebody else, or never have got there: then
+ * its record says from here on that it did not start.
+ */
+export async function isGoingOn(ctx: ServerContext, known: Build): Promise<boolean> {
+  if (known.phase !== "waiting") return true;
+  const waiting = await waitingHere(known);
+  if (waiting === null || waiting.includes(known.step)) return true;
+  // It may be starting this very moment.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  const now = buildOf(ctx, known.request);
+  if (now !== known) return now !== undefined && isBusy(now);
+  if (isTaskStarting(ctx, known.step)) return true;
+  callOff(ctx, known.step);
+  const { said } = notStarted({ id: known.request, without: known.without, requestOf: () => undefined }).reply;
+  putBuild(ctx, { ...known, phase: "failed", trouble: said });
+  return false;
+}
+
+/**
  * Why nothing can start or be put back in this folder now, or null: something
  * else is starting, running or waiting for its turn, or a build of this very
  * request that is not one of ours. `own` is the step that is ours to start.
@@ -114,8 +134,10 @@ export const whenStarted = (run: Pick<JudgedRun, "startedAt"> | undefined): stri
 export async function inTheWay(
   ctx: ServerContext, through: Through, { asked, plan, request }: Wanted, own?: string,
 ): Promise<ActRefused | null> {
-  const other = buildsIn(ctx).find((build) => isBusy(build) && build.request !== request.id);
-  if (other) return busyWith(asked, asked.requestOf(other.step) ?? null);
+  for (const { request: id } of buildsIn(ctx)) {
+    const other = id === request.id ? undefined : buildOf(ctx, id);
+    if (other && isBusy(other) && await isGoingOn(ctx, other)) return busyWith(asked, asked.requestOf(other.step) ?? null);
+  }
 
   const going = new Map<string, JudgedRun | undefined>(dashboardExecutionsFor(ctx.projectDir).map((e) => [e.taskId, undefined]));
   for (const run of await runsNow(ctx, new Date())) if (worksHere(run)) going.set(run.taskId, run);

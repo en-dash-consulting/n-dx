@@ -41,12 +41,24 @@ export function processesOf(projectDir: string, run: RunDigest | undefined): num
   }
 }
 
+/** When a run last wrote its record, and so when the numbers in it were still its own. */
+export const writtenAt = (run: RunDigest | undefined): string => run?.lastActivityAt ?? run?.startedAt ?? "";
+
 const isThere = (pid: number): boolean => isPidAlive(pid) || groupHasMembers(pid);
 
-/** End what is left of a build that was just stopped. The numbers of those that could not be ended. */
-export async function endAll(pids: readonly number[]): Promise<number[]> {
+/**
+ * End what is left of a build that was just stopped. The numbers of those that
+ * could not be ended. With `at`, the numbers are from a record written then: one
+ * that is another program's by now is left alone, and so is one nobody can tell
+ * of, which counts as not ended.
+ */
+export async function endAll(pids: readonly number[], at?: string): Promise<number[]> {
   const left: number[] = [];
-  for (const pid of new Set(pids)) if (!await endOne(pid)) left.push(pid);
+  for (const pid of new Set(pids)) {
+    const whose = at !== undefined && isThere(pid) ? await whoseIs(pid, Date.parse(at)) : "build";
+    if (whose === "other") continue;
+    if (whose === "unknown" ? isThere(pid) : !await endOne(pid)) left.push(pid);
+  }
   return left;
 }
 
@@ -73,16 +85,26 @@ async function endOne(pid: number): Promise<boolean> {
  */
 export async function stillThere(pids: readonly number[], leftAt: string): Promise<number[]> {
   const left: number[] = [];
-  for (const pid of pids) if (isThere(pid) && !await startedAfter(pid, Date.parse(leftAt))) left.push(pid);
+  for (const pid of pids) if (isThere(pid) && await whoseIs(pid, Date.parse(leftAt)) !== "other") left.push(pid);
   return left;
 }
 
-/** False when that can't be told: then it counts as the build's. */
-async function startedAfter(pid: number, moment: number): Promise<boolean> {
-  if (process.platform === "win32") return false;
-  const { stdout, exitCode } = await exec("ps", ["-o", "lstart=", "-p", String(pid)], {
+/**
+ * Whose the process or group `pid` is, when the number was the build's at
+ * `moment`. What was there by then has it still; a process that started later
+ * got the number after the build's was gone.
+ */
+async function whoseIs(pid: number, moment: number): Promise<"build" | "other" | "unknown"> {
+  if (process.platform === "win32") return "unknown";
+  const { stdout, exitCode } = await exec("ps", ["-A", "-o", "pid=", "-o", "pgid=", "-o", "lstart="], {
     cwd: "/", timeout: PS_MS, env: { ...process.env, LC_ALL: "C" },
   });
+  if (exitCode !== 0) return "unknown";
+  const found = stdout.split("\n").flatMap((line) => {
+    const [id, group, ...started] = line.trim().split(/\s+/);
+    return Number(id) === pid || Number(group) === pid ? [{ isItself: Number(id) === pid, started: Date.parse(started.join(" ")) }] : [];
+  });
   // The answer is in whole seconds.
-  return exitCode === 0 && Date.parse(stdout.trim()) > moment + 1_000;
+  if (found.some(({ started }) => started <= moment + 1_000)) return "build";
+  return found.some(({ isItself, started }) => isItself && started > moment + 1_000) ? "other" : "unknown";
 }

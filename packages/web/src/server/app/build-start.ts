@@ -26,7 +26,7 @@ import { newestRunOf } from "./build-processes.js";
 import {
   busyWith, fromRunEnd, halfSetAside, noSavePoint, notStarted, ownRefusal, restricted, type Asked,
 } from "./build-refusals.js";
-import { buildOf, buildOfStep, endBuild, putBuild, type Build } from "./build-store.js";
+import { buildOf, buildOfStep, callOff, endBuild, putBuild, takeCallOff, type Build } from "./build-store.js";
 import { startThroughHub, takeOutOfQueue, waitingHere, type HubAnswer, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { ActRefused } from "./refusal.js";
@@ -67,7 +67,7 @@ export async function startStep(
   const now = buildOf(ctx, asked.id);
   if (now?.phase === "stopping" || now?.askedAt !== build.askedAt) {
     // Stopped while it was sent. One that got in line meanwhile is taken out again.
-    if (answer?.body.queued === true) await takeOutOfQueue(through, step);
+    if (answer?.body.queued === true && !await takeOutOfQueue(through, step)) callOff(ctx, step);
     return null;
   }
   if (answer?.status === 202 && answer.body.queued === true) {
@@ -144,10 +144,14 @@ const isStarting = ({ phase }: Build): boolean => phase === "asked" || phase ===
 const hooks: StepHooks = {
   async beforeStart(ctx, step) {
     const build = buildOfStep(ctx, step);
-    if (!build) return null;
-    if (build.phase === "stopping") return CALLED_OFF;
+    if (!build || build.phase === "stopping") {
+      // It can arrive after the stop was answered, when the record is gone or says so.
+      const isLate = takeCallOff(ctx, step);
+      return build || isLate ? CALLED_OFF : null;
+    }
     if (!isStarting(build)) return null;
-    const starting = putBuild(ctx, { ...build, phase: "starting" });
+    // One that waited while the server was restarted is this server's from here on.
+    const starting = putBuild(ctx, { ...build, phase: "starting", server: SERVER_INSTANCE_ID });
     const no = (refusal: ActRefused) => ({ status: 409, body: ownRefusal(refusal) });
 
     const now = await wanted(ctx, { id: build.request, without: build.without });

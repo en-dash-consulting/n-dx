@@ -10,7 +10,7 @@
  * @module web/server/app/hub-link
  */
 
-import type { IncomingMessage } from "node:http";
+import { request, type IncomingMessage } from "node:http";
 import { isRecord } from "../../shared/index.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
 import { errorMessage } from "../response-utils.js";
@@ -48,17 +48,39 @@ async function ask({ prefix, workspace }: Through, method: string, path: string,
   if (!hub || !prefix) return null;
   const slot = workspace === null ? "" : `/w/${encodeURIComponent(workspace)}`;
   try {
-    const res = await fetch(`${hub.baseUrl}${prefix}${slot}${path}`, {
-      method,
-      headers: { "Content-Type": "application/json", ...(hub.token ? { "X-Ndx-Token": hub.token } : {}) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(limit),
-    });
-    const answer: unknown = await res.json().catch(() => ({}));
-    return { status: res.status, body: isRecord(answer) ? answer : {} };
+    const headers = { "Content-Type": "application/json", ...(hub.token ? { "X-Ndx-Token": hub.token } : {}) };
+    return await send(`${hub.baseUrl}${prefix}${slot}${path}`, { method, headers, limit }, body === undefined ? undefined : JSON.stringify(body));
   } catch (err) {
     console.warn(`[app-build] the hub did not answer ${method} ${path}: ${errorMessage(err)}`);
     return null;
+  }
+}
+
+/** Not `fetch`: that gives up after five minutes without an answer, whatever the limit. */
+function send(
+  url: string, { method, headers, limit }: { method: string; headers: Record<string, string>; limit: number }, body: string | undefined,
+): Promise<HubAnswer> {
+  return new Promise((resolve, reject) => {
+    const length = body === undefined ? {} : { "Content-Length": Buffer.byteLength(body) };
+    const req = request(url, { method, headers: { ...headers, ...length }, agent: false, signal: AbortSignal.timeout(limit) }, (res) => {
+      let text = "";
+      res.setEncoding("utf-8");
+      res.on("data", (chunk: string) => { text += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: readObject(text) }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+function readObject(text: string): Record<string, unknown> {
+  try {
+    const answer: unknown = JSON.parse(text);
+    return isRecord(answer) ? answer : {};
+  } catch {
+    // Not an answer of the hub's own: its status says enough.
+    return {};
   }
 }
 
