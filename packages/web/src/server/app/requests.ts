@@ -196,8 +196,11 @@ function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, t
  * stopped it. The plan and a run that is going know better.
  */
 function askedStage(request: PlanRequest, builds: RequestBuilds | undefined, asked: AskedBuild | undefined): RequestStage | undefined {
-  if (!asked || request.applied || request.completed || request.calledOff || builds?.runs.some(isLive)) return undefined;
-  return asked.is === "waiting" || asked.is === "going" ? "building" : asked.is === "stopped" ? "out" : undefined;
+  if (!asked || request.calledOff || builds?.runs.some(isLive)) return undefined;
+  // Finishing the last step applies the change a moment before the build is over.
+  if (asked.is === "going") return "building";
+  if (request.applied || request.completed) return undefined;
+  return asked.is === "waiting" ? "building" : asked.is === "stopped" ? "out" : undefined;
 }
 
 /** It takes the place of what the runs say went wrong, except of why a build that has a record of its own failed. */

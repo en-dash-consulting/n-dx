@@ -180,6 +180,12 @@ describe("a finished build", () => {
     expect(compose([run("r1")], done, builtAt("2026-12-30T10:00:00.000Z")).request).toMatchObject({ stage: "kept" });
   });
 
+  it("is still being built until its build is over, though its last step is finished and applied", () => {
+    const appliedAt = "2026-12-30T11:00:00.000Z", done = { status: "completed", completedAt: appliedAt, appliedAt };
+    const going = new Map([["c1", { is: "going" as const, step: "t1", since: appliedAt }]]);
+    expect(compose([run("r1")], done, going).request.stage).toBe("building");
+  });
+
   it("does not leave a request to be tried while a request inside it is open", () => {
     const inner = (status: string) => ({ type: "change", id: "c2", title: "Inner", slug: "c2", status });
     const stage = (status: string) => compose([run("r1")], { children: [task("t1", "completed"), inner(status)] }).nodes.find((n) => n.id === "c1")!.stage;
