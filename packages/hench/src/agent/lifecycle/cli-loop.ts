@@ -72,7 +72,7 @@ import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
 import type { QuickFixSessionResult, StandingQuickFix } from "./quick-review-step.js";
-import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
+import { QUICK_FIX_CLAUDE_ENV, createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
 import {
   QUICK_CHECK_PROMPT,
   QUICK_FIX_PRE_RUN_WORK,
@@ -2227,7 +2227,7 @@ async function spawnQuickFix(
         adapter: ctx.adapter,
         spawnConfig,
         cliBinary: ctx.cliBinary,
-        cliEnv: ctx.cliEnv,
+        cliEnv: ctx.vendor === LLM_VENDOR.CLAUDE ? { ...ctx.cliEnv, ...QUICK_FIX_CLAUDE_ENV } : ctx.cliEnv,
         cwd: ctx.projectDir,
         tokenMetadata: { vendor: ctx.vendor, model: ctx.model },
         pidHolder: ctx.pidHolder,

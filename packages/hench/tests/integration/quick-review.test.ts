@@ -10,6 +10,7 @@ import {
   toolUseLine,
   textLine,
   resultLine,
+  type CliInvocation,
   type ScriptedClaudeCli,
   type ScriptedTurn,
 } from "../helpers/scripted-claude-cli.js";
@@ -32,6 +33,9 @@ describe("cliLoop — quick review", () => {
 
   beforeEach(async () => {
     vi.resetModules();
+    // The run's environment starts from this process's.
+    vi.stubEnv("DISABLE_PROMPT_CACHING", undefined);
+    vi.stubEnv("FORCE_PROMPT_CACHING_5M", undefined);
     ({ projectDir, henchDir, rexDir } = await setupScriptedProject("hench-quick-review-"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -44,6 +48,7 @@ describe("cliLoop — quick review", () => {
   afterEach(async () => {
     vi.doUnmock("node:child_process");
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     await cleanupProjectDir(projectDir);
   });
 
@@ -71,6 +76,14 @@ describe("cliLoop — quick review", () => {
     lines: [{ type: "result", result: text, usage: { input_tokens: 50, output_tokens: 5 } }],
   });
   const reviewerFails: ScriptedTurn = () => ({ lines: [], code: 1 });
+
+  /** The prompt cache settings each call was given. */
+  const cacheSettings = (calls: CliInvocation[]) => calls.map(({ env }) => ({
+    ...(env.DISABLE_PROMPT_CACHING ? { off: env.DISABLE_PROMPT_CACHING } : {}),
+    ...(env.FORCE_PROMPT_CACHING_5M ? { fiveMinutes: env.FORCE_PROMPT_CACHING_5M } : {}),
+  }));
+  const CACHE_OFF = { off: "1" };
+  const CACHE_5M = { fiveMinutes: "1" };
 
   const FIX_SESSION = "sess-quick-fix";
   /** A fix session that edits `edits` and answers `results` as its last message. */
@@ -553,6 +566,8 @@ describe("cliLoop — quick review", () => {
       const { run } = await runLoop({ quickReview: { reviews: 1 } });
 
       expect(cli.invocations).toHaveLength(6);
+      // Work, reviewer, fix, check, repair, second check.
+      expect(cacheSettings(cli.invocations)).toEqual([{}, CACHE_OFF, CACHE_5M, CACHE_OFF, CACHE_5M, CACHE_OFF]);
       const repair = cli.invocations[4]!;
       expect(repair.args).toEqual(expect.arrayContaining(["--resume", FIX_SESSION]));
       expect(repair.stdin).toContain("1. [high/must-fix] feature lost its export");
@@ -732,6 +747,8 @@ describe("cliLoop — quick review", () => {
     const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
 
     expect(resumed).toBe(true);
+    // The review pass, like the work session, keeps the default prompt cache.
+    expect(cacheSettings(cli.invocations)).toEqual([{}, CACHE_OFF, CACHE_5M, CACHE_OFF, {}]);
     expect(reviewBrief).toContain("## Changed after the work session ended");
     expect(reviewBrief).toContain("Nothing in this conversation shows those edits");
     expect(reviewBrief).toContain("- feature.ts\n");
@@ -819,6 +836,7 @@ describe("cliLoop — quick review", () => {
 
       expect(cli.invocations).toHaveLength(2);
       expect(cli.invocations[1]!.args).not.toContain("resume");
+      expect(cacheSettings(cli.invocations)).toEqual([{}, {}]);
       expect(quick.fix).toMatchObject({ vendor: "codex", changedFiles: ["feature.ts"] });
       expect(quick.fix!.error).toBeUndefined();
       expect(quick.findings[0]).toMatchObject({ outcome: "fixed", reason: "feature is a number now" });

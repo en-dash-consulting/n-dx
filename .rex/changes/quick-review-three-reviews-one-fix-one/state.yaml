@@ -78,7 +78,14 @@ items:
     lastModified: "2026-12-31T18:54:08.500Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "90f5d0bd-475d-42bb-9863-884632bbf055":
-    lastModified: "2026-12-31T20:01:10.738Z"
+    status: "completed"
+    startedAt: "2026-12-31T20:02:06.543Z"
+    completedAt: "2026-12-31T20:08:30.710Z"
+    endedAt: "2026-12-31T20:08:30.710Z"
+    activeIntervals: [{"end":"2026-12-31T20:08:30.710Z","start":"2026-12-31T20:02:06.543Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Claude quick reviewers and the check run with DISABLE_PROMPT_CACHING=1; the fix session and its repair with FORCE_PROMPT_CACHING_5M=1."
+    lastModified: "2026-12-31T20:08:30.710Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "915706d2-afb3-4e94-8c35-0ba4b3fea635":
     status: "completed"
