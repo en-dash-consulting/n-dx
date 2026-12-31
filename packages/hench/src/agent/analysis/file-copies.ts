@@ -18,12 +18,11 @@ import { createHash } from "node:crypto";
 import { chmod, copyFile, lstat,mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { exec, execStdout } from "../../process/exec.js";
+import { exec } from "../../process/exec.js";
+import { GIT_MAX_BUFFER, readGit, readHead } from "./review-repairs.js";
 import type { DirtySnapshot } from "./review-repairs.js";
 
 const GIT_TIMEOUT = 30_000;
-/** Longer git output (a diff of one file, a listing) fails rather than arriving cut. */
-const MAX_BUFFER = 64 * 1024 * 1024;
 
 /** One working-tree entry as it was. */
 export type FileCopy =
@@ -56,24 +55,16 @@ async function readEntry(absPath: string, folderIsAbsent = false): Promise<FileC
   return { kind: "file", bytes: await readFile(absPath), mode: entry.mode & 0o7777 };
 }
 
-/** Copy every path in `snapshot` (the dirty files) as it is now. */
+/** Copy every path in `snapshot` (the dirty files) as it is now. Throws when git cannot name the root or HEAD. */
 export async function copyDirtyFiles(projectDir: string, snapshot: DirtySnapshot): Promise<FileCopies> {
   const [top, head] = await Promise.all([
-    execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout: GIT_TIMEOUT }),
-    execStdout("git", ["rev-parse", "--verify", "-q", "HEAD"], { cwd: projectDir, timeout: GIT_TIMEOUT }),
+    readGit(projectDir, ["rev-parse", "--show-toplevel"]),
+    readHead(projectDir),
   ]);
-  const root = top.trim() || projectDir;
+  const root = top.trim();
   const files = new Map<string, FileCopy>();
   for (const path of snapshot.keys()) files.set(path, await readEntry(join(root, path)));
-  return { root, head: head.trim() || undefined, files };
-}
-
-async function git(cwd: string, args: string[], extra: { env?: NodeJS.ProcessEnv; input?: string } = {}): Promise<string> {
-  const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: MAX_BUFFER, ...extra });
-  if (!result.launched || result.exitCode !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.error?.message || `exit ${result.exitCode}`}`);
-  }
-  return result.stdout;
+  return { root, head, files };
 }
 
 /**
@@ -89,7 +80,7 @@ async function copiesFromHead(copies: FileCopies, paths: string[]): Promise<Map<
     return out;
   }
   // `-r` lists files only, so a path that was a folder in HEAD is an absent file.
-  const listed = await git(copies.root, ["ls-tree", "-r", "-z", "--full-tree", copies.head, "--", ...paths.map((p) => `:(top,literal)${p}`)]);
+  const listed = await readGit(copies.root, ["ls-tree", "-r", "-z", "--full-tree", copies.head, "--", ...paths.map((p) => `:(top,literal)${p}`)]);
   const inHead = new Map<string, string>();
   for (const line of listed.split("\0").filter(Boolean)) {
     const tab = line.indexOf("\t");
@@ -108,8 +99,8 @@ async function copiesFromHead(copies: FileCopies, paths: string[]): Promise<Map<
     await mkdir(hooks);
     const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
     const noHooks = ["-c", `core.hooksPath=${hooks}`];
-    await git(copies.root, [...noHooks, "read-tree", copies.head], { env });
-    await git(copies.root, [...noHooks, "checkout-index", "-f", `--prefix=${tree}/`, "--", ...wanted], { env });
+    await readGit(copies.root, [...noHooks, "read-tree", copies.head], { env });
+    await readGit(copies.root, [...noHooks, "checkout-index", "-f", `--prefix=${tree}/`, "--", ...wanted], { env });
     for (const path of wanted) out.set(path, await readEntry(join(tree, path)));
   } finally {
     await rm(scratch, { recursive: true, force: true });
@@ -142,7 +133,7 @@ export type IndexEntries = Map<string, string[]>;
 /** Read the index of the repository at `root`, conflict stages included. */
 export async function readIndex(root: string): Promise<IndexEntries> {
   const entries: IndexEntries = new Map();
-  for (const line of (await git(root, ["ls-files", "--stage", "-z"])).split("\0").filter(Boolean)) {
+  for (const line of (await readGit(root, ["ls-files", "--stage", "-z"])).split("\0").filter(Boolean)) {
     const tab = line.indexOf("\t");
     const path = line.slice(tab + 1);
     entries.set(path, [...(entries.get(path) ?? []), line.slice(0, tab)]);
@@ -171,7 +162,7 @@ export async function restoreIndex(copies: FileCopies, before: IndexEntries, pat
   ];
   const hooks = await mkdtemp(join(tmpdir(), "hench-no-hooks-"));
   try {
-    await git(copies.root, ["-c", `core.hooksPath=${hooks}`, "update-index", "-z", "--index-info"], { input: `${lines.join("\0")}\0` });
+    await readGit(copies.root, ["-c", `core.hooksPath=${hooks}`, "update-index", "-z", "--index-info"], { input: `${lines.join("\0")}\0` });
   } finally {
     await rm(hooks, { recursive: true, force: true });
   }
@@ -205,7 +196,7 @@ async function writeEntry(abs: string, copy: FileCopy): Promise<void> {
 async function diffFolders(cwd: string, diffArgs: readonly string[], what: string): Promise<string> {
   // The folders are named a and b, so they are the prefixes. Exit code 1 means "they differ".
   const args = ["-c", "core.quotePath=false", "diff", ...diffArgs, "--no-index", "--src-prefix=", "--dst-prefix=", "--", "a", "b"];
-  const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: MAX_BUFFER });
+  const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: GIT_MAX_BUFFER });
   if (!result.launched || (result.exitCode !== 0 && result.exitCode !== 1)) {
     throw new Error(`git diff of ${what} failed: ${result.stderr.trim() || result.error?.message || `exit ${result.exitCode}`}`);
   }

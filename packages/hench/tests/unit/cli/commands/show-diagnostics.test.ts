@@ -64,6 +64,20 @@ describe("show command diagnostics display", () => {
     expect(allOutput).toContain("Notes: note-1");
   });
 
+  it("prints the quick review and the files its reviewers were not shown", async () => {
+    await saveRun(henchDir, makeRun({
+      quickReview: { model: "m", reviews: 3, usable: 3, findings: [], omittedFiles: ["big.ts"], preRunFiles: ["mine.ts"] },
+    }));
+
+    const { cmdShow } = await import("../../../../src/cli/commands/show.js");
+    await cmdShow(projectDir, "run-diag-001", {});
+
+    const allOutput = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(allOutput).toContain("Quick review: 0 finding(s) from 3 of 3 reviewer(s)");
+    expect(allOutput).toContain("1 file(s) left out of the diff: big.ts");
+    expect(allOutput).toContain("may hold changes from before the run: mine.ts");
+  });
+
   it("omits optional fields when not present", async () => {
     const run = makeRun({
       diagnostics: {

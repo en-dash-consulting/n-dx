@@ -296,6 +296,11 @@ export interface SelectTaskOptions {
    * blocked tasks, so the option changes nothing without `taskId`.
    */
   requireUnblocked?: boolean;
+  /**
+   * Called with the task about to be claimed. A throw refuses the run while the
+   * task is still unclaimed, and is not retried with another candidate.
+   */
+  beforeClaim?: (item: PRDItem) => void;
 }
 
 /**
@@ -347,6 +352,7 @@ export async function selectTaskEntry(
       const blocked = openBlockersRefusal(entry.item, items, tree, cliName);
       if (blocked) throw blocked;
     }
+    options.beforeClaim?.(entry.item);
     // An explicit task another worktree is working on is refused, not stolen.
     // Claiming is the check: the store answers atomically under its lock.
     if (claims) {
@@ -402,6 +408,7 @@ export async function selectTaskEntry(
       if (!candidate) throw new Error("No actionable tasks found in PRD");
     }
 
+    options.beforeClaim?.(candidate.item);
     if (!claims) return candidate;
     const refusedBy = await claims.claim(candidate.item.id);
     if (!refusedBy) return candidate;

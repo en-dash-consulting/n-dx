@@ -20,6 +20,7 @@ import type {
 import type { RunEvent } from "../../store/run-events.js";
 import { classifyVendorError, isAuthError } from "../../prd/llm-gateway.js";
 import { classifyUnresolved, type ReviewReport } from "./adversarial-review.js";
+import { heldQuickFix } from "./quick-review.js";
 
 /** How many attempts a task gets before the verdict stops recommending a re-run. */
 export const MAX_VERDICT_ATTEMPTS = 2;
@@ -208,6 +209,21 @@ const uncommittedRefusal: Rule = ({ run }) => {
   };
 };
 
+/** A failed quick review fix is still in the tree. Its reason quotes other output, which no later rule may read. */
+const quickFixHeld: Rule = ({ run }) => {
+  const fix = heldQuickFix(run);
+  if (!fix) return null;
+  return {
+    class: "completion-held",
+    summary: `A failed quick review fix is still in the tree: ${list(fix.held.files) || "files not known"}.`,
+    evidence: [`quickReview.fix.held: ${fix.held.reason.split("\n")[0]}`],
+    actions: [
+      { kind: "clean-tree", label: "Put the files back or keep them, then commit" },
+      { kind: "re-run", label: "Re-run the task" },
+    ],
+  };
+};
+
 /**
  * The vendor, not the task. An auth failure does not pass with time: its
  * action is to log the vendor CLI back in, not to wait. Under hench's sandbox
@@ -367,7 +383,7 @@ const noChanges: Rule = ({ run, rexDir }, changed) => {
 };
 
 /** Most specific first: a lost claim or a vendor outage makes the rest moot. */
-const RULES: readonly Rule[] = [claimLost, uncommittedRefusal, vendorTransient, budgetTimeout, reviewBlocked, testGate, completionHeld, noChanges];
+const RULES: readonly Rule[] = [claimLost, quickFixHeld, uncommittedRefusal, vendorTransient, budgetTimeout, reviewBlocked, testGate, completionHeld, noChanges];
 
 const RERUN_KINDS = new Set(["re-run", "fresh", "retry-later"]);
 

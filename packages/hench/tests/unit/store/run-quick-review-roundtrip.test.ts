@@ -41,6 +41,7 @@ describe("runs store — quick review round-trip", () => {
     usable: 2,
     failures: ["reviewer 3: the reply held no usable report"],
     omittedFiles: ["src/huge.ts"],
+    preRunFiles: ["src/mine.ts"],
     findings: [
       {
         id: "q1", reviewer: 1, title: "Count is off by one", location: "src/a.ts:count",
