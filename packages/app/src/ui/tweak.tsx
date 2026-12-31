@@ -4,7 +4,7 @@ import { sendNothing } from "./ask-parts.js";
 import { Discarded } from "./discarded.js";
 import { useTab } from "./kept.js";
 import { Button } from "./kit.js";
-import type { Req, Shop } from "./model.js";
+import { isLeft, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { discardTweak, tweaking, tweakSent, useTweak, type BringBack } from "./unsaved.js";
 
@@ -22,6 +22,7 @@ function pastOf(shop: Shop, r: Req, gone: boolean): string | undefined {
   const kept = "What you typed is kept here.";
   if (shop.missing("plan")) return `This can't be sent while the plan can't be read. ${kept}`;
   if (gone) return `The request isn't in the list anymore. ${kept}`;
+  if (isLeft(r)) return `The build of this was stopped, so nothing can be added to it right now. ${kept}`;
   if (r.standing === "out") return `This was set aside, so nothing can be added to it right now. ${kept}`;
   if (shop.inFlight.includes(r)) return `This is being built right now, so nothing can be added to it yet. ${kept}`;
   if (r.standing !== "trying" && r.standing !== "kept") return `This isn't built, so there is nothing to change yet. ${kept}`;
@@ -62,7 +63,7 @@ export function Tweak({ shop, r, gone }: { shop: Shop; r: Req; gone: boolean }) 
         <div className="nx-actions">
           <ActButton
             submit act="ask-tweak" args={{ id: r.id, said }} busy="Starting…" disabled={!said || shop.stopped} offered={!past}
-            entry={entry} slot="tweak" onDone={() => tweakSent(r.id, said, tab)}
+            entry={entry} slot="tweak" onDone={({ act }) => { if (act === "ask-tweak") tweakSent(r.id, said, tab); }}
           >
             Build the tweak
           </ActButton>

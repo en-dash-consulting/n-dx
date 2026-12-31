@@ -1,6 +1,6 @@
 import { Link, useParams } from "@graview/pages";
 import { useState } from "react";
-import { ActButton, type Hold } from "./act-button.js";
+import { ActButton } from "./act-button.js";
 import { Build, Look } from "./board.js";
 import {
   actsFor, againLine, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
@@ -9,11 +9,12 @@ import { Icon } from "./icon.js";
 import { Chip, Go, More, Page, Panel, useFew } from "./kit.js";
 import { useLive } from "./live-context.js";
 import { pathOf, useShop, type Ctx, type Req, type Run, type Shop, type Step } from "./model.js";
+import { building, useStanding } from "./on-its-way.js";
 import { RexScene } from "./rex/scene.js";
 import { useSession } from "./session.js";
 import { StepView, Still } from "./step-view.js";
+import { StopButton, useToldOf } from "./stopped.js";
 import { Story, storyOf } from "./story.js";
-import { tookOut } from "./undo.js";
 import { Unread } from "./unread.js";
 import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
@@ -94,7 +95,8 @@ function One({ shop, r }: { shop: Shop; r: Req }) {
   const [picked, pick] = useState<string>();
   const how = howOf(r), at = openStep(r), seen = r.steps.find((s) => s.id === picked && s.stage) ?? at;
   const flying = how === "going" || how === "paused" || how === "queued";
-  const why = [whyOf(r, shop.missing("runs")), againLine(shop, r)].filter(Boolean).join(" ");
+  // What a refusal says is not said a second time.
+  const why = [useToldOf(r).left ? "" : whyOf(r, shop.missing("runs")), againLine(shop, r)].filter(Boolean).join(" ");
   return (
     <Page
       trail={[BUILDS, { label: r.label }]} title={titleOf(r)} sub={why || r.plain} actions={<Acts shop={shop} r={r} />}
@@ -144,21 +146,24 @@ function Next({ shop, r }: { shop: Shop; r: Req }) {
   );
 }
 
-/** The acts that fit how the build stands. One that was pressed stays while it has something to say, though the build has moved on. */
+/**
+ * The acts that fit how the build stands. One that was pressed stays while it has something to say, though the build has
+ * moved on, also for somebody who left meanwhile and comes back. One that got no answer isn't offered on that account:
+ * whether it was done is what the records show next.
+ */
 function Acts({ shop, r }: { shop: Shop; r: Req }) {
-  const [held, hold] = useState<Offer["act"]>(), fit = actsFor(r), how = howOf(r);
-  const onHold = (act: Offer["act"]) => (why: Hold | undefined) => hold(why && act);
+  const { sending, refused } = useStanding(building(r.id)), fit = actsFor(r), how = howOf(r);
+  const says = (act: Offer["act"]) => sending?.slot === act || (!!refused[act] && !refused[act].refusal.unanswered);
   return (
     <>
-      {OFFERS.filter(({ act }) => fit.includes(act) || held === act).map(({ act, said, busy }) => (
+      {OFFERS.filter(({ act }) => fit.includes(act) || says(act)).map(({ act, said, busy }) => (
         <ActButton
-          key={act} act={act} args={{ id: r.id }} busy={busy} look={act === "stop-build" ? "" : "primary"}
-          disabled={act !== "stop-build" && shop.stopped} onHold={onHold(act)}
-          onDone={(done) => { if (done.act === "stop-build") tookOut(r.id); }}
+          key={act} act={act} args={{ id: r.id }} busy={busy} look="primary" disabled={shop.stopped} entry={building(r.id)} slot={act}
         >
           {act === "build-now" && r.runs.length ? "Build it again" : said}
         </ActButton>
       ))}
+      <StopButton r={r} look={how === "out" ? "primary" : ""} />
       {how === "finished" ? <Go look="primary" to={pathOf(r)}>{r.standing === "trying" ? "Try it" : "See the result"}</Go> : null}
     </>
   );

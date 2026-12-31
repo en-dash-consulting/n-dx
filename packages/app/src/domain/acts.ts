@@ -87,15 +87,22 @@ const save = defineMutation("save", {
   },
 });
 
+export const QUESTION_CHANGED = "The question changed while you were answering, so nothing was saved.";
+const oneLine = (words: string) => words.trim().replace(/\s+/g, " ");
+
 const agree = defineMutation("agree", {
   title: "Agree what it is",
   description: "Answer the open question about a request, or say how anybody will know it is finished.",
   subject: onRequest,
   writes: ["done", "answer", "question", "stage"],
-  input: oneRequest.extend({ done: z.array(text).min(1).optional(), answer: text.optional() }),
+  input: oneRequest.extend({ done: z.array(text).min(1).optional(), question: text.optional(), answer: text.optional() })
+    .refine(({ question, answer }) => question === undefined || answer !== undefined, "A question is sent with its answer."),
   describe: (args, graph) => `Agree what ${quoted(graph, args.id)} is`,
-  apply(ctx, { id, done, answer }) {
-    const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"];
+  apply(ctx, { id, done, question, answer }) {
+    const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"], open = was?.["question"];
+    if (answer && !open) throw new ActRefusal("This request has no question waiting for an answer.");
+    // As the server compares them: a line break in a question is no other question.
+    if (question && oneLine(question) !== oneLine(String(open))) throw new ActRefusal(QUESTION_CHANGED);
     ctx.patchNode(id, {
       ...(done ? { done: linesOf(done) } : {}),
       ...(answer ? { answer, question: undefined } : {}),
@@ -158,12 +165,15 @@ const stopBuild = defineMutation("stop-build", {
   title: "Stop building",
   description: "Stop a build and set what was built so far aside, so it can carry on.",
   subject: onRequest,
-  writes: ["stage", "outWas"],
+  writes: ["stage", "outWas", "trouble", "troubleWhy", "stillInFolder"],
   input: oneRequest,
   describe: (args, graph) => `Stop ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
-    mustBe(ctx, id, ["building"], "It is not being built.");
-    ctx.patchNode(id, { stage: "out", outWas: "building" });
+    const stage = mustBe(ctx, id, ["building", "out"], "It is not being built."), was = nodeOf(ctx, id);
+    if (stage === "out" && was?.["outWas"] !== "building") throw new ActRefusal("It is not being built.");
+    // One that is stopped already only has what is still in the folder set aside.
+    if (stage === "out" && !was?.["stillInFolder"]) return;
+    ctx.patchNode(id, { stage: "out", outWas: "building", trouble: undefined, troubleWhy: undefined, stillInFolder: undefined });
     abilities(ctx, id, "planned");
   },
 });

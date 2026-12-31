@@ -5,10 +5,11 @@ import { ActButton } from "./act-button.js";
 import { DraftPage } from "./ask-draft.js";
 import { Decide, isEditing, NEW, Said, sendNothing, Title, TypedWords, useGoOn, type Field, type StateProps } from "./ask-parts.js";
 import { addressOf, ELSE, keyOf, sentAs, typedIn, type Answered, type Typed } from "./asking.js";
+import { stoppedLine } from "./build.js";
 import { Discarded } from "./discarded.js";
 import { useKept, useTab, useWholeTab } from "./kept.js";
 import { Button, Go, Page, Panel } from "./kit.js";
-import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { isLeft, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useWhenDone } from "./on-its-way.js";
 import { useAct, Ways, type Acting } from "./refused.js";
 import { lackOf } from "./settle.js";
@@ -126,13 +127,16 @@ function One(state: Omit<StateProps, "locked">) {
       else if (done.reading && tab.get(entry)) tab.set(entry, { ...tab.get<Entry>(entry), reading: done.reading });
     },
   });
-  useWhenDone(entry, ({ act, args, id, reading: read }) => {
-    if (act !== "save") {
+  useWhenDone(entry, ({ act, args, id, unbuilt, reading: read }) => {
+    if (act !== "save" && act !== "read") return;
+    if (act === "read") {
       // A save of the same words can have let go of the entry meanwhile. This page is still open on it, so it keeps its reading.
       if (read && !tab.get(entry)) state.keep({});
       return setNothing(!read);
     }
-    if (args["build"] && id) go(`/building/${id}`, { replace: true });
+    // It is saved, and why it isn't being built is said on its own page.
+    if (unbuilt) go(`/requests/${id}`, { replace: true });
+    else if (args["build"] && id) go(`/building/${id}`, { replace: true });
     else go(id ? `/pending?saved=${encodeURIComponent(id)}` : "/pending", { replace: true });
   });
   const { busy } = acting;
@@ -191,7 +195,7 @@ function SaveAsItIs({ kept, look = "" }: { kept: Entry; look?: "" | "primary" })
   return (
     <ActButton
       act="save" args={sentAs(all)} look={look} busy="Saving…" entry={entry} slot="save" words={kept.typed.said}
-      onDone={({ args, id }) => saved(entry, all, args as AppActs["save"], id, tab)}
+      onDone={({ act, args, id }) => { if (act === "save") saved(entry, all, args as AppActs["save"], id, tab); }}
     >
       Save it as it is
     </ActButton>
@@ -277,7 +281,9 @@ function standsAs(shop: Shop, r: Req): { title: string; said: string; action: st
     return { title: "This is done already", said: when, action: "See the result" };
   }
   if (r.standing === "trying") return { title: "This is already built", said: "It's waiting for you to try it.", action: "Look at it" };
-  if (r.standing === "out") return { title: "You asked for this before", said: "It was set aside.", action: "See the request" };
+  if (r.standing === "out") {
+    return { title: "You asked for this before", said: isLeft(r) ? stoppedLine(r) : "It was set aside.", action: "See the request" };
+  }
   if (shop.inFlight.includes(r)) return { title: "This is being built", said: "It was asked for already.", action: "See its build" };
   return { title: "You asked for this already", said: lackOf(shop, r)?.said ?? "It's in your pending work.", action: "See the request" };
 }

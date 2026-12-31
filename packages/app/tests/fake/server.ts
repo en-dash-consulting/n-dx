@@ -2,7 +2,7 @@ import { createMemoryAdapter, defineApp } from "@graview/core";
 import { openStore } from "@graview/ship/browser";
 import { APP_ACT_PATH, APP_STATE_PATH } from "../../src/contract.js";
 import type { ActReply, AppActName, AppActs, AppState, TryIt } from "../../src/contract.js";
-import { acts } from "../../src/domain/acts.js";
+import { acts, QUESTION_CHANGED } from "../../src/domain/acts.js";
 import { app } from "../../src/domain/app.js";
 import { fixture } from "../../src/source/fixture.js";
 import { HUB_PROJECTS_PATH, HUB_QUEUE_PATH } from "../../src/source/hub.js";
@@ -108,7 +108,8 @@ export function fakeServer(first: AppState = fixture) {
       if (allowing) return allowing;
       if (method === "POST") {
         const name = path.slice(path.indexOf(APP_ACT_PATH) + APP_ACT_PATH.length) as AppActName;
-        return Response.json(server.replies[name] ?? await reply(name, one.body as never));
+        const said = server.replies[name] ?? await reply(name, one.body as never);
+        return Response.json(said, { status: !said.ok && said.needs === "changed-since" ? 409 : 200 });
       }
       if (!path.endsWith(APP_STATE_PATH)) return new Response("", { status: 404 });
       if (starting === "told") server.app({ state: "running", url: "http://localhost:4000/" });
@@ -127,6 +128,10 @@ export function fakeServer(first: AppState = fixture) {
       return { ok: true };
     }
     const before = new Set(state.nodes.map((n) => n.id)), after = await actOn(state, name, args);
+    if (after === QUESTION_CHANGED) {
+      const { id: about } = args as AppActs["agree"];
+      return { ok: false, said: after, needs: "changed-since", ways: [{ label: "See the question", open: `/ask/${about}` }] };
+    }
     if (typeof after === "string") return { ok: false, said: after, ways: [{ label: "See pending work", open: "/pending" }] };
     server.change(after);
     const id = after.nodes.find((n) => n.kind === "request" && !before.has(n.id))?.id ?? (args as { id?: string }).id;

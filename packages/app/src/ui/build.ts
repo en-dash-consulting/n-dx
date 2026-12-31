@@ -1,6 +1,6 @@
 import type { AppActName } from "../contract.js";
 import { STAGE, type StageName } from "../domain/schema.js";
-import { cantWork, pathOf, type Outcome, type Problem, type Req, type Review, type Run, type Shop, type Step } from "./model.js";
+import { cantWork, isLeft, pathOf, type Outcome, type Problem, type Req, type Review, type Run, type Shop, type Step } from "./model.js";
 import { BRICKS, LAMPS, type Act, type Work } from "./rex/wall.js";
 import { count, list, sentence, stageWord } from "./words.js";
 
@@ -50,36 +50,43 @@ export function titleOf(r: Req): string {
 /** Why it is not going on, in the records' own words where they have some. `unread` is when builds could not be read. */
 export function whyOf(r: Req, unread = false): string {
   switch (howOf(r)) {
-    case "failed": case "stuck": case "quiet": case "elsewhere":
-      return [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
+    case "failed": case "stuck": case "quiet": case "elsewhere": return troubleOf(r);
     case "paused": return sentence(cantWork(r.ai));
     case "queued": return "It hasn't started yet. It starts when its turn comes.";
     case "idle":
       if (r.runs.length) return "It isn't being built right now.";
       return unread ? "" : "Nothing has been built for it yet.";
     case "finished": return unread || r.runs.length || r.steps.some((s) => s.stages) ? "" : "How it was built isn't recorded.";
-    case "out": return r.outWas === "building" ? `The build was stopped. ${asideOf(r)}` : "It is set aside, as it was.";
+    case "out": return r.outWas === "building" ? stoppedLine(r) : "It is set aside, as it was.";
     default: return "";
   }
 }
 
-/** What became of the work of a build that was stopped: a step that was finished stays in the project. */
-export const asideOf = (r: Req) => (r.steps.some((s) => s.state === "done")
+const troubleOf = (r: Req) => [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
+/** A step that was finished stays in the project. */
+const asideOf = (r: Req) => (r.steps.some((s) => s.state === "done")
   ? "The finished steps are saved, and what the unfinished one did is set aside." : "What it did is set aside, not thrown away.");
+/** What became of the work of a build that was stopped: in the records' own words when it could not be set aside. */
+export const leftBy = (r: Req) => (isLeft(r) ? troubleOf(r) : asideOf(r));
+/** All that is said of a build that was stopped, on every page. */
+export const stoppedLine = (r: Req) => `The build was stopped. ${leftBy(r)}`;
 
 export interface Offer { act: Extract<AppActName, "stop-build" | "carry-on" | "build-now">; said: string; busy: string }
-const STOP: Offer = { act: "stop-build", said: "Stop it", busy: "Stopping…" };
 const CARRY_ON: Offer = { act: "carry-on", said: "Carry on", busy: "Starting…" };
 /**
  * What Carry on does, said beside the button: the finished steps are saved, and nothing of the unfinished one is used again.
  * Nothing where there is no button.
  */
 export function againLine(shop: Shop, r: Req): string {
-  if (!shop.can("carry-on") || !actsFor(r).includes("carry-on")) return "";
+  if (!shop.can("carry-on")) return "";
+  if (setsAside(r)) return "It can carry on once this is set aside.";
+  if (!actsFor(r).includes("carry-on")) return "";
   return `“Carry on” starts ${r.steps.length ? "the unfinished step" : "it"} again from the beginning.`;
 }
-/** Every act there is a button for, in the order they are drawn. */
-export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", busy: "Starting…" }, STOP];
+/** The acts that start a build, in the order they are drawn. The one that stops it is in stopped.tsx. */
+export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", busy: "Starting…" }];
+/** Whether what its stopped build had done can be set aside now, which comes before it can carry on. */
+export const setsAside = (r: Req) => isLeft(r) && !!r.stillInFolder && !r.elsewhere;
 /** Only a request nothing else holds up can be built, whatever its last build came to. */
 const canStart = (r: Req) => r.standing === "ready" || r.standing === "shape" || r.standing === "sort";
 
@@ -90,7 +97,7 @@ export function actsFor(r: Req): Offer["act"][] {
     case "paused": return ["carry-on", "stop-build"];
     case "failed": case "stuck": return canStart(r) ? ["build-now"] : [];
     case "idle": return r.standing === "ready" ? ["build-now"] : [];
-    case "out": return r.outWas === "building" && !r.elsewhere ? ["carry-on"] : [];
+    case "out": return setsAside(r) ? ["stop-build"] : r.outWas === "building" && !r.elsewhere ? ["carry-on"] : [];
     default: return [];
   }
 }

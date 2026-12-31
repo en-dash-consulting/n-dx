@@ -3,19 +3,20 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Agreed } from "./agreed.js";
 import { Decide, Title } from "./ask-parts.js";
-import { againLine, outcomeOf } from "./build.js";
+import { againLine, outcomeOf, setsAside } from "./build.js";
 import { Chip, Disclosure, Facts, Go, Page, Panel, Tick, useFew } from "./kit.js";
 import { useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useWhenDone } from "./on-its-way.js";
 import { ProductMap } from "./product-map.js";
 import { changedIn, checksOf, fixLeft, fixTrouble, headOf, leftIn, viewOf, type View } from "./result.js";
+import { useToldOf } from "./stopped.js";
 import { Story, storyOf } from "./story.js";
 import { TryItPanel } from "./try-it.js";
 import { NO_PLAN, Tweak } from "./tweak.js";
 import { PutBack, Undo, waitsForPlan } from "./undo.js";
 import { Unread } from "./unread.js";
 import { tweaking } from "./unsaved.js";
-import { count, list, sentence, STANDING, whereItIs } from "./words.js";
+import { count, list, sentence, standingOf, whereItIs } from "./words.js";
 
 /*
  * THE RESULT OF A REQUEST: what was agreed next to what the build made, and
@@ -62,8 +63,11 @@ function One({ shop, r, gone }: { shop: Shop; r: Req; gone: boolean }) {
   if (view !== "other") had.current = true;
   // What was kept, taken out and put back was not kept a moment ago.
   useEffect(() => { if (view === "out" || view === "other") setKept(false); }, [view]);
-  useWhenDone(tweaking(r.id), ({ act }) => { if (act === "ask-tweak") go(`/building/${r.id}`); });
-  const { title, sub } = headOf(shop, r, just), at = view === "kept" ? CHANGED : view === "trying" ? BUILDS : PENDING;
+  // Why the build of a tweak that was saved didn't start is said on the request's own page.
+  useWhenDone(tweaking(r.id), ({ act, unbuilt }) => { if (act === "ask-tweak") go(`/${unbuilt ? "requests" : "building"}/${r.id}`); });
+  // What a refusal says is not said a second time.
+  const { title, sub: line } = headOf(shop, r, just), sub = useToldOf(r).left ? r.plain : line;
+  const at = view === "kept" ? CHANGED : view === "trying" ? BUILDS : PENDING;
   return (
     <Page
       trail={[at, { label: r.label }]} title={<Title key={view}>{title}</Title>} sub={sub} chips={<Chips r={r} view={view} />}
@@ -83,7 +87,7 @@ function One({ shop, r, gone }: { shop: Shop; r: Req; gone: boolean }) {
 
 function Chips({ r, view }: { r: Req; view: View }) {
   if (view === "trying" && r.trouble) return <Chip tone="stop">something is wrong</Chip>;
-  const { said, tone } = STANDING[r.standing], checks = view === "trying" ? checksOf(r) : undefined;
+  const { said, tone } = standingOf(r), checks = view === "trying" ? checksOf(r) : undefined;
   return <><Chip tone={tone}>{said}</Chip>{checks ? <Chip tone={checks.tone}>{checks.said}</Chip> : null}</>;
 }
 
@@ -193,7 +197,10 @@ function pressesOf(shop: Shop, r: Req, view: View): Press[] {
   switch (view) {
     case "trying": return [...(shop.can("keep") ? ["keep" as const] : []), ...(shop.can("put-back") ? ["undo" as const] : [])];
     case "kept": return shop.can("put-back") ? ["undo"] : [];
-    case "out": return !r.elsewhere && shop.can(r.outWas === "building" ? "carry-on" : "bring-back") ? ["back"] : [];
+    case "out": {
+      const back = setsAside(r) ? "stop-build" : r.outWas === "building" ? "carry-on" : "bring-back";
+      return !r.elsewhere && shop.can(back) ? ["back"] : [];
+    }
     default: return [];
   }
 }

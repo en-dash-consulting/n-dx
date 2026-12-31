@@ -120,6 +120,11 @@ export const request = defineNode("request", {
     /** What went wrong when it was last built. A request whose build failed is back in line, with this on it. */
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
+    /**
+     * Its build was stopped, and trying once more to set aside what that had done can work. Not there when it can't:
+     * its `trouble` alone says then that the work is still in the folder.
+     */
+    stillInFolder: z.boolean().optional(),
     /** It went wrong so many times in a row that it won't be started again on its own. */
     stuck: z.boolean().optional(),
     /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */

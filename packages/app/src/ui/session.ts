@@ -23,7 +23,7 @@ export interface Session {
   /** What to say in the corner, by the id of the need it is about. The newest first. */
   notices: string[];
   /** What was undone or stopped, or put `back`, each said in the corner until that is answered. The newest last. */
-  took: { id: string; back?: boolean }[];
+  took: { id: string; back?: boolean; /** Another number each time something is said. */ n: number }[];
   /** They would rather find their own way to a first change. */
   alone: boolean;
   /** They asked for the pictures of a build to hold still. */
@@ -52,6 +52,15 @@ export const session = {
   },
   show: (key: string) => session.set((was) => ({ showing: { ...was.showing, [key]: !was.showing[key] } })),
 };
+
+let said = 0;
+/** One message in the corner for each request, which says what was done to it last. The others stay. */
+export const sayTook = (id: string, back = false) => session.set(({ took }) => (
+  { took: [...took.filter((x) => x.id !== id), { id, n: said += 1, ...(back ? { back } : {}) }] }
+));
+/** Says that this was undone or stopped. It comes once the records show it. */
+export const tookOut = (id: string) => sayTook(id);
+
 /** Whether the sidebar is only a rail now. A narrow window goes by `open` alone. */
 export const isRail = (s: Session) => (s.narrow ? !s.open : s.rail);
 export const useSession = () => useSyncExternalStore(session.heard, session.get, session.get);

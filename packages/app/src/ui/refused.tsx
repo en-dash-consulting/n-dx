@@ -2,15 +2,25 @@ import { useLocation } from "@graview/pages";
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import type { AppActName, AppActs, WayOn } from "../contract.js";
 import type { Refusal } from "../source/live.js";
-import { Button, Go } from "./kit.js";
+import { Button, Go, Noted } from "./kit.js";
 import { useLive } from "./live-context.js";
-import { useSavesOf, useWay, type Done, type Pressed, type Sending } from "./on-its-way.js";
+import { letGoOf, useSavesOf, useWay, waitsOn, type Done, type Pressed, type Sending } from "./on-its-way.js";
+import { tookOut } from "./session.js";
 
 /*
  * SENDING AN ACT AND SAYING WHY IT WAS REFUSED, for a button (act-button.tsx)
  * and for a page that sends one by itself. A way on that is an act is sent
  * exactly as it came, and its reply is taken as any other reply to that act.
+ *
+ * A refusal with an `id` is one of the build alone: what was sent is saved. So
+ * it counts as done here, and is said on the page of the request it became.
  */
+/** The acts that save something and can go on to build it. */
+const SAVES: AppActName[] = ["save", "ask-tweak"];
+/** The acts that set something aside, which is said in the corner. */
+const TAKES_OUT: AppActName[] = ["stop-build", "put-back"];
+/** The acts after which it is no longer true that a build didn't start. */
+const BUILDS: AppActName[] = ["build-now", "carry-on", "stop-build"];
 
 /** Why a page should keep a button drawn: its act is on its way, or the server refused it and that has to be read. */
 export type Hold = "sending" | "refused";
@@ -49,7 +59,7 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
   const saving = useSyncExternalStore(saves.heard, saves.get).sending !== undefined && !busy;
   const leave = () => { if (why.current?.contains(document.activeElement)) place.current?.focus(); };
   useEffect(() => { way.latest.set(slot, its); });
-  useEffect(() => way.drawn(), [way]);
+  useEffect(() => way.drawn(slot), [way, slot]);
   /** A refusal of what has changed since it was sent is said all the same, without the ways on that would send the old arguments. */
   const lastOf = (refusal: Refusal) => {
     const now = way.latest.get(slot) ?? its;
@@ -66,16 +76,25 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
       // The way on that was pressed goes away with its refusal.
       leave();
       if (act === "save") saves.set({ refused: {} });
-      way.set({ refused: { ...way.get().refused, [slot]: reply.ok ? undefined : lastOf(reply) } });
-      onHold?.(reply.ok || reply.unanswered ? undefined : "refused");
-      if (!reply.ok) return;
-      const done: Done = { act, args: args as Done["args"], ...reply };
+      const unbuilt = !reply.ok && SAVES.includes(act) ? reply.id : undefined, sent = args as Done["args"];
+      way.set({ refused: { ...way.get().refused, [slot]: reply.ok || unbuilt ? undefined : lastOf(reply) } });
+      onHold?.(reply.ok || unbuilt || reply.unanswered ? undefined : "refused");
+      if (!reply.ok) {
+        if (!unbuilt) return;
+        // Sending it once more would make a second request, or a second step.
+        waitsOn(send, unbuilt, { ...reply, ways: reply.ways.filter((w) => "open" in w || w.act !== act) });
+      }
+      const done: Done = { act, args: sent, ...(reply.ok ? reply : { id: unbuilt!, unbuilt: true as const }) };
+      if (BUILDS.includes(act)) letGoOf(send, String(sent["id"]));
       // The page that is open goes on first, and what was sent is let go of behind it.
       way.done.forEach((tell) => tell(done));
       onDone?.(done);
+      // A way on can set aside another request than the one on the page, and what is said is about that one.
+      if (TAKES_OUT.includes(act)) tookOut(String(sent["id"]));
     },
     dismiss() {
-      leave();
+      // It leads there, whether it was pressed with the keyboard or not.
+      place.current?.focus();
       way.set({ ...way.get(), refused: { ...way.get().refused, [slot]: undefined } });
       onHold?.(undefined);
     },
@@ -84,7 +103,10 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
 
 const BUSY: Partial<Record<AppActName, string>> = { read: "Reading…", save: "Saving…" };
 
-/** The ways on, as they came. One that is an act this server can't do is not drawn. `lead`: they are what the page is for. */
+/**
+ * The ways on, as they came, each with its note beside it. One that is an act this server can't do is not drawn.
+ * `lead`: they are what the page is for.
+ */
 export function Ways({ acting, lead }: { acting: Acting; lead?: boolean }) {
   const { said } = useLive(), { pathname } = useLocation(), { sending, busy, saving, refused, ask, dismiss } = acting;
   const ways = refused?.ways.filter((way) => "open" in way || said.can.includes(way.act)) ?? [];
@@ -95,11 +117,15 @@ export function Ways({ acting, lead }: { acting: Acting; lead?: boolean }) {
       if (way.open === pathname) return <Button key={i} {...looks} onClick={dismiss}>{way.label}</Button>;
       return <Go key={i} {...looks} to={way.open}>{way.label}</Go>;
     }
-    const held = saving && way.act === "save";
+    const held = saving && way.act === "save", off = busy || held ? { "aria-disabled": true } : {};
     return (
-      <Button key={i} {...looks} onClick={() => void ask(i, way.act, way.args)} {...(busy || held ? { "aria-disabled": true } : {})}>
-        {sending === i || held ? BUSY[way.act] ?? "Asking…" : way.label}
-      </Button>
+      <Noted key={i} note={way.note}>
+        {(described) => (
+          <Button {...looks} {...described} {...off} onClick={() => void ask(i, way.act, way.args)}>
+            {sending === i || held ? BUSY[way.act] ?? "Asking…" : way.label}
+          </Button>
+        )}
+      </Noted>
     );
   };
   return ways.length ? <div className="nx-actions nx-ways" ref={lead ? acting.why : undefined}>{ways.map(draw)}</div> : null;

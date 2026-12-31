@@ -17,7 +17,7 @@ export interface Walk { name: string; from: string; go: (walker: Walker) => Prom
 const MOST = 200;
 
 /** Goes to something by Tab. */
-async function reach(page: Page, what: Locator, name: string): Promise<void> {
+export async function reach(page: Page, what: Locator, name: string): Promise<void> {
   await what.waitFor();
   for (let n = 0; n < MOST; n += 1) {
     await page.keyboard.press("Tab");
@@ -26,19 +26,21 @@ async function reach(page: Page, what: Locator, name: string): Promise<void> {
   throw new Error(`Tab never reaches "${name}"`);
 }
 /** Goes to something by Tab and presses Enter on it. */
-async function press(page: Page, what: Locator, name: string): Promise<void> {
+export async function press(page: Page, what: Locator, name: string): Promise<void> {
   await reach(page, what, name);
   await page.keyboard.press("Enter");
 }
-const button = (page: Page, name: string) => press(page, page.locator("main").getByRole("button", { name, exact: true }), name);
+export const button = (page: Page, name: string) =>
+  press(page, page.locator("main").getByRole("button", { name, exact: true }), name);
 
 /** Types into the field on Home and presses Enter in it. */
-async function ask(page: Page, words: string): Promise<void> {
+export async function ask(page: Page, words: string): Promise<void> {
   await reach(page, page.getByLabel("Describe your request"), "Describe your request");
   await page.keyboard.type(words);
   await page.keyboard.press("Enter");
 }
-const headed = (page: Page, name: string) => page.locator("main").getByRole("heading", { level: 1, name, exact: true }).waitFor();
+export const headed = (page: Page, name: string) =>
+  page.locator("main").getByRole("heading", { level: 1, name, exact: true }).waitFor();
 /** Saves the draft that is on the page, and finds it in Pending work. */
 async function saveDraft(page: Page): Promise<void> {
   await headed(page, "Is this right?");
@@ -50,7 +52,7 @@ async function saveDraft(page: Page): Promise<void> {
 const follow = (page: Page, name: string) => press(page, page.locator("main").getByRole("link", { name, exact: true }), name);
 
 /** Waits for the page at an address, and for it to say that it is this one. */
-async function arrive(page: Page, path: string, name: string): Promise<void> {
+export async function arrive(page: Page, path: string, name: string): Promise<void> {
   await page.waitForURL((url) => url.pathname === `${MOUNT}${path}`).catch(() => {
     throw new Error(`it should have led to ${path}, and is at ${new URL(page.url()).pathname}`);
   });
@@ -58,7 +60,7 @@ async function arrive(page: Page, path: string, name: string): Promise<void> {
 }
 
 /** Waits for something to have the keyboard without a press of Tab. */
-async function holds(page: Page, what: Locator, name: string): Promise<void> {
+export async function holds(page: Page, what: Locator, name: string): Promise<void> {
   await what.waitFor();
   const has = await page.waitForFunction((e) => e === document.activeElement, await what.elementHandle(), { timeout: 5000 })
     .then(() => true, () => false);

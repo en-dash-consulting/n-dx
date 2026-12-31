@@ -1,13 +1,16 @@
 import { Link, useParams } from "@graview/pages";
-import { useState, type ReactNode } from "react";
-import { ActButton, type Hold } from "./act-button.js";
-import { againLine } from "./build.js";
+import { useRef, type ReactNode, type RefObject } from "react";
+import { ActButton } from "./act-button.js";
+import { Title } from "./ask-parts.js";
+import { againLine, stoppedLine } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
-import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { isLeft, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { building, useStanding } from "./on-its-way.js";
 import { lackOf } from "./settle.js";
+import { useToldOf } from "./stopped.js";
 import { PutBack } from "./undo.js";
-import { ago, count, figure, sentence, STANDING, whereItIs, whereOf } from "./words.js";
+import { ago, count, figure, sentence, standingOf, whereItIs, whereOf } from "./words.js";
 
 /*
  * A REQUEST'S OWN PAGE: what it is, when it is finished, and what stands
@@ -34,16 +37,19 @@ export function RequestPage({ context }: { context: Ctx }) {
 }
 
 function Request({ shop, r }: { shop: Shop; r: Req }) {
-  const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
+  const heading = useRef<HTMLSpanElement>(null), told = useToldOf(r).left;
+  const { said, tone } = standingOf(r), trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
   /** Back in line after a build that failed. Anywhere else, trouble doesn't change where it stands. */
   const failed = r.rank && trouble;
-  const facts = factsOf(shop, r), again = r.standing === "out" ? againLine(shop, r) : "";
+  const facts = factsOf(shop, r), left = isLeft(r) && !told ? stoppedLine(r) : "";
+  const again = r.standing === "out" ? `${left} ${againLine(shop, r)}`.trim() : "";
   const lacks = r.standing === "question" ? undefined : lackOf(shop, r);
   return (
     <Page
-      narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} title={r.label} sub={r.plain}
+      narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} sub={r.plain}
+      title={<Title ref={heading}>{r.label}</Title>}
       chips={r.elsewhere ? <Chip>{whereOf(r)}</Chip> : <Chip tone={failed ? "stop" : tone}>{failed ? "build failed" : said}</Chip>}
-      actions={<Acts shop={shop} r={r} />}
+      actions={<Acts shop={shop} r={r} heading={heading} />}
     >
       {trouble ? <Settle tone="stop" said={trouble} to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
@@ -74,19 +80,27 @@ function factsOf(shop: Shop, r: Req): [string, ReactNode][] {
 }
 
 /** The act that fits where it stands. The rest are on the page of its build or its result. */
-function Acts({ shop, r }: { shop: Shop; r: Req }) {
-  /** Keeps the button while it has something to say, though the request has moved on. */
-  const [held, setHeld] = useState<Hold>();
-  if (r.rank || held) {
-    return (
-      <>
-        <ActButton act="build-now" args={{ id: r.id }} look="primary" busy="Starting…" disabled={shop.stopped} onHold={setHeld}>
-          Build it
-        </ActButton>
-        {r.rank && r.rank > 1 ? <ActButton act="build-sooner" args={{ id: r.id }} busy="Moving…">Build it sooner</ActButton> : null}
-      </>
-    );
-  }
+function Acts({ shop, r, heading }: { shop: Shop; r: Req; heading: RefObject<HTMLSpanElement | null> }) {
+  const entry = building(r.id), { sending, refused } = useStanding(entry), had = useRef(false), last = refused["build-now"]?.refusal;
+  if (r.rank) had.current = true;
+  /** The button stays while it has something to say, though the request has moved on. */
+  const here = !!r.rank || (had.current && (sending?.slot === "build-now" || (!!last && !last.unanswered)));
+  return (
+    <>
+      {/* Always here: why a build didn't start is said on this page also when the request can't be built right now. */}
+      <ActButton
+        act="build-now" args={{ id: r.id }} look="primary" busy="Starting…" disabled={shop.stopped} offered={here} entry={entry}
+        slot="build-now" {...(here ? {} : { place: heading })}
+      >
+        Build it
+      </ActButton>
+      {r.rank && r.rank > 1 ? <ActButton act="build-sooner" args={{ id: r.id }} busy="Moving…">Build it sooner</ActButton> : null}
+      {here ? null : <Elsewhere shop={shop} r={r} />}
+    </>
+  );
+}
+/** What there is to do with one that isn't in line. */
+function Elsewhere({ shop, r }: { shop: Shop; r: Req }) {
   if (r.standing === "trying" || r.standing === "kept") return <Go to={pathOf(r)}>See the result</Go>;
   if (shop.inFlight.includes(r)) return <Go to={pathOf(r)}>{r.trouble ? "See its build" : "Watch it"}</Go>;
   return r.standing === "out" ? <PutBack shop={shop} r={r} /> : null;

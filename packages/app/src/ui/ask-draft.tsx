@@ -19,7 +19,7 @@ export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
   const args = { ...sentAs(typed), draft: { ...rest, done, ...(part ? { part } : {}) } };
   const acting = useAct({
     about: args, entry, slot: "save", words: typed.said, place: save,
-    onDone: (it) => saved(entry, typed, it.args as unknown as typeof args, it.id, tab),
+    onDone: (it) => { if (it.act === "save") saved(entry, typed, it.args as unknown as typeof args, it.id, tab); },
   });
   const { sending, saving, ask } = acting, off = acting.busy || saving ? { "aria-disabled": true } : {};
   const limited = shop.can("build-now") && shop.stopped, builds = shop.can("build-now") && !limited;

@@ -1,6 +1,6 @@
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { AppActName, AppActs } from "../contract.js";
-import { Button, type Look } from "./kit.js";
+import { Button, Noted, type Look } from "./kit.js";
 import { useLive } from "./live-context.js";
 import type { Done } from "./on-its-way.js";
 import { Refused, useAct, type Hold } from "./refused.js";
@@ -14,6 +14,8 @@ interface ActButtonProps<Name extends AppActName> {
   busy: string;
   /** What a screen reader calls it, when its own words don't say what it is about. */
   name?: string;
+  /** What to know before it is pressed. */
+  note?: string | undefined;
   children: ReactNode;
   disabled?: boolean;
   look?: Look;
@@ -44,21 +46,35 @@ interface ActButtonProps<Name extends AppActName> {
  * can't be pressed again; a refusal is said right under it, with its ways on.
  */
 export function ActButton<Name extends AppActName>(props: ActButtonProps<Name>) {
-  const { act, args, busy, name, children, disabled, submit, entry, slot, words, offered = true, onDone, onHold, place, ...looks } = props;
+  const { act, args, busy, name, note, children, disabled, submit, entry, slot, words, offered = true, ...rest } = props;
+  const { onDone, onHold, place, ...looks } = rest;
   const { said } = useLive(), button = useRef<HTMLButtonElement>(null);
   const acting = useAct({ about: args, entry, slot, words, onDone, onHold, place: place ?? button });
   const mine = acting.sending === act || acting.saving;
   // `aria-disabled` and not `disabled` while something is on its way: a disabled button drops the keyboard's place.
   const onItsWay = acting.busy || acting.saving ? { "aria-disabled": true } : {};
+  /** The button while it has the keyboard. */
+  const had = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!had.current || had.current.isConnected) return;
+    had.current = null;
+    // It went away under the keyboard, which goes on from what took its place.
+    if (document.activeElement === document.body) (button.current ?? acting.why.current?.querySelector<HTMLElement>("button, a"))?.focus();
+  });
   return (
     <>
       {offered && said.can.includes(act) ? (
-        <Button
-          ref={button} disabled={disabled} onClick={() => void acting.ask(act, act, args)} {...looks} {...onItsWay}
-          {...(submit ? { type: "submit" as const } : {})} {...(name && !mine ? { "aria-label": name } : {})}
-        >
-          {mine ? busy : children}
-        </Button>
+        <Noted note={note}>
+          {(described) => (
+            <Button
+              ref={button} disabled={disabled} onClick={() => void acting.ask(act, act, args)} {...looks} {...onItsWay} {...described}
+              onFocus={(e) => { had.current = e.currentTarget; }} onBlur={() => { had.current = null; }}
+              {...(submit ? { type: "submit" as const } : {})} {...(name && !mine ? { "aria-label": name } : {})}
+            >
+              {mine ? busy : children}
+            </Button>
+          )}
+        </Noted>
       ) : null}
       <Refused acting={acting} />
     </>
