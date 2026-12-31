@@ -61,7 +61,7 @@ describe("the window", () => {
 describe("what a page may not say or offer", () => {
   it("draws no button for something this server can't do", async () => {
     const some = await open();
-    expect(some.buttons()).toContain("Build Search the logbook");
+    expect(some.buttons()).toContain("Build it: Search the logbook");
     await some.close();
     const none = await open({ ...fixture, can: [] });
     expect(none.buttons().filter((b) => b.startsWith("Build ") || b === "Ask")).toEqual([]);
@@ -101,7 +101,7 @@ describe("what a page may not say or offer", () => {
 describe("building from home", () => {
   it("moves the request into the Building column", async () => {
     const { page, press } = await open();
-    await press("Build Search the logbook");
+    await press("Build it: Search the logbook");
     expect(page.querySelector('section[aria-label="Building"]')!.textContent).toContain("Search the logbook");
     expect(page.querySelector('section[aria-label="Ideas"]')!.textContent).not.toContain("Search the logbook");
   });
@@ -117,7 +117,7 @@ describe("the usage section", () => {
   it("moves up past a section that isn't showing", async () => {
     const { page, press } = await open(changed("claude", { used: undefined }), "/", { shown: ["needs", "usage", "building"] });
     await press("Move Building now up");
-    expect([...page.querySelectorAll(".nx-sections h2")].map((h) => h.textContent)).toEqual(["Building now", "Needs you3"]);
+    expect([...page.querySelectorAll(".nx-sections h2")].map((h) => h.textContent)).toEqual(["Building now", "Needs you 3"]);
   });
 });
 
@@ -139,6 +139,6 @@ describe("an idea whose build failed", () => {
     expect(card!.textContent).toContain(TROUBLE);
     expect(card!.textContent).toContain("build failed");
     expect(card!.textContent).not.toContain("One page lists every walk of a year");
-    expect(buttons('section[aria-label="Ideas"]')).toEqual(["Build Print a year of walks", "Build Search the logbook"]);
+    expect(buttons('section[aria-label="Ideas"]')).toEqual(["Build it: Print a year of walks", "Build it: Search the logbook"]);
   });
 });

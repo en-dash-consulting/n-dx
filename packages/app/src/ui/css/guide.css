@@ -46,8 +46,17 @@
 }
 .nx-guide .ways { display: grid; gap: .45rem; justify-items: start; }
 .nx .nx-guide .ways .nx-btn { max-width: 100%; padding-block: .3rem; white-space: normal; }
-.nx-guide .hello { display: grid; gap: .5rem; margin: auto 0; }
-.nx .nx-guide .hello button { padding: .6rem .9rem; border-radius: 10px; border: 1px solid var(--edge); background: var(--panel); }
+.nx-guide .hello { display: grid; gap: .5rem; width: min(21rem, 100%); margin: auto; justify-items: center; text-align: center; }
+.nx-guide .hello .ask { font: 600 1.0625rem/1.35 var(--graview-font-display); overflow-wrap: anywhere; }
+.nx-guide .hello .nx-dim { margin-bottom: .5rem; text-wrap: balance; }
+.nx .nx-guide .hello button {
+  width: 100%;
+  padding: .6rem .9rem;
+  text-align: start;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
 .nx .nx-guide .hello button:hover { border-color: var(--press); }
 .nx-guide form { display: flex; gap: .5rem; padding: .8rem; border-top: 1px solid var(--edge); }
 .nx .nx-guide input {

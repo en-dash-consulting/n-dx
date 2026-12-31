@@ -8,7 +8,7 @@ import { changed, draw, gate, type Drawn } from "./draw.js";
 
 /* What becomes of an idea's card on Home once its button was pressed: when it stays, when it goes, and where the keyboard is after. */
 
-const TITLE = "Search the logbook", BUILD = `Build ${TITLE}`, DISMISS = `Dismiss ${TITLE}`;
+const TITLE = "Search the logbook", BUILD = `Build it: ${TITLE}`, DISMISS = `Dismiss ${TITLE}`;
 /** The request as it is once something started it. */
 const started = (state?: AppState) => changed("search", { stage: "building" }, state);
 /** The fixture with this one idea and no other. */

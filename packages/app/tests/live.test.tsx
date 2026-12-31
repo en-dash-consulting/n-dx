@@ -201,7 +201,7 @@ describe("a change in the answer", () => {
 });
 
 describe("a button that asks for an act", () => {
-  const BUILD = "Build Search the logbook";
+  const BUILD = "Build it: Search the logbook";
   const card = (of: Drawn) => [...of.page.querySelectorAll(".nx-card")].find((c) => c.textContent!.includes("Search the logbook"))!;
 
   it("says so while it is on its way, and can't be pressed twice", async () => {

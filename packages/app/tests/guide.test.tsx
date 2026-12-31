@@ -67,6 +67,11 @@ describe("what the Guide says", () => {
     expect(await answer(question, state)).toBe("I can't tell. It could not be read.");
   });
 
+  it("says why something needs the person, and not only its name", async () => {
+    const said = await answer("Does anything need me?", changed("export", { trouble: "The build stopped." }));
+    expect(said.split("\n\n")).toContain("Print a year of walks. The build stopped.");
+  });
+
   it("offers no undo where there is no button for it", async () => {
     expect(await answer("How do I undo something?", { ...fixture, can: [] })).toContain("Nothing can be undone from here right now");
   });

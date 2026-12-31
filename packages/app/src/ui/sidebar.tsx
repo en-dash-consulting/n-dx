@@ -175,8 +175,8 @@ function Section({ id, over, shop, waiting }: { id: string; over: string | undef
   return (
     <section>
       <h2>
-        <button type="button" aria-expanded={!shut && !rail} aria-label={badge ? `${name}, ${badge}` : name} title={name} onClick={press}>
-          <Icon name={icon} size={rail ? 17 : 14} /><span>{name}</span>{badge ? <em className="nx-badge">{badge}</em> : null}
+        <button type="button" aria-expanded={!shut && !rail} aria-label={badge ? `${name} ${badge}` : name} title={name} onClick={press}>
+          <Icon name={icon} size={rail ? 17 : 14} /><span>{name}</span>{badge ? <> <em className="nx-badge">{badge}</em></> : null}
         </button>
         {rail ? null : (
           <span className="tools">

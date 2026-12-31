@@ -64,7 +64,7 @@ describe("a card on Home", () => {
 
   it("offers no build for one that waits for another", async () => {
     const { buttons } = await open({ ...fixture, edges: [...fixture.edges, { kind: "after", from: "search", to: "photos" }] });
-    expect(buttons()).not.toContain("Build Search the logbook");
+    expect(buttons()).not.toContain("Build it: Search the logbook");
     expect(column("Ideas").textContent).toContain("waits for another");
   });
 });
@@ -204,6 +204,26 @@ describe("the page of a request", () => {
     const bare: AppNode = { id: "bare", kind: "request", label: "Bare", stage: "idea" };
     await open({ ...empty, can: [], nodes: [...empty.nodes, bare] }, "/requests/bare");
     expect(main().querySelectorAll("dl, h2, .nx-btn")).toHaveLength(0);
+  });
+
+  it("shows the first steps that are left of many, and the rest on a press", async () => {
+    const step = (i: number): AppNode => ({ id: `s${i}`, kind: "step", label: `Step ${i}`, order: i, state: i < 40 ? "done" : "next" });
+    const ids = Array.from({ length: 49 }, (_, i) => i + 1);
+    await open({
+      ...fixture, nodes: [...fixture.nodes, ...ids.map(step)],
+      edges: [...fixture.edges, ...ids.map((i) => ({ kind: "step-of" as const, from: `s${i}`, to: "export" }))],
+    }, "/requests/export");
+    const steps = () => [...main().querySelectorAll("ol.nx-lines li")].map((li) => li.textContent);
+    expect(main().textContent).toContain("49 steps, 39 done");
+    expect(steps()).toEqual(["40Step 40", "41Step 41", "42Step 42", "43Step 43", "44Step 44", "45Step 45"]);
+    await drawn.press("Show all 49");
+    expect(steps()).toHaveLength(49);
+    expect(steps()[0]).toBe("Step 1, done");
+  });
+
+  it("is filed under what changed once it was kept", async () => {
+    await open(fixture, "/requests/weather");
+    expect(main().querySelector(".nx-trail")!.textContent).toBe("Home/What changed/Weather on the day");
   });
 
   it("offers only the acts this server can do", async () => {

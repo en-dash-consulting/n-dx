@@ -184,7 +184,7 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
   return (
     <Card ref={card} r={r} said={said} chip={chip}>
       <ActButton
-        small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={shop.stopped}
+        small act="build-now" args={{ id: r.id }} name={`Build it: ${r.label}`} busy="Starting…" disabled={shop.stopped}
         onHold={(why) => hold(r, why)}
       >
         Build it

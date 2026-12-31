@@ -1,4 +1,6 @@
+import { AppMark } from "@graview/primitives";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { brand } from "../domain/brand.js";
 import { Icon } from "./icon.js";
 import { Button, Go } from "./kit.js";
 import type { Shop } from "./model.js";
@@ -32,7 +34,7 @@ const close = () => {
 /** In a narrow window the Guide covers the page, so it steps aside for the page it sends somebody to. */
 const Ways = ({ ways }: { ways: Way[] }) => (
   <div className="ways" onClick={() => { if (session.get().narrow) session.set({ guide: false }); }}>
-    {ways.map((way, i) => <Go small key={i}to={way.to}>{way.label}</Go>)}
+    {ways.map((way, i) => <Go small key={i} to={way.to}>{way.label}</Go>)}
   </div>
 );
 
@@ -64,7 +66,8 @@ export function GuidePanel({ shop }: { shop: Shop }) {
       <div className="log" ref={said} role="log" aria-label="What was said" tabIndex={0}>
         {log.length ? null : (
           <div className="hello">
-            <p><b>How can I help?</b></p>
+            <AppMark brand={brand} />
+            <p className="ask">How can I help{shop.project ? ` with ${shop.project.label}` : ""}?</p>
             <p className="nx-dim">I answer from this project's own records, and I say so when I don't know.</p>
             {suggested(shop).map((question) => <button type="button" key={question} onClick={() => ask(question)}>{question}</button>)}
           </div>

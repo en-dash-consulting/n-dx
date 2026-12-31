@@ -13,9 +13,9 @@ import { ago, count, figure, sentence, STANDING, whereItIs } from "./words.js";
  * opens it too. A field that is missing leaves nothing behind, not even its
  * label.
  */
-const PENDING = { label: "Pending work", to: "/pending" };
-/** Finish lines shown before the rest is asked for. One real request has 151. */
-const FIRST = 3;
+const PENDING = { label: "Pending work", to: "/pending" }, CHANGED = { label: "What changed", to: "/about/changes" };
+/** What is shown before the rest is asked for. One real request has 151 finish lines and 49 steps. */
+const LINES = 3, STEPS = 6;
 
 export function RequestPage({ context }: { context: Ctx }) {
   const shop = useShop(context), id = useParams()["id"], r = shop.requests.find((x) => x.id === id);
@@ -35,29 +35,17 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
   const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" ? undefined : r.trouble;
   /** Back in line after a build that failed. Anywhere else, trouble doesn't change where it stands. */
   const failed = r.rank && trouble;
-  const steps = r.steps.length ? r.steps : (r.plan ?? []).map((label, i) => ({ id: String(i), label, state: "next" }));
   const facts = factsOf(shop, r);
   return (
     <Page
-      narrow trail={[PENDING, { label: r.label }]} title={r.label} sub={r.plain}
+      narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} title={r.label} sub={r.plain}
       chips={<Chip tone={failed ? "stop" : tone}>{failed ? "build failed" : said}</Chip>} actions={<Acts shop={shop} r={r} />}
     >
-      {trouble ? <Settle tone="stop" said={trouble}to={pathOf(r)} action="Look at it" /> : null}
+      {trouble ? <Settle tone="stop" said={trouble} to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}
-      {steps.length ? (
-        <Panel title={count(steps.length, "step")}>
-          <ol className="nx-lines">
-            {steps.map((s, i) => (
-              <li key={s.id}>
-                {s.state === "done" ? <Icon name="check" size={15} /> : <i aria-hidden="true">{i + 1}</i>}
-                <span>{s.label}{s.state === "done" ? <span className="sr">, done</span> : null}</span>
-              </li>
-            ))}
-          </ol>
-        </Panel>
-      ) : null}
+      <Steps r={r} />
     </Page>
   );
 }
@@ -98,18 +86,46 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
   return r.standing === "out" ? <ActButton act="bring-back" args={{ id: r.id }} busy="Putting it back…">Put it back</ActButton> : null;
 }
 
+/** A few of a long list, from the one at `from`, and all of it on a press. */
+function useFew<T>(id: string, all: T[], most: number, from = 0) {
+  const open = !!useSession().showing[id], start = open ? 0 : Math.max(0, Math.min(from, all.length - most));
+  return {
+    few: open ? all : all.slice(start, start + most), start,
+    more: all.length > most ? (
+      <button type="button" className="nx-more" aria-expanded={open} onClick={() => session.show(id)}>
+        {open ? "Show fewer" : `Show all ${figure(all.length)}`}<Icon name={open ? "fold" : "down"} size={13} />
+      </button>
+    ) : null,
+  };
+}
+
 function FinishLines({ r }: { r: Req }) {
-  const key = `done-${r.id}`, all = !!useSession().showing[key], more = r.done.length > FIRST;
+  const { few, more } = useFew(`done-${r.id}`, r.done, LINES);
   return (
     <Panel title="It's finished when">
-      <ul className="nx-lines">
-        {(all ? r.done : r.done.slice(0, FIRST)).map((line, i) => <li key={i}><i aria-hidden="true">·</i><span>{line}</span></li>)}
-      </ul>
-      {more ? (
-        <button type="button" className="nx-more" aria-expanded={all} onClick={() => session.show(key)}>
-          {all ? `Show the first ${FIRST}` : `Show all ${figure(r.done.length)}`}<Icon name={all ? "fold" : "down"} size={13} />
-        </button>
-      ) : null}
+      <ul className="nx-lines">{few.map((line, i) => <li key={i}><i aria-hidden="true">·</i><span>{line}</span></li>)}</ul>
+      {more}
+    </Panel>
+  );
+}
+
+/** Its steps by name, from the first that isn't done. Before it has any of its own, the ones it would be built in. */
+function Steps({ r }: { r: Req }) {
+  const steps = r.steps.length ? r.steps : (r.plan ?? []).map((label, i) => ({ id: String(i), label, state: "next" }));
+  const done = steps.filter((s) => s.state === "done").length, next = steps.findIndex((s) => s.state !== "done");
+  const { few, start, more } = useFew(`steps-${r.id}`, steps, STEPS, Math.max(0, next));
+  if (!steps.length) return null;
+  return (
+    <Panel title={`${count(steps.length, "step")}${done ? `, ${done === steps.length ? "all" : figure(done)} done` : ""}`}>
+      <ol className="nx-lines" start={start + 1}>
+        {few.map((s, i) => (
+          <li key={s.id}>
+            {s.state === "done" ? <Icon name="check" size={15} /> : <i aria-hidden="true">{start + i + 1}</i>}
+            <span>{s.label}{s.state === "done" ? <span className="sr">, done</span> : null}</span>
+          </li>
+        ))}
+      </ol>
+      {more}
     </Panel>
   );
 }

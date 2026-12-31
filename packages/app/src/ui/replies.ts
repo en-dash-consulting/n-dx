@@ -97,8 +97,9 @@ function whatNeedsMe(shop: Shop): Reply {
   const said = waiting.length === 1 ? "One thing needs you:" : `${count(waiting.length, "thing")} need you:`;
   const gaps = shop.gaps.filter(({ about }) => about === "plan" || about === "runs").map((x) => sentence(x.said));
   const unsaid = [...gaps, ais].filter(Boolean).join(" ");
+  const each = waiting.map((n) => `${sentence(n.title)} ${n.body}`.trim());
   return {
-    text: [said, ...waiting.map((n) => sentence(n.title)), ...(unsaid ? [`There may be more. ${unsaid}`] : [])].join("\n\n"),
+    text: [said, ...each, ...(unsaid ? [`There may be more. ${unsaid}`] : [])].join("\n\n"),
     ways: waiting.slice(0, 3).map((n) => ({ label: n.title, to: n.to })),
   };
 }
