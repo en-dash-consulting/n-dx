@@ -40,11 +40,14 @@ items:
     resolutionDetail: "Added --keep-unsaved (keepUnsaved): unsaved files are recorded by hash before the run, left out of its commits, and named if the run touched one. --resolve warns no-test-command."
     lastModified: "2026-12-31T11:40:34.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
-  "5f5dfbe5-1022-46ba-a897-44b39cb72459":
-    lastModified: "2026-12-31T17:27:47.788Z"
+  "29e7d787-ec5d-4fec-9847-1584c1bf45e2":
+    lastModified: "2026-12-31T17:43:34.301Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5c4eeb3f-2757-4576-a4e1-c9d5fdda23bd":
     lastModified: "2026-12-31T14:45:34.314Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5f5dfbe5-1022-46ba-a897-44b39cb72459":
+    lastModified: "2026-12-31T17:27:47.788Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "629baa69-f8e3-450a-b4c4-14ab0de3d256":
     lastModified: "2026-12-31T17:23:08.623Z"
@@ -141,5 +144,5 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"
-    lastModified: "2026-12-31T17:15:28.190Z"
+    lastModified: "2026-12-31T17:43:34.301Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
