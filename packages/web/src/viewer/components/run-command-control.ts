@@ -24,9 +24,17 @@ function kindLabel(kind: "run" | "build"): string {
   return kind === "run" ? "run" : "build";
 }
 
+/**
+ * Whether the address asks for what the command said: `?run=output`, which the
+ * desktop app's result page links to. Read once, at the first render: the
+ * router then writes the address anew without it.
+ */
+const outputAskedFor = (): boolean => new URLSearchParams(location.search).get("run") === "output";
+
 export function RunCommandControl({ enabled = true }: { enabled?: boolean }) {
   const { commands, status, loaded, error, start, stop } = useRunCommands(enabled);
-  const [open, setOpen] = useState(false);
+  const [asked] = useState(outputAskedFor);
+  const [open, setOpen] = useState(asked);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const running = status?.running === true;
@@ -157,7 +165,7 @@ export function RunCommandControl({ enabled = true }: { enabled?: boolean }) {
 
           error ? h("div", { class: "runcmd-error", role: "alert" }, error) : null,
 
-          status?.output ? h(RunOutput, { output: status.output }) : null,
+          status?.output ? h(RunOutput, { output: status.output, whole: asked }) : null,
         )
       : null,
   );

@@ -177,12 +177,13 @@ describe("trying it", () => {
     expect(panel("Try it")!.compareDocumentPosition(agreed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("says why it isn't running, with two ways on", async () => {
+  it("says why it isn't running, with a way to try again and one to what the app wrote", async () => {
     await open(withApp({ state: "failed", said: "Something else uses its port" }));
     expect(panel("Try it")!.textContent).toContain("Your app isn't running. Something else uses its port.");
     expect(drawn.buttons()).toContain("Try again");
-    const link = [...panel("Try it")!.querySelectorAll("a")].find((a) => a.textContent === "Open the dashboard")!;
-    expect(link.getAttribute("href")).toBe("/");
+    const link = [...panel("Try it")!.querySelectorAll("a")].find((a) => a.textContent === "See what your app said")!;
+    // The dashboard opens its run control for it: `packages/web/src/viewer/components/run-command-control.ts`.
+    expect(link.getAttribute("href")).toBe("/?run=output");
   });
 
   it.each(["stopped", "failed", "starting", "running"])("offers nothing the server can't do while it is %s", async (state) => {

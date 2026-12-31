@@ -30,6 +30,9 @@ const RIGHT_AWAY_MS = 30_000;
 /** Asking for the project's trust takes a tenth of a second, and the pages ask for the state every few. */
 const ASK_AGAIN_MS = 10_000;
 
+const SETTINGS = "This project comes with settings that let the AI do more than usual on this computer. "
+  + "Look at them before anything is started.";
+
 export interface TryingNow {
   tryIt?: TryIt;
   can: AppActName[];
@@ -92,8 +95,7 @@ export async function tryIt(ctx: ServerContext, { requests }: PlanRequests, args
   for (;;) {
     // Asked again after every wait: from here to the start nothing is waited for.
     if (isProjectRestricted(ctx.projectDir)) {
-      const said = "This project's settings allow more than usual, and nobody has agreed to that yet, so your app wasn't started.";
-      throw new ActRefused(409, said, [{ label: "See what they allow", open: "/trust" }], "trust");
+      throw new ActRefused(409, SETTINGS, [{ label: "See what they allow", open: "/trust" }], { needs: "trust" });
     }
     const stopping = runStoppingIn(ctx);
     if (!stopping) break;
@@ -104,7 +106,8 @@ export async function tryIt(ctx: ServerContext, { requests }: PlanRequests, args
   const status = runStatusOf(ctx);
   if (status.running && status.kind === "run") return { ok: true };
   if (status.running) {
-    throw new ActRefused(409, "The dashboard is running something else in this project. Your app can start when that is done.", [again], "busy");
+    const said = "The dashboard is running something else in this project. Your app can start when that is done.";
+    throw new ActRefused(409, said, [again], { needs: "busy" });
   }
   const command = commandOf(ctx);
   if (!command) throw new ActRefused(409, "This project doesn't say how its app is started.");

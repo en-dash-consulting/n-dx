@@ -31,7 +31,7 @@ export function TryItPanel({ shop, r }: { shop: Shop; r: Req }) {
           {it.state === "failed" ? "Try again" : "Start it"}
         </ActButton>
       )}
-      {it.state === "failed" ? <a className="nx-btn" href={dashboard}>Open the dashboard</a> : null}
+      {it.state === "failed" ? <a className="nx-btn" href={`${dashboard}?run=output`}>See what your app said</a> : null}
     </div>
   );
   return (

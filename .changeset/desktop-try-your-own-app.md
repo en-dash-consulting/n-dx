@@ -11,6 +11,6 @@ The dashboard's run control now stops everything a command started, and nothing 
 
 A program that detached itself on purpose, as a daemon does, is not found once what started it is gone.
 
-A result in the early preview at `/app/` can now start your project's own app and stop it again. "Start it" is above what was agreed. It runs the first command that serves the project, the same one the dashboard offers, and only in a folder whose settings you trust. While the app runs, the page links to its address on your computer. When it ends by itself, the page says why in one sentence.
+A result in the early preview at `/app/` can now start your project's own app and stop it again. "Start it" is above what was agreed. It runs the first command that serves the project, the same one the dashboard offers, and only in a folder whose settings you trust. While the app runs, the page links to its address on your computer. When it ends by itself, the page says why in one sentence and leads to what the app wrote: `?run=output` on a dashboard address opens the run control.
 
 `spawnCli` in `@n-dx/llm-client` takes a new option, `treeKill`, which starts the command as the leader of its own process group.
