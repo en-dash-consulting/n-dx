@@ -68,7 +68,9 @@ if (command === "serve") {
 
   // A starter that names itself in NDX_PARENT_PID (a test helper, a parentWatch
   // spawn) is watched: once it is gone, the server's children are stopped and
-  // the server gets SIGTERM, so its graceful shutdown runs. A no-op otherwise,
+  // the server gets SIGTERM, so on macOS and Linux its graceful shutdown runs.
+  // On Windows `taskkill /T /F` force-stops the server and its tree instead,
+  // so the graceful shutdown never runs. A no-op otherwise,
   // so `ndx start`, the hub's project servers and a hand-started server are
   // unaffected. Not on `hub`: it outlives whatever started it by design.
   watchParentProcess();

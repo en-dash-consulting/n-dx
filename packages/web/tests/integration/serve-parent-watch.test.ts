@@ -4,12 +4,17 @@
  * A stand-in parent starts the real server the way `startDashboard` does
  * (`tests/e2e-ui/helpers/dashboard-spawn.mjs`), the server starts a full
  * `sv analyze`, and the stand-in is SIGKILLed — a test worker killed before
- * its teardown. The server must run its graceful shutdown (the port file goes)
- * and release the port, and the analysis tree it started must go with it.
+ * its teardown. The server must release the port, and the analysis tree it
+ * started must go with it. On macOS and Linux the watch ends with SIGTERM, so
+ * the graceful shutdown runs and the port file goes. On Windows it ends with
+ * `taskkill /T /F` on the server's own pid (`terminateOwnTree`), a force-stop
+ * that leaves the port file behind.
  *
  * Without a watch — no `NDX_PARENT_PID`, or one naming a process that is not
  * the server's parent — the server outlives its starter, as `ndx start`, the
- * hub's per-project servers and a server started by hand always have.
+ * hub's per-project servers and a server started by hand always have. On
+ * Windows those servers are spawned detached, outside the stand-in's job
+ * object: inside it they would die with the stand-in, watch or no watch.
  *
  * Liveness is judged by the port and by the stand-in liveness probe
  * (`helpers/stand-in-liveness.ts`), never by a PID. A server left running is
@@ -59,15 +64,18 @@ const STAND_IN = `
   const { mode, webCli, dir, port, cwd, foreignPid, spawnModule } = JSON.parse(process.env.STAND_IN_CONFIG);
   delete process.env.STAND_IN_CONFIG;
   const args = [webCli, "serve", "--port=" + port, dir];
+  // Windows: outside this process's job object, which would end the server with
+  // this process whether or not it watches. POSIX spawns get nothing extra.
+  const ownJob = process.platform === "win32" ? { detached: true, windowsHide: true } : {};
   let server;
   if (mode === "watched") {
     const { spawnDashboardServer } = await import(spawnModule);
     server = spawnDashboardServer(webCli, dir, port, { cwd });
   } else if (mode === "foreign-pid") {
-    server = spawn(process.execPath, args, { cwd, stdio: ["pipe", "pipe", "pipe", "ipc"], env: { ...process.env, NDX_PARENT_PID: String(foreignPid) } });
+    server = spawn(process.execPath, args, { cwd, stdio: ["pipe", "pipe", "pipe", "ipc"], env: { ...process.env, NDX_PARENT_PID: String(foreignPid) }, ...ownJob });
     server.channel.unref();
   } else {
-    server = spawn(process.execPath, args, { cwd, stdio: "pipe" });
+    server = spawn(process.execPath, args, { cwd, stdio: "pipe", ...ownJob });
   }
   server.stdout.on("data", (d) => process.stderr.write(d));
   server.stderr.on("data", (d) => process.stderr.write(d));
@@ -179,7 +187,7 @@ describe("web serve and the process that started it", () => {
     if (dir) await removeTempDir(dir);
   });
 
-  it("a watched server shuts down gracefully, with its sv analyze tree, when its starter is SIGKILLed", async () => {
+  it("a watched server stops, with its sv analyze tree, when its starter is SIGKILLed", async () => {
     const { port, base, output } = await boot("watched");
     const portFile = resolveLayout(dir).webPortFile;
     expect(existsSync(portFile), "server wrote its port file").toBe(true);
@@ -199,7 +207,11 @@ describe("web serve and the process that started it", () => {
       expect(probe!.alive().filter((n) => [...tree, "web-serve"].includes(n)), "still connected").toEqual([]);
     }, { timeout: GONE_WITHIN_MS, interval: 200 });
     // Step 4 of the graceful shutdown; a crash or a forced exit leaves it behind.
-    expect(existsSync(portFile), "graceful shutdown removed the port file").toBe(false);
+    // Not on Windows: terminateOwnTree runs `taskkill /T /F` on the server's own
+    // pid, which force-stops it before gracefulShutdown can run.
+    if (process.platform !== "win32") {
+      expect(existsSync(portFile), "graceful shutdown removed the port file").toBe(false);
+    }
   }, 180_000);
 
   for (const mode of ["unwatched", "foreign-pid"] as const) {

@@ -27,7 +27,14 @@ items:
     lastModified: "2026-12-18T20:00:23.641Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "64257fca-ac05-404f-be6d-f142a44922ec":
-    lastModified: "2026-12-31T02:53:30.037Z"
+    status: "completed"
+    startedAt: "2026-12-31T02:57:07.071Z"
+    completedAt: "2026-12-31T03:00:01.309Z"
+    endedAt: "2026-12-31T03:00:01.309Z"
+    activeIntervals: [{"end":"2026-12-31T03:00:01.309Z","start":"2026-12-31T02:57:07.071Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "serve-parent-watch.test.ts: port-file assertion only off Windows (taskkill /T /F force-stop, commented); unwatched/foreign-pid servers spawned detached+windowsHide on Windows only. Changeset and cli/index.ts comment name the Windows force-stop."
+    lastModified: "2026-12-31T03:00:01.309Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "69c8a73f-6b78-49b3-82b2-ae02f1d6b7bf":
     status: "completed"
