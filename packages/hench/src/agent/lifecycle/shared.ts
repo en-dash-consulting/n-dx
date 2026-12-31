@@ -57,7 +57,7 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs, repairPathspecs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, repairPathspecs, repoPathspec } from "../analysis/review-repairs.js";
 import {
   formatMissingReviewRefusal,
   formatUnresolvedMustFixRefusal,
@@ -2011,6 +2011,15 @@ async function countStagedFiles(
   }
 }
 
+/** Repository-relative paths staged against HEAD, a rename as its two sides. */
+async function listStagedPaths(projectDir: string): Promise<string[]> {
+  const output = await execStdout("git", ["diff", "--cached", "--name-only", "--no-renames", "-z"], {
+    cwd: projectDir,
+    timeout: 15_000,
+  });
+  return output.split("\0").filter(Boolean);
+}
+
 /**
  * Commit the files the adversarial review pass changed, when there are any.
  *
@@ -2124,6 +2133,7 @@ async function commitOrphanedReviewRepairs(
   projectDir: string,
   run: RunRecord,
   repairs: readonly string[],
+  baselineDirty?: readonly string[],
 ): Promise<Error | undefined> {
   if (repairs.length === 0) return undefined;
 
@@ -2132,12 +2142,20 @@ async function commitOrphanedReviewRepairs(
   const head = getCurrentHead(projectDir);
   if (!head || head === run.startHead) return undefined;
 
-  // (b) The repairs are all that is left, once hench's own PRD writes are
-  // discounted — the same discount the gate itself applies a moment later.
+  // (b) The repairs are all that is left of this run, once hench's own PRD
+  // writes are discounted — the same discount the gate itself applies a
+  // moment later — and the operator's pre-run dirt, which is not the run's
+  // and which the pathspec commit leaves alone. The gate still refuses that
+  // dirt after this commit.
+  const repoPrefix = await repoRelativePrefix(projectDir);
   const remaining = await findUncommittedWork({
     projectDir,
-    // Discounts are project-relative; repairs are repository-relative.
-    discountPaths: [...PRD_COMMIT_PATHS, ...projectRelativePaths(repairs, await repoRelativePrefix(projectDir))],
+    // Discounts are project-relative; repairs and the baseline are repository-relative.
+    discountPaths: [
+      ...PRD_COMMIT_PATHS,
+      ...projectRelativePaths(repairs, repoPrefix),
+      ...projectRelativePaths(baselineDirty ?? [], repoPrefix),
+    ],
   });
   if (!remaining.clean) return undefined;
 
@@ -3135,8 +3153,28 @@ export async function performCommitPromptIfNeeded(
   }
 
   try {
-    await execGitMutation(projectDir, ["commit", "-F", PENDING_COMMIT_FILE], 30_000);
-    info(`Commit created — ${stagedCount} file(s).`);
+    // A path dirty before the run is the operator's, staged or not: the run
+    // never stages one (stageRunWork, runRepairFiles), so one in the index was
+    // staged by the operator. When there is one, commit only the run's staged
+    // paths and leave it staged; otherwise the whole index is the run's.
+    // The gate refused any run path with unstaged edits (`MM`), so each
+    // remaining path's working tree is what is staged, and `--only` with
+    // pathspecs commits exactly that. The PRD paths are hench's, staged above
+    // with the completion, even when they were dirty before the run.
+    const prefix = baselineDirty?.length ? await repoRelativePrefix(projectDir) : "";
+    const held = new Set((baselineDirty ?? []).filter((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, prefix)));
+    const staged = held.size > 0 ? await listStagedPaths(projectDir) : [];
+    const runStaged = staged.filter((path) => !held.has(path));
+    if (runStaged.length < staged.length && runStaged.length === 0) {
+      info("\nOnly files staged before the run are in the index — skipping commit.");
+      try { unlinkSync(msgPath); } catch { /* ignore */ }
+      return "no-commit";
+    }
+    const commitArgs = runStaged.length < staged.length
+      ? ["commit", "-F", PENDING_COMMIT_FILE, "--only", "--", ...runStaged.map(repoPathspec)]
+      : ["commit", "-F", PENDING_COMMIT_FILE];
+    await execGitMutation(projectDir, commitArgs, 30_000);
+    info(`Commit created — ${runStaged.length < staged.length ? runStaged.length : stagedCount} file(s).`);
 
     // Capture the changed files after a successful commit.
     //
@@ -4359,7 +4397,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // did (GitHub #483).
     const repairCommitError =
       !autoCommit && !commitPromptFollows
-        ? await commitOrphanedReviewRepairs(projectDir, run, repairs)
+        ? await commitOrphanedReviewRepairs(projectDir, run, repairs, opts.baselineDirty)
         : undefined;
 
     const leaked = await findUncommittedWork({

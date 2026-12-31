@@ -42,8 +42,11 @@ export interface CliInvocation {
  * `hang: true` leaves the session running after its lines are emitted, the
  * way a live CLI does mid-task: it closes only when killed, reporting the
  * signal. That is what interrupt and limit tests need to observe.
+ *
+ * A string line is printed as it is, the way a wrapper prints a plain
+ * diagnostic instead of stream-json.
  */
-export type ScriptedTurn = (call: CliInvocation) => { lines: object[]; code?: number; hang?: boolean };
+export type ScriptedTurn = (call: CliInvocation) => { lines: (object | string)[]; code?: number; hang?: boolean };
 
 function commandBase(command: string): string {
   return command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
@@ -115,7 +118,7 @@ export function createScriptedClaudeCli(actualSpawn: typeof nodeSpawn): Scripted
           return;
         }
         const { lines, code = 0, hang = false } = turn(call);
-        const text = lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
+        const text = lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n") + "\n";
         stdout.emit("data", Buffer.from(text));
         if (hang) {
           hanging = true;

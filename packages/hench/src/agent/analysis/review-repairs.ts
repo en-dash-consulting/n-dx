@@ -12,7 +12,8 @@
  * find exactly what the reviewer changed — never pre-existing user dirt —
  * and commit precisely those paths with run-scoped trailers.
  *
- * The snapshot hashes file *content* rather than trusting `git status`
+ * The snapshot hashes file *content*, plus the executable bit git records,
+ * rather than trusting `git status`
  * alone: a file that was already dirty before the reviewer ran and stayed
  * byte-identical must not be attributed to the review.
  *
@@ -20,7 +21,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
@@ -47,11 +48,14 @@ export async function snapshotDirtyState(
   projectDir: string,
   timeout = GIT_TIMEOUT,
 ): Promise<DirtySnapshot> {
-  const [raw, top] = await Promise.all([
+  const [raw, top, fileMode] = await Promise.all([
     execStdout("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd: projectDir, timeout }),
     execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout }),
+    // Unset reads as true, git's default; only an explicit false turns it off.
+    execStdout("git", ["config", "--bool", "core.fileMode"], { cwd: projectDir, timeout }).catch(() => ""),
   ]);
   const root = top.trim() || projectDir;
+  const trackMode = fileMode.trim() !== "false";
 
   const fields = raw.split("\0").filter(Boolean);
   const paths: string[] = [];
@@ -66,9 +70,21 @@ export async function snapshotDirtyState(
 
   const snapshot: DirtySnapshot = new Map();
   for (const path of paths) {
-    snapshot.set(path, await hashFile(join(root, path)));
+    const abs = join(root, path);
+    const hash = await hashFile(abs);
+    // Git records the executable bit, so a mode-only edit to an already-dirty
+    // file is a change (with core.fileMode off, git does not see it).
+    snapshot.set(path, trackMode && hash !== ABSENT && (await isExecutable(abs)) ? `${hash}+x` : hash);
   }
   return snapshot;
+}
+
+async function isExecutable(absPath: string): Promise<boolean> {
+  try {
+    return ((await stat(absPath)).mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
 }
 
 /** A repository-relative path as a pathspec git reads from the root, as itself, from any cwd. */

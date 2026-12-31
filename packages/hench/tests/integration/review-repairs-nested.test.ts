@@ -9,7 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -56,6 +56,24 @@ describe("review repairs in a nested project", () => {
     expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual([]);
     writeFileSync(join(project, "src", "feature.ts"), "export const feature = 2;\n", "utf-8");
     expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual(["apps/example/src/feature.ts"]);
+  });
+
+  it("sees a mode-only edit to an already-dirty file, unless core.fileMode is off", async () => {
+    const script = join(project, "check.sh");
+    writeFileSync(script, "#!/bin/sh\necho old\n", "utf-8");
+    git("add", "-A");
+    git("commit", "-qm", "script");
+    writeFileSync(script, "#!/bin/sh\necho new\n", "utf-8");
+
+    const before = await snapshotDirtyState(project);
+    chmodSync(script, 0o755);
+    expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual(["apps/example/check.sh"]);
+
+    git("config", "core.fileMode", "false");
+    chmodSync(script, 0o644);
+    const quiet = await snapshotDirtyState(project);
+    chmodSync(script, 0o755);
+    expect(diffDirtyState(quiet, await snapshotDirtyState(project))).toEqual([]);
   });
 
   it("commits an edit, a tracked deletion and a new file from inside the nested project", async () => {

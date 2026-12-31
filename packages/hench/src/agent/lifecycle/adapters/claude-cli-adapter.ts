@@ -157,6 +157,26 @@ export function buildDisallowedTools(options: DisallowedToolsOptions = {}): stri
 }
 
 /**
+ * Git subcommands that stage, commit, or move HEAD or the index.
+ *
+ * @internal Exported for testing.
+ */
+export const GIT_WRITE_SUBCOMMANDS: readonly string[] = [
+  "add", "stage", "commit", "rm", "mv", "reset", "restore", "checkout", "switch",
+  "stash", "merge", "rebase", "cherry-pick", "revert", "am", "apply", "pull",
+  "update-index", "update-ref", "commit-tree", "read-tree", "write-tree", "notes", "tag",
+];
+
+/**
+ * `--disallowed-tools` rules for {@link GIT_WRITE_SUBCOMMANDS}. A deny rule
+ * outranks every allow rule, the operator's Claude settings included. Like the
+ * credential rules above, they match the literal command: an option before the
+ * subcommand (`git -C . commit`) or a granted interpreter gets past them, and
+ * hench's HEAD check is what catches a commit that does.
+ */
+const GIT_WRITE_DENIALS: readonly string[] = GIT_WRITE_SUBCOMMANDS.map((sub) => `Bash(git ${sub}:*)`);
+
+/**
  * `prefix`, then, for a `security <subcommand> …` prefix, the same prefix with
  * each shorter word `security` also runs that subcommand for.
  */
@@ -338,7 +358,7 @@ export const claudeCliAdapter: VendorAdapter = {
       systemPrompt,
       promptText: taskPrompt,
       allowedTools,
-      disallowedTools: buildDisallowedTools(),
+      disallowedTools: [...buildDisallowedTools(), ...(opts.denyGitWrites ? GIT_WRITE_DENIALS : [])],
       modelOverride: opts.model,
       effort: opts.effort,
       permissionMode: opts.permissionMode,

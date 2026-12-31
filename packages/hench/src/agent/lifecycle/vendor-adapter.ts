@@ -159,6 +159,16 @@ export interface VendorSpawnOptions {
    * 0 means no cap.
    */
   readonly maxTurns?: number;
+  /**
+   * Deny the git commands that stage, commit or otherwise rewrite the index or
+   * HEAD, whatever else grants them — the quick review's fix session, whose
+   * edits hench commits itself.
+   *
+   * Only honored by the Claude CLI adapter, as `--disallowed-tools` rules, which
+   * outrank any allow rule the operator's own Claude settings carry. The Codex
+   * CLI has no command deny (see `codexGuardLimitations`).
+   */
+  readonly denyGitWrites?: boolean;
 }
 
 // ── VendorAdapter ────────────────────────────────────────────────────────

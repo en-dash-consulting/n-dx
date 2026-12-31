@@ -269,6 +269,12 @@ export interface SpawnResult {
   error?: string;
   costUsd?: number;
   /**
+   * True when the CLI printed no vendor event at all, only plain output: its
+   * turn count is then a placeholder for that output, and its summary is
+   * that output (a wrapper's diagnostic, say), not a model reply.
+   */
+  plainOutputOnly?: boolean;
+  /**
    * Set when the spawn was terminated early because the agent emitted an
    * `ExitPlanMode` tool_use. The outer cliLoop reads this signal, surfaces
    * the plan to the user (or auto-accepts when non-interactive), and either
@@ -1235,6 +1241,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         // Ensure turns is at least 1 for heuristic fallback
         if (result.turns === 0 && eventCount === 0 && fullStdout.trim()) {
           result.turns = 1;
+          result.plainOutputOnly = true;
         }
         // Ensure turns is at least the turn counter
         if (result.turns === 0) {
@@ -1294,7 +1301,11 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
           }
 
           // Ensure at least 1 turn for heuristic fallback
-          if (result.turns === 0) result.turns = 1;
+          if (result.turns === 0) {
+            result.turns = 1;
+            // Nothing the adapter recognised either: plain output, no session.
+            if (!fallbackEvent) result.plainOutputOnly = true;
+          }
         }
 
         // Ensure turns is at least the turn counter
@@ -2096,6 +2107,8 @@ async function runQuickFixSession(
     // The session has to edit; `plan` would leave it able to describe a fix only.
     permissionMode: "acceptEdits",
     mcpConfigPath: ctx.mcpConfigPath,
+    // Hench commits the fix: no grant, the operator's own included, lets it stage or commit.
+    denyGitWrites: true,
   });
   stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
   emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
@@ -2138,15 +2151,17 @@ async function runQuickFixSession(
   const changedFiles = changed.filter((path) => !preRunDirty.has(path));
   const preRunDirtyFiles = changed.filter((path) => preRunDirty.has(path));
   if (thrown !== undefined && changed.length === 0) return { ...base, notStarted: thrown };
-  // An error before any sign of a session (no session id, no turn, no tool
-  // call, no edit) is a CLI that never got going: a startup failure, not a
-  // session that lost its answer.
+  // An error before any sign of a session (no session id, no vendor turn, no
+  // tool call, no edit) is a CLI that never got going: a startup failure, not
+  // a session that lost its answer. A turn counted only for plain output is a
+  // placeholder, and that output is the startup reason.
   if (
-    spawned?.error && !spawned.sessionId && spawned.turns === 0 &&
+    spawned?.error && !spawned.sessionId && (spawned.turns === 0 || spawned.plainOutputOnly) &&
     spawned.toolCalls.length === 0 && changed.length === 0
   ) {
     chargeSpawnToRun(run, spawned, ctx.model);
-    return { ...base, notStarted: spawned.error };
+    const said = spawned.plainOutputOnly ? spawned.summary?.trim() : undefined;
+    return { ...base, notStarted: said && !spawned.error.includes(said) ? `${spawned.error}: ${said}` : spawned.error };
   }
 
   const errors: string[] = [];
@@ -2163,13 +2178,19 @@ async function runQuickFixSession(
     errors.push(`it committed although told not to (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`);
   }
 
+  // The answer is the file, or else the session's final reply. A session that
+  // failed has no final reply: its summary is whatever it last said, which
+  // may be a draft, so nothing is settled from it and the findings stay
+  // deferred while its edits are still handled.
+  const endedCleanly = spawned !== undefined && thrown === undefined &&
+    !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly;
   let answer: string | undefined;
   let answeredInFile = false;
   try {
     answer = await readFile(answerPath, "utf-8");
     answeredInFile = true;
   } catch {
-    answer = spawned?.summary;
+    answer = endedCleanly ? spawned?.summary : undefined;
   }
   return {
     ...base,
