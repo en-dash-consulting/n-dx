@@ -18,18 +18,33 @@ import { jobScalar, matrixCombinations, parseJobs, parseSteps, substitute } from
 
 const ROOT = join(import.meta.dirname, "../..");
 // A Windows checkout (core.autocrlf=true) gives ci.yml CRLF line endings.
-const WORKFLOWS = ["ci.yml", "release.yml", "macos-full.yml"].map((file) => ({
+const WORKFLOWS = ["ci.yml", "release.yml", "macos-full.yml", "test-health.yml"].map((file) => ({
   file,
   text: readFileSync(join(ROOT, ".github/workflows", file), "utf-8").replace(/\r\n/g, "\n"),
 }));
+// The workflows whose test legs are ci.yml's suite groups.
+const GROUPED = ["ci.yml", "release.yml", "macos-full.yml"];
 const RUNNER = "scripts/run-all-tests.mjs";
 const DECIDER = "scripts/grammar-suites.mjs";
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/**
+ * A step's `run:` for `combo`, with `$VAR`, `"$VAR"` and `${VAR}` replaced by
+ * the step's own `env:` value (parseSteps flattens `env:` into the step), so
+ * a value passed through `env:` reads the same as one written inline.
+ */
+function runFor(step, combo, where) {
+  const expanded = step.run.replace(/"?\$(?:\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))"?/g, (whole, braced, bare) => {
+    const name = braced ?? bare;
+    return typeof step[name] === "string" ? step[name] : whole;
+  });
+  return substitute(expanded, combo, where);
+}
+
 /** Comma-separated suite labels a run-all-tests step runs for `combo`. */
 function suitesRun(step, combo, where) {
-  const match = new RegExp(`${escapeRegExp(RUNNER)}[ \\t]+(\\S+)`).exec(substitute(step.run, combo, where));
+  const match = new RegExp(`${escapeRegExp(RUNNER)}[ \\t]+(\\S+)`).exec(runFor(step, combo, where));
   return match ? match[1] : "all";
 }
 
@@ -54,7 +69,7 @@ function stepRuns(step, steps, combo, where) {
   const decider = steps.find((s) => s.id === id);
   if (!decider) throw new Error(`${where}: "${step.name}" reads steps.${id}, but no step has id ${id}`);
   if (decider.index > step.index) throw new Error(`${where}: step ${id} runs after "${step.name}", which reads its output`);
-  const call = new RegExp(`${name}=\\$\\(node ${escapeRegExp(DECIDER)} ([^\\s)]+)\\)`).exec(substitute(decider.run, combo, where));
+  const call = new RegExp(`${name}=\\$\\(node ${escapeRegExp(DECIDER)} ([^\\s)]+)\\)`).exec(runFor(decider, combo, where));
   if (!call || !decider.run.includes("GITHUB_OUTPUT")) {
     throw new Error(`${where}: step ${id} must write ${name}=$(node ${DECIDER} <suites>) to $GITHUB_OUTPUT`);
   }
@@ -117,7 +132,9 @@ describe.each(WORKFLOWS)("$file grammar steps", ({ file, text }) => {
     const problems = runningJobs.flatMap(([name, lines]) => grammarStepProblems(name, lines));
     expect(problems).toEqual([]);
   });
+});
 
+describe.each(WORKFLOWS.filter((w) => GROUPED.includes(w.file)))("$file suite groups", ({ text }) => {
   // Root is split across two groups; the half beside the packs builds grammars
   // and the half beside llm-client, which runs no grammar suite, does not.
   it("builds grammars for the group with the runtime and every pack, and not for root+llm-client", () => {
@@ -267,6 +284,15 @@ describe("the guard itself", () => {
     const problems = problemsOf(job([...bySuite, ...RUN].join("\n") + "\n", MATRIX));
     expect(problems).toHaveLength(4);
     expect(problems.join("\n")).toContain('"group":"one"');
+  });
+
+  it("reads suites passed through a step's env: as if written inline", () => {
+    const viaEnv = (lines) =>
+      lines.map((l) => l.replace("${{ matrix.suites }}", '"$SUITES"')).flatMap((l) =>
+        /^ {6}- name: (Run|Decide)$/.test(l) ? [l, "        env:", "          SUITES: ${{ matrix.suites }}"] : [l],
+      );
+    expect(problemsOf(job([...viaEnv(DECIDE), ...GUARDED, ...viaEnv(RUN)].join("\n") + "\n", MATRIX))).toEqual([]);
+    expect(problemsOf(job([...viaEnv(DECIDE), ...viaEnv(RUN), ...GUARDED].join("\n") + "\n", MATRIX))).toHaveLength(4);
   });
 
   it("reads a CRLF workflow the same as an LF one", () => {
