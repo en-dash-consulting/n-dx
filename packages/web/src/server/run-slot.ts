@@ -20,9 +20,11 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { spawnCli, terminateTreeByPidSync } from "@n-dx/llm-client";
-import { findLocalUrl, type DetectedCommand } from "./run-command-detect.js";
-import type { KeeperNote } from "./run-keeper.js";
+import { spawnCli } from "@n-dx/llm-client";
+import { AddressListener } from "./run-address.js";
+import type { DetectedCommand } from "./run-command-detect.js";
+import { endGroup } from "./run-group.js";
+import { noteReader, type KeeperNote } from "./run-notes.js";
 import type { ServerContext } from "./types.js";
 import { WorkspaceScoped } from "./workspace-scoped.js";
 
@@ -58,11 +60,11 @@ export interface RunCommandStatus {
 
 interface RunSlot {
   status: RunCommandStatus;
-  // Derived from spawnCli rather than imported from node:child_process:
-  // the architecture policy keeps process execution behind the foundation
-  // tier, and a type-only import would still breach it.
-  keeper: ReturnType<typeof spawnCli> | null;
+  /** Begins to end what runs, which is answered through {@link answer}. Null while nothing runs. */
+  end: (() => void) | null;
   stopRequested: boolean;
+  /** How many stops were asked for, whether or not anything ran. */
+  stopsAsked: number;
   /** Set while it is being stopped: whether everything is gone. */
   stopping: Promise<boolean> | null;
   /** Answers {@link stopping}. */
@@ -88,7 +90,7 @@ const IDLE: Readonly<RunCommandStatus> = {
 // One run per workspace: worktree A's dev server must not block or report in
 // worktree B, matching how every other job on this surface is scoped.
 const slots = new WorkspaceScoped<RunSlot>(() => (
-  { status: { ...IDLE }, keeper: null, stopRequested: false, stopping: null, answer: null }
+  { status: { ...IDLE }, end: null, stopRequested: false, stopsAsked: 0, stopping: null, answer: null }
 ));
 
 /**
@@ -112,6 +114,11 @@ export function runStoppingIn(ctx: Where): Promise<boolean> | null {
   return slots.peek(ctx)?.stopping ?? null;
 }
 
+/** How many stops were asked for in the workspace. When it grows while a start waits, that start is called off. */
+export function stopsAskedIn(ctx: Where): number {
+  return slots.peek(ctx)?.stopsAsked ?? 0;
+}
+
 /** Start `command`, exactly as it was detected. Null, and nothing is started, while something runs. */
 export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunCommandStatus> | null {
   const slot = slots.get(ctx);
@@ -125,14 +132,17 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
   /** How the keeper said it ended. */
   let over: Extract<KeeperNote, { ended: unknown } | { error: string }> | undefined;
   let pid: number | undefined;
+  // The first address counts: a later line echoing a different port should
+  // not move a link the user may already have open.
+  const found = (url: string): void => { status.url ??= url; };
+  // One for each stream: a line on one can arrive in the middle of a line on the other.
+  const out = new AddressListener(found), err = new AddressListener(found);
   const hear = (note: KeeperNote): void => {
     if ("pid" in note) pid = note.pid;
     else if ("left" in note) slot.answer?.(false);
     else if ("said" in note) {
       status.output = appendOutput(status.output, note.said);
-      // Look for the served URL only until one is found: a later line echoing
-      // a different port should not move a link the user may already have open.
-      status.url ??= findLocalUrl(status.output);
+      if (!status.url) (note.err ? err : out).hear(note.said);
     } else over = note;
   };
 
@@ -142,7 +152,12 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
     // Out of this server's process group: a signal that kills the whole group must leave it to end the command.
     treeKill: true,
   });
-  slot.keeper = keeper;
+  /** The keeper itself was ended, so what the command started is this side's to end. */
+  let keeperGone = false, ending = false;
+  slot.end = () => {
+    if (keeperGone) void endLeft();
+    else keeper.stdin?.write("stop\n");
+  };
 
   // Only a command that is meant to finish gets a ceiling; a run serves until
   // it is stopped.
@@ -156,6 +171,8 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
   const settle = (exitCode: number | null, notStarted: string | null): void => {
     clearTimeout(buildTimer);
     if (!status.running) return;
+    out.end();
+    err.end();
     const wasStopped = slot.stopRequested;
     status.running = false;
     status.finishedAt = new Date().toISOString();
@@ -170,25 +187,31 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
       // was killed and exits non-zero.
       status.error = `Exited with code ${exitCode ?? "unknown"}`;
     }
-    slot.keeper = null;
+    slot.end = null;
     slot.stopRequested = false;
     slot.answer?.(true);
   };
 
-  let rest = "";
-  keeper.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
-    const lines = (rest + chunk).split("\n");
-    rest = lines.pop() ?? "";
-    for (const line of lines) hear(JSON.parse(line) as KeeperNote);
-  });
+  /** Until the command's group is empty the slot holds it, so the next stop tries again. */
+  const endLeft = async (): Promise<void> => {
+    if (ending || pid === undefined) return;
+    ending = true;
+    const gone = await endGroup(pid);
+    ending = false;
+    if (gone) settle(null, null);
+    else slot.answer?.(false);
+  };
+
+  keeper.stdout?.setEncoding("utf8").on("data", noteReader(hear));
   // It can end while it is being told to: `close` says so.
   keeper.stdin?.on("error", () => {});
   keeper.on("error", (err: Error) => settle(null, err.message));
   keeper.on("close", () => {
-    // Somebody ended the keeper itself. The command may still be there, and nothing else leads to it.
-    if (!over && pid) terminateTreeByPidSync(pid);
-    if (over && "error" in over) settle(null, over.error);
-    else settle(over ? over.ended : null, null);
+    if (over) return "error" in over ? settle(null, over.error) : settle(over.ended, null);
+    // Somebody ended the keeper itself. Without the command's number nothing leads to what it left.
+    if (pid === undefined) return settle(null, null);
+    keeperGone = true;
+    void endLeft();
   });
   return status;
 }
@@ -197,16 +220,18 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
  * End what runs in the workspace and everything it started. True once it is all
  * gone, at once when nothing runs, and false when something could not be ended:
  * the slot then still holds it, so it can be tried again. A second call while it
- * is being stopped joins the first.
+ * is being stopped joins the first. A start that waits meanwhile is called off
+ * ({@link stopsAskedIn}). With `only`, a command of the other kind is left alone.
  */
-export function stopRun(ctx: Where): Promise<boolean> {
-  const slot = slots.peek(ctx);
-  return slot ? stopSlot(slot) : Promise.resolve(true);
+export function stopRun(ctx: Where, only?: DetectedCommand["kind"]): Promise<boolean> {
+  const slot = slots.get(ctx);
+  slot.stopsAsked++;
+  return only && slot.status.kind !== only ? Promise.resolve(true) : stopSlot(slot);
 }
 
 function stopSlot(slot: RunSlot): Promise<boolean> {
-  const { keeper } = slot;
-  if (!slot.status.running || !keeper) return Promise.resolve(true);
+  const { end } = slot;
+  if (!end) return Promise.resolve(true);
   return (slot.stopping ??= new Promise((resolve) => {
     const timer = setTimeout(() => slot.answer?.(false), STOP_WITHIN_MS);
     slot.answer = (gone) => {
@@ -216,7 +241,7 @@ function stopSlot(slot: RunSlot): Promise<boolean> {
       resolve(gone);
     };
     slot.stopRequested = true;
-    keeper.stdin?.write("stop\n");
+    end();
   }));
 }
 
@@ -224,6 +249,7 @@ function stopSlot(slot: RunSlot): Promise<boolean> {
 export function dropRun(ctx: Where): void {
   const slot = slots.peek(ctx);
   if (!slot) return;
+  slot.stopsAsked++;
   // Kept until it is gone, so a server that shuts down meanwhile waits for it.
   void stopSlot(slot).then(() => {
     if (!slot.status.running && slots.peek(ctx) === slot) slots.delete(ctx);
@@ -237,6 +263,7 @@ export function dropRun(ctx: Where): void {
  * the time it says it is done.
  */
 export async function shutdownRunCommands(): Promise<{ terminated: number }> {
+  for (const slot of slots.values()) slot.stopsAsked++;
   const running = [...slots.values()].filter((slot) => slot.status.running);
   const gone = await Promise.all(running.map(stopSlot));
   return { terminated: gone.filter(Boolean).length };

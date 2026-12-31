@@ -24,6 +24,7 @@ import { errorMessage, jsonResponse, readJsonObject } from "../response-utils.js
 import { resolveStore, withPrdModelTransaction } from "../rex-gateway.js";
 import type { V2Tree } from "../rex-gateway.js";
 import { appendLog } from "../routes-rex/rex-route-helpers.js";
+import { stopsAskedIn } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
 import { argsOf, isServed, type ServedAct } from "./act-args.js";
@@ -71,10 +72,10 @@ async function answer(name: string, sent: unknown, ctx: ServerContext, options: 
   try {
     // What runs can be stopped whatever became of the plan.
     if (name === "stop-trying") return { status: 200, reply: await stopTrying(ctx) };
-    const plan = (await planFor(ctx)).value;
+    const stops = stopsAskedIn(ctx), plan = (await planFor(ctx)).value;
     const unusable = planRefusal(plan, again);
     if (unusable) return { status: 409, reply: unusable };
-    return { status: 200, reply: await perform({ name, args: checked.args } as AnyAct, plan, ctx, options) };
+    return { status: 200, reply: await perform({ name, args: checked.args } as AnyAct, plan, ctx, options, stops) };
   } catch (err) {
     if (err instanceof ActRefused) return { status: err.status, reply: err.reply };
     const message = errorMessage(err);
@@ -101,7 +102,7 @@ function planRefusal({ of, product }: ReadPlan, again: WayOn): Refusal | null {
 type PlanAct = Exclude<ServedAct, "stop-trying">;
 type AnyAct = { [K in PlanAct]: { name: K; args: AppActs[K] } }[PlanAct];
 
-async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options: AppActOptions): Promise<ActReply> {
+async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options: AppActOptions, stops: number): Promise<ActReply> {
   const write = (edit: (tree: V2Tree, now: Date) => PlanEdit): Promise<string> => writePlan(ctx, options, edit);
   switch (act.name) {
     case "read": {
@@ -125,7 +126,7 @@ async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options:
     case "build-sooner":
       return { ok: true, id: await write((tree) => buildSooner(tree, act.args)) };
     case "try-it":
-      return tryIt(ctx, plan.requests, act.args);
+      return tryIt(ctx, plan.requests, act.args, stops);
   }
 }
 

@@ -13,7 +13,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ActReply, AppState, TryIt } from "../../../src/shared/index.js";
@@ -22,14 +22,22 @@ import { handleAppActRoute } from "../../../src/server/app/routes-app-act.js";
 import { handleAppStateRoute } from "../../../src/server/app/routes-app-state.js";
 import type { DetectedCommand } from "../../../src/server/run-command-detect.js";
 import {
-  dropRun, resetRunCommandJobs, runStatusOf, runStoppingIn, shutdownRunCommands, startRun, stopRun,
+  dropRun, resetRunCommandJobs, runStatusOf, runStoppingIn, shutdownRunCommands, startRun, stopRun, stopsAskedIn,
 } from "../../../src/server/run-slot.js";
+import { noteReader } from "../../../src/server/run-notes.js";
 import { refreshPRDCache } from "../../../src/server/start.js";
 import type { ServerContext } from "../../../src/server/types.js";
 import { assertFreshServerBuild } from "../../helpers/built-server-guard.js";
 import { startRouteTestServer } from "../../helpers/server-route-test-support.js";
 import { standInReportScript, startLivenessProbe, type LivenessProbe } from "../../helpers/stand-in-liveness.js";
 import { removeTempDir } from "../../helpers/temp-dir.js";
+
+/** While set, what a killed keeper left can't be ended. Nothing real holds out against SIGKILL. */
+const held = vi.hoisted(() => ({ out: false }));
+vi.mock("../../../src/server/run-group.js", async (original) => {
+  const actual = await original<typeof import("../../../src/server/run-group.js")>();
+  return { ...actual, endGroup: async (pid: number) => !held.out && actual.endGroup(pid) };
+});
 
 const WEB = resolve(__dirname, "../../..");
 const FIXTURE = resolve(WEB, "../rex/tests/fixtures/v2-tree");
@@ -50,6 +58,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  held.out = false;
   try {
     await probe.stopSurvivors(10_000);
     await shutdownRunCommands();
@@ -106,7 +115,143 @@ describe("starting", () => {
   }, 60_000);
 });
 
+describe("what a command is given", () => {
+  /** Ends when its input does. An input that is closed has shown within the half second before the app below says its address. */
+  const WATCHES_INPUT = "process.stdin.resume().on('end', () => process.exit(4));";
+
+  it("is an open input for an app, since some tools end with it", async () => {
+    writeFileSync(join(dir, "app.cjs"), `${WATCHES_INPUT}
+      setTimeout(() => { console.log("http://localhost:4000"); ${standInReportScript("app")} }, 500);`);
+    await start("app.cjs");
+    await vi.waitFor(() => expect(runStatusOf(ctx).url).toBe("http://localhost:4000"), WITHIN);
+    expect(runStatusOf(ctx).running).toBe(true);
+    expect(await stopRun(ctx)).toBe(true);
+  }, 60_000);
+
+  it("is a closed input for a build", async () => {
+    writeFileSync(join(dir, "build.cjs"), WATCHES_INPUT);
+    startRun(ctx, command("build.cjs", "build"));
+    await over();
+    expect(runStatusOf(ctx).exitCode).toBe(4);
+  }, 60_000);
+
+  it("is the word that keeps Python from holding its output back", async () => {
+    writeFileSync(join(dir, "env.cjs"), "console.log('unbuffered=' + process.env.PYTHONUNBUFFERED)");
+    startRun(ctx, command("env.cjs"));
+    await over();
+    expect(runStatusOf(ctx).output).toBe("unbuffered=1\n");
+  }, 60_000);
+});
+
+describe("what is said on the way", () => {
+  it("may hold lines that aren't the keeper's", async () => {
+    writeFileSync(join(dir, "prints.cjs"), "process.stdout.write('{ not a note\\nnull\\n7\\nloading')");
+    vi.stubEnv("NODE_OPTIONS", `--require=${JSON.stringify(join(dir, "prints.cjs"))}`);
+    await start(writeApp("app"));
+    await vi.waitFor(() => expect(runStatusOf(ctx).url).toMatch(/^http:\/\/localhost:\d+\/$/), WITHIN);
+    expect(await stopRun(ctx)).toBe(true);
+    await vi.waitFor(() => expect(probe.alive()).toEqual([]), WITHIN);
+  }, 60_000);
+
+  it("has an address that arrives in two pieces whole, with the other stream in between", async () => {
+    writeFileSync(join(dir, "slow.cjs"), `
+      process.stdout.write("Ready on http://localhost:47", () => process.stderr.write("warning\\n", () => {
+        setTimeout(() => console.log("55/app"), 100);
+      }));`);
+    startRun(ctx, command("slow.cjs"));
+    await over();
+    expect(runStatusOf(ctx).url).toBe("http://localhost:4755/app");
+  }, 60_000);
+
+  it("is read no faster than it is taken, and arrives whole", async () => {
+    const PIECE = 64 * 1024, PIECES = 512, note = join(dir, "waits");
+    // Without somebody who waits it would write all of it. A piece that isn't taken for a second is written down.
+    writeFileSync(join(dir, "loud.cjs"), `
+      const piece = "x".repeat(${PIECE});
+      const next = (left) => {
+        if (left === 0) return;
+        const waits = setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(note)}, String(left)), 1000);
+        process.stdout.write(piece, () => { clearTimeout(waits); next(left - 1); });
+      };
+      next(${PIECES});`);
+    const keeper = spawn(process.execPath, [join(WEB, "dist/server/run-keeper.js"), "run", process.execPath, "loud.cjs"], {
+      cwd: dir, stdio: ["pipe", "pipe", "inherit"],
+    });
+    try {
+      await vi.waitFor(() => expect(existsSync(note)).toBe(true), WITHIN);
+      expect(Number(readFileSync(note, "utf8"))).toBeGreaterThan(PIECES / 2);
+      let said = 0, ended: number | null | undefined;
+      const read = noteReader((n) => {
+        if ("said" in n) said += n.said.length;
+        else if ("ended" in n) ended = n.ended;
+      });
+      keeper.stdout.setEncoding("utf8").on("data", read);
+      await vi.waitFor(() => expect(ended).toBe(0), WITHIN);
+      expect(said).toBe(PIECE * PIECES);
+    } finally {
+      // The end of its input ends it and the command.
+      keeper.stdin.end();
+      keeper.stdout.resume();
+      if (keeper.exitCode === null) await new Promise((done) => keeper.once("exit", done));
+    }
+  }, 60_000);
+});
+
+// The command's parent is the keeper only where no cmd.exe stands between them.
+describe.skipIf(process.platform === "win32")("when the keeper is killed", () => {
+  const IGNORES = "process.on('SIGTERM', () => {}); process.on('SIGINT', () => {});";
+  const SAYS_KEEPER = `require("node:fs").writeFileSync("keeper", String(process.ppid)); process.stdout.on("error", () => {});`;
+  const killKeeper = () => process.kill(Number(readFileSync(join(dir, "keeper"), "utf8")), "SIGKILL");
+
+  it("ends an app that ignores the polite signal, and holds the slot until then", async () => {
+    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    killKeeper();
+    await vi.waitFor(() => {
+      // Never over while the app is there.
+      if (probe.isAlive("app")) expect(runStatusOf(ctx).running).toBe(true);
+      expect(runStatusOf(ctx).running).toBe(false);
+    }, WITHIN);
+    await vi.waitFor(() => expect(probe.alive()).toEqual([]), WITHIN);
+  }, 60_000);
+
+  it("answers a stop that was under way once the app is gone", async () => {
+    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    const stopped = stopRun(ctx);
+    killKeeper();
+    expect(await stopped).toBe(true);
+    await vi.waitFor(() => expect(probe.alive()).toEqual([]), WITHIN);
+    expect(runStatusOf(ctx)).toMatchObject({ running: false, stopped: true, error: null });
+  }, 60_000);
+
+  it("says that something is left, holds the slot, and tries again at the next stop", async () => {
+    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    held.out = true;
+    const stopped = stopRun(ctx);
+    killKeeper();
+    expect(await stopped).toBe(false);
+    expect(runStatusOf(ctx).running).toBe(true);
+    expect(startRun(ctx, command("app.cjs"))).toBeNull();
+    expect(await stopRun(ctx)).toBe(false);
+    held.out = false;
+    expect(await stopRun(ctx)).toBe(true);
+    await vi.waitFor(() => expect(probe.alive()).toEqual([]), WITHIN);
+  }, 60_000);
+});
+
 describe("stopping", () => {
+  it("counts every stop, and leaves a build alone when only an app was meant", async () => {
+    expect(await stopRun(ctx, "run")).toBe(true);
+    expect(stopsAskedIn(ctx)).toBe(1);
+    writeFileSync(join(dir, "build.cjs"), standInReportScript("build"));
+    startRun(ctx, command("build.cjs", "build"));
+    await probe.waitForRegistered(["build"], WITHIN.timeout);
+    expect(await stopRun(ctx, "run")).toBe(true);
+    expect(runStatusOf(ctx).running).toBe(true);
+    expect(stopsAskedIn(ctx)).toBe(2);
+    expect(await stopRun(ctx)).toBe(true);
+    expect(runStatusOf(ctx).running).toBe(false);
+  }, 60_000);
+
   it("answers once it is gone, and a second press joins the first", async () => {
     await start(writeApp("app"));
     const first = stopRun(ctx), second = stopRun(ctx);

@@ -15,7 +15,7 @@
 
 import type { ActReply, AppActName, AppActs, TryIt, WayOn } from "../../shared/index.js";
 import { detectCommands, type DetectedCommand } from "../run-command-detect.js";
-import { runStatusOf, runStoppingIn, startRun, stopRun, type RunCommandStatus } from "../run-slot.js";
+import { runStatusOf, runStoppingIn, startRun, stopRun, stopsAskedIn, type RunCommandStatus } from "../run-slot.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { ActRefused } from "./refusal.js";
@@ -88,18 +88,25 @@ function whyItEnded({ error, exitCode, output }: Readonly<RunCommandStatus>, ran
   return "It ended before it could be opened.";
 }
 
-/** Start the project's own app. Done already while it runs; while it is being stopped, once that is over. */
-export async function tryIt(ctx: ServerContext, { requests }: PlanRequests, args: AppActs["try-it"]): Promise<ActReply> {
+/**
+ * Start the project's own app. Done already while it runs; while it is being
+ * stopped, once that is over. `stops` is how many stops had been asked for when
+ * it was pressed: after a later one nothing is started, and that is no refusal.
+ */
+export async function tryIt(
+  ctx: ServerContext, { requests }: PlanRequests, args: AppActs["try-it"], stops = stopsAskedIn(ctx),
+): Promise<ActReply> {
   const again: WayOn = { label: "Try again", act: "try-it", args };
   if (!requests.some((r) => r.node.id === args.id)) throw new ActRefused(404, "This request is not in the plan anymore.");
   for (;;) {
+    if (stopsAskedIn(ctx) !== stops) return { ok: true };
     // Asked again after every wait: from here to the start nothing is waited for.
     if (isProjectRestricted(ctx.projectDir)) {
       throw new ActRefused(409, SETTINGS, [{ label: "See what they allow", open: "/trust" }], { needs: "trust" });
     }
     const stopping = runStoppingIn(ctx);
     if (!stopping) break;
-    if (!await stopping) {
+    if (!await stopping && stopsAskedIn(ctx) === stops) {
       throw new ActRefused(409, "What was running could not be stopped, so your app wasn't started again.", [again]);
     }
   }
@@ -118,7 +125,7 @@ export async function tryIt(ctx: ServerContext, { requests }: PlanRequests, args
 /** Stop the app, whoever started it. Answers once everything it started is gone. */
 export async function stopTrying(ctx: ServerContext): Promise<ActReply> {
   // A build the dashboard started is not the app.
-  if (runStatusOf(ctx).kind !== "run" || await stopRun(ctx)) return { ok: true };
+  if (await stopRun(ctx, "run")) return { ok: true };
   throw new ActRefused(409, "Part of your app is still running and could not be stopped.", [
     { label: "Try again", act: "stop-trying", args: {} },
   ]);

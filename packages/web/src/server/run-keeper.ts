@@ -32,19 +32,8 @@
  */
 
 import { spawnCli, terminateProcessTree } from "@n-dx/llm-client";
-
-/** What it tells the server, one JSON object on a line of stdout. */
-export type KeeperNote =
-  /** The command's process id, and on POSIX its group's. */
-  | { pid: number }
-  /** Something the command wrote. */
-  | { said: string }
-  /** It is over: the command's exit code, null when a signal ended it. */
-  | { ended: number | null }
-  /** The command could not be started. */
-  | { error: string }
-  /** It was told to stop, and something is still running. */
-  | { left: true };
+import { groupHasMembers } from "./run-group.js";
+import { noteLine, type KeeperNote } from "./run-notes.js";
 
 /** How often a group whose command has ended is looked at. */
 const LOOK_MS = 200;
@@ -63,19 +52,37 @@ let ending = false;
 /** Whether the command's group has to be empty before it is over. */
 let wholeGroup = kind === "run";
 
-function tell(note: KeeperNote, then: () => void = () => {}): void {
-  process.stdout.write(JSON.stringify(note) + "\n", () => then());
+/** False when the server hasn't taken what it was told before this. */
+function tell(note: KeeperNote, then: () => void = () => {}): boolean {
+  return process.stdout.write(noteLine(note), () => then());
 }
-const finish = (note: KeeperNote): void => tell(note, () => process.exit(0));
+const finish = (note: KeeperNote): void => void tell(note, () => process.exit(0));
 
-// Nobody reads this once the server is gone. What is left to do is to end the command.
-process.stdout.on("error", () => {});
-
-const child = spawnCli(bin, args, { stdio: ["ignore", "pipe", "pipe"], treeKill: true });
+const child = spawnCli(bin, args, {
+  // Some tools that serve or watch end when their input is closed (esbuild), so an app gets one nobody writes to.
+  stdio: [kind === "run" ? "pipe" : "ignore", "pipe", "pipe"],
+  // Python keeps its output back when it isn't a terminal, and with it the address.
+  env: { ...process.env, PYTHONUNBUFFERED: "1" },
+  treeKill: true,
+});
 if (child.pid) tell({ pid: child.pid });
-for (const stream of [child.stdout, child.stderr]) {
-  stream?.setEncoding("utf8").on("data", (said: string) => tell({ said }));
+
+// The command is read no faster than the server takes it. What isn't read waits in the command, not in here.
+let unheard = false;
+const streams = [child.stdout, child.stderr];
+const readOn = (): void => { for (const stream of streams) stream?.resume(); };
+for (const stream of streams) {
+  stream?.setEncoding("utf8").on("data", (said: string) => {
+    const taken = tell(stream === child.stderr ? { said, err: true } : { said });
+    if (!taken && !unheard) for (const each of streams) each?.pause();
+  });
 }
+process.stdout.on("drain", readOn);
+// Nobody reads this once the server is gone. What is left to do is to end the command, which may still have to write.
+process.stdout.on("error", () => {
+  unheard = true;
+  readOn();
+});
 child.on("error", (err) => { if (!child.pid) finish({ error: err.message }); });
 child.on("close", (code) => {
   exitCode = code;
@@ -93,16 +100,6 @@ function look(): void {
   if (!child.pid) return;
   if (ending || (wholeGroup && groupHasMembers(child.pid))) setTimeout(look, LOOK_MS);
   else finish({ ended: exitCode });
-}
-
-function groupHasMembers(pid: number): boolean {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch {
-    // No such group: it is empty, or this is Windows, which has none.
-    return false;
-  }
 }
 
 /** {@link look} ends this program when it worked, so what comes after the wait is that it did not. */

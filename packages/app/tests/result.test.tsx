@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import "./browser.js";
-import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgreedLine, AppState } from "../src/contract.js";
 import { fixture } from "../src/source/fixture.js";
@@ -151,7 +150,7 @@ describe("what is wrong", () => {
 });
 
 describe("trying it", () => {
-  const frame = () => main().querySelector("iframe");
+  const link = () => [...main().querySelectorAll("a")].find((a) => a.textContent === "Open it in your browser");
 
   it("offers nothing to open where the project has no app to start", async () => {
     await open(result());
@@ -166,7 +165,7 @@ describe("trying it", () => {
     expect(panel("Try it")!.textContent).toContain("Your app is starting.");
     expect(drawn.buttons()).not.toContain("Start it");
     await drawn.look();
-    expect(frame()!.getAttribute("src")).toBe("http://localhost:4000/");
+    expect(link()!.getAttribute("href")).toBe("http://localhost:4000/");
     await drawn.press("Stop it");
     expect(drawn.buttons()).toContain("Start it");
   });
@@ -181,9 +180,9 @@ describe("trying it", () => {
     await open(withApp({ state: "failed", said: "Something else uses its port" }));
     expect(panel("Try it")!.textContent).toContain("Your app isn't running. Something else uses its port.");
     expect(drawn.buttons()).toContain("Try again");
-    const link = [...panel("Try it")!.querySelectorAll("a")].find((a) => a.textContent === "See what your app said")!;
+    const output = [...panel("Try it")!.querySelectorAll("a")].find((a) => a.textContent === "See what your app said")!;
     // The dashboard opens its run control for it: `packages/web/src/viewer/components/run-command-control.ts`.
-    expect(link.getAttribute("href")).toBe("/?run=output");
+    expect(output.getAttribute("href")).toBe("/?run=output");
   });
 
   it.each(["stopped", "failed", "starting", "running"])("offers nothing the server can't do while it is %s", async (state) => {
@@ -204,15 +203,11 @@ describe("trying it", () => {
     expect(heading()).not.toContain("Tide times");
   });
 
-  it("opens it in the page, and in the browser where the page may not hold it", async () => {
+  it("opens it in the browser and never in the page, which the server's page rules refuse", async () => {
     await open(withApp({ state: "running", url: "http://localhost:4000/walks" }));
-    expect(frame()!.getAttribute("src")).toBe("http://localhost:4000/walks");
-    const link = [...main().querySelectorAll("a")].find((a) => a.textContent === "Open it in your browser")!;
-    expect([link.getAttribute("href"), link.target]).toEqual(["http://localhost:4000/walks", "_blank"]);
-    const told = Object.assign(new Event("securitypolicyviolation"), { effectiveDirective: "frame-src" });
-    await act(async () => void document.dispatchEvent(told));
-    expect(frame()).toBeNull();
-    expect(text()).toContain("It opens in your browser.");
+    expect([link()!.getAttribute("href"), link()!.target]).toEqual(["http://localhost:4000/walks", "_blank"]);
+    expect(main().querySelector("iframe")).toBeNull();
+    expect(text()).toContain("Your app is running. It opens in your browser.");
   });
 
   it.each([
@@ -220,7 +215,6 @@ describe("trying it", () => {
     window.location.origin, "not an address", undefined,
   ])("never opens an address that isn't an app on this computer: %s", async (url) => {
     await open(withApp({ state: "running", ...(url ? { url } : {}) }));
-    expect(frame()).toBeNull();
     expect(main().querySelector('a[target="_blank"]')).toBeNull();
     expect(text()).toContain("Your app is running, but it didn't say where to open it on this computer.");
   });

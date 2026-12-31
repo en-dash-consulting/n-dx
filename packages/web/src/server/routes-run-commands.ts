@@ -85,6 +85,9 @@ async function handleStart(
     return true;
   }
 
+  // Asked again: the request took its time to arrive, and the folder's settings
+  // can have changed meanwhile. From here to the start nothing is waited for.
+  if (refuseWhileRestricted(res, ctx.projectDir)) return true;
   const status = startRun(ctx, command);
   if (!status) {
     jsonResponse(res, 409, {

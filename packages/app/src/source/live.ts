@@ -1,5 +1,5 @@
 import { APP_ACT_PATH, APP_CONTRACT, APP_STATE_PATH } from "../contract.js";
-import type { ActReply, AppActName, AppActs, AppState, WayOn } from "../contract.js";
+import type { ActReply, AppActName, AppActs, AppState, TryIt, WayOn } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { Records, Said } from "./store.js";
 
@@ -83,7 +83,7 @@ function unansweredTo(again: Extract<WayOn, { act: AppActName }>): Refusal {
 
 export function follow({ store, take }: Records, door: Door): Live {
   let seen: Seen = { link: "opening" };
-  let tag: string | undefined, building = false, going = false;
+  let tag: string | undefined, moving = false, going = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The read on its way, and the one asked for since it left. */
   let reading: Promise<void> | undefined, next: Promise<void> | undefined;
@@ -112,7 +112,9 @@ export function follow({ store, take }: Records, door: Door): Live {
     if (answer.contract !== APP_CONTRACT) return door.reloadFor(answer.contract) ? stop() : show("outdated");
     take(answer);
     tag = etag ?? undefined;
-    building = answer.nodes.some((n) => n.kind === "request" && n["stage"] === "building");
+    // Something somebody waits for: a build, or the project's own app on its way up.
+    moving = answer.nodes.some((n) => (n.kind === "request" && n["stage"] === "building")
+      || (n.kind === "project" && (n["tryIt"] as TryIt | undefined)?.state === "starting"));
     show("following", { now: answer.now, gaps: answer.gaps, can: answer.can, more: answer.more, heardAt: Date.now() });
   };
 
@@ -136,7 +138,7 @@ export function follow({ store, take }: Records, door: Door): Live {
 
   const wait = () => {
     clearTimeout(timer);
-    if (going && !hidden()) timer = setTimeout(() => void look(), building ? SOON : LATER);
+    if (going && !hidden()) timer = setTimeout(() => void look(), moving ? SOON : LATER);
   };
 
   /** One read at a time. Asked for during one, it reads again after it, because that one may have left too early to know. */

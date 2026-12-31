@@ -45,7 +45,6 @@
 /* a refusal goes under it all, so the button that was pressed stays where it is */
 .nx-try .nx-actions:has(> .nx-refused) { display: contents; }
 .nx-try .nx-refused { order: 1; }
-.nx-app { width: 100%; height: 32rem; border: 1px solid var(--edge); border-radius: 10px; }
 
 /* around what Find found, for its links alone */
 .nx-found { display: contents; }

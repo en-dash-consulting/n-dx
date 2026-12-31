@@ -43,13 +43,13 @@ items:
     lastModified: "2026-12-31T07:32:24.903Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "807ec782-d4ca-476a-a7b7-4217b2eac7a5":
-    status: "failing"
+    status: "in_progress"
     startedAt: "2026-12-31T14:46:04.876Z"
-    activeIntervals: [{"end":"2026-12-31T15:03:20.528Z","start":"2026-12-31T14:46:04.876Z"}]
+    activeIntervals: [{"end":"2026-12-31T15:03:20.528Z","start":"2026-12-31T14:46:04.876Z"},{"start":"2026-12-31T15:42:35.819Z"}]
     failureReason: "A fresh reader found eight things with real processes; they are in the task under Second round."
     resolutionType: "code-change"
     resolutionDetail: "try-it and stop-trying run the project's own app in the dashboard's slot, under a small keeper program that ends it with the server."
-    lastModified: "2026-12-31T15:42:00.297Z"
+    lastModified: "2026-12-31T15:42:37.035Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a339c38e-824c-47ad-a703-c901feee6c83":
     lastModified: "2026-12-31T14:45:38.376Z"

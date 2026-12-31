@@ -76,6 +76,6 @@ export function localAddress(url: string | undefined): string | undefined {
   if (!url || !URL.canParse(url)) return undefined;
   const { protocol, hostname, origin, href } = new URL(url);
   const local = hostname === "localhost" || hostname.endsWith(".localhost") || hostname === "127.0.0.1" || hostname === "[::1]";
-  // What these pages are served from is not the project's app, and in a frame it could reach into this page.
+  // What these pages are served from is not the project's app.
   return (protocol === "http:" || protocol === "https:") && local && origin !== window.location.origin ? href : undefined;
 }

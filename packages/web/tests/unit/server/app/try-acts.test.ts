@@ -18,6 +18,8 @@ const slot = vi.hoisted(() => ({
   stopping: null as Promise<boolean> | null,
   started: [] as string[],
   stops: 0,
+  /** What each stop was kept to. */
+  only: [] as unknown[],
   stopAnswers: true,
   restricted: false,
   asked: 0,
@@ -32,7 +34,8 @@ vi.mock("../../../../src/server/run-slot.js", () => ({
     slot.status = { ...IDLE, running: true, kind: command.kind, startedAt: new Date().toISOString() };
     return slot.status;
   },
-  stopRun: async () => { slot.stops++; return slot.stopAnswers; },
+  stopsAskedIn: () => slot.stops,
+  stopRun: async (_: unknown, only: unknown) => { slot.stops++; slot.only.push(only); return slot.stopAnswers; },
 }));
 vi.mock("../../../../src/server/trust-gate.js", () => ({ isProjectRestricted: () => { slot.asked++; return slot.restricted; } }));
 vi.mock("../../../../src/server/run-command-detect.js", () => ({ detectCommands: () => slot.commands }));
@@ -59,7 +62,7 @@ async function refusalOf(act: Promise<ActReply>): Promise<{ status: number; repl
 
 beforeEach(() => {
   Object.assign(slot, {
-    status: IDLE, stopping: null, started: [], stops: 0, stopAnswers: true, restricted: false, asked: 0,
+    status: IDLE, stopping: null, started: [], stops: 0, only: [], stopAnswers: true, restricted: false, asked: 0,
     commands: [{ id: "npm:build", kind: "build" }, { id: "npm:dev", kind: "run" }, { id: "npm:start", kind: "run" }],
   });
 });
@@ -202,6 +205,24 @@ describe("starting it", () => {
       expect(slot.started).toEqual(["npm:dev"]);
     });
 
+    it.each([true, false])("is called off by a stop that comes later, and starts for a press after that (gone: %s)", async (gone) => {
+      const over = stopping(), waiting = tryIt(ctx, plan, { id: "tides" });
+      await stopTrying(ctx);
+      over(gone);
+      expect(await waiting).toEqual({ ok: true });
+      expect(slot.started).toEqual([]);
+      slot.status = IDLE;
+      await tryIt(ctx, plan, { id: "tides" });
+      expect(slot.started).toEqual(["npm:dev"]);
+    });
+
+    it("is called off by a stop that came while the plan was read", async () => {
+      const pressed = slot.stops;
+      await stopTrying(ctx);
+      expect(await tryIt(ctx, plan, { id: "tides" }, pressed)).toEqual({ ok: true });
+      expect(slot.started).toEqual([]);
+    });
+
     it("asks for the folder's trust again after the wait", async () => {
       const over = stopping(), refused = refusalOf(tryIt(ctx, plan, { id: "tides" }));
       slot.restricted = true;
@@ -220,11 +241,10 @@ describe("starting it", () => {
 });
 
 describe("stopping it", () => {
-  it("is done when nothing runs, and leaves the dashboard's build alone", async () => {
+  // The slot answers for both: `tests/integration/server/run-slot.test.ts`.
+  it("asks for the app to be stopped and for nothing else", async () => {
     expect(await stopTrying(ctx)).toEqual({ ok: true });
-    slot.status = { ...IDLE, kind: "build", running: true };
-    expect(await stopTrying(ctx)).toEqual({ ok: true });
-    expect(slot.stops).toBe(0);
+    expect(slot.only).toEqual(["run"]);
   });
 
   it("stops the app, also in a folder that isn't trusted", async () => {
