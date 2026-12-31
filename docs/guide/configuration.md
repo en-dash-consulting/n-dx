@@ -418,7 +418,7 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 ### Quick review (experimental)
 
-Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out.
+Quick review is experimental while it is piloted in the n-dx repository, and its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out.
 
 **When to use it.** Quick review is a first pass and does not replace an adversarial review. Use it alone for small, everyday tasks that would otherwise get no review. Add a [self or pair review](#review-modes) when a missed bug would be costly, such as in security, data or shared code: quick review runs first, and the review pass then reads the result.
 

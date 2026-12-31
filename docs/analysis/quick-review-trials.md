@@ -8,7 +8,7 @@
 
 - **It removes real bugs, but not most of them.** In the trials, three quick reviews and one fix removed 21 of 45 known bugs, for $1.16 a pull request.
 - **The finished step missed its bar.** Replayed on the same six pull requests, it removed 18 of the 53 known bugs. The bar, set before it was built, was at least 20. It broke no existing test, and its average cost of $1.60 was right at the limit.
-- **The pilot has not started.** It waits until the owner accepts this result, or the step is changed and replayed. Quick review stays experimental and off by default.
+- **The pilot has started.** The owner accepted this result on 2026-12-31, and the pilot runs in the n-dx repository: quick review is on there for every `ndx work` run on the CLI provider. It ends after four weeks or 20 runs with the step, whichever is later. Then the team decides whether to make it the default, keep it opt-in or remove it. Everywhere else quick review stays experimental and off by default.
 - **It is a first pass.** It does not replace an adversarial review.
 
 These are measurements from one repository and one model, not a promise of what a run will cost or find.
@@ -127,3 +127,4 @@ The bar was set in the plan before the build:
 - Claude did the grading. The 47 bugs with a test were settled by the test. A separate reader who did not know the bar settled the other 6 by reading, and found all 6 still there.
 - New mistakes a fix may have brought in were looked for only by the check and the related tests.
 - Codex as the vendor, and Windows, were not tried.
+- The n-dx repository sets no `rex.test` command. So in the pilot a quick fix is tested only by the full test gate, and when a run skips the gate, nothing but the last reviewer checks it.

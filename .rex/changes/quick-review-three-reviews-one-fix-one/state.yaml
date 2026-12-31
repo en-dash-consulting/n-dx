@@ -41,7 +41,14 @@ items:
     lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5147a340-468e-4eb0-8493-f23c3629d330":
-    lastModified: "2026-12-31T18:53:34.001Z"
+    status: "completed"
+    startedAt: "2026-12-31T18:56:31.114Z"
+    completedAt: "2026-12-31T18:59:40.821Z"
+    endedAt: "2026-12-31T18:59:40.821Z"
+    activeIntervals: [{"end":"2026-12-31T18:59:40.821Z","start":"2026-12-31T18:56:31.114Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Trials page and configuration guide say the pilot has started; docs only."
+    lastModified: "2026-12-31T18:59:40.821Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"
