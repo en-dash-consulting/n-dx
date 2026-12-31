@@ -283,7 +283,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
     ],
     examples: [
       { command: "rex update abc123 --run='{\"tier\":\"heavy\",\"review\":true}'", description: "Save a portable model tier and review on a task" },
-      { command: "rex update abc123 --run='{\"tier\":\"heavy\",\"models\":{\"claude\":\"claude-opus-5-5\",\"codex\":\"gpt-6-astra\"}}'", description: "Also pin an exact model per vendor" },
+      { command: "rex update abc123 --run='{\"tier\":\"heavy\",\"models\":{\"claude\":\"claude-opus-5-6\",\"codex\":\"gpt-6-astra\"}}'", description: "Also pin an exact model per vendor" },
       { command: "rex update abc123 --criterion=\"Rejects an empty password\" --criterion=\"Locks after 5 failures\"", description: "Replace a task's acceptance criteria" },
       { command: "rex update abc123 --blocked-by=t1,t2", description: "Make a task wait on two others" },
       { command: "rex update abc123 --blocked-by=", description: "Clear a task's dependencies" },

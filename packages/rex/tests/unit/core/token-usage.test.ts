@@ -1040,7 +1040,7 @@ describe("estimateCost prices each model at its own rates", () => {
     expect(cost.byModel).toHaveLength(1);
     expect(cost.byModel[0]).toMatchObject({
       model: "some-unreleased-model",
-      pricedAs: "claude-sonnet-5-5",
+      pricedAs: "claude-sonnet-5-6",
       known: false,
     });
     // A guessed rate must never read as a measured one.
@@ -1058,8 +1058,8 @@ describe("estimateCost prices each model at its own rates", () => {
 
     expect(residual).toBeDefined();
     expect(residual!.tokens).toBe(1_000_000);
-    expect(residual!.pricedAs).toBe("claude-sonnet-5-5");
-    expect(residual!.totalRaw).toBeCloseTo(2, 10); // 1M input at Sonnet 5.5's $2
+    expect(residual!.pricedAs).toBe("claude-sonnet-5-6");
+    expect(residual!.totalRaw).toBeCloseTo(2, 10); // 1M input at Sonnet 5.6's $2
     expect(cost.fullyAttributed).toBe(false);
   });
 

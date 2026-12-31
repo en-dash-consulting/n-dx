@@ -27,13 +27,20 @@ LLM Client sits at the foundation tier — the lowest level of the dependency hi
 
 | Vendor | API Mode | CLI Mode | Token Accounting | Default model |
 |--------|----------|----------|-----------------|---------------|
-| Claude | Yes (recommended) | Yes | Full | `claude-sonnet-5-5` |
+| Claude | Yes (recommended) | Yes | Full | `claude-sonnet-5-6` |
 | Codex | Yes | Yes | Request usage on API; reported CLI usage | `gpt-6.2-sol` |
 | Google | Yes | No | Full | `gemini-4-carbon` |
 | Local | Yes (OpenAI-compatible) | No | Depends on server | _(whatever is loaded)_ |
 
 Defaults live in `NEWEST_MODELS` / `TIER_MODELS` in `src/config.ts` — that is the
 single place to update when a vendor ships a new model.
+
+Claude's heavy tier and review default are `claude-opus-5-6`, which needs 30-day
+data retention; zero-data-retention organizations pin `claude-opus-5-5` with
+`llm.tiers.claude.heavy` and `llm.reviewModel`. With no `llm.effort` rule, the
+Claude API paths send `high` effort to `claude-opus-5-6` and `claude-opus-5-5`
+(`CLAUDE_DEFAULT_EFFORT` in `src/claude-effort.ts`) and nothing to other models,
+so `claude-sonnet-5-6` runs at its API default, `medium`.
 
 ## OpenAI agent turns
 
