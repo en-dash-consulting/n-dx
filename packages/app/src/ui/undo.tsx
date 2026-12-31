@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ActButton, type Hold } from "./act-button.js";
-import { againLine, asideOf } from "./build.js";
+import { againLine, leftBy, setsAside } from "./build.js";
 import { Button, Go, onEscape, type Look } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
-import { session, useSession, type Session } from "./session.js";
+import { building, type Done } from "./on-its-way.js";
+import { sayTook, session, useSession } from "./session.js";
+import { StopButton, useToldOf } from "./stopped.js";
 import { NO_PLAN } from "./tweak.js";
 import { list, sentence } from "./words.js";
 
@@ -15,12 +17,8 @@ import { list, sentence } from "./words.js";
  */
 const quoted = (r: { label: string }) => `“${r.label}”`;
 
-/** One message for each request, which says what was done to it last. The others stay. */
-const say = (one: Session["took"][number]) => session.set(({ took }) => ({ took: [...took.filter((x) => x.id !== one.id), one] }));
 /** Lets go of this message, and not of a newer one about the same request. */
-const drop = (id: string, back: boolean) => session.set(({ took }) => ({ took: took.filter((x) => x.id !== id || !!x.back !== back) }));
-/** Says in the corner that this was undone or stopped. For an act's `onDone`, which comes once the records show it. */
-export const tookOut = (id: string) => say({ id });
+const drop = (n: number) => session.set(({ took }) => ({ took: took.filter((x) => x.n !== n) }));
 
 interface UndoProps {
   shop: Shop; r: Req; disabled: boolean; onHold: (why: Hold | undefined) => void;
@@ -54,7 +52,7 @@ export function Undo({ shop, r, disabled, onHold, onAsk }: UndoProps) {
   };
   return (
     <ActButton
-      act="put-back" args={{ id: r.id }} busy="Undoing…" disabled={disabled} onHold={hold} onDone={() => tookOut(r.id)}
+      act="put-back" args={{ id: r.id }} busy="Undoing…" disabled={disabled} onHold={hold}
       offered={r.standing === "trying" || (r.standing === "kept" && held === "sending")}
     >
       Undo
@@ -83,7 +81,6 @@ function Sure({ shop, r, onHold, onLeave }: Omit<UndoProps, "disabled" | "onAsk"
         <Button ref={stay} look="primary" disabled={sending} onClick={onLeave}>{r.standing === "kept" ? "Leave it in" : "Close"}</Button>
         <ActButton
           act="put-back" args={{ id: r.id }} busy="Taking it out…" offered={r.standing === "kept"} place={stay} onHold={hold}
-          onDone={() => tookOut(r.id)}
         >
           Take it out
         </ActButton>
@@ -96,32 +93,41 @@ interface PutBackProps {
   shop: Shop; r: Req; look?: Look; small?: boolean;
   /** Whether to say in its name which request it is, for a list of them. */
   named?: boolean;
-  disabled?: boolean; onHold?: (why: Hold | undefined) => void; onDone?: () => void;
+  /** Set where it is drawn over a page that can have it too, so each says its own refusals. */
+  corner?: boolean;
+  onHold?: (why: Hold | undefined) => void; onDone?: (done: Done) => void;
 }
-/** Brings back what was set aside: a result or a kept change as it was, and a build that was stopped from where it was. */
-export function PutBack({ shop, r, named, disabled, ...rest }: PutBackProps) {
+/**
+ * Brings back what was set aside: a result or a kept change as it was, and a build that was stopped from where it was.
+ * What that build had done can still be in the folder, and then setting it aside comes first.
+ */
+export function PutBack({ shop, r, named, corner, onDone, ...rest }: PutBackProps) {
   /** What it was is no longer in the record once it is back. */
   const was = useRef(r.outWas);
   if (r.standing === "out") was.current = r.outWas;
   if (r.elsewhere) return null;
-  const carries = was.current === "building", said = carries ? "Carry on" : "Put it back";
+  const carries = was.current === "building", said = carries ? "Carry on" : "Put it back", act = carries ? "carry-on" : "bring-back";
+  const slotOf = (name: string) => (corner ? `corner ${name}` : name);
   return (
-    <ActButton
-      act={carries ? "carry-on" : "bring-back"} args={{ id: r.id }} busy={carries ? "Starting…" : "Putting it back…"}
-      disabled={disabled || (carries && shop.stopped)} offered={r.standing === "out"}
-      {...(named ? { name: `${said}: ${r.label}` } : {})} {...rest}
-    >
-      {said}
-    </ActButton>
+    <>
+      {carries ? <StopButton r={r} named={named} slot={slotOf("stop-build")} {...rest} /> : null}
+      <ActButton
+        act={act} args={{ id: r.id }} busy={carries ? "Starting…" : "Putting it back…"} entry={building(r.id)} slot={slotOf(act)}
+        disabled={carries && shop.stopped} offered={r.standing === "out" && !setsAside(r)}
+        {...(named ? { name: `${said}: ${r.label}` } : {})} {...(onDone ? { onDone } : {})} {...rest}
+      >
+        {said}
+      </ActButton>
+    </>
   );
 }
 
 /** Whether Carry on is there and can't be pressed, since it starts a build and none may start. */
 export const waitsForPlan = (shop: Shop, r: Req) =>
-  shop.stopped && r.standing === "out" && r.outWas === "building" && !r.elsewhere && shop.can("carry-on");
+  shop.stopped && r.standing === "out" && r.outWas === "building" && !r.elsewhere && !setsAside(r) && shop.can("carry-on");
 
-/** What the message says, all of it from the record as it is now. */
-function saidOf(shop: Shop, r: Req): { title: string; body: string } {
+/** What the message says, all of it from the record as it is now. `told`: a refusal says already what is in the folder. */
+function saidOf(shop: Shop, r: Req, told: boolean): { title: string; body: string } {
   const name = quoted(r), project = shop.project?.label ?? "Your project", does = r.adds.map((a) => a.label);
   if (r.standing !== "out") {
     const starts = `${r.steps.length ? "The unfinished step" : "It"} starts again from the beginning.`;
@@ -129,7 +135,7 @@ function saidOf(shop: Shop, r: Req): { title: string; body: string } {
       : { title: `${name} is back`, body: "It is exactly as it was." };
   }
   if (r.outWas === "building") {
-    return { title: `${name} was stopped`, body: `${asideOf(r)} ${againLine(shop, r)}`.trim() };
+    return { title: `${name} was stopped`, body: `${told ? "" : leftBy(r)} ${againLine(shop, r)}`.trim() };
   }
   if (r.outWas !== "kept") return { title: `${name} was undone`, body: "The result is set aside, not thrown away." };
   const without = does.length ? `${project} no longer does this: ${sentence(list(does))} ` : "";
@@ -137,38 +143,43 @@ function saidOf(shop: Shop, r: Req): { title: string; body: string } {
 }
 
 const isTyping = () => !!document.activeElement?.closest("input, textarea, select, [contenteditable]");
-const answer = (id: string, back: boolean) => {
-  drop(id, back);
+const answer = (n: number) => {
+  drop(n);
   // The button that was pressed goes away with the message.
   document.querySelector<HTMLElement>("main")?.focus();
 };
 
 /** The messages in the corner, one for each thing that was done. */
 export function Took({ shop }: { shop: Shop }) {
-  return useSession().took.map(({ id, back = false }) => {
+  return useSession().took.map(({ id, n, back = false }) => {
     const r = shop.requests.find((x) => x.id === id);
-    return r ? <Message key={`${id} ${back}`} shop={shop} r={r} back={back} /> : null;
+    return r ? <Message key={n} n={n} shop={shop} r={r} back={back} /> : null;
   });
 }
 
 /** It goes by itself only when the records no longer show what it says. */
-function Message({ shop, r, back }: { shop: Shop; r: Req; back: boolean }) {
-  const box = useRef<HTMLElement>(null), [held, hold] = useState<Hold>(), out = r.standing === "out", over = back ? out : !out && !held;
-  useEffect(() => { if (over) drop(r.id, back); }, [over]);
+function Message({ n, shop, r, back }: { n: number; shop: Shop; r: Req; back: boolean }) {
+  const told = useToldOf(r).left, box = useRef<HTMLElement>(null), [held, hold] = useState<Hold>();
+  const out = r.standing === "out", over = back ? out : !out && !held;
+  useEffect(() => { if (over) drop(n); }, [over]);
   // What was pressed is gone from the page, so the keyboard goes on from here.
   useEffect(() => { if (!isTyping()) box.current?.focus(); }, []);
   if (over) return null;
-  const { title, body } = saidOf(shop, r);
+  const { title, body } = saidOf(shop, r, told);
+  /** A way on that was pressed can have been another act, about another request. That one is said by itself. */
+  const isBack = ({ act, args }: Done) => {
+    if ((act === "carry-on" || act === "bring-back") && args["id"] === r.id) sayTook(r.id, true);
+  };
   return (
     <article ref={box} tabIndex={-1} className="took" aria-label={title}>
       <b>{title}</b>
-      <p>{body}</p>
+      {body ? <p>{body}</p> : null}
       {!back && waitsForPlan(shop, r) ? <p>{NO_PLAN}</p> : null}
       <div className="nx-actions">
         {back ? <Go small to={pathOf(r)}>{shop.inFlight.includes(r) ? "Watch it" : "Look at it"}</Go> : (
-          <PutBack small look="primary" shop={shop} r={r} onHold={hold} onDone={() => say({ id: r.id, back: true })} />
+          <PutBack corner small look="primary" shop={shop} r={r} onHold={hold} onDone={isBack} />
         )}
-        <Button small look="quiet" onClick={() => answer(r.id, back)}>{out && r.outWas !== "building" ? "Leave it out" : "OK"}</Button>
+        <Button small look="quiet" onClick={() => answer(n)}>{out && r.outWas !== "building" ? "Leave it out" : "OK"}</Button>
       </div>
     </article>
   );

@@ -21,7 +21,12 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   site's root: a name, a state and what waits in its queue. Say no more of them.
 - **An act is an `ActButton`** (`src/ui/act-button.tsx`). It sends the act, says
   it is on its way, and says a refusal with its ways on. What the act did
-  arrives with the next answer; never change the page ahead of it.
+  arrives with the next answer; never change the page ahead of it. A way on is sent
+  with its own `args`, which can be about another request, and its `note` stands
+  beside its button.
+- **A refusal of `save` or `ask-tweak` with an `id` was saved**, and only its build
+  didn't start. `useAct` takes it as done (`unbuilt`): the words are let go of, and why
+  is said on `/requests/<id>` (`waitsOn`). Without an `id` nothing was saved.
 - **What somebody typed is kept until it is saved or they discard it**
   (`src/ui/unsaved.ts`, stored by `kept.ts`), with what was read from it: a
   reading is a model call. A save writes down the pieces it sent, and only those
@@ -34,8 +39,11 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   `ActButton` its `entry` and `slot`, and make its fields read-only meanwhile. One
   that saves has its `words` too: the same words are saved one time at once.
 - **Undo and Put it back are in `src/ui/undo.tsx`**, with the question before a kept
-  change comes out. An act that sets something aside calls `tookOut` in its `onDone`:
-  the message in the corner offers the way back until it is answered.
+  change comes out. `useAct` says in the corner what an act set aside (`tookOut`), with
+  the way back until it is answered.
+- **A stopped build can leave its work in the folder** (`isLeft`): `stoppedLine` in
+  `build.ts` says so everywhere, "Set it aside" is in `stopped.tsx`, and nothing calls
+  it set aside.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.

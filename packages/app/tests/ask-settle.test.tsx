@@ -82,7 +82,7 @@ describe("a request that waits for something", () => {
     expect(main().querySelector("label")!.textContent).toBe(QUESTION);
     await write(QUESTION, "After a month");
     await pressKey("Answer");
-    expect(sent("agree")).toEqual([{ id: "sharing", answer: "After a month" }]);
+    expect(sent("agree")).toEqual([{ id: "sharing", question: QUESTION, answer: "After a month" }]);
     expect(text()).not.toContain(QUESTION);
     expect(text()).toContain("How will you know it's finished?");
   });

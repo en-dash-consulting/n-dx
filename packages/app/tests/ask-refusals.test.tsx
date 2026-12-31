@@ -145,7 +145,7 @@ describe("agree is refused", () => {
   const own = [
     NONE, CLOSED, "This request is not in the plan anymore.", "The answer is empty.", "That is too long. Say it in fewer words.",
   ];
-  const args = { id: "sharing", answer: "After a month" };
+  const args = { id: "sharing", question: "Should a link stop working after a while?", answer: "After a month" };
 
   it.each([...anyAct("agree", args), ...own.map((s) => refusal(s, PENDING))].map((r) => [r.said, r] as const))("%s", (_said, reply) =>
     waysWork(reply, async (refused) => {

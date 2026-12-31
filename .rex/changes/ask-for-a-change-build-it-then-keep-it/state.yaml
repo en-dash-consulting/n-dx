@@ -40,6 +40,16 @@ items:
     resolutionDetail: "Added --keep-unsaved (keepUnsaved): unsaved files are recorded by hash before the run, left out of its commits, and named if the run touched one. --resolve warns no-test-command."
     lastModified: "2026-12-31T11:40:34.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "29e7d787-ec5d-4fec-9847-1584c1bf45e2":
+    status: "completed"
+    startedAt: "2026-12-31T17:44:23.763Z"
+    completedAt: "2026-12-31T18:05:50.776Z"
+    endedAt: "2026-12-31T18:05:50.776Z"
+    activeIntervals: [{"end":"2026-12-31T18:05:50.776Z","start":"2026-12-31T17:44:23.763Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Answers go with their question, a refusal with an id counts as saved, ways on show their notes, and a stopped build says what is still in the folder. The browser check has the four situations but was not run here: it needs an approval."
+    lastModified: "2026-12-31T18:05:50.776Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5c4eeb3f-2757-4576-a4e1-c9d5fdda23bd":
     lastModified: "2026-12-31T14:45:34.314Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
@@ -148,5 +158,5 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"
-    lastModified: "2026-12-31T17:15:28.190Z"
+    lastModified: "2026-12-31T17:43:34.301Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

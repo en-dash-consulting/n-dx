@@ -24,6 +24,10 @@ const STILL_VAGUE: Asking = { ...VAGUE, ask: "Which people should notice it firs
 const SOMETHING_NEW = "It's something new", MOST_OFFERED = 6;
 const NEW_OR_FIX = "Is this something new, or does it fix something that does not work?";
 
+/** What setting aside takes along, as the server says it beside its way on. */
+export const GOES_ALONG = "Everything that changed in this folder since the build began is set aside with it, also what you changed "
+  + "yourself. It is kept, not thrown away.";
+
 const plain = (words: string) => words.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const isFix = (words: string) => /\b(broken|wrong)\b/i.test(words);
 /** Words that don't tell a fix from something new. */
@@ -72,6 +76,18 @@ function sorting(state: AppState, args: AppActs["sort-into"]): ActReply | undefi
 export function insteadOf(state: AppState, name: AppActName, args: unknown): ActReply | undefined {
   if (name === "read") return { ok: true, reading: readingOf(state, args as AppActs["read"]) };
   if (name === "sort-into") return sorting(state, args as AppActs["sort-into"]);
+  if (name === "agree") {
+    const { question, answer } = args as AppActs["agree"];
+    if (question === undefined || (question.trim() && answer !== undefined)) return undefined;
+    const ways = [{ label: "See pending work", open: "/pending" }];
+    return refused("Something in what was sent could not be read, so nothing was changed.", ways);
+  }
+  if (name === "build-now" || name === "carry-on") {
+    const { id } = args as { id: string }, left = state.nodes.some((n) => n.id === id && n["stillInFolder"]);
+    const aside: WayOn = { label: "Set it aside", act: "stop-build", args: { id }, note: GOES_ALONG };
+    return left ? { ok: false, said: "What the last build of this had done is still in the folder.", needs: "unsaved-work", ways: [aside] }
+      : undefined;
+  }
   if (name !== "save") return undefined;
   const { build, ...unbuilt } = args as AppActs["save"], { draft } = unbuilt;
   if (build && !state.can.includes("build-now")) {

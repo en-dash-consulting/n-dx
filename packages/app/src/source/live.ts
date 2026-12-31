@@ -52,7 +52,7 @@ export interface Live {
   heard: (tell: () => void) => () => void;
   /** Reads the answer now, unless nobody can see the page. */
   look: () => Promise<void>;
-  /** Sends one act. A refusal is an answer, so this never throws. Done acts answer once the page shows them. */
+  /** Sends one act. A refusal is an answer, so this never throws. One that changed the records answers once the page shows it. */
   send: <Name extends AppActName>(name: Name, args: AppActs[Name]) => Promise<Outcome>;
   /** Reads an address of the project's server that is not in the contract, or posts to it. Undefined when no answer came. */
   call: (path: string, body?: object) => Promise<Reply | undefined>;
@@ -173,7 +173,9 @@ export function follow({ store, take }: Records, door: Door): Live {
     }
     // The button stays on its way until the page shows what it did, so it never offers the same thing again.
     // A read that fails shows nothing, so it waits for one that is answered. Reading what was typed changes no record.
-    const shown = reply.ok && going && name !== "read" ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
+    // A refusal with an `id` saved what was sent, so the page has to know that request before it can say why it isn't built.
+    const wrote = reply.ok ? name !== "read" : reply.id !== undefined;
+    const shown = wrote && going ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
     void look();
     await shown;
     return reply;

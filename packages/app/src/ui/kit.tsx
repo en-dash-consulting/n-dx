@@ -1,5 +1,5 @@
 import { Link } from "@graview/pages";
-import type { ComponentPropsWithRef, KeyboardEvent, ReactNode } from "react";
+import { useId, type ComponentPropsWithRef, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icon.js";
 import { session, useSession } from "./session.js";
 import { figure } from "./words.js";
@@ -21,6 +21,14 @@ export const Dot = ({ tone = "go" }: { tone?: Tone | "off" }) => <span className
 type ButtonProps = { look?: Look; small?: boolean } & ComponentPropsWithRef<"button">;
 export function Button({ look = "", small, className = "", ...rest }: ButtonProps) {
   return <button type="button" className={`nx-btn ${look} ${small ? "small" : ""} ${className}`} {...rest} />;
+}
+
+interface NotedProps { note: string | undefined; children: (described: { "aria-describedby"?: string }) => ReactNode }
+/** A button with what to know before it is pressed: beside it, and its description for a screen reader. */
+export function Noted({ note, children }: NotedProps) {
+  const id = useId();
+  if (!note) return children({});
+  return <span className="nx-noted">{children({ "aria-describedby": id })}<small id={id}>{note}</small></span>;
 }
 
 /** A link that looks like a button: it goes somewhere and changes nothing. */

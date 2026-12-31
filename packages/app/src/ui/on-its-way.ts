@@ -12,12 +12,16 @@ import { useLive } from "./live-context.js";
  */
 
 /** An act that was done, and what the server said of it. A way on can be another act than the one that was refused. */
-export interface Done { act: AppActName; args: Record<string, unknown>; id?: string; reading?: Reading }
+export interface Done {
+  act: AppActName; args: Record<string, unknown>; id?: string; reading?: Reading;
+  /** What was sent is saved, and its build didn't start. Why is said on the page of the request (`waitsOn`). */
+  unbuilt?: true;
+}
 /** What was pressed: a way on by its place in the refusal, or a button by its name. */
 export type Pressed = number | string;
 /** `slot` tells apart the places that send acts about the same thing. */
 export interface Sending { slot: string; from: Pressed; act: AppActName }
-interface Standing {
+export interface Standing {
   sending?: Sending | undefined;
   /** By slot. */
   refused: Record<string, { about: string; refusal: Refusal } | undefined>;
@@ -31,13 +35,13 @@ export interface Way {
   latest: Map<string, string>;
   /** Told of every act that was done, for as long as the page is there. */
   done: Set<(done: Done) => void>;
-  /** Says that it is drawn, until the answer is called. A refusal that was read goes when nobody draws it anymore. */
-  drawn: () => () => void;
+  /** Says that this slot is drawn, until the answer is called. A refusal that was read goes when nobody draws it anymore. */
+  drawn: (slot: string) => () => void;
 }
 
 function newWay(): Way {
-  let standing: Standing = { refused: {} }, drawings = 0;
-  const listeners = new Set<() => void>();
+  let standing: Standing = { refused: {} };
+  const drawings = new Map<string, number>(), listeners = new Set<() => void>();
   const set = (next: Standing) => {
     standing = next;
     listeners.forEach((tell) => tell());
@@ -48,11 +52,12 @@ function newWay(): Way {
       listeners.add(tell);
       return () => void listeners.delete(tell);
     },
-    drawn() {
-      drawings += 1;
+    drawn(slot) {
+      drawings.set(slot, (drawings.get(slot) ?? 0) + 1);
       return () => {
-        drawings -= 1;
-        if (!drawings && !standing.sending) set({ refused: {} });
+        const left = drawings.get(slot)! - 1;
+        drawings.set(slot, left);
+        if (!left && !standing.sending && standing.refused[slot]) set({ refused: { ...standing.refused, [slot]: undefined } });
       };
     },
   };
@@ -78,10 +83,31 @@ export function useWay(entry?: string): Way {
  */
 export const useSavesOf = (words?: string): Way => useWay(words === undefined ? undefined : `saves:${words}`);
 
-/** What is on its way for an entry, whoever sent it. */
-export function useSending(entry: string): Sending | undefined {
+/** What is on its way for an entry and what was refused, whoever sent it. */
+export function useStanding(entry: string): Standing {
   const way = useWay(entry);
-  return useSyncExternalStore(way.heard, way.get).sending;
+  return useSyncExternalStore(way.heard, way.get);
+}
+export const useSending = (entry: string): Sending | undefined => useStanding(entry).sending;
+
+/** The entry of everything that starts, stops or sets aside the build of a request. Each of its acts has a slot of its own name. */
+export const building = (id: string) => `building:${id}`;
+
+/** Why the build of a request that was just saved didn't start. It waits there until it was read on the request's page. */
+export function waitsOn(send: Following["send"], id: string, refusal: Refusal): void {
+  const way = wayFor(send, building(id));
+  // Why it isn't built can be that other files aren't saved yet, which reads as if this were not.
+  const why = { ...refusal, said: `What you asked for is saved, but it isn't being built yet. ${refusal.said}` };
+  way.set({ ...way.get(), refused: { ...way.get().refused, "build-now": { about: JSON.stringify({ id }), refusal: why } } });
+}
+/**
+ * A build that starts or stops is an answer to why it didn't start before, wherever it was pressed. One that was stopped
+ * is an answer to why it couldn't be, on its page and in the corner.
+ */
+export function letGoOf(send: Following["send"], id: string, act: AppActName): void {
+  const way = wayFor(send, building(id)), { refused } = way.get();
+  const over = ["build-now", ...(act === "stop-build" ? ["stop-build", "corner stop-build"] : [])].filter((slot) => refused[slot]);
+  if (over.length) way.set({ ...way.get(), refused: { ...refused, ...Object.fromEntries(over.map((slot) => [slot, undefined])) } });
 }
 
 /** Tells the page that is open of every act that was done for an entry, also of one that was sent before it opened. */

@@ -3,6 +3,7 @@ import { fixture } from "../../src/source/fixture.js";
 import { TRUST_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
 import { BYPASS, LONG, NEW_KIND, type FakeSettings } from "../../tests/fake/trust.js";
+import { COPY } from "../../tests/fake/unbuilt.js";
 
 /*
  * WHAT THE BROWSER CHECK OPENS: every page that is drawn, over the invented
@@ -24,7 +25,7 @@ export interface Opened {
 const asked = (said: string, more = "") => `/ask?said=${encodeURIComponent(said)}${more}`;
 const PICTURE = "Let me put a drawing on a walk";
 /** What a server says that may never read what was typed (packages/web/src/server/app/routes-app-act.ts). */
-const NEVER: ActReply = {
+const NEVER: Extract<ActReply, { ok: false }> = {
   ok: false, said: "Claude can't read requests on this computer yet. You can save what you typed as it is, and agree on the details later.",
   ways: [{ label: "Save it as it is", act: "save", args: { said: PICTURE } }, { label: "See pending work", open: "/pending" }],
 };
@@ -38,6 +39,11 @@ const unsettled = (server: FakeServer) => server.change({ edges: fixture.edges.f
 /** Changes the request that is ready to try. */
 const distance = (fields: Record<string, unknown>) => (server: FakeServer) =>
   server.change({ nodes: fixture.nodes.map((n) => (n.id === "distance" ? { ...n, ...fields } : n)) });
+/** A build that was stopped, and what it had done could not be set aside yet. */
+export const LEFT = {
+  stage: "out", outWas: "building", trouble: "What it had done is still in the folder.",
+  troubleWhy: "app.log keeps changing, so it could not be set aside.", stillInFolder: true,
+};
 /** Has the project's own app in one of its states. */
 const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
 
@@ -56,6 +62,12 @@ export const PAGES: Opened[] = [
   {
     name: "Asking where nothing is read", route: "/ask", path: asked(PICTURE),
     given: (server) => { server.replies.read = NEVER; },
+  },
+  {
+    name: "Asking, a refusal with a note", route: "/ask", path: asked(PICTURE),
+    given: (server) => {
+      server.replies.read = { ...NEVER, ways: NEVER.ways.map((way) => ("act" in way ? { ...way, note: COPY } : way)) };
+    },
   },
   { name: "Asking while a build has the plan", route: "/ask", path: asked(PICTURE), given: (server) => { server.replies.read = BUSY; } },
   { name: "A request that lacks everything", route: "/ask/:id", path: "/ask/sharing", given: unsettled },
@@ -83,6 +95,14 @@ export const PAGES: Opened[] = [
   },
   { name: "A result, kept", route: "/result/:id", path: "/result/weather" },
   { name: "A result, set aside", route: "/result/:id", path: "/result/distance", given: distance({ stage: "out", outWas: "kept" }) },
+  ...([["Its build", "/building"], ["Its result", "/result"], ["Its request", "/requests"]] as const).map(([name, route]): Opened => (
+    { name: `Stopped, with its work still in the folder. ${name}`, route: `${route}/:id`, path: `${route}/distance`, given: distance(LEFT) }
+  )),
+  { name: "Stopped, with its work still in the folder. Pending work", route: "/pending", path: "/pending", given: distance(LEFT) },
+  {
+    name: "Stopped, and nothing can set its work aside", route: "/building/:id", path: "/building/distance",
+    given: distance({ ...LEFT, stillInFolder: undefined }),
+  },
   { name: "Project health", route: "/health", path: "/health" },
   { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
   { name: "Usage", route: "/usage", path: "/usage" },
