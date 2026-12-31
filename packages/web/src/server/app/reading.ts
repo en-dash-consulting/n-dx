@@ -22,6 +22,8 @@ export interface ReadingRules {
   restMs?: number;
   /** For what no file tells of: how old a reading may get. */
   staleMs?: number;
+  /** When a change is seen before all of it has happened: how soon to read once more after one. */
+  soonMs?: number;
 }
 
 /** Why there is nothing to show yet. Null once it was read. */
@@ -34,9 +36,12 @@ export interface ReadSoFar<T> {
   id: string;
 }
 
+/** Why something is read: it may be another now, or it only got old. */
+type Due = "changed" | "old";
+
 export class Reading<T> {
   private kept: { value: T; id: number } | null = null;
-  private last: { key: string; at: number; files: ReadFiles; failed: boolean } | null = null;
+  private last: { key: string; at: number; files: ReadFiles; failed: boolean; due: Due } | null = null;
   private going: Promise<void> | null = null;
   private count = 0;
 
@@ -51,7 +56,7 @@ export class Reading<T> {
     const due = this.going ? null : this.due(key, now);
     if (due) {
       // Cleared in a later step: a read that throws at once would otherwise end before it is set.
-      const going = this.start(key, now, read).then(() => {
+      const going = this.start(due, key, now, read).then(() => {
         this.going = null;
       });
       this.going = going;
@@ -67,17 +72,18 @@ export class Reading<T> {
     await this.going;
   }
 
-  private due(key: string, now: number): "changed" | "old" | null {
+  private due(key: string, now: number): Due | null {
     const { last } = this;
     if (last?.key !== key) return "changed";
     // A clock that was set back counts as time gone by.
     const age = Math.abs(now - last.at);
     if (age >= (this.rules.restMs ?? 0) && !last.files.unchanged()) return "changed";
     if (last.failed) return age >= RETRY_MS ? "old" : null;
-    return this.rules.staleMs !== undefined && age >= this.rules.staleMs ? "old" : null;
+    const most = (last.due === "changed" ? this.rules.soonMs : undefined) ?? this.rules.staleMs;
+    return most !== undefined && age >= most ? "old" : null;
   }
 
-  private async start(key: string, at: number, read: (files: ReadFiles) => T | Promise<T>): Promise<void> {
+  private async start(due: Due, key: string, at: number, read: (files: ReadFiles) => T | Promise<T>): Promise<void> {
     const files = new ReadFiles();
     let failed = false;
     try {
@@ -88,7 +94,7 @@ export class Reading<T> {
       // Said once, not at every retry.
       if (!this.last?.failed) console.warn(`[app-state] ${this.what} could not be read: ${errorMessage(err)}`);
     }
-    this.last = { key, at, files, failed };
+    this.last = { key, at, files, failed, due };
   }
 }
 

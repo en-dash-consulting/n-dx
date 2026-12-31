@@ -26,7 +26,7 @@ const run = (id: string, record: Record<string, unknown> = {}, liveness?: RunLiv
 const running = (id: string, record: Record<string, unknown> = {}, liveness: RunLiveness = "live", events: Record<string, unknown>[] = []) =>
   run(id, { status: "running", finishedAt: undefined, commits: undefined, ...record }, liveness, events);
 const finding = (id: string, outcome: string, more: Record<string, unknown> = {}) =>
-  ({ id, reviewer: 1, title: `${id} title`, location: `src/${id}.ts:thing`, outcome, reason: `${id} reason`, ...more });
+  ({ id, reviewer: 1, title: `${id} title`, location: `src/${id}.ts:thing`, outcome, reason: `The reason of ${id}`, ...more });
 const quick = (more: Record<string, unknown> = {}) => ({ quickReview: { model: "m", reviews: 2, usable: 2, findings: [], ...more } });
 
 const task = (id: string, status: string) => ({ type: "task", id, title: id, slug: id, status });
@@ -52,7 +52,8 @@ describe("why a problem ended as it did", () => {
     ["the fix session skipped it: the caller already checks it", "the caller already checks it"],
     ["the fix session skipped it: run npm test first", undefined],
     ["the tree held changes from before the run (--allow-dirty)", undefined],
-    ["packages/web/src/a.ts now returns", "packages/web/src/a.ts now returns"],
+    ["In packages/web/src/a.ts it returns", undefined],
+    ["In a.ts it returns", "In a.ts it returns"],
   ])("says %s in plain words, or not at all", (reason, said) => {
     expect(why(reason)).toBe(said);
   });
@@ -80,7 +81,7 @@ describe("a request that is being built", () => {
     expect(reading.of("review").map((r) => [r.label, r.state])).toEqual([["Reviewer 1", "reading"], ["Reviewer 2", "reading"]]);
 
     const fixing = compose([running("r1", quick({ stage: "fixing", findings: [finding("q1", "deferred"), finding("q2", "dropped")] }))]);
-    expect(fixing.of("problem").map((p) => [p.state, p.why])).toEqual([["fixing", undefined], ["not a problem", "q2 reason"]]);
+    expect(fixing.of("problem").map((p) => [p.state, p.why])).toEqual([["fixing", undefined], ["not a problem", "The reason of q2"]]);
   });
 
   it("is at the stage it is in now, also when it went back to an earlier one", () => {
@@ -191,10 +192,10 @@ describe("the reviews of a step", () => {
       ["r1:check-1", "Check of the fix", "the fix", "finished"],
     ]);
     expect(of("problem").map((p) => [p.id, p.label, p.where, p.state, p.why])).toEqual([
-      ["r1:q1", "q1 title", "q1.ts", "fixed", "q1 reason"],
-      ["r1:q2", "q2 title", "q2.ts", "later", "q2 reason"],
-      ["r1:q3", "q3 title", "q3.ts", "not a problem", "q3 reason"],
-      ["r1:q4", "q4 title", "q4.ts", "later", "q4 reason"],
+      ["r1:q1", "q1 title", "q1.ts", "fixed", "The reason of q1"],
+      ["r1:q2", "q2 title", "q2.ts", "later", "The reason of q2"],
+      ["r1:q3", "q3 title", "q3.ts", "not a problem", "The reason of q3"],
+      ["r1:q4", "q4 title", "q4.ts", "later", "The reason of q4"],
     ]);
     expect(edges.filter((e) => e.kind === "raised-by").map((e) => e.to)).toEqual(["r1:reviewer-1", "r1:reviewer-1", "r1:reviewer-1", "r1:check-1"]);
     expect(edges.filter((e) => e.kind === "review-of").every((e) => e.to === "t1")).toBe(true);
@@ -221,7 +222,7 @@ describe("the reviews of a step", () => {
 
   it("say a problem is left for later once the build that was fixing it is gone", () => {
     const record = quick({ stage: "fixing", findings: [finding("q1", "deferred")] });
-    expect(compose([running("r1", record, "orphaned")]).of("problem").map((p) => [p.state, p.why])).toEqual([["later", "q1 reason"]]);
+    expect(compose([running("r1", record, "orphaned")]).of("problem").map((p) => [p.state, p.why])).toEqual([["later", "The reason of q1"]]);
   });
 
   it("show nobody when no reviewer read anything", () => {

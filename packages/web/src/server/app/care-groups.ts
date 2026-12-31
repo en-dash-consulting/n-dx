@@ -7,14 +7,14 @@
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
   DEFAULT_LLM_VENDOR, isBareCommandName, parseLLMConfig, resolveCommandOnPath, resolveLayout, resolveVendorAuth, type LLMConfig,
 } from "@n-dx/llm-client";
 import { hubPidPath, loadRegistry, readHubPidFile, registryPath, resolveHubHome } from "../../hub/index.js";
 import { readEffectiveNdxConfig } from "../effective-agent-config.js";
 import { dashboardExecutionsFor } from "../routes-hench.js";
-import { readRunDigests, readWorktrees, removalRefusal, withRunsNow, type WorktreeEntry } from "../routes-worktrees.js";
+import { collectWorktrees, readRunDigests, removalRefusal, withRunsNow, type WorktreeEntry } from "../routes-worktrees.js";
 import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf } from "../run-liveness.js";
 import { isPidAlive } from "../run-staleness.js";
 import type { ServerContext } from "../types.js";
@@ -125,7 +125,10 @@ interface CopiesFacts {
 /** What n-dx runs on this computer, and the project's copies on its disk. */
 export class ComputerGroup {
   private readonly hub = new Reading<HubFacts>("the hub's records", { limitMs: 500 });
-  private readonly listed = new Reading<WorktreeEntry[]>("the copies of the project", { limitMs: 500, staleMs: ASK_GIT_AGAIN_MS });
+  // Git lists a new copy before all of its files are there.
+  private readonly listed = new Reading<WorktreeEntry[]>("the copies of the project", {
+    limitMs: 500, soonMs: LOOK_AGAIN_MS, staleMs: ASK_GIT_AGAIN_MS,
+  });
   private readonly copies = new Reading<CopiesFacts>("what runs in the copies of the project", { limitMs: 500, staleMs: LOOK_AGAIN_MS });
   private readonly memory = new MemoryInUse();
   private readonly group = new Kept<Group>();
@@ -194,7 +197,7 @@ async function listCopies(projectDir: string, files: ReadFiles): Promise<Worktre
   const kept = whereCopiesAreKept(projectDir);
   // A copy that is made or removed changes this folder.
   if (kept) files.watch(kept);
-  const entries = await readWorktrees(projectDir);
+  const entries = await collectWorktrees(projectDir);
   // The reader answers with none both outside a repository and when git fails.
   if (entries.length === 0 && kept) throw new Error("git did not list them");
   return entries;
@@ -226,7 +229,7 @@ function whereCopiesAreKept(dir: string): string | null {
   const git = join(dir, ".git");
   if (!existsSync(git)) return dirname(dir) === dir ? null : whereCopiesAreKept(dirname(dir));
   if (statSync(git).isDirectory()) return join(git, "worktrees");
-  // In a copy it is a file that names the copy's own entry.
-  const own = /^gitdir:\s*(.+)$/m.exec(readFileSync(git, "utf-8"))?.[1];
-  return own ? dirname(resolve(dir, own.trim())) : git;
+  // A file names where the records are: a copy's own entry in that folder, or all of the project's.
+  const named = resolve(dir, /^gitdir:\s*(.+)$/m.exec(readFileSync(git, "utf-8"))?.[1]?.trim() ?? "");
+  return basename(dirname(named)) === "worktrees" ? dirname(named) : join(named, "worktrees");
 }

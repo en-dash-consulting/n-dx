@@ -11,7 +11,7 @@ import type { AppEdge, AppNode } from "../../shared/index.js";
 import type { RunLiveness } from "../run-liveness.js";
 import { isHardFailure } from "../stuck-tasks.js";
 import { fileNameOf, withoutRepeats, type RecordedFinding } from "./findings.js";
-import { namesHowTo } from "./plain.js";
+import { readsAsProse } from "./plain.js";
 import { clip, type Composed } from "./plan.js";
 import { hasFailed, QUIET, troubleOf, type Trouble } from "./request-stage.js";
 import type { QuickReviewFacts, RunFacts } from "./run-facts.js";
@@ -252,12 +252,12 @@ const HENCH_REASONS: ReadonlyArray<[string, string | null]> = [
 /** What the AI said follows it. */
 const SKIPPED = "the fix session skipped it: ";
 
-/** The recorded reason. Most are the AI's own words, so one that names an option, a command or a full path is not sent. */
+/** The recorded reason. Most are the AI's own words, and only those that read as plain prose are sent. */
 function reasonSaid(reason: string | undefined): string | undefined {
   const known = HENCH_REASONS.find(([start]) => reason?.startsWith(start));
   if (known) return known[1] ?? undefined;
   const words = (reason?.startsWith(SKIPPED) ? reason.slice(SKIPPED.length) : reason)?.trim();
-  return words && !namesHowTo(words) ? words : undefined;
+  return words && readsAsProse(words) ? words : undefined;
 }
 
 function secondsOf(run: Pick<RunFacts, "startedAt" | "finishedAt">): number | undefined {

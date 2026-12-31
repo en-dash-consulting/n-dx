@@ -176,11 +176,15 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     rmSync(join(home, "one"), { recursive: true });
   }, 30_000);
 
-  it("sees a build in another copy within a minute, a new copy at once, and asks git about the rest every ten minutes", async () => {
+  it("asks git again a minute after a copy was made and then every ten, and sees a build in one within a minute", async () => {
     makeCopies();
     vi.useFakeTimers({ toFake: ["Date"] });
     const from = Date.now();
     await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
+    // Git lists a new copy before all of its files are there.
+    rmSync(join(home, "two", "new.txt"));
+    vi.setSystemTime(from + 61_000);
+    await copiesAre([["your call", ["one", "two"]]]);
 
     const runs = join(home, "two", ".hench", "runs");
     mkdirSync(runs, { recursive: true });
@@ -189,22 +193,38 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
       lastActivityAt: new Date(from).toISOString(),
     }));
     writeFileSync(join(home, "one", "new.txt"), "x");
-    vi.setSystemTime(from + 61_000);
-    await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
+    vi.setSystemTime(from + 122_000);
     await vi.waitFor(async () => {
       expect(nodes(await answer(), "running").map((n) => n.id)).toEqual(["running:server", "running:build-r1"]);
     }, { timeout: 10_000, interval: 50 });
     expect(nodes(await answer(), "leftover").map((n) => n.id)).toEqual(["leftover:saved", "leftover:in-use"]);
 
-    vi.setSystemTime(from + 601_000);
+    vi.setSystemTime(from + 662_000);
     await vi.waitFor(async () => {
       expect(nodes(await answer(), "leftover").map((n) => n.id)).toEqual(["leftover:unsaved", "leftover:in-use"]);
     }, { timeout: 10_000, interval: 50 });
 
-    // Past the few seconds for which the list itself is kept.
-    vi.setSystemTime(from + 640_000);
     git("worktree", "add", "--quiet", "-b", "three", join(home, "three"));
     await copiesAre([["your call", ["three"]], ["left alone", ["one"]], ["left alone", ["two"]]]);
+  }, 30_000);
+
+  it("misses no copy that is made or removed right after another", async () => {
+    makeCopies();
+    await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
+    git("worktree", "add", "--quiet", "-b", "three", join(home, "three"));
+    await copiesAre([["your call", ["one", "three"]], ["left alone", ["two"]]]);
+    git("worktree", "add", "--quiet", "-b", "four", join(home, "four"));
+    await copiesAre([["your call", ["four", "one", "three"]], ["left alone", ["two"]]]);
+    git("worktree", "remove", join(home, "three"));
+    await copiesAre([["your call", ["four", "one"]], ["left alone", ["two"]]]);
+  }, 30_000);
+
+  it("sees a new copy at once when git keeps its records outside the project", async () => {
+    git("init", "--quiet", "--initial-branch=main", `--separate-git-dir=${join(home, "records")}`);
+    git("commit", "--quiet", "--allow-empty", "-m", "start");
+    await vi.waitFor(async () => expect(said(await answer(), "computer")).toEqual([]), { timeout: 10_000, interval: 50 });
+    git("worktree", "add", "--quiet", "-b", "one", join(home, "one"));
+    await copiesAre([["your call", ["one"]]]);
   }, 30_000);
 });
 

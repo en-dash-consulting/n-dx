@@ -23,22 +23,24 @@ export interface PlanFigure {
 /** What an AI says when its plan has no room left. Hench's diagnosis has no class for it. */
 const PLAN_LIMIT = /\bhit your\b.{0,30}\blimit\b|\busage limit reached\b/i;
 const HOUR = 3_600_000;
+const WEEK = 7 * 24 * HOUR;
 
 /** A limit an AI ran into, in milliseconds since 1970. */
 export interface PlanLimit {
   /** When it ends, only when the message says so for certain. */
   ends?: number;
-  /** It cannot last longer than the window it is the limit of. */
+  /** When to stop saying so without an end: after the week it names, or else the shortest window. */
   latest: number;
 }
 
 /** `at` is when the message was recorded. Undefined when it is about something else. */
 export function planLimitOf(message: string, at: number): PlanLimit | undefined {
   if (!PLAN_LIMIT.test(message)) return undefined;
-  const latest = at + (/\b(?:5|five)[- ]hour\b/i.test(message) ? 5 * HOUR : 7 * 24 * HOUR);
+  const latest = at + (/\bweek(?:ly)?\b/i.test(message) ? WEEK : 5 * HOUR);
   const ends = endSaid(message, at);
   // A moment outside the window was not read right.
-  return ends !== undefined && ends <= latest ? { ends, latest } : { latest };
+  const longest = /\b(?:5|five)[- ]hour\b/i.test(message) ? 5 * HOUR : WEEK;
+  return ends !== undefined && ends <= at + longest ? { ends, latest } : { latest };
 }
 
 /** "resets 3:40am (America/New_York)", or with a day, "resets Jan 5, 3pm (America/New_York)". */

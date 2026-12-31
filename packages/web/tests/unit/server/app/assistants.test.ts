@@ -72,6 +72,23 @@ describe("composeAssistants", () => {
     expect([state(met5h({}), NOW + 143 * HOUR), state(met5h({}), NOW + 144 * HOUR)]).toEqual(["at its limit", "connected"]);
   });
 
+  it("goes by the newer of a run and Codex's own record, and by the moment the record names alone", () => {
+    const codex = (figure: PlanFigure | null, ranAt: number) =>
+      facts({ plans: { codex: { figure, missing: null } }, troubles: { codex: { of: "limit", at: ranAt, latest: ranAt + 168 * HOUR } } });
+    const state = (f: AssistantFacts, now: number) => at(f, now).codex.state;
+    const full = { ...FIGURE, usedAt: iso(NOW), fullUntil: iso(NOW + HOUR) };
+    // The run came before the record, and after it.
+    for (const ranAt of [NOW - 60_000, NOW + 60_000]) {
+      expect([NOW + HOUR - 1, NOW + HOUR, NOW + HOUR + 1].map((now) => state(codex(full, ranAt), now))).toEqual(["at its limit", "connected", "connected"]);
+    }
+    // An older record of room says nothing about a run that met the limit since. A newer one does.
+    expect(state(codex({ ...FIGURE, usedAt: iso(NOW - 60_000) }, NOW), NOW + 1)).toBe("at its limit");
+    expect(state(codex({ ...FIGURE, usedAt: iso(NOW + 60_000) }, NOW), NOW + 60_000)).toBe("connected");
+    // A record of a week that was over before the run.
+    expect(state(codex({ ...FIGURE, usedAt: iso(NOW - 9 * HOUR), resets: iso(NOW - HOUR), fullUntil: iso(NOW - HOUR) }, NOW), NOW + 1)).toBe("at its limit");
+    expect(state(codex(null, NOW), NOW + 1)).toBe("at its limit");
+  });
+
   it("goes by the end a run's own message says, when an older record names an earlier one", () => {
     const f = facts({
       plans: { codex: { figure: { ...FIGURE, fullUntil: iso(NOW + HOUR) }, missing: null } },
@@ -114,6 +131,15 @@ describe("troublesOf", () => {
     expect(at(f).claude).toMatchObject({ state: "at its limit" });
     expect(at(f).claude).not.toHaveProperty("until");
     expect(at(f, NOW + 4 * HOUR).claude.state).toBe("connected");
+  });
+
+  it("lasts no longer than the shortest window when the message names none, for either AI", () => {
+    for (const [vendor, error] of [["claude", "You've hit your limit"], ["codex", "You've hit your usage limit. Try again later."]] as const) {
+      const f = facts({ plans: { codex: { figure: null, missing: null } }, troubles: troublesOf([run({ vendor, error })]) });
+      expect([NOW, NOW + 4 * HOUR - 1, NOW + 4 * HOUR].map((now) => at(f, now)[vendor].state)).toEqual(["at its limit", "at its limit", "connected"]);
+    }
+    const weekly = facts({ troubles: troublesOf([run({ error: "You've hit your weekly limit" })]) });
+    expect([NOW + 166 * HOUR, NOW + 167 * HOUR].map((now) => at(weekly, now).claude.state)).toEqual(["at its limit", "connected"]);
   });
 
   it("is over once a later run of the same AI got work done, and not when another's did", () => {

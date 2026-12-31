@@ -85,4 +85,14 @@ describe("Reading", () => {
     expect(read).toHaveBeenCalledTimes(2);
     rmSync(dir, { recursive: true });
   });
+
+  it("reads once more soon after something changed, and then only when it is old", async () => {
+    const reading = new Reading<number>("it", { limitMs: 500, soonMs: 1_000, staleMs: 10_000 });
+    const read = vi.fn((_files: ReadFiles) => 1);
+    for (const now of [0, 999, 1_000, 2_000, 10_999, 11_000, 12_000, 20_999]) await reading.get("k", now, read);
+    expect(read).toHaveBeenCalledTimes(3);
+    await reading.get("another", 21_000, read);
+    await reading.get("another", 22_000, read);
+    expect(read).toHaveBeenCalledTimes(5);
+  });
 });

@@ -4,7 +4,7 @@
  * @see src/server/app/plain.ts
  */
 import { describe, it, expect } from "vitest";
-import { isPlain, listed, namesHowTo } from "../../../../src/server/app/plain.js";
+import { isPlain, listed, namesHowTo, readsAsProse } from "../../../../src/server/app/plain.js";
 
 describe("namesHowTo", () => {
   it.each([
@@ -18,13 +18,6 @@ describe("namesHowTo", () => {
     "Run `vitest` again",
     "git push was never made",
     "npx vite is missing",
-    "pnpm typecheck already fails on this file",
-    "yarn lint reports the same error",
-    "node scripts/build.mjs makes it again",
-    "sourcevision analyze has to be done first",
-    "ndx work does it",
-    "it needs `terraform apply` first",
-    "`./gradlew test` fails",
     "an odd mark `git push origin",
     "/Users/ann/shop/a.ts is gone",
     "see `/etc/hosts`",
@@ -47,18 +40,63 @@ describe("namesHowTo", () => {
     "`node` is the wrong name, so make sure it goes",
     "It has a closing </b> and 1/2 of the rest",
     "a failed first rev-parse no longer yields an empty list",
-    "an npm package and the pnpm registry",
-    "`readLog()` and `const a = 1` stay",
-    "n-dx keeps it",
   ])("is false for %s", (text) => {
     expect(namesHowTo(text)).toBe(false);
   });
 });
 
+describe("readsAsProse", () => {
+  it.each([
+    "pnpm typecheck already fails on this file",
+    "Yarn lint reports the same error",
+    "node scripts/build.mjs makes it again",
+    "sourcevision analyze has to be done first",
+    "It needs ndx work first",
+    "It needs `terraform apply` first",
+    "It needs terraform apply first",
+    "terraform apply has to be done first",
+    "`./gradlew test` fails",
+    "`./deploy.sh` is missing",
+    "`scripts/deploy.sh prod` is missing",
+    "`rake db:migrate VERSION=3` is needed",
+    "It needs bun run build and deno task dev",
+    "You can run frobnicate deploy",
+    "Type make install",
+    "It was built && tested",
+    "In packages/web/src/a.ts it is right",
+    "It is in src/a.ts",
+    "A git call that times out",
+    "An odd mark ` in it",
+    "The tree held changes from before the run (--allow-dirty)",
+    "It is in ~/.ndx/auth.token",
+    "",
+  ])("is false for %s", (text) => {
+    expect(readsAsProse(text)).toBe(false);
+  });
+
+  it.each([
+    "In product.ts, a well-known ability",
+    "Same problem as finding 1, fixed by the same change.",
+    "finishLine now skips it, and `ending` takes 1/2 of it and/or more",
+    "ago() now keeps counting in weeks",
+    "`readLog` returns the stage, and a dead run sends its `quick.stage`.",
+    "“Up next” says the plan can't be read",
+    "The run ends, and a later run starts it again",
+    "The bundle is smaller, so make sure it goes",
+    "the caller already checks it",
+  ])("is true for %s", (text) => {
+    expect(readsAsProse(text)).toBe(true);
+  });
+});
+
+it("takes nothing for prose that is longer than a few sentences", () => {
+  expect(["It is right. ".repeat(76), "It is right. ".repeat(77)].map(readsAsProse)).toEqual([true, false]);
+});
+
 describe("isPlain", () => {
   it("refuses n-dx's own words and money, and keeps the rest", () => {
     expect(["Zone web is fragile", "It is in another worktree", "It cost $4.20", "run npm test"].map(isPlain)).toEqual([false, false, false, false]);
-    expect(isPlain("Takes a customer's order.")).toBe(true);
+    expect(["Takes a customer's order.", "Rex Core", "REX Store State", "Publishes the npm packages."].map(isPlain)).toEqual([true, true, true, true]);
   });
 });
 
