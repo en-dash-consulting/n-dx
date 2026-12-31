@@ -23,7 +23,14 @@ items:
     lastModified: "2026-12-31T21:28:31.160Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "707637a9-d6fa-4077-a1d1-9c23d3581518":
-    lastModified: "2026-12-31T21:19:21.240Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:29:28.282Z"
+    completedAt: "2026-12-31T21:34:50.234Z"
+    endedAt: "2026-12-31T21:34:50.234Z"
+    activeIntervals: [{"end":"2026-12-31T21:34:50.234Z","start":"2026-12-31T21:29:28.282Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The quick review refusal uses the task's own provider and is made before the claim."
+    lastModified: "2026-12-31T21:34:50.234Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
