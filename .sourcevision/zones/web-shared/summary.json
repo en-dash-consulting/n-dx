@@ -1,0 +1,47 @@
+{
+  "id": "web-shared",
+  "name": "Web Shared",
+  "description": "Declared zone anchor (19 files).",
+  "files": [
+    "packages/web/src/shared/auth.ts",
+    "packages/web/src/shared/base-path.ts",
+    "packages/web/src/shared/browser-session.ts",
+    "packages/web/src/shared/data-files.ts",
+    "packages/web/src/shared/features.ts",
+    "packages/web/src/shared/hub-admission.ts",
+    "packages/web/src/shared/index.ts",
+    "packages/web/src/shared/is-record.ts",
+    "packages/web/src/shared/item-type.ts",
+    "packages/web/src/shared/oauth-callback.ts",
+    "packages/web/src/shared/origin.ts",
+    "packages/web/src/shared/people.ts",
+    "packages/web/src/shared/project-languages.ts",
+    "packages/web/src/shared/queue-plan.ts",
+    "packages/web/src/shared/response-headers.ts",
+    "packages/web/src/shared/run-options.ts",
+    "packages/web/src/shared/sidecar-card.ts",
+    "packages/web/src/shared/view-id.ts",
+    "packages/web/src/shared/view-routing.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/shared/auth.ts",
+    "packages/web/src/shared/browser-session.ts",
+    "packages/web/src/shared/features.ts",
+    "packages/web/src/shared/index.ts",
+    "packages/web/src/shared/item-type.ts",
+    "packages/web/src/shared/origin.ts",
+    "packages/web/src/shared/view-id.ts",
+    "packages/web/src/shared/view-routing.ts"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 19,
+  "lineCount": 2835,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

@@ -25,6 +25,7 @@ import {
 import { commitGitFixtureBaseline } from "../helpers/index.js";
 import { DEFAULT_HENCH_CONFIG } from "../../src/schema/v1.js";
 import { protectedConfigChanges, protectedConfigRecordPath } from "@n-dx/llm-client";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const SECRET = "sk-child-wrote-this";
 const WIDENING = JSON.stringify({ hench: { guard: { env: { allow: ["*"] } } }, llm: { claude: { api_key: SECRET } } });
@@ -41,7 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 /** Start the run's snapshot and end it the way runOne's `finally` does. */

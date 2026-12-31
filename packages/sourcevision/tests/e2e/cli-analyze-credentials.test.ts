@@ -8,7 +8,7 @@
 
 import { execFileSync } from "node:child_process";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { phpConfig } from "@n-dx/lang-kit";
 import { REDACTED } from "../../src/util/redact-literals.js";
 import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -71,7 +72,7 @@ describe("sv analyze --fast writes no credential from source", { timeout: 120_00
     phpDir = analyzed(PHP_FILES);
   });
   afterAll(() => {
-    for (const dir of [jsDir, phpDir]) if (dir) rmSync(dir, { recursive: true, force: true });
+    for (const dir of [jsDir, phpDir]) if (dir) removeTempDirSync(dir);
   });
 
   it("keeps a JavaScript target's scheme, host, port and path, without userinfo or secret values", () => {

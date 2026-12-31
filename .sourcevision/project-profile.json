@@ -4,13 +4,16 @@
   "languages": [
     "typescript",
     "javascript",
+    "php",
     "python",
     "java",
     "go",
     "sql",
     "terraform",
+    "c#",
     "kotlin",
-    "zig"
+    "zig",
+    "shell"
   ],
   "frameworks": [
     "vitest"
@@ -41,11 +44,27 @@
       "kind": "GitHub Actions"
     },
     {
+      "path": ".github/workflows/desktop-preview.yml",
+      "kind": "GitHub Actions"
+    },
+    {
+      "path": ".github/workflows/desktop-release.yml",
+      "kind": "GitHub Actions"
+    },
+    {
       "path": ".github/workflows/docs.yml",
       "kind": "GitHub Actions"
     },
     {
+      "path": ".github/workflows/macos-full.yml",
+      "kind": "GitHub Actions"
+    },
+    {
       "path": ".github/workflows/release.yml",
+      "kind": "GitHub Actions"
+    },
+    {
+      "path": ".github/workflows/standalone-exe.yml",
       "kind": "GitHub Actions"
     }
   ],

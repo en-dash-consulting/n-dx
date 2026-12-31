@@ -40,6 +40,7 @@ import { readFileSync, existsSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { archetypeAccuracy, zonePartitionSimilarity, projectForScoring } from "./score.js";
+import { RM_RETRY } from "../../temp-dir.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const FIXTURES_DIR = join(REPO_ROOT, "tests/fixtures/sv-evals");
@@ -52,7 +53,7 @@ const FIXTURES = [
 
 function runAnalyze(fixtureDir) {
   const svDir = join(fixtureDir, ".sourcevision");
-  if (existsSync(svDir)) rmSync(svDir, { recursive: true, force: true });
+  if (existsSync(svDir)) rmSync(svDir, { ...RM_RETRY, recursive: true, force: true });
   const r = spawnSync("node", [SV_CLI, "analyze", fixtureDir, "--fast"], {
     stdio: ["ignore", "pipe", "pipe"],
   });

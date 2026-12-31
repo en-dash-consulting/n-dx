@@ -1,5 +1,5 @@
 /** Opt-in, billed real-model evidence; never counted as mocked protocol coverage. */
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -8,6 +8,7 @@ import { execFileSyncCli } from "../../src/exec.js";
 import { codexSessionDriver } from "../../src/vendor-session-driver.js";
 import { compileCodexPolicyFlags } from "../../src/codex-cli-provider.js";
 import { DEFAULT_EXECUTION_POLICY } from "../../src/runtime-contract.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 it.skipIf(process.env.NDX_CODEX_RESUME_LIVE !== "1")(
   "real Codex retains the work thread and its marker through retry and self-review turns (opt-in)", () => {
@@ -52,7 +53,7 @@ it.skipIf(process.env.NDX_CODEX_RESUME_LIVE !== "1")(
         expect(events.some(event => event.item?.type === "agent_message" && event.item.text?.includes(marker))).toBe(true);
       }
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   }, 60_000,
 );

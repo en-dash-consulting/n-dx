@@ -8,13 +8,14 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { prepareConfinedHooks } from "../../../src/guard/git-hooks.js";
 import { detectSandboxBackend } from "../../../src/prd/llm-gateway.js";
 import { initGitFixtureRepoSync } from "../../helpers/index.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 const seatbelt = { name: "seatbelt" as const, available: true };
 const missing = { name: "bwrap" as const, available: false, reason: "bwrap is not on PATH" };
@@ -28,7 +29,7 @@ function tempDir(prefix = "hench-hooks-test-"): string {
   return dir;
 }
 afterEach(() => {
-  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of made.splice(0)) removeTempDirSync(d);
 });
 
 function git(cwd: string, ...args: string[]): string {

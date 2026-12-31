@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { eolPatternsFor, gitattributesMergeRules } from "../../packages/core/gitattributes-pins.js";
 import { resolveLayout } from "../../packages/core/layout.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const REPO_ROOT = process.cwd();
 // The repository's PRD in whichever layout it is in: v1 is one prd_tree/, v2
@@ -172,7 +173,7 @@ describe("lfWriteChurn agrees with git status after an LF write", () => {
   });
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDirSync(dir);
   });
 
   it("reports churn with no eol pin, autocrlf=true, LF in the index and CRLF on disk", () => {

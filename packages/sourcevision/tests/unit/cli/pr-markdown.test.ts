@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { cmdPrMarkdown, toBranchWorkRecord, generatePrMarkdownFile, PR_MARKDOWN_FILENAME } from "../../../src/cli/commands/pr-markdown.js";
 import { CLIError } from "../../../src/cli/errors.js";
@@ -9,6 +9,7 @@ import type { BranchWorkResult } from "../../../src/analyzers/branch-work-collec
 import { existsSync } from "node:fs";
 import { fixtureRex } from "../../helpers/index.js";
 import { RexCliNotFoundError, REX_CLI_MISSING_MESSAGE } from "../../../src/analyzers/rex-cli.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -228,7 +229,7 @@ describe("cmdPrMarkdown", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir) removeTempDirSync(tmpDir);
   });
 
   it("throws when .sourcevision directory is missing", async () => {
@@ -608,7 +609,7 @@ describe("generatePrMarkdownFile", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir) removeTempDirSync(tmpDir);
   });
 
   it("writes pr-markdown.md to the specified svDir", async () => {

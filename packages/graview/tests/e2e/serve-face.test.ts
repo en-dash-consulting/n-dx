@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { resolveLayout } from "../../src/llm-gateway.js";
 import { makeProject } from "../helpers/project.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CORE_CLI = resolve(import.meta.dirname, "../../../core/cli.js");
 const GRAVIEW_CLI = resolve(import.meta.dirname, "../../dist/cli/index.js");
@@ -49,8 +50,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(scratch, { recursive: true, force: true });
-  rmSync(project, { recursive: true, force: true });
+  removeTempDirSync(scratch);
+  removeTempDirSync(project);
 });
 
 function devPaths(paths: string[]): void {

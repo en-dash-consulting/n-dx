@@ -5,51 +5,369 @@
 <zone>
 
 Zone: Analyzers 2 (`sourcevision/analyzers-2`)
-Files: 13, Cohesion: 0.43, Coupling: 0.57
-Description: 13 files, primarily TypeScript
-Entry points: packages/sourcevision/src/analyzers/branch-work-classifier.ts, packages/sourcevision/src/analyzers/branch-work-filter.ts, packages/sourcevision/src/analyzers/branch-work-store.ts, packages/sourcevision/src/analyzers/infrastructure.ts, packages/sourcevision/src/analyzers/project-profile.ts, packages/sourcevision/src/analyzers/readiness-score.ts, packages/sourcevision/src/analyzers/risk-scoring.ts, packages/sourcevision/src/analyzers/sdlc-profile.ts, packages/sourcevision/src/analyzers/yaml-subset.ts, packages/sourcevision/src/export/iso-declared.ts, packages/sourcevision/src/generators/pr-markdown-template.ts, packages/sourcevision/src/schema/v1.ts, packages/sourcevision/src/util/sort.ts
-Lines: 7005
+Files: 77, Cohesion: 0.75, Coupling: 0.25
+Description: 77 files, primarily TypeScript
+Entry points: packages/sourcevision/src/analyzers/analyze-progress.ts, packages/sourcevision/src/analyzers/branch-work-classifier.ts, packages/sourcevision/src/analyzers/branch-work-collector.ts, packages/sourcevision/src/analyzers/branch-work-filter.ts, packages/sourcevision/src/analyzers/branch-work-store.ts, packages/sourcevision/src/analyzers/callgraph.ts, packages/sourcevision/src/analyzers/context.ts, packages/sourcevision/src/analyzers/convergence.ts, packages/sourcevision/src/analyzers/csharp-callgraph.ts, packages/sourcevision/src/analyzers/csharp-imports.ts, packages/sourcevision/src/analyzers/imports.ts, packages/sourcevision/src/analyzers/infrastructure.ts, packages/sourcevision/src/analyzers/inventory.ts, packages/sourcevision/src/analyzers/llms-txt.ts, packages/sourcevision/src/analyzers/manifest.ts, packages/sourcevision/src/analyzers/minified.ts, packages/sourcevision/src/analyzers/mirrors.ts, packages/sourcevision/src/analyzers/needs-work.ts, packages/sourcevision/src/analyzers/next-steps.ts, packages/sourcevision/src/analyzers/pack-imports.ts, packages/sourcevision/src/analyzers/project-profile.ts, packages/sourcevision/src/analyzers/readiness-score.ts, packages/sourcevision/src/analyzers/rex-cli.ts, packages/sourcevision/src/analyzers/risk-scoring.ts, packages/sourcevision/src/analyzers/run-ledger.ts, packages/sourcevision/src/analyzers/sdlc-profile.ts, packages/sourcevision/src/analyzers/terraform-infrastructure.ts, packages/sourcevision/src/analyzers/third-party.ts, packages/sourcevision/src/cli/commands/analyze-phases.ts, packages/sourcevision/src/cli/commands/analyze.ts, packages/sourcevision/src/cli/commands/export-pdf.ts, packages/sourcevision/src/cli/commands/git-credential-helper.ts, packages/sourcevision/src/cli/commands/init.ts, packages/sourcevision/src/cli/commands/narrate.ts, packages/sourcevision/src/cli/commands/needs-work.ts, packages/sourcevision/src/cli/commands/pack-archive.ts, packages/sourcevision/src/cli/commands/pack-lock.ts, packages/sourcevision/src/cli/commands/pack.ts, packages/sourcevision/src/cli/commands/pr-markdown.ts, packages/sourcevision/src/cli/commands/prd-epic-resolver.ts, packages/sourcevision/src/cli/commands/readiness.ts, packages/sourcevision/src/cli/commands/reset.ts, packages/sourcevision/src/cli/commands/validate.ts, packages/sourcevision/src/cli/commands/workspace.ts, packages/sourcevision/src/cli/errors.ts, packages/sourcevision/src/cli/help.ts, packages/sourcevision/src/cli/mcp.ts, packages/sourcevision/src/cli/output.ts, packages/sourcevision/src/cli/serve.ts, packages/sourcevision/src/cli/sourcevision-core.ts, packages/sourcevision/src/constants.ts, packages/sourcevision/src/export/iso-declared.ts, packages/sourcevision/src/export/iso-map.ts, packages/sourcevision/src/export/iso-model.ts, packages/sourcevision/src/export/iso-scan.ts, packages/sourcevision/src/export/iso-sources.ts, packages/sourcevision/src/generators/pr-markdown-template.ts, packages/sourcevision/src/language/database-engines.ts, packages/sourcevision/src/language/detect.ts, packages/sourcevision/src/language/pack-loader.ts, packages/sourcevision/src/language/package-paths.ts, packages/sourcevision/src/language/sql-dialects.ts, packages/sourcevision/src/language/sql-migrations.ts, packages/sourcevision/src/public.ts, packages/sourcevision/src/schema/v1.ts, packages/sourcevision/src/schema/validate.ts, packages/sourcevision/src/util/archetype-overrides.ts, packages/sourcevision/src/util/exec-cli.ts, packages/sourcevision/src/util/git-remote.ts, packages/sourcevision/src/util/pid.ts, packages/sourcevision/src/util/project-walk.ts, packages/sourcevision/src/util/redact-literals.ts, packages/sourcevision/src/util/sort.ts
+Lines: 30602
 
 </zone>
 
 <files>
 
+packages/sourcevision/src/analyzers/analyze-progress.ts (TypeScript, 561 lines, source)
 packages/sourcevision/src/analyzers/branch-work-classifier.ts (TypeScript, 241 lines, source)
-packages/sourcevision/src/analyzers/branch-work-filter.ts (TypeScript, 378 lines, source)
+packages/sourcevision/src/analyzers/branch-work-collector.ts (TypeScript, 602 lines, source)
+packages/sourcevision/src/analyzers/branch-work-filter.ts (TypeScript, 228 lines, source)
 packages/sourcevision/src/analyzers/branch-work-store.ts (TypeScript, 126 lines, source)
-packages/sourcevision/src/analyzers/infrastructure.ts (TypeScript, 609 lines, source)
-packages/sourcevision/src/analyzers/project-profile.ts (TypeScript, 308 lines, source)
-packages/sourcevision/src/analyzers/readiness-score.ts (TypeScript, 786 lines, source)
+packages/sourcevision/src/analyzers/callgraph.ts (TypeScript, 934 lines, source)
+packages/sourcevision/src/analyzers/context.ts (TypeScript, 273 lines, source)
+packages/sourcevision/src/analyzers/convergence.ts (TypeScript, 226 lines, source)
+packages/sourcevision/src/analyzers/csharp-callgraph.ts (TypeScript, 638 lines, source)
+packages/sourcevision/src/analyzers/csharp-imports.ts (TypeScript, 523 lines, source)
+packages/sourcevision/src/analyzers/imports.ts (TypeScript, 815 lines, source)
+packages/sourcevision/src/analyzers/infrastructure.ts (TypeScript, 637 lines, source)
+packages/sourcevision/src/analyzers/inventory.ts (TypeScript, 756 lines, source)
+packages/sourcevision/src/analyzers/llms-txt.ts (TypeScript, 351 lines, source)
+packages/sourcevision/src/analyzers/manifest.ts (TypeScript, 137 lines, source)
+packages/sourcevision/src/analyzers/minified.ts (TypeScript, 119 lines, source)
+packages/sourcevision/src/analyzers/mirrors.ts (TypeScript, 163 lines, source)
+packages/sourcevision/src/analyzers/needs-work.ts (TypeScript, 330 lines, source)
+packages/sourcevision/src/analyzers/next-steps.ts (TypeScript, 295 lines, source)
+packages/sourcevision/src/analyzers/pack-imports.ts (TypeScript, 349 lines, source)
+packages/sourcevision/src/analyzers/project-profile.ts (TypeScript, 315 lines, source)
+packages/sourcevision/src/analyzers/readiness-score.ts (TypeScript, 797 lines, source)
+packages/sourcevision/src/analyzers/rex-cli.ts (TypeScript, 207 lines, source)
 packages/sourcevision/src/analyzers/risk-scoring.ts (TypeScript, 415 lines, source)
-packages/sourcevision/src/analyzers/sdlc-profile.ts (TypeScript, 1453 lines, source)
-packages/sourcevision/src/analyzers/yaml-subset.ts (TypeScript, 411 lines, source)
+packages/sourcevision/src/analyzers/run-ledger.ts (TypeScript, 261 lines, source)
+packages/sourcevision/src/analyzers/sdlc-profile.ts (TypeScript, 1553 lines, source)
+packages/sourcevision/src/analyzers/terraform-infrastructure.ts (TypeScript, 176 lines, source)
+packages/sourcevision/src/analyzers/third-party.ts (TypeScript, 472 lines, source)
+packages/sourcevision/src/cli/commands/analyze-phases.ts (TypeScript, 884 lines, source)
+packages/sourcevision/src/cli/commands/analyze.ts (TypeScript, 1103 lines, source)
+packages/sourcevision/src/cli/commands/export-pdf.ts (TypeScript, 129 lines, source)
+packages/sourcevision/src/cli/commands/git-credential-helper.ts (TypeScript, 76 lines, source)
+packages/sourcevision/src/cli/commands/init.ts (TypeScript, 92 lines, source)
+packages/sourcevision/src/cli/commands/iso.ts (TypeScript, 158 lines, source)
+packages/sourcevision/src/cli/commands/narrate.ts (TypeScript, 388 lines, source)
+packages/sourcevision/src/cli/commands/needs-work.ts (TypeScript, 97 lines, source)
+packages/sourcevision/src/cli/commands/pack-archive.ts (TypeScript, 229 lines, source)
+packages/sourcevision/src/cli/commands/pack-lock.ts (TypeScript, 178 lines, source)
+packages/sourcevision/src/cli/commands/pack.ts (TypeScript, 726 lines, source)
+packages/sourcevision/src/cli/commands/pr-markdown.ts (TypeScript, 180 lines, source)
+packages/sourcevision/src/cli/commands/prd-epic-resolver.ts (TypeScript, 312 lines, source)
+packages/sourcevision/src/cli/commands/readiness.ts (TypeScript, 167 lines, source)
+packages/sourcevision/src/cli/commands/reset.ts (TypeScript, 63 lines, source)
+packages/sourcevision/src/cli/commands/validate.ts (TypeScript, 72 lines, source)
+packages/sourcevision/src/cli/commands/workspace.ts (TypeScript, 448 lines, source)
+packages/sourcevision/src/cli/errors.ts (TypeScript, 135 lines, source)
+packages/sourcevision/src/cli/help.ts (TypeScript, 515 lines, source)
+packages/sourcevision/src/cli/index.ts (TypeScript, 207 lines, source)
+packages/sourcevision/src/cli/mcp-workspace.ts (TypeScript, 147 lines, source)
+packages/sourcevision/src/cli/mcp.ts (TypeScript, 709 lines, source)
+packages/sourcevision/src/cli/output.ts (TypeScript, 112 lines, source)
+packages/sourcevision/src/cli/serve.ts (TypeScript, 48 lines, source)
+packages/sourcevision/src/cli/sourcevision-core.ts (TypeScript, 84 lines, source)
+packages/sourcevision/src/constants.ts (TypeScript, 5 lines, source)
 packages/sourcevision/src/export/iso-declared.ts (TypeScript, 72 lines, source)
+packages/sourcevision/src/export/iso-map.ts (TypeScript, 1539 lines, source)
+packages/sourcevision/src/export/iso-model.ts (TypeScript, 1335 lines, source)
+packages/sourcevision/src/export/iso-scan.ts (TypeScript, 656 lines, source)
+packages/sourcevision/src/export/iso-sources.ts (TypeScript, 641 lines, source)
+packages/sourcevision/src/export/iso-standalone.ts (TypeScript, 155 lines, source)
 packages/sourcevision/src/generators/pr-markdown-template.ts (TypeScript, 344 lines, source)
-packages/sourcevision/src/schema/v1.ts (TypeScript, 1582 lines, source)
-packages/sourcevision/src/util/sort.ts (TypeScript, 280 lines, source)
+packages/sourcevision/src/language/database-engines.ts (TypeScript, 765 lines, source)
+packages/sourcevision/src/language/detect.ts (TypeScript, 167 lines, source)
+packages/sourcevision/src/language/pack-loader.ts (TypeScript, 317 lines, source)
+packages/sourcevision/src/language/package-paths.ts (TypeScript, 27 lines, source)
+packages/sourcevision/src/language/sql-dialects.ts (TypeScript, 217 lines, source)
+packages/sourcevision/src/language/sql-migrations.ts (TypeScript, 280 lines, source)
+packages/sourcevision/src/public.ts (TypeScript, 198 lines, source)
+packages/sourcevision/src/schema/v1.ts (TypeScript, 2096 lines, source)
+packages/sourcevision/src/schema/validate.ts (TypeScript, 1025 lines, source)
+packages/sourcevision/src/util/archetype-overrides.ts (TypeScript, 39 lines, source)
+packages/sourcevision/src/util/exec-cli.ts (TypeScript, 15 lines, source)
+packages/sourcevision/src/util/git-remote.ts (TypeScript, 152 lines, source)
+packages/sourcevision/src/util/pid.ts (TypeScript, 17 lines, source)
+packages/sourcevision/src/util/project-walk.ts (TypeScript, 330 lines, source)
+packages/sourcevision/src/util/redact-literals.ts (TypeScript, 142 lines, source)
+packages/sourcevision/src/util/sort.ts (TypeScript, 309 lines, source)
 
 </files>
 
 <imports>
 
 Internal:
+  packages/sourcevision/src/analyzers/analyze-progress.ts → packages/sourcevision/src/analyzers/run-ledger.ts {ANALYSIS_HISTORY_FILE, setRunLedgerListener, snapshotRunLedger}
+  packages/sourcevision/src/analyzers/analyze-progress.ts → packages/sourcevision/src/util/exec-cli.ts {execFileSyncCli}
+  packages/sourcevision/src/analyzers/analyze-progress.ts → packages/sourcevision/src/util/pid.ts {pidAlive}
   packages/sourcevision/src/analyzers/branch-work-classifier.ts → packages/sourcevision/src/schema/v1.ts {BranchWorkRecordItem, BranchWorkEpicSummary, ChangeSignificance}
+  packages/sourcevision/src/analyzers/branch-work-collector.ts → packages/sourcevision/src/analyzers/rex-cli.ts {execRexCli, RexCliNotFoundError}
+  packages/sourcevision/src/analyzers/branch-work-collector.ts → packages/sourcevision/src/analyzers/rex-cli.ts {RexCliLookup}
   packages/sourcevision/src/analyzers/branch-work-filter.ts → packages/sourcevision/src/schema/v1.ts {BranchWorkRecordItem}
   packages/sourcevision/src/analyzers/branch-work-store.ts → packages/sourcevision/src/schema/v1.ts {BranchWorkRecord}
+  packages/sourcevision/src/analyzers/branch-work-store.ts → packages/sourcevision/src/schema/validate.ts {BranchWorkRecordSchema}
+  packages/sourcevision/src/analyzers/callgraph.ts → packages/sourcevision/src/analyzers/csharp-callgraph.ts {csharpMembersByFile, extractCSharpCalls, resolveCSharpCallee}
+  packages/sourcevision/src/analyzers/callgraph.ts → packages/sourcevision/src/analyzers/csharp-callgraph.ts {CSharpCallFacts}
+  packages/sourcevision/src/analyzers/callgraph.ts → packages/sourcevision/src/analyzers/minified.ts {isMinifiedFile, isMinifiedName, MINIFIED_HEAD_BYTES, UNMAPPED_ROLES}
+  packages/sourcevision/src/analyzers/callgraph.ts → packages/sourcevision/src/analyzers/third-party.ts {isOutsideStructure}
+  packages/sourcevision/src/analyzers/callgraph.ts → packages/sourcevision/src/util/sort.ts {sortCallGraph}
+  packages/sourcevision/src/analyzers/context.ts → packages/sourcevision/src/analyzers/next-steps.ts {deriveNextSteps}
+  packages/sourcevision/src/analyzers/context.ts → packages/sourcevision/src/analyzers/risk-scoring.ts {computeZoneAggregates, RISK_THRESHOLDS}
+  packages/sourcevision/src/analyzers/context.ts → packages/sourcevision/src/util/redact-literals.ts {redactLiterals}
+  packages/sourcevision/src/analyzers/csharp-callgraph.ts → packages/sourcevision/src/analyzers/csharp-imports.ts {CSHARP_KEYWORDS, stripCSharpCommentsAndStrings}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/analyzers/csharp-imports.ts {buildCSharpImportGraph}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/analyzers/manifest.ts {readManifest}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/analyzers/pack-imports.ts {buildPackImportGraph, isPackFile, noticeListedPacks, packsFor, readPackFrameworkFacts}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/analyzers/pack-imports.ts {PackImportsOptions}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/analyzers/terraform-infrastructure.ts {isTerraformSource}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/language/detect.ts {detectLanguages, loadInventoryConfig}
+  packages/sourcevision/src/analyzers/imports.ts → packages/sourcevision/src/util/sort.ts {sortImports}
   packages/sourcevision/src/analyzers/infrastructure.ts → packages/sourcevision/src/schema/v1.ts {InfraLink, InfraResource, InfrastructureData}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/analyzers/minified.ts {checksMinifiedContent, isMinifiedByContent, isMinifiedFile, isMinifiedName, MINIFIED_HEAD_BYTES, MINIFIED_RULES}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/analyzers/mirrors.ts {markMirrors}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/analyzers/mirrors.ts {MirrorPair}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/analyzers/third-party.ts {markThirdParty}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/analyzers/third-party.ts {ThirdPartyMark}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/language/detect.ts {detectProjectLanguage, loadInventoryConfig}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/language/package-paths.ts {sourcevisionVersion}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/util/project-walk.ts {loadIgnoreFilter, projectSkip, walkProjectFiles}
+  packages/sourcevision/src/analyzers/inventory.ts → packages/sourcevision/src/util/sort.ts {sortInventory}
+  packages/sourcevision/src/analyzers/llms-txt.ts → packages/sourcevision/src/analyzers/next-steps.ts {deriveNextSteps}
+  packages/sourcevision/src/analyzers/llms-txt.ts → packages/sourcevision/src/analyzers/risk-scoring.ts {computeZoneAggregates, RISK_THRESHOLDS}
+  packages/sourcevision/src/analyzers/llms-txt.ts → packages/sourcevision/src/util/redact-literals.ts {redactLiterals}
+  packages/sourcevision/src/analyzers/manifest.ts → packages/sourcevision/src/constants.ts {TOOL_VERSION}
+  packages/sourcevision/src/analyzers/manifest.ts → packages/sourcevision/src/util/git-remote.ts {readRepoIdentity}
+  packages/sourcevision/src/analyzers/manifest.ts → packages/sourcevision/src/util/sort.ts {cmp}
+  packages/sourcevision/src/analyzers/needs-work.ts → packages/sourcevision/src/analyzers/next-steps.ts {deriveNextSteps}
+  packages/sourcevision/src/analyzers/pack-imports.ts → packages/sourcevision/src/language/pack-loader.ts {INSTALLABLE_PACKS, KNOWN_PACKS, isSuggestedPack, loadPack, packInstallCommand}
+  packages/sourcevision/src/analyzers/pack-imports.ts → packages/sourcevision/src/language/pack-loader.ts {InstallablePack, KnownPack, PackLoaderOptions}
+  packages/sourcevision/src/analyzers/pack-imports.ts → packages/sourcevision/src/util/sort.ts {cmp}
+  packages/sourcevision/src/analyzers/project-profile.ts → packages/sourcevision/src/analyzers/third-party.ts {isOutsideStructure}
   packages/sourcevision/src/analyzers/project-profile.ts → packages/sourcevision/src/schema/v1.ts {Inventory, Imports, ProjectProfile, ReleaseInfrastructure, ProjectSurface}
   packages/sourcevision/src/analyzers/readiness-score.ts → packages/sourcevision/src/analyzers/sdlc-profile.ts {hasAutomaticTrigger}
-  packages/sourcevision/src/analyzers/readiness-score.ts → packages/sourcevision/src/schema/v1.ts {SdlcDetection, SdlcEvidence, SdlcProfile}
+  packages/sourcevision/src/analyzers/readiness-score.ts → packages/sourcevision/src/schema/v1.ts {FactFile, SdlcDetection, SdlcEvidence, SdlcProfile}
   packages/sourcevision/src/analyzers/risk-scoring.ts → packages/sourcevision/src/schema/v1.ts {ZoneRiskMetrics, RiskJustificationEntry}
-  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/analyzers/yaml-subset.ts {isMap, listAt, parseYamlSubset, stringAt, YamlSubsetError}
-  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/analyzers/yaml-subset.ts {YamlValue}
+  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/analyzers/infrastructure.ts {FIXTURE_DIRS}
   packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/export/iso-declared.ts {discoverFromIaC}
-  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/schema/v1.ts {SdlcCiJob, SdlcCiPipeline, SdlcCiStep, SdlcCommand, SdlcCommandKind, SdlcContainer, SdlcDeployment, SdlcEvidence, SdlcEvidenceList, SdlcFeatureFlag, SdlcIac, SdlcMigration, SdlcObservability, SdlcParseFailure, SdlcProfile, SdlcQualityGate, SdlcRollback, SdlcStepKind, SdlcTestFramework, SdlcTestSuite}
+  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/schema/v1.ts {SdlcCiJob, SdlcCiPipeline, SdlcCiStep, SdlcCommand, SdlcCommandKind, SdlcContainer, SdlcCoverage, SdlcDeployment, SdlcEvidence, SdlcEvidenceList, SdlcFeatureFlag, SdlcIac, SdlcMigration, SdlcObservability, SdlcParseFailure, SdlcProfile, SdlcQualityGate, SdlcRollback, SdlcStepKind, SdlcTestFramework, SdlcTestSuite}
+  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/util/project-walk.ts {loadIgnoreFilter}
+  packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/util/project-walk.ts {IgnoreFilter}
   packages/sourcevision/src/analyzers/sdlc-profile.ts → packages/sourcevision/src/util/sort.ts {cmp}
+  packages/sourcevision/src/analyzers/terraform-infrastructure.ts → packages/sourcevision/src/analyzers/pack-imports.ts {noticeListedPacks}
+  packages/sourcevision/src/analyzers/terraform-infrastructure.ts → packages/sourcevision/src/language/pack-loader.ts {KNOWN_PACKS, isSuggestedPack, loadPack, packInstallCommand}
+  packages/sourcevision/src/analyzers/terraform-infrastructure.ts → packages/sourcevision/src/language/pack-loader.ts {KnownPack, PackLoaderOptions}
+  packages/sourcevision/src/analyzers/terraform-infrastructure.ts → packages/sourcevision/src/schema/v1.ts {InfraResource, InfrastructureData}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/analyzers/imports.ts {readImportsPackFrameworkFacts}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/analyzers/inventory.ts {inventoryFingerprint, withPackAnalysedLanguages}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/analyzers/manifest.ts {recordManifestPacks}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/analyzers/pack-imports.ts {packFrameworkFactsOf}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/analyzers/project-profile.ts {buildProjectProfile, stripProjectProfileForDisk}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/analyzers/third-party.ts {describeThirdPartyMark}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES, toCanonicalJSON, toFactFileJSON, analyzeInventory, detectLanguages, mergeLanguageConfigs, analyzeImports, analyzeClassifications, enrichClassificationsWithLLM, mergeClassificationResults, analyzeZones, analyzeComponents, analyzeCallGraph, computeZoneCallStats, generateCallGraphFindings, deduplicateFindings, enforceSeverityRules, readManifest, writeManifest, updateManifestModule, updateManifestError, detectSubAnalyses, buildSubAnalysisRefs, createSnapshot, computeDeltas, loadLatestReport, saveReport, formatDeltaReport}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/cli/sourcevision-core.ts {ZoneAnchor, AnalyzeTokenUsage, CallGraph, Classifications, ConvergenceReport, ImportEdge, Inventory, InventoryResult}
+  packages/sourcevision/src/cli/commands/analyze-phases.ts → packages/sourcevision/src/language/pack-loader.ts {KNOWN_PACKS, SEALED_PACK_REASON, isSealedRuntime, packDisplayName, sealedPackRemedy}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/analyze-progress.ts {isAnalyzeProgressActive, startAnalyzeProgress, finishAnalyzeProgress, markPhaseStarted, markPhaseEnded, markScope, noteAnalyzeError, openRootPhase}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/infrastructure.ts {computeInfrastructure, toInfrastructureData}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/manifest.ts {withPackRun}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/project-profile.ts {buildProjectProfile, stripProjectProfileForDisk}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/readiness-score.ts {computeReadinessScore}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/run-ledger.ts {ANALYSIS_HISTORY_FILE, startRunLedger, recordPhaseDuration, snapshotRunLedger, formatRunLedger, recordLLMCall, recordJudgmentCache}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/sdlc-profile.ts {buildSdlcProfile, stripSdlcProfileForDisk}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/terraform-infrastructure.ts {enrichTerraformInfrastructure}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/analyzers/third-party.ts {markOutboundThirdParty, outsideStructurePredicate, parseThirdPartyGlobFile}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/commands/analyze-phases.ts {runInventoryPhase, runImportsPhase, runClassificationsPhase, runZonesPhase, runComponentsPhase, runCallGraphPhase, packFrameworkFacts, suggestPack, optionalPacksLine, PhasePrerequsiteError, PhaseError, MAX_ENRICHMENT_PASS}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/commands/analyze-phases.ts {AnalyzeContext}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/commands/init.ts {cmdInit}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/commands/narrate.ts {carryNarration, cmdNarrate, narrationLogPath, takeOverNarration}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/commands/narrate.ts {NarrateDeps}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/commands/pr-markdown.ts {generatePrMarkdownFile}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES, SUPPLEMENTARY_FILES, readManifest, writeManifest, updateManifestError, generateLlmsTxt, generateContext, emitZoneOutputs, assessAllZoneRisks, deduplicateFindings, enforceSeverityRules, toCanonicalJSON, toFactFileJSON, emptyAnalyzeTokenUsage, formatTokenUsage, detectSubAnalyses, setLLMConfig, setProjectDir, setStaticOnly, getAuthMode, getLLMVendor}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/cli/sourcevision-core.ts {Inventory, RiskAssessmentOptions, RiskJustificationEntry, ZoneType, Zones, Manifest}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/language/detect.ts {loadInventoryConfig}
+  packages/sourcevision/src/cli/commands/analyze.ts → packages/sourcevision/src/util/project-walk.ts {setExcludedDirs}
+  packages/sourcevision/src/cli/commands/export-pdf.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/export-pdf.ts → packages/sourcevision/src/cli/output.ts {info, result}
+  packages/sourcevision/src/cli/commands/export-pdf.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES}
+  packages/sourcevision/src/cli/commands/export-pdf.ts → packages/sourcevision/src/cli/sourcevision-core.ts {Manifest, Inventory, Imports, Zones, Components}
+  packages/sourcevision/src/cli/commands/git-credential-helper.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/git-credential-helper.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/init.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/init.ts → packages/sourcevision/src/cli/sourcevision-core.ts {SCHEMA_VERSION, TOOL_VERSION}
+  packages/sourcevision/src/cli/commands/iso.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/iso.ts → packages/sourcevision/src/cli/output.ts {info, result}
+  packages/sourcevision/src/cli/commands/iso.ts → packages/sourcevision/src/export/iso-map.ts {renderIsoMap}
+  packages/sourcevision/src/cli/commands/iso.ts → packages/sourcevision/src/export/iso-model.ts {buildIsoModel}
+  packages/sourcevision/src/cli/commands/iso.ts → packages/sourcevision/src/export/iso-sources.ts {loadIsoInput}
+  packages/sourcevision/src/cli/commands/iso.ts → packages/sourcevision/src/export/iso-sources.ts {IsoSourceMode}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/analyzers/project-profile.ts {buildProjectProfile}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/analyzers/run-ledger.ts {startRunLedger, snapshotRunLedger, formatRunLedger}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/cli/commands/analyze-phases.ts {loadHints, loadFileArchetypes}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/cli/commands/analyze-phases.ts {AnalyzeContext}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES, readManifest, writeManifest, toFactFileJSON, deduplicateFindings, enforceSeverityRules}
+  packages/sourcevision/src/cli/commands/narrate.ts → packages/sourcevision/src/util/pid.ts {pidAlive}
+  packages/sourcevision/src/cli/commands/needs-work.ts → packages/sourcevision/src/analyzers/needs-work.ts {deriveNeedsWork}
+  packages/sourcevision/src/cli/commands/needs-work.ts → packages/sourcevision/src/analyzers/needs-work.ts {NeedsWork, NeedsWorkManifest}
+  packages/sourcevision/src/cli/commands/needs-work.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/needs-work.ts → packages/sourcevision/src/cli/output.ts {result}
+  packages/sourcevision/src/cli/commands/needs-work.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES}
+  packages/sourcevision/src/cli/commands/pack-lock.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/pack-lock.ts → packages/sourcevision/src/util/pid.ts {pidAlive}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/cli/commands/pack-archive.ts {ArchiveError, MAX_BUNDLE_BYTES, collectTree, readTarGz, writeTarGz}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/cli/commands/pack-archive.ts {ArchiveEntry}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/cli/commands/pack-lock.ts {withPackLock}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/cli/output.ts {result}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/language/detect.ts {loadInventoryConfig}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/language/pack-loader.ts {defaultPackDir, INSTALLABLE_PACKS, KNOWN_PACKS, SEALED_PACK_REASON, isSealedRuntime, loadPack, sealedPackRemedy}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/language/pack-loader.ts {InstallablePack, PackLoaderOptions}
+  packages/sourcevision/src/cli/commands/pack.ts → packages/sourcevision/src/language/package-paths.ts {sourcevisionVersion}
+  packages/sourcevision/src/cli/commands/pr-markdown.ts → packages/sourcevision/src/cli/errors.ts {requireSvDir}
+  packages/sourcevision/src/cli/commands/pr-markdown.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/pr-markdown.ts → packages/sourcevision/src/cli/sourcevision-core.ts {collectBranchWork, classifyItems, renderPRMarkdownFromRecord}
+  packages/sourcevision/src/cli/commands/pr-markdown.ts → packages/sourcevision/src/cli/sourcevision-core.ts {BranchWorkRecord, BranchWorkRecordItem, BranchWorkEpicSummary, BranchWorkResult, RexBridge}
+  packages/sourcevision/src/cli/commands/prd-epic-resolver.ts → packages/sourcevision/src/analyzers/branch-work-collector.ts {readPRDViaRex}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/analyzers/readiness-score.ts {collectAgentSafety, computeReadinessScore, DIMENSION_LABELS, READINESS_DIMENSIONS}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/analyzers/readiness-score.ts {ReadinessScore}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/cli/output.ts {result}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/schema/v1.ts {SdlcProfile}
+  packages/sourcevision/src/cli/commands/readiness.ts → packages/sourcevision/src/schema/validate.ts {SdlcProfileSchema, formatValidationErrors, validate}
+  packages/sourcevision/src/cli/commands/reset.ts → packages/sourcevision/src/cli/commands/init.ts {ensureSvIgnoreEntry}
+  packages/sourcevision/src/cli/commands/reset.ts → packages/sourcevision/src/cli/output.ts {info}
+  packages/sourcevision/src/cli/commands/reset.ts → packages/sourcevision/src/cli/sourcevision-core.ts {detectSubAnalyses}
+  packages/sourcevision/src/cli/commands/validate.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/validate.ts → packages/sourcevision/src/cli/output.ts {info, result}
+  packages/sourcevision/src/cli/commands/validate.ts → packages/sourcevision/src/cli/sourcevision-core.ts {validate, ManifestSchema, InventorySchema, ImportsSchema, ZonesSchema, ComponentsSchema, DATA_FILES}
+  packages/sourcevision/src/cli/commands/workspace.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/commands/workspace.ts → packages/sourcevision/src/cli/output.ts {info, printResult, setQuiet}
+  packages/sourcevision/src/cli/commands/workspace.ts → packages/sourcevision/src/cli/sourcevision-core.ts {loadWorkspaceConfig, saveWorkspaceConfig, resolveMembers, writeWorkspaceOutput, getWorkspaceStatus, getWorkspaceEdgeCounts, toPosix, workspaceMemberRefusal}
+  packages/sourcevision/src/cli/commands/workspace.ts → packages/sourcevision/src/cli/sourcevision-core.ts {WorkspaceMember}
+  packages/sourcevision/src/cli/help.ts → packages/sourcevision/src/constants.ts {DEFAULT_SERVE_PORT}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/analyze.ts {cmdAnalyze, narrateDeps}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/export-pdf.ts {cmdExportPdf}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/git-credential-helper.ts {cmdGitCredentialHelper}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/init.ts {cmdInit}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/iso.ts {cmdIso, parseIsoArgs}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/narrate.ts {cmdNarrate}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/needs-work.ts {cmdNeedsWork}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/pack.ts {cmdPack}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/pr-markdown.ts {cmdPrMarkdown}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/readiness.ts {cmdReadiness}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/reset.ts {cmdReset}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/validate.ts {cmdValidate}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/commands/workspace.ts {cmdWorkspace}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/errors.ts {CLIError, handleCLIError, requireSvDir}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/help.ts {usage, showCommandHelp}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/mcp.ts {startMcpServer}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/output.ts {setQuiet, setVerbose, setDebug}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/cli/serve.ts {startServe}
+  packages/sourcevision/src/cli/index.ts → packages/sourcevision/src/constants.ts {DEFAULT_SERVE_PORT}
+  packages/sourcevision/src/cli/mcp.ts → packages/sourcevision/src/cli/commands/readiness.ts {computeReadinessForProject, READINESS_CAVEAT}
+  packages/sourcevision/src/cli/mcp.ts → packages/sourcevision/src/cli/errors.ts {CLIError}
+  packages/sourcevision/src/cli/mcp.ts → packages/sourcevision/src/cli/mcp-workspace.ts {WorkspaceBinding}
+  packages/sourcevision/src/cli/mcp.ts → packages/sourcevision/src/cli/mcp-workspace.ts {BoundWorkspace}
+  packages/sourcevision/src/cli/mcp.ts → packages/sourcevision/src/cli/sourcevision-core.ts {DATA_FILES, generateContext, deriveNextSteps, setArchetypeOverride, TOOL_VERSION}
+  packages/sourcevision/src/cli/mcp.ts → packages/sourcevision/src/cli/sourcevision-core.ts {Manifest, Inventory, Imports, Classifications, Zones, Components}
+  packages/sourcevision/src/cli/serve.ts → packages/sourcevision/src/constants.ts {DEFAULT_SERVE_PORT}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/branch-work-classifier.ts {classifyItems}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/branch-work-collector.ts {collectBranchWork}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/branch-work-collector.ts {BranchWorkResult, RexBridge}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/callgraph.ts {analyzeCallGraph, computeZoneCallStats}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/context.ts {generateContext}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/convergence.ts {createSnapshot, computeDeltas, loadLatestReport, saveReport, formatDeltaReport}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/convergence.ts {ConvergenceReport}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/imports.ts {analyzeImports}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/inventory.ts {analyzeInventory}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/inventory.ts {InventoryResult}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/llms-txt.ts {generateLlmsTxt}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/manifest.ts {readManifest, writeManifest, updateManifestModule, updateManifestError}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/next-steps.ts {deriveNextSteps}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/risk-scoring.ts {assessAllZoneRisks}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/analyzers/risk-scoring.ts {RiskAssessmentOptions, ZoneType}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/constants.ts {TOOL_VERSION}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/generators/pr-markdown-template.ts {renderPRMarkdownFromRecord}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/language/detect.ts {detectLanguages}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/schema/v1.ts {SCHEMA_VERSION}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/util/archetype-overrides.ts {setArchetypeOverride}
+  packages/sourcevision/src/cli/sourcevision-core.ts → packages/sourcevision/src/util/sort.ts {toCanonicalJSON, toFactFileJSON}
   packages/sourcevision/src/export/iso-declared.ts → packages/sourcevision/src/analyzers/infrastructure.ts {computeInfrastructure, discoverFromIaC, linkInfrastructure, ndxContainer, projectConfigFor, readDeclaredConfig, readInfrastructure, toInfrastructureData, fromInfrastructureData}
   packages/sourcevision/src/export/iso-declared.ts → packages/sourcevision/src/analyzers/infrastructure.ts {computeInfrastructure, fromInfrastructureData}
   packages/sourcevision/src/export/iso-declared.ts → packages/sourcevision/src/analyzers/infrastructure.ts {DeclaredArchitecture, DeclaredInfra, DeclaredSeam}
   packages/sourcevision/src/export/iso-declared.ts → packages/sourcevision/src/schema/v1.ts {InfrastructureData}
+  packages/sourcevision/src/export/iso-map.ts → packages/sourcevision/src/export/iso-model.ts {IsoModel}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/export/iso-declared.ts {loadDeclaredArchitecture, ndxContainer, readInfrastructure}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/export/iso-declared.ts {DeclaredInfra, DeclaredSeam}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/export/iso-model.ts {asKind}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/export/iso-model.ts {IsoFileInput, IsoKind, IsoModelInput, IsoSeamVerification, IsoZoneInput}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/export/iso-scan.ts {scanProject}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/schema/v1.ts {CallGraph, Classifications, Components, Imports, Inventory, Manifest, Zone, Zones}
+  packages/sourcevision/src/export/iso-sources.ts → packages/sourcevision/src/util/git-remote.ts {gitCommand, isGitWorkTree, readOriginUrl, remoteToWebUrl}
+  packages/sourcevision/src/export/iso-standalone.ts → packages/sourcevision/src/export/iso-map.ts {renderIsoMap}
+  packages/sourcevision/src/export/iso-standalone.ts → packages/sourcevision/src/export/iso-model.ts {buildIsoModel}
+  packages/sourcevision/src/export/iso-standalone.ts → packages/sourcevision/src/export/iso-sources.ts {loadIsoInput}
+  packages/sourcevision/src/export/iso-standalone.ts → packages/sourcevision/src/export/iso-sources.ts {IsoSourceMode}
   packages/sourcevision/src/generators/pr-markdown-template.ts → packages/sourcevision/src/schema/v1.ts {BranchWorkRecord, BranchWorkRecordItem, ChangeSignificance}
+  packages/sourcevision/src/language/database-engines.ts → packages/sourcevision/src/language/sql-migrations.ts {ReadProjectFile}
+  packages/sourcevision/src/language/detect.ts → packages/sourcevision/src/util/project-walk.ts {loadIgnoreFilter, projectSkip, walkProjectFiles}
+  packages/sourcevision/src/language/pack-loader.ts → packages/sourcevision/src/language/package-paths.ts {sourcevisionVersion}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/analyzers/analyze-progress.ts {readAnalyzeProgress, analyzeProgressPath, readProcessCommandLine, isAnalyzeCommandLine, confirmAnalyzeProcess}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/analyzers/analyze-progress.ts {ProcessCommandLine, AnalyzeProcessCheck, AnalyzeProgress, AnalyzeProgressReport, AnalyzePhaseProgress, PreviousAnalyzeRun}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/analyzers/needs-work.ts {deriveNeedsWork}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/analyzers/needs-work.ts {NeedsWork, NeedsWorkItem, NeedsWorkKind, NeedsWorkManifest, ZoneNeed, ZoneMark, ZoneConcern}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/analyzers/next-steps.ts {deriveNextSteps}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/analyzers/readiness-score.ts {ReadinessScore, ReadinessDimensionScore, ReadinessDimensionName, ReadinessGap}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/cli/mcp.ts {createSourcevisionMcpServer}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/export/iso-map.ts {renderIsoMap}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/export/iso-model.ts {buildIsoModel, ISO_KINDS}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/export/iso-model.ts {IsoModel, IsoModelInput, IsoModelOptions, IsoNode, IsoEdge, IsoKind}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/export/iso-sources.ts {loadIsoInput, loadFromSourcevision, loadFromScan, hasSourcevision}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/export/iso-sources.ts {IsoSourceMode, IsoLoadOptions}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/schema/v1.ts {SV_SCHEMA_VERSION}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/schema/v1.ts {Manifest, RepoIdentity, ModuleInfo, ModuleStatus, SubAnalysisRef, AnalyzeTokenUsage, Inventory, FileEntry, FileRole, InventorySummary, Imports, ImportEdge, ImportType, ExternalImport, CircularDependency, ImportsSummary, Classifications, FileClassification, ClassificationEvidence, CronSchedule, ClassificationsSummary, ArchetypeDefinition, ArchetypeSignal, Zones, Zone, ZoneSummary, ZoneRiskMetrics, RiskLevel, ZoneCrossing, ZoneTokenUsage, Finding, FindingType, FindingCategory, ZoneStability, Components, ComponentDefinition, ComponentKind, ComponentUsageEdge, RouteModule, RouteExportKind, RouteTreeNode, ComponentsSummary, CallGraph, CallEdge, CallType, FunctionNode, CallGraphSummary, OutboundData, OutboundDependency, DeclaredContract, Confidence, InfrastructureData, InfraResource, InfraSeam, InfraLink, WorkspaceMember, WorkspaceConfig, SourcevisionOutput, TokenUsage, NextStep}
+  packages/sourcevision/src/public.ts → packages/sourcevision/src/util/archetype-overrides.ts {setArchetypeOverride}
+  packages/sourcevision/src/schema/validate.ts → packages/sourcevision/src/schema/v1.ts {*}
+  packages/sourcevision/src/util/git-remote.ts → packages/sourcevision/src/schema/v1.ts {RepoIdentity}
+  packages/sourcevision/src/util/sort.ts → packages/sourcevision/src/util/redact-literals.ts {redactLiteralsDeep}
 
 </imports>
+
+<sub-crossings>
+
+Cross-dependencies between sub-zones:
+  sourcevision/analyzers-2/analyzers → sourcevision/analyzers-2/analyzers-2: 2
+  sourcevision/analyzers-2/analyzers → sourcevision/analyzers-2/cli: 3
+  sourcevision/analyzers-2/analyzers-2 → sourcevision/analyzers-2/analyzers: 3
+  sourcevision/analyzers-2/analyzers-2 → sourcevision/analyzers-2/analyzers-3: 1
+  sourcevision/analyzers-2/analyzers-2 → sourcevision/analyzers-2/cli: 1
+  sourcevision/analyzers-2/analyzers-3 → sourcevision/analyzers-2/analyzers: 1
+  sourcevision/analyzers-2/analyzers-3 → sourcevision/analyzers-2/export: 2
+  sourcevision/analyzers-2/cli → sourcevision/analyzers-2/analyzers: 11
+  sourcevision/analyzers-2/cli → sourcevision/analyzers-2/analyzers-2: 17
+  sourcevision/analyzers-2/cli → sourcevision/analyzers-2/analyzers-3: 4
+  sourcevision/analyzers-2/cli → sourcevision/analyzers-2/export: 8
+  sourcevision/analyzers-2/cli → sourcevision/analyzers-2/sourcevision: 2
+  sourcevision/analyzers-2/export → sourcevision/analyzers-2/analyzers: 7
+  sourcevision/analyzers-2/export → sourcevision/analyzers-2/cli: 6
+
+</sub-crossings>
+
+<sub-zones>
+
+This zone has 6 sub-zone(s):
+
+- **Analyzers** (`sourcevision/analyzers-2/analyzers`): 11 files, cohesion 0.53, coupling 0.47
+- **Analyzers 2** (`sourcevision/analyzers-2/analyzers-2`): 12 files, cohesion 0.55, coupling 0.45
+- **Analyzers 3** (`sourcevision/analyzers-2/analyzers-3`): 4 files, cohesion 0.53, coupling 0.47
+- **Cli** (`sourcevision/analyzers-2/cli`): 36 files, cohesion 0.79, coupling 0.21
+  - Has 5 nested sub-zone(s)
+- **Export** (`sourcevision/analyzers-2/export`): 11 files, cohesion 0.61, coupling 0.39
+- **Sourcevision** (`sourcevision/analyzers-2/sourcevision`): 3 files, cohesion 0.8, coupling 0.2
+
+Detailed sub-zone context available in `zones/{sub-zone-id}/context.md`
+
+</sub-zones>

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, mkdir, access } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, mkdir, access } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -10,6 +10,7 @@ import {
   persistRunLog,
   runLogPath,
 } from "../../../src/store/run-log.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 /**
  * Read `path` until it satisfies `predicate`, or give up after `timeoutMs`.
@@ -41,7 +42,7 @@ describe("persistRunLog", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("creates .run-logs/ directory automatically", async () => {
@@ -179,7 +180,7 @@ describe("openRunLog", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("creates the file and the .run-logs/ directory before any line is written", async () => {
@@ -300,8 +301,8 @@ describe("openRunLog", () => {
 
         expect(await readFile(writer.path)).toEqual(await readFile(wholePath));
       } finally {
-        await rm(streamedDir, { recursive: true, force: true });
-        await rm(wholeDir, { recursive: true, force: true });
+        await removeTempDir(streamedDir);
+        await removeTempDir(wholeDir);
       }
     }
   });
@@ -359,7 +360,7 @@ describe("openRunLog", () => {
       const wholePath = await persistRunLog(wholeDir, "run-pem-1", "2026-04-08T10:00:00Z", lines);
       expect(await readFile(wholePath, "utf-8")).toEqual(written);
     } finally {
-      await rm(wholeDir, { recursive: true, force: true });
+      await removeTempDir(wholeDir);
     }
   });
 
@@ -399,7 +400,7 @@ describe("run log directory ignore file", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("is written with '*' when the live log creates the directory", async () => {

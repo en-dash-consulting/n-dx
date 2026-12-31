@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { exec } from "../../src/exec.js";
 import { describeEachNeedsPosixShell } from "../helpers/posix-shell.js";
 import { boundedLifetime, untilStarted } from "../helpers/until-started.js";
+import { exitOnStopFile, stopHelpers } from "../helpers/stop-file.js";
 
 /**
  * A timeout must actually stop the command.
@@ -62,6 +63,9 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout terminates the whole process
   let dir: string;
   let dirs: string[] = [];
 
+  /** How often the grandchild writes a tick file and checks for its stop file. */
+  const TICK_MS = 150;
+
   /** Wall-clock room for the grandchild to prove it is still writing. */
   const OBSERVE_MS = 2000;
 
@@ -114,9 +118,10 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout terminates the whole process
         "fs.writeFileSync(path.join(__dirname, 'pid.txt'), String(process.pid));",
         "let n = 0;",
         "setInterval(() => {",
+        `  ${exitOnStopFile()}`,
         "  n++;",
         "  fs.writeFileSync(path.join(__dirname, `tick-${n}.txt`), 'x');",
-        "}, 150);",
+        `}, ${TICK_MS});`,
       ].join("\n"),
       "utf-8",
     );
@@ -155,19 +160,23 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout terminates the whole process
   }
 
   afterEach(async () => {
-    // Reap anything the test itself leaked, so a failure here cannot wedge later
-    // runs (and, on Windows, cannot hold the temp dir).
+    // Stop anything the test itself leaked, so a failure here cannot wedge later
+    // runs (and, on Windows, cannot hold the temp dir). Through the stop file,
+    // never by the recorded pid: once the grandchild is gone, Windows can hand
+    // that pid to a parallel test's process, and a SIGKILL here killed a
+    // credential-store writer that way. A leaked grandchild has already failed
+    // its test; a stop file it ignores fails here too.
+    const failures: unknown[] = [];
     for (const each of dirs) {
-      const pid = readPid(each);
-      if (pid !== null && isAlive(pid)) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // already gone
-        }
+      try {
+        await stopHelpers(each, () => tickCount(each), { quietMs: 3 * TICK_MS });
+      } catch (error) {
+        failures.push(error);
+      } finally {
+        await rm(each, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
-      await rm(each, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
+    if (failures.length > 0) throw failures[0];
   });
 
   /** Polls until `pid` is gone or REAP_DEADLINE_MS passes; true when gone. */
@@ -199,8 +208,8 @@ describeEachNeedsPosixShell(POLICIES)("exec timeout terminates the whole process
     }
   }
 
-  async function tickCount(): Promise<number> {
-    const entries = await readdir(dir);
+  async function tickCount(from = dir): Promise<number> {
+    const entries = await readdir(from);
     return entries.filter((e) => e.startsWith("tick-")).length;
   }
 

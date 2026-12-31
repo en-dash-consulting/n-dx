@@ -11,13 +11,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { recordRepoTrust } from "../../src/prd/llm-gateway.js";
 import { resolveStore } from "../../src/prd/rex-gateway.js";
 import { cleanupProjectDir, commitGitFixtureBaseline, setupProjectDir } from "../helpers/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const { cmdRun } = await import("../../src/cli/commands/run.js");
 
@@ -76,8 +77,8 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   await cleanupProjectDir(projectDir);
-  await rm(bin, { recursive: true, force: true });
-  await rm(home, { recursive: true, force: true });
+  await removeTempDir(bin);
+  await removeTempDir(home);
 });
 
 describe.skipIf(process.platform === "win32")("hench claudePath and repository trust", () => {

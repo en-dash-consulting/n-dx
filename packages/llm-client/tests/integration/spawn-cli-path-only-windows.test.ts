@@ -14,11 +14,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execCli, execFileSyncCli, spawnCli } from "../../src/exec.js";
 import { createCliClient } from "../../src/cli-provider.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const IS_WINDOWS = process.platform === "win32";
 const NAME = "ndx-path-only-probe";
@@ -62,7 +63,7 @@ describe.runIf(IS_WINDOWS)("spawnCli searchPathOnly on Windows", () => {
   });
 
   afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    removeTempDirSync(root);
   });
 
   it("opted out, cmd.exe runs the project's copy (the failure being guarded)", async () => {

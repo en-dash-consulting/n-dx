@@ -5,11 +5,11 @@
 <zone>
 
 Zone: Tests 2 (`tests-2`)
-Files: 13, Cohesion: 1.00, Coupling: 0.00
+Files: 24, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
-Description: Non-source files in tests: evals.test.js, record-goldens.js, score.js (+10 more)
-Entry points: tests/hidden-child-process-alias.mjs, tests/hidden-child-process.js, tests/vitest-isolation.mjs
-Lines: 1101
+Description: Non-source files in tests: evals.test.js, record-goldens.js, score.js (+21 more)
+Entry points: tests/hermetic-harness.mjs, tests/hidden-child-process-alias.mjs, tests/hidden-child-process.js, tests/test-max-workers.mjs, tests/unit-tier-guard.mjs, tests/unit-tier-wait-scan.mjs, tests/vitest-coverage.mjs, tests/vitest-isolation.mjs
+Lines: 2937
 
 </zone>
 
@@ -19,15 +19,26 @@ tests/gauntlet/sourcevision-evals/evals.test.js (JavaScript, 111 lines, test)
 tests/gauntlet/sourcevision-evals/record-goldens.js (JavaScript, 80 lines, test)
 tests/gauntlet/sourcevision-evals/score.js (JavaScript, 91 lines, test)
 tests/gauntlet/sourcevision-evals/score.test.js (JavaScript, 225 lines, test)
+tests/hermetic-harness.d.mts (TypeScript, 27 lines, test)
+tests/hermetic-harness.mjs (JavaScript, 674 lines, test)
 tests/hidden-child-process-alias.d.mts (TypeScript, 10 lines, test)
 tests/hidden-child-process-alias.mjs (JavaScript, 18 lines, test)
-tests/hidden-child-process.js (JavaScript, 138 lines, test)
-tests/setup-color-env.js (JavaScript, 40 lines, test)
+tests/hidden-child-process.js (JavaScript, 155 lines, test)
+tests/per-test-coverage-provider.mjs (JavaScript, 85 lines, test)
+tests/setup-color-env.js (JavaScript, 42 lines, test)
+tests/setup-exit-trace.js (JavaScript, 65 lines, test)
+tests/setup-hermetic-env.js (JavaScript, 34 lines, test)
+tests/setup-hermetic-run.js (JavaScript, 39 lines, test)
 tests/setup-judgment-env.js (JavaScript, 10 lines, test)
-tests/setup-ndx-home.js (JavaScript, 34 lines, test)
-tests/setup-session-env.js (JavaScript, 153 lines, test)
-tests/vitest-isolation.d.mts (TypeScript, 32 lines, test)
-tests/vitest-isolation.mjs (JavaScript, 159 lines, test)
+tests/test-max-workers.d.mts (TypeScript, 14 lines, test)
+tests/test-max-workers.mjs (JavaScript, 37 lines, test)
+tests/unit-tier-guard.mjs (JavaScript, 578 lines, test)
+tests/unit-tier-wait-scan.mjs (JavaScript, 284 lines, test)
+tests/v8-coverage-provider.mjs (JavaScript, 48 lines, test)
+tests/vitest-coverage.d.mts (TypeScript, 33 lines, test)
+tests/vitest-coverage.mjs (JavaScript, 60 lines, test)
+tests/vitest-isolation.d.mts (TypeScript, 37 lines, test)
+tests/vitest-isolation.mjs (JavaScript, 180 lines, test)
 
 </files>
 
@@ -36,21 +47,41 @@ tests/vitest-isolation.mjs (JavaScript, 159 lines, test)
 Internal:
   tests/gauntlet/sourcevision-evals/evals.test.js → tests/gauntlet/sourcevision-evals/score.js {archetypeAccuracy, zonePartitionSimilarity, projectForScoring}
   tests/gauntlet/sourcevision-evals/score.test.js → tests/gauntlet/sourcevision-evals/score.js {archetypeAccuracy, zonePartitionSimilarity, projectForScoring}
+  tests/per-test-coverage-provider.mjs → tests/v8-coverage-provider.mjs {default, nodeBuiltin, stockCoverageUrl}
+  tests/setup-hermetic-env.js → tests/hermetic-harness.mjs {installWorkerEnv, takeFetchedUrls}
+  tests/setup-hermetic-env.js → tests/unit-tier-guard.mjs {installUnitTierGuard}
+  tests/setup-hermetic-run.js → tests/hermetic-harness.mjs {RUN_ID_ENV, removeRunDirs}
+  tests/unit-tier-guard.mjs → tests/unit-tier-wait-scan.mjs {findPromiseWaits}
+  tests/vitest-isolation.mjs → tests/unit-tier-guard.mjs {readRegister, repoRelative}
+
+Outgoing (this zone → other zones):
+  → orchestration-core: tests/per-test-coverage-provider.mjs → scripts/coverage-lines.mjs
+  → tests-fixtures: tests/unit-tier-guard.mjs → tests/fixtures/no-network/loopback.mjs
 
 Incoming (other zones → this zone):
-  ← go-language-pack: packages/lang-go/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-go/vitest.config.ts → tests/vitest-isolation.mjs; packages/lang-java/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-java/vitest.config.ts → tests/vitest-isolation.mjs
-  ← graview: packages/graview/vitest.config.ts → tests/hidden-child-process-alias.mjs
-  ← graview-face: packages/graview-face/vitest.config.ts → tests/hidden-child-process-alias.mjs
-  ← hench: packages/hench/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/hench/vitest.config.ts → tests/vitest-isolation.mjs
-  ← lang-runtime: packages/lang-runtime/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-runtime/vitest.config.ts → tests/vitest-isolation.mjs; packages/lang-sql/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-sql/vitest.config.ts → tests/vitest-isolation.mjs
-  ← lang-terraform: packages/lang-terraform/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-terraform/vitest.config.ts → tests/vitest-isolation.mjs
-  ← language-pack-foundation: packages/lang-kit/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-kit/vitest.config.ts → tests/vitest-isolation.mjs; packages/lang-python/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-python/vitest.config.ts → tests/vitest-isolation.mjs
-  ← llm-client: packages/llm-client/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/llm-client/vitest.config.ts → tests/vitest-isolation.mjs
-  ← root: vitest.config.js → tests/hidden-child-process-alias.mjs
-  ← sourcevision: packages/sourcevision/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/sourcevision/vitest.config.ts → tests/vitest-isolation.mjs
-  ← tests-unit: tests/unit/hidden-child-process.test.js → tests/hidden-child-process.js
-  ← vitest-bench-config: packages/rex/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/rex/vitest.config.ts → tests/vitest-isolation.mjs
-  ← web-landing: packages/web/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/web/vitest.config.ts → tests/vitest-isolation.mjs
+  ← desktop-shell: packages/desktop/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/desktop/vitest.config.ts → tests/test-max-workers.mjs; packages/desktop/vitest.config.ts → tests/vitest-coverage.mjs
+  ← go-language-pack: packages/lang-go/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-go/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-go/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-go/vitest.config.ts → tests/vitest-isolation.mjs; packages/lang-java/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-java/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-java/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-java/vitest.config.ts → tests/vitest-isolation.mjs
+  ← graview: packages/graview/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/graview/vitest.config.ts → tests/test-max-workers.mjs; packages/graview/vitest.config.ts → tests/vitest-coverage.mjs
+  ← graview-face: packages/graview-face/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/graview-face/vitest.config.ts → tests/test-max-workers.mjs; packages/graview-face/vitest.config.ts → tests/vitest-coverage.mjs
+  ← hench: packages/hench/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/hench/vitest.config.ts → tests/test-max-workers.mjs; packages/hench/vitest.config.ts → tests/vitest-coverage.mjs; packages/hench/vitest.config.ts → tests/vitest-isolation.mjs
+  ← lang-runtime: packages/lang-runtime/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-runtime/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-runtime/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-runtime/vitest.config.ts → tests/vitest-isolation.mjs; packages/lang-sql/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-sql/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-sql/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-sql/vitest.config.ts → tests/vitest-isolation.mjs
+  ← lang-terraform: packages/lang-terraform/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-terraform/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-terraform/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-terraform/vitest.config.ts → tests/vitest-isolation.mjs
+  ← language-pack-foundation: packages/lang-kit/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-kit/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-kit/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-kit/vitest.config.ts → tests/vitest-isolation.mjs; packages/lang-python/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-python/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-python/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-python/vitest.config.ts → tests/vitest-isolation.mjs
+  ← llm-client: packages/llm-client/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/llm-client/vitest.config.ts → tests/test-max-workers.mjs; packages/llm-client/vitest.config.ts → tests/vitest-coverage.mjs; packages/llm-client/vitest.config.ts → tests/vitest-isolation.mjs
+  ← orchestration-core: scripts/unit-tier-register.mjs → tests/unit-tier-guard.mjs; scripts/unit-tier-register.mjs → tests/unit-tier-wait-scan.mjs; vitest.config.js → tests/hidden-child-process-alias.mjs; vitest.config.js → tests/test-max-workers.mjs
+  ← php-pack: packages/lang-php/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-php/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-php/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-php/vitest.config.ts → tests/vitest-isolation.mjs
+  ← rex-cli: packages/rex/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/rex/vitest.config.ts → tests/test-max-workers.mjs; packages/rex/vitest.config.ts → tests/vitest-coverage.mjs; packages/rex/vitest.config.ts → tests/vitest-isolation.mjs
+  ← sourcevision: packages/sourcevision/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/sourcevision/vitest.config.ts → tests/test-max-workers.mjs; packages/sourcevision/vitest.config.ts → tests/vitest-coverage.mjs; packages/sourcevision/vitest.config.ts → tests/vitest-isolation.mjs
+  ← tests-e2e: tests/e2e/cli-child-cleanup.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-ci-child-cleanup.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-ci.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-contract.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-cwd-command-search.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-init-git-preflight.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-init-readme.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-orphan-cleanup.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-prd-no-json-writes.test.js → tests/hermetic-harness.mjs; tests/e2e/cli-refresh.test.js → tests/hermetic-harness.mjs; tests/e2e/docs-command-refs.test.js → tests/hermetic-harness.mjs; tests/e2e/e2e-helpers.js → tests/hermetic-harness.mjs; tests/e2e/e2e-helpers.js → tests/hermetic-harness.mjs; tests/e2e/hermetic-harness.test.js → tests/hermetic-harness.mjs; tests/e2e/hermetic-spawn-policy.test.js → tests/unit-tier-wait-scan.mjs; tests/e2e/prototype-command-names.test.js → tests/hermetic-harness.mjs; tests/e2e/unit-tier-register-policy.test.js → tests/unit-tier-guard.mjs; tests/e2e/unit-tier-register-policy.test.js → tests/unit-tier-wait-scan.mjs; tests/e2e/unit-tier-register-policy.test.js → tests/vitest-isolation.mjs
+  ← tests-fixtures: tests/fixtures/hermetic/network-leak.fixture.js → tests/hermetic-harness.mjs; tests/fixtures/hermetic/shared-tmpdir-worker.mjs → tests/hermetic-harness.mjs; tests/fixtures/hermetic/worker-dirs.fixture.js → tests/hermetic-harness.mjs; tests/fixtures/hermetic/worker-dirs.mjs → tests/hermetic-harness.mjs; tests/fixtures/unit-tier-guard/vitest.config.mjs → tests/hidden-child-process-alias.mjs
+  ← tests-hench: packages/hench/tests/e2e/cli-hints.test.ts → tests/hermetic-harness.mjs; packages/hench/tests/e2e/cli-init.test.ts → tests/hermetic-harness.mjs; packages/hench/tests/e2e/run-flag-conflicts.test.ts → tests/hermetic-harness.mjs
+  ← tests-integration: tests/integration/analyze-fresh-repo.test.js → tests/hermetic-harness.mjs; tests/integration/ci-structure-health.test.js → tests/hermetic-harness.mjs; tests/integration/core-sv-bin-pnpm-store.test.js → tests/hermetic-harness.mjs; tests/integration/hermetic-worker-dirs.test.js → tests/hermetic-harness.mjs; tests/integration/llm-routing-config-roundtrip.test.js → tests/hermetic-harness.mjs; tests/integration/pair-programming-shell-test-env.test.js → tests/hermetic-harness.mjs; tests/integration/prd-delta-cli-agreement.test.js → tests/hermetic-harness.mjs
+  ← tests-llm-client: packages/llm-client/tests/e2e/credential-store-writers.test.ts → tests/hermetic-harness.mjs
+  ← tests-packages: packages/graview/tests/e2e/serve-face.test.ts → tests/hermetic-harness.mjs
+  ← tests-rex-e2e: packages/rex/tests/e2e/add-stdin-hang.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-add-path-regression.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-analyze.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-blocked-by.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-fix.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-folder-tree.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-hints.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-import.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-init.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-legacy-layout-notice.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-migrate-diff.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-migrate-plan.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-migrate-to-md.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-no-json-writes.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-prd-bundle-v2.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-prd-bundle.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-prune.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-quiet.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-ready-item-flag.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-recommend.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-release.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-smart-add.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-v2-change-verbs.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-v2-serve.test.ts → tests/hermetic-harness.mjs; packages/rex/tests/e2e/cli-workflow.test.ts → tests/hermetic-harness.mjs
+  ← tests-sourcevision-e2e: packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-third-party.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-hints.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-iso.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-pack.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-serve.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-workspace-discover.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-workspace.test.ts → tests/hermetic-harness.mjs
+  ← tests-unit: tests/unit/coverage-overlap.test.js → tests/vitest-isolation.mjs; tests/unit/hermetic-env-credentials.test.js → tests/hermetic-harness.mjs; tests/unit/hermetic-worker-env.test.js → tests/hermetic-harness.mjs; tests/unit/hidden-child-process.test.js → tests/hidden-child-process.js; tests/unit/test-max-workers.test.js → tests/test-max-workers.mjs; tests/unit/unit-tier-guard.test.js → tests/unit-tier-guard.mjs; tests/unit/unit-tier-guard.test.js → tests/unit-tier-wait-scan.mjs; tests/unit/worker-claude-config-dir.test.js → tests/hermetic-harness.mjs
+  ← web-landing: packages/web/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/web/vitest.config.ts → tests/test-max-workers.mjs; packages/web/vitest.config.ts → tests/vitest-coverage.mjs; packages/web/vitest.config.ts → tests/vitest-isolation.mjs
 
 </imports>
 
@@ -59,6 +90,8 @@ Incoming (other zones → this zone):
 [observation] [warning] Generic zone name "Tests 2" — enrichment did not assign a meaningful name reflecting this zone's domain purpose
 [observation] [info] High cohesion (1) — files are tightly interconnected
 [suggestion] [warning] Zone "tests-2" has a numeric suffix indicating an overflow community — pin its files to a named zone or merge with the base zone to eliminate the ambiguous ID
+[anti-pattern] [warning] "Tests 2" imports "Orchestration Core" on 1 edge(s) while the 4 edge(s) between them run the other way — the minority direction looks like a layering violation
+[anti-pattern] [warning] "tests/hermetic-harness.mjs" is imported from 9 zones (tests-e2e, tests-fixtures, tests-hench, tests-integration, tests-llm-client, tests-packages, tests-rex-e2e, tests-sourcevision-e2e, tests-unit) — a cross-cutting dependency every one of them is coupled to
 
 </findings>
 
@@ -67,6 +100,9 @@ Incoming (other zones → this zone):
 - High cohesion (1) — files are tightly interconnected
 - Generic zone name "Tests 2" — enrichment did not assign a meaningful name reflecting this zone's domain purpose
 - Zone "tests-2" has a numeric suffix indicating an overflow community — pin its files to a named zone or merge with the base zone to eliminate the ambiguous ID
-- [call graph] 43 internal calls, 0 outgoing, 20 incoming (cohesion: 1, coupling: 0)
+- "Tests 2" imports "Orchestration Core" on 1 edge(s) while the 4 edge(s) between them run the other way — the minority direction looks like a layering violation
+- "Tests 2" imports "Tests Fixtures" on 1 edge(s) while the 5 edge(s) between them run the other way — the minority direction looks like a layering violation
+- "tests/hermetic-harness.mjs" is imported from 9 zones (tests-e2e, tests-fixtures, tests-hench, tests-integration, tests-llm-client, tests-packages, tests-rex-e2e, tests-sourcevision-e2e, tests-unit) — a cross-cutting dependency every one of them is coupled to
+- [call graph] 228 internal calls, 4 outgoing, 281 incoming (cohesion: 0.98, coupling: 0.02)
 
 </insights>

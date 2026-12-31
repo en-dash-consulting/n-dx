@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -27,6 +27,7 @@ import {
   resolveModel,
 } from "../../packages/llm-client/dist/public.js";
 import { hermeticEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 
@@ -55,7 +56,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(projectDir, { recursive: true, force: true });
+  await removeTempDir(projectDir);
 });
 
 describe("routing config reaches resolveTaskModel", () => {

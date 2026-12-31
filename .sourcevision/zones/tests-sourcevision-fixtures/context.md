@@ -5,15 +5,21 @@
 <zone>
 
 Zone: Tests Sourcevision Fixtures (`tests-sourcevision-fixtures`)
-Files: 68, Cohesion: 1.00, Coupling: 0.00
+Files: 82, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: main.go, router.go, setup.go (+65 more)
-Lines: 1101
+Lines: 1339
 
 </zone>
 
 <files>
 
+packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Billing/Pricing.cs (C#, 12 lines, test)
+packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Notifications/Mailer.cs (C#, 15 lines, test)
+packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/Order.cs (C#, 8 lines, test)
+packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/OrderProcessor.cs (C#, 97 lines, test)
+packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Reports/ReportFormatter.cs (C#, 18 lines, test)
+packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Stock/Inventory.cs (C#, 8 lines, test)
 packages/sourcevision/tests/fixtures/go-project/cmd/api/main.go (Go, 18 lines, test)
 packages/sourcevision/tests/fixtures/go-project/cmd/api/router.go (Go, 9 lines, test)
 packages/sourcevision/tests/fixtures/go-project/cmd/api/setup.go (Go, 13 lines, test)
@@ -49,6 +55,13 @@ packages/sourcevision/tests/fixtures/mixed-go-ts/internal/api/router_test.go (Go
 packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/components/Header.tsx (TypeScript, 5 lines, test)
 packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/index.ts (TypeScript, 2 lines, test)
 packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/utils/format.ts (TypeScript, 3 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/tenant-copy/admin/report.php (PHP, 8 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/tenant-copy/config.php (PHP, 12 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/tenant-copy/index.php (PHP, 7 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/tenant-copy/templates/ledger.phtml (PHP, 11 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/trunk/public/index.php (PHP, 10 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/trunk/src/Invoice.php (PHP, 21 lines, test)
+packages/sourcevision/tests/fixtures/php-legacy-estate/trunk/src/InvoiceStatus.php (PHP, 10 lines, test)
 packages/sourcevision/tests/fixtures/remix-app/app/root.tsx (TypeScript, 3 lines, test)
 packages/sourcevision/tests/fixtures/remix-app/app/routes/_auth.login.tsx (TypeScript, 7 lines, test)
 packages/sourcevision/tests/fixtures/remix-app/app/routes/_auth.tsx (TypeScript, 3 lines, test)
@@ -76,9 +89,10 @@ packages/sourcevision/tests/fixtures/spring-petclinic-sql/src/main/resources/db/
 packages/sourcevision/tests/fixtures/workspace-crossings/checkout-web/src/client.ts (TypeScript, 13 lines, test)
 packages/sourcevision/tests/fixtures/workspace-crossings/checkout-web/src/index.ts (TypeScript, 2 lines, test)
 packages/sourcevision/tests/fixtures/workspace-crossings/checkout-web/src/worker.ts (TypeScript, 9 lines, test)
-packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/index.ts (TypeScript, 7 lines, test)
+packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/index.ts (TypeScript, 4 lines, test)
 packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/queue.ts (TypeScript, 9 lines, test)
 packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/routes.ts (TypeScript, 17 lines, test)
+packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/types.ts (TypeScript, 4 lines, test)
 packages/sourcevision/tests/fixtures/zig-mixed/native/lib.zig (Zig, 5 lines, test)
 packages/sourcevision/tests/fixtures/zig-mixed/src/app.js (JavaScript, 3 lines, test)
 packages/sourcevision/tests/fixtures/zig-mixed/src/index.ts (TypeScript, 3 lines, test)
@@ -88,6 +102,12 @@ packages/sourcevision/tests/fixtures/zig-mixed/src/index.ts (TypeScript, 3 lines
 <imports>
 
 Internal:
+  packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/OrderProcessor.cs → packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Billing/Pricing.cs {Pricing}
+  packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/OrderProcessor.cs → packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Notifications/Mailer.cs {Mailer}
+  packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/OrderProcessor.cs → packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/Order.cs {Order}
+  packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/OrderProcessor.cs → packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Stock/Inventory.cs {IInventory}
+  packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Reports/ReportFormatter.cs → packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Billing/Pricing.cs {Pricing}
+  packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Reports/ReportFormatter.cs → packages/sourcevision/tests/fixtures/csharp-god-method/src/Shop/Orders/Order.cs {Order}
   packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/components/Header.tsx → packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/utils/format.ts {formatTitle}
   packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/index.ts → packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/components/Header.tsx {Header}
   packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/index.ts → packages/sourcevision/tests/fixtures/mixed-go-ts/web/src/utils/format.ts {formatTitle}
@@ -102,21 +122,22 @@ Internal:
   packages/sourcevision/tests/fixtures/workspace-crossings/checkout-web/src/index.ts → packages/sourcevision/tests/fixtures/workspace-crossings/checkout-web/src/worker.ts {drainOrderEvents}
   packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/index.ts → packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/queue.ts {publishOrderEvent}
   packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/index.ts → packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/routes.ts {registerRoutes}
-  packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/routes.ts → packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/index.ts {OrderSummary}
+  packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/index.ts → packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/types.ts {OrderSummary}
+  packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/routes.ts → packages/sourcevision/tests/fixtures/workspace-crossings/orders-api/src/types.ts {OrderSummary}
 
 </imports>
 
 <findings>
 
 [observation] [info] High cohesion (1) — files are tightly interconnected
-[suggestion] [info] Zone "tests-sourcevision-fixtures" has files across 35 directories — consider consolidating under a dedicated directory
+[suggestion] [info] Zone "tests-sourcevision-fixtures" has files across 45 directories — consider consolidating under a dedicated directory
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- Zone "tests-sourcevision-fixtures" has files across 35 directories — consider consolidating under a dedicated directory
-- [call graph] 6 internal calls, 0 outgoing, 0 incoming (cohesion: 1, coupling: 0)
+- Zone "tests-sourcevision-fixtures" has files across 45 directories — consider consolidating under a dedicated directory
+- [call graph] 47 internal calls, 0 outgoing, 0 incoming (cohesion: 1, coupling: 0)
 
 </insights>

@@ -1,0 +1,23 @@
+{
+  "id": "web-scripts",
+  "name": "Packages Scripts",
+  "description": "Build, packaging, and CI scripts: probe-sidecar-custom-provider.mjs, sidecar-provider-probe-checks.mjs",
+  "files": [
+    "packages/web/scripts/probe-sidecar-custom-provider.mjs",
+    "packages/web/scripts/sidecar-provider-probe-checks.mjs"
+  ],
+  "entryPoints": [
+    "packages/web/scripts/sidecar-provider-probe-checks.mjs"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 2,
+  "lineCount": 234,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

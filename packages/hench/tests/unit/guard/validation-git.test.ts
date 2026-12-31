@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { detectSandboxBackend } from "../../../src/prd/llm-gateway.js";
 import { validationGitRoots } from "../../../src/guard/validation-git.js";
 import { execRepoShellCmd } from "../../../src/guard/sandbox.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 const dirs: string[] = [];
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs.splice(0)) removeTempDirSync(dir);
 });
 
 function fixture() {
