@@ -11,6 +11,7 @@ import { Notices } from "./notices.js";
 import { ProjectMenu } from "./project-menu.js";
 import { isRail, NARROW, session, useSession } from "./session.js";
 import { pathOfSection, Sidebar } from "./sidebar.js";
+import { AtRisk } from "./unsaved-list.js";
 import { countText, noAiLine, planLine } from "./words.js";
 
 /*
@@ -47,7 +48,8 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
         <Sidebar shop={shop} waiting={waiting} here={pathOfSection(section) ?? pathname} />
         {/* Hidden and not gone while the Guide covers it, so what was typed on it is still there after. */}
         <main className="nx-main" ref={page} tabIndex={-1} hidden={s.guide && s.narrow}>
-          {isFirst(shop) && !s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
+          <AtRisk />
+          {isFirst(shop) &&!s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
           {children}
         </main>
         {s.guide ? <GuidePanel shop={shop} /> : null}

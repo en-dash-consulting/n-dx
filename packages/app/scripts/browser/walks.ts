@@ -109,6 +109,45 @@ export const WALKS: Walk[] = [
     },
   },
   {
+    name: "An own answer typed under one answer, and another one saved", from: "/",
+    async go({ page }) {
+      await ask(page, "Something nicer");
+      await headed(page, "Who is it for?");
+      await button(page, "Members");
+      await headed(page, "Is this right?");
+      await page.goBack();
+      await headed(page, "Who is it for?");
+      await reach(page, page.getByLabel("Or say it in your own words"), "Or say it in your own words");
+      await page.keyboard.type("Only for guides");
+      await page.goForward();
+      await saveDraft(page);
+      await follow(page, "See what isn't saved");
+      await page.getByText("Your answer: “Only for guides”").waitFor();
+      await follow(page, "Something nicer");
+      await headed(page, "Who is it for?");
+      if (await page.getByLabel("Or say it in your own words").inputValue() !== "Only for guides") throw new Error("the answer is gone");
+    },
+  },
+  {
+    name: "A save that is answered after somebody left and came back", from: "/",
+    async go({ page, server }) {
+      await ask(page, "Let me put a drawing on a walk");
+      await headed(page, "Is this right?");
+      let answer = () => undefined as void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      server.before = (one) => (one.path.endsWith("/act/save") ? held : Promise.resolve());
+      await button(page, "Save for later");
+      await page.goBack();
+      await headed(page, "What do you want to build or change?");
+      await page.goForward();
+      await page.locator("main").getByRole("button", { name: "Saving…", exact: true }).waitFor();
+      if (await page.getByLabel("Line 1", { exact: true }).isEditable()) throw new Error("a line that is on its way can be changed");
+      answer();
+      await arrive(page, "/pending", "Pending work");
+      await page.getByRole("region", { name: "Just saved" }).waitFor();
+    },
+  },
+  {
     name: "A refusal and its way on", from: "/requests/search",
     async go({ page, server }) {
       server.replies["build-now"] = { ok: false, said: REFUSED, ways: [{ label: WAY_ON, open: "/computer" }] };

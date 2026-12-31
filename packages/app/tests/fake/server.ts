@@ -75,6 +75,7 @@ export function fakeServer(first: AppState = fixture) {
     reset() {
       server.change(first);
       server.down = false;
+      server.before = async () => undefined;
       server.replies = {};
     },
     fetch: (async (input, init): Promise<Response> => {

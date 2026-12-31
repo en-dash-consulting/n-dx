@@ -2,7 +2,8 @@ import { useRef, type ReactNode, type RefObject } from "react";
 import type { AppActName, AppActs } from "../contract.js";
 import { Button, type Look } from "./kit.js";
 import { useLive } from "./live-context.js";
-import { Refused, useAct, type Done, type Hold } from "./refused.js";
+import type { Done } from "./on-its-way.js";
+import { Refused, useAct, type Hold } from "./refused.js";
 
 export type { Hold };
 
@@ -19,6 +20,11 @@ interface ActButtonProps<Name extends AppActName> {
   small?: boolean;
   /** Pressed by Enter in the form it is in. The form itself must send nothing. */
   submit?: boolean;
+  /** What it works on, when other buttons do too, and which of them this is. One act at a time is sent for it (on-its-way.ts). */
+  entry?: string;
+  slot?: string;
+  /** False where what it does can't be done anymore: only what came of pressing it is still said. */
+  offered?: boolean;
   /** Told once the act was done and the page shows it. A way on that was pressed can have been another act. */
   onDone?: (done: Done) => void;
   /**
@@ -36,14 +42,14 @@ interface ActButtonProps<Name extends AppActName> {
  * can't be pressed again; a refusal is said right under it, with its ways on.
  */
 export function ActButton<Name extends AppActName>(props: ActButtonProps<Name>) {
-  const { act, args, busy, name, children, disabled, submit, onDone, onHold, place, ...looks } = props;
+  const { act, args, busy, name, children, disabled, submit, entry, slot, offered = true, onDone, onHold, place, ...looks } = props;
   const { said } = useLive(), button = useRef<HTMLButtonElement>(null);
-  const acting = useAct({ about: args, onDone, onHold, place: place ?? button }), { sending } = acting, mine = sending === act;
-  // `aria-disabled` and not `disabled` while it is on its way: a disabled button drops the keyboard's place.
-  const onItsWay = sending === undefined ? {} : { "aria-disabled": true };
+  const acting = useAct({ about: args, entry, slot, onDone, onHold, place: place ?? button }), mine = acting.sending === act;
+  // `aria-disabled` and not `disabled` while something is on its way: a disabled button drops the keyboard's place.
+  const onItsWay = acting.busy ? { "aria-disabled": true } : {};
   return (
     <>
-      {said.can.includes(act) ? (
+      {offered && said.can.includes(act) ? (
         <Button
           ref={button} disabled={disabled} onClick={() => void acting.ask(act, act, args)} {...looks} {...onItsWay}
           {...(submit ? { type: "submit" as const } : {})} {...(name && !mine ? { "aria-label": name } : {})}

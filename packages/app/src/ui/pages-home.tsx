@@ -1,12 +1,14 @@
 import { useNavigate } from "@graview/pages";
-import type { FormEvent } from "react";
-import { addressOf, TYPING } from "./asking.js";
+import { useState, type KeyboardEvent, type SyntheticEvent } from "react";
+import { addressOf } from "./asking.js";
 import { Board } from "./board.js";
-import { useKept, useTab } from "./kept.js";
+import { useTab } from "./kept.js";
 import { Button, Go } from "./kit.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import { Unread } from "./unread.js";
+import { NotSavedLine } from "./unsaved-list.js";
+import { useTyping } from "./unsaved.js";
 import { sentence } from "./words.js";
 
 /**
@@ -31,26 +33,38 @@ export function Home({ context }: { context: Ctx }) {
   );
 }
 
+/** The most lines it starts with in a browser that can't make it as tall as what is in it. */
+const MOST_ROWS = 6;
+
 function Ask({ shop }: { shop: Shop }) {
-  const [{ said }, keep] = useKept(TYPING, { said: "" }), go = useNavigate(), tab = useTab();
-  if (!shop.can("read")) return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1></header>;
+  const [said, type] = useTyping(), go = useNavigate(), tab = useTab(), able = shop.can("read"), [touched, setTouched] = useState(false);
+  // A field with words in it is never taken away, nor one that is being emptied.
+  if (!able && !said && !touched) {
+    return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1><NotSavedLine /></header>;
+  }
   const fresh = !shop.requests.length && !shop.more("request") && !shop.missing("plan");
-  const ask = (e: FormEvent) => {
+  const ask = (e: SyntheticEvent) => {
     e.preventDefault();
-    if (said.trim()) go(addressOf({ said: said.trim() }, tab));
+    if (able && said.trim()) go(addressOf({ said: said.trim(), answers: [] }, tab));
+  };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) ask(e); };
+  const write = (words: string) => {
+    setTouched(true);
+    type(words);
   };
   return (
     <header className="nx-ask">
       <h1>{fresh ? "What should your first change be?" : "What do you want to build or change?"}</h1>
       <form onSubmit={ask}>
         <label className="sr" htmlFor="ask">Describe your request</label>
-        <input
-          id="ask" value={said} autoComplete="off" placeholder="Say what you want, in your own words"
-          onChange={(e) => keep({ said: e.target.value })}
+        <textarea
+          id="ask" rows={Math.min(said.split("\n").length, MOST_ROWS)} value={said} autoComplete="off"
+          placeholder="Say what you want, in your own words" onKeyDown={onKey} onChange={(e) => write(e.target.value)}
         />
-        <Button look="primary" type="submit">Ask</Button>
+        <Button look="primary" type="submit" disabled={!able}>Ask</Button>
       </form>
-      <p>You see what was understood before anything is built.</p>
+      <p>{able ? "You see what was understood before anything is built." : "Asking isn't possible right now. What you typed is kept."}</p>
+      <NotSavedLine />
     </header>
   );
 }

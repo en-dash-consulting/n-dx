@@ -162,10 +162,10 @@ function async304(): FakeServer {
 describe("a change in the answer", () => {
   it("reaches the page and leaves the typed words, the keyboard's place and the scroll position alone", async () => {
     const { page, server, look } = drawn = await draw(fixture);
-    const field = page.querySelector<HTMLInputElement>("#ask")!, main = page.querySelector("main")!;
+    const field = page.querySelector<HTMLTextAreaElement>("#ask")!, main = page.querySelector("main")!;
     await act(async () => {
       field.focus();
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "show the wea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "show the wea");
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
     main.scrollTop = 120;

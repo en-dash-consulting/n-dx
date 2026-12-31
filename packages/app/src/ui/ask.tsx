@@ -1,15 +1,18 @@
-import { useNavigate, useSearchParams } from "@graview/pages";
+import { Link, useNavigate, useSearchParams } from "@graview/pages";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { Asking } from "../contract.js";
+import type { AppActs, Asking } from "../contract.js";
 import { ActButton } from "./act-button.js";
 import { DraftPage } from "./ask-draft.js";
-import { Decide, NEW, Said, sendNothing, Title, TypedWords, useHere, useLock, useSaved } from "./ask-parts.js";
-import { addressOf, answered, ELSE, isChanging, keyOf, savedAs, typedIn, TYPING, type Read, type Typed } from "./asking.js";
-import { useKept, useTab } from "./kept.js";
+import { Decide, NEW, Said, sendNothing, Title, TypedWords, useGoOn, type StateProps } from "./ask-parts.js";
+import { addressOf, ELSE, keyOf, sentAs, typedIn, type Typed } from "./asking.js";
+import { useKept, useTab, useWholeTab } from "./kept.js";
 import { Button, Go, Page, Panel } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
-import { useAct, Ways, type Acting, type Hold } from "./refused.js";
+import { useWhenDone } from "./on-its-way.js";
+import { useAct, Ways, type Acting } from "./refused.js";
 import { lackOf } from "./settle.js";
+import { NotSaved } from "./unsaved-list.js";
+import { isChanging, leftIn, letGo, saved, savedAs, useTyping, withOwn, type Entry } from "./unsaved.js";
 import { ago, brief, sentence } from "./words.js";
 
 /*
@@ -17,85 +20,137 @@ import { ago, brief, sentence } from "./words.js";
  * later, so each page lets somebody see in a few seconds whether they were
  * understood. Only the server says what was: here is one page for each of the
  * four things a reading can be, one while it reads and one when it can't.
+ * What was typed on them is in unsaved.ts, which is what keeps it.
  */
 export function Ask({ context }: { context: Ctx }) {
   const shop = useShop(context), tab = useTab(), [query] = useSearchParams(), typed = typedIn(query, tab);
-  if (!typed) return <Start shop={shop} />;
-  const before = savedAs(typed, tab), r = before ? shop.requests.find((x) => x.id === before) : undefined;
-  if (r) return <Have key={r.id} shop={shop} typed={typed} r={r} />;
-  return <One key={keyOf(typed)} shop={shop} typed={typed} />;
+  return typed ? <Asked key={keyOf(typed)} shop={shop} typed={typed} /> : <Start shop={shop} />;
 }
 
 /** Nothing was typed yet. */
 function Start({ shop }: { shop: Shop }) {
-  const [{ said }, keep] = useKept(TYPING, { said: "" }), go = useNavigate(), tab = useTab(), id = useId();
-  if (!shop.can("read") && !shop.can("save")) {
-    const why = "This project can't take new requests right now.";
-    return <Page {...NEW} title={<Title>Ask for something</Title>} sub={why} actions={<Go to="/pending">See pending work</Go>} />;
+  const [said, type] = useTyping(), go = useNavigate(), tab = useTab(), id = useId();
+  const able = shop.can("read") || shop.can("save"), [touched, setTouched] = useState(false);
+  const why = "This project can't take new requests right now.";
+  // A field with words in it is never taken away, nor one that is being emptied.
+  if (!able && !said && !touched) {
+    return (
+      <Page {...NEW} title={<Title>Ask for something</Title>} sub={why} actions={<Go to="/pending">See pending work</Go>}>
+        <NotSaved shop={shop} />
+      </Page>
+    );
   }
   const ask = (e: FormEvent) => {
     e.preventDefault();
-    if (said.trim()) go(addressOf({ said: said.trim() }, tab));
+    if (able && said.trim()) go(addressOf({ said: said.trim(), answers: [] }, tab));
   };
+  const write = (words: string) => {
+    setTouched(true);
+    type(words);
+  };
+  const sub = able ? "You see what was understood before anything is saved." : `${why} What you typed is kept.`;
   return (
-    <Page {...NEW} title={<Title>What do you want to build or change?</Title>} sub="You see what was understood before anything is saved.">
+    <Page {...NEW} title={<Title>What do you want to build or change?</Title>} sub={sub}>
       <form className="nx-panel" onSubmit={ask}>
         <label htmlFor={id}>Say it in your own words</label>
-        <textarea id={id} className="nx-field" rows={5} value={said} onChange={(e) => keep({ said: e.target.value })} />
-        <div className="nx-actions"><Button look="primary" type="submit" disabled={!said.trim()}>Ask</Button></div>
+        <textarea id={id} className="nx-field" rows={5} value={said} onChange={(e) => write(e.target.value)} />
+        <div className="nx-actions"><Button look="primary" type="submit" disabled={!able || !said.trim()}>Ask</Button></div>
       </form>
+      <NotSaved shop={shop} />
     </Page>
   );
 }
 
-export interface StateProps {
-  shop: Shop; typed: Typed; kept: Read; keep: (patch: Partial<Read>) => void;
-  /** Told while a save is on its way, so that nothing is typed that it would let go of. */
-  onHold: (why: Hold | undefined) => void;
+/**
+ * One thing that was typed: what came of reading it, or the request it became already. A page with typed words in it is
+ * not swapped for the request. That one can show words that are being changed, so those are no reason to stay.
+ */
+function Asked({ shop, typed }: { shop: Shop; typed: Typed }) {
+  const tab = useWholeTab(), entry = keyOf(typed), [now, patch] = useKept<Entry>(entry, { typed, at: 0 });
+  const keep = (some: Partial<Entry>) => patch({ ...some, at: Date.now() });
+  const id = savedAs(typed, tab), r = id ? shop.requests.find((x) => x.id === id) : undefined;
+  const holds = () => leftIn(now, tab).some((p) => p.of !== "words");
+  const [at, setAt] = useState(() => ({ id: r?.id, have: !!r && !holds() }));
+  /** The page as it was when its words were saved, until the one that comes after it is there. */
+  const left = useRef<Entry>(undefined), kept = left.current ?? now;
+  // Decided only when a request appears or goes, so that nothing changes under somebody who types.
+  if (!left.current && at.id !== r?.id) setAt({ id: r?.id, have: !!r && !holds() });
+  useEffect(() => {
+    // Once, as the page opens: what was typed is on the list from here on, whatever becomes of it, and so is the way back.
+    if (tab.get(entry) || at.have) return;
+    tab.set(entry, { typed, at: Date.now() });
+    addressOf(typed, tab);
+  }, []);
+  if (r && at.have) return <Have shop={shop} kept={kept} keep={keep} locked={false} r={r} />;
+  const drop = () => {
+    letGo(entry, tab);
+    setAt({ id: r?.id, have: true });
+  };
+  const since = r ? <Since r={r} onDrop={drop} /> : null;
+  return <One shop={shop} kept={kept} keep={keep} since={since} onSaved={() => { left.current = kept; }} />;
 }
 
+/** These words were saved, by another way than this page, and more was typed here. */
+const Since = ({ r, onDrop }: { r: Req; onDrop: () => void }) => (
+  <section className="nx-strip" aria-label="Saved in the meantime">
+    <p>
+      These words were saved as <Link to={pathOf(r)}>“{brief(r.label)}”</Link>. What else you typed here isn't in it. Saving this makes
+      another request.
+    </p>
+    <Button small onClick={onDrop}>Let go of the rest</Button>
+  </section>
+);
+
+interface OneProps extends Omit<StateProps, "locked"> { onSaved: () => void }
 /** What came of one thing that was typed. It is read once, and a reload finds what was read. */
-function One({ shop, typed }: { shop: Shop; typed: Typed }) {
-  const [kept, keep] = useKept<Read>(keyOf(typed), {}), here = useHere(), saved = useSaved(typed), place = useRef<HTMLElement>(null);
+function One({ onSaved, ...state }: OneProps) {
+  const { shop, kept } = state, { typed, reading } = kept, entry = keyOf(typed), about = sentAs(typed);
+  const tab = useTab(), go = useNavigate(), place = useRef<HTMLElement>(null);
   /** The server read it and had nothing to say of it. */
-  const [nothing, setNothing] = useState(false), lock = useLock(keep);
+  const [nothing, setNothing] = useState(false);
   const acting = useAct({
-    about: typed, place, onHold: lock.onHold,
+    about, place, entry, slot: "read",
+    // Kept also when nobody is here anymore, since it was a model call. What was let go of meanwhile stays gone.
     onDone(done) {
-      if (done.act === "save") return saved(done);
-      // Somebody who left stopped waiting for it, so a reply that comes late changes nothing.
-      if (!here.current) return;
-      if (done.reading) keep({ reading: done.reading });
-      else setNothing(true);
+      if (done.act === "save") saved(entry, typed, done.args as AppActs["save"], done.id, tab);
+      else if (done.reading && tab.get(entry)) tab.set(entry, { ...tab.get<Entry>(entry), reading: done.reading });
     },
   });
-  // Settled as the page opens: a server that can read only later was sent nothing to read.
-  const { reading } = kept, [reads] = useState(!reading && shop.can("read")), first = useRef(reads);
-  useEffect(() => {
-    if (first.current) void acting.ask("read", "read", typed);
-    first.current = false;
+  useWhenDone(entry, ({ act, args, id, reading: read }) => {
+    if (act !== "save") return setNothing(!read);
+    onSaved();
+    if (args["build"] && id) go(`/building/${id}`, { replace: true });
+    else go(id ? `/pending?saved=${encodeURIComponent(id)}` : "/pending", { replace: true });
   });
-  const all = { shop, typed, kept, ...lock };
+  // Settled as the page opens: a server that can read only later was sent nothing to read.
+  const [reads] = useState(!reading && shop.can("read")), first = useRef(reads), { busy } = acting;
+  useEffect(() => {
+    // A save that somebody left on its way comes first.
+    if (!first.current || busy?.act === "save") return;
+    first.current = false;
+    void acting.ask("read", "read", about);
+  });
+  const all = { ...state, locked: !!busy };
   if (reading?.of === "draft") return <DraftPage {...all} draft={reading.draft} />;
   if (reading?.of === "asking") return <Question {...all} asking={reading.asking} />;
   if (reading?.of === "answer") return <Answer {...all} said={reading.said} />;
-  if (reading?.of === "already") return <Have shop={shop} typed={typed} r={shop.requests.find((x) => x.id === reading.id)} />;
+  if (reading?.of === "already") return <Have {...all} r={shop.requests.find((x) => x.id === reading.id)} />;
   if (acting.refused) return <NotRead {...all} acting={acting} />;
-  if (!reads || nothing) return <AsItIs {...all} />;
-  return <Reading typed={typed} />;
+  if (!reads || nothing || busy?.act === "save") return <AsItIs {...all} />;
+  return <BeingRead {...all} />;
 }
 
 /** How long it may take before that is said, in milliseconds. */
 const SOON = 500;
-function Reading({ typed }: { typed: Typed }) {
-  const [slow, setSlow] = useState(false);
+function BeingRead(state: StateProps) {
+  const [slow, setSlow] = useState(false), { kept, since } = state;
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SOON);
     return () => clearTimeout(timer);
   }, []);
   return (
     <Page {...NEW} title={<Title>Your request</Title>}>
-      <Said {...typed} />
+      {isChanging(kept) ? <TypedWords {...state} /> : <>{since}<Said {...kept.typed} /></>}
       <p role="status">{slow ? "Reading what you typed. This can take a few seconds." : ""}</p>
     </Page>
   );
@@ -106,28 +161,37 @@ function Reading({ typed }: { typed: Typed }) {
 const KEEP = "Keep what you typed";
 
 /** Words that are kept as an idea, with the details left for later. Some projects always go this way, so it reads as any other page. */
-function AsItIs({ shop, typed, kept, keep, onHold }: StateProps) {
+function AsItIs(state: StateProps) {
   return (
     <Page {...NEW} title={<Title>{KEEP}</Title>} sub="You can save what you typed as it is, and agree on the details later.">
-      <TypedWords shop={shop} typed={typed} kept={kept} keep={keep} />
-      <Decide changing={isChanging(kept, typed)}>
-        <div className="nx-actions"><SaveAsItIs typed={typed} look="primary" onHold={onHold} /></div>
+      <TypedWords {...state} />
+      <Decide changing={isChanging(state.kept)}>
+        <div className="nx-actions"><SaveAsItIs kept={state.kept} look="primary" /></div>
       </Decide>
     </Page>
   );
 }
-const SaveAsItIs = ({ typed, look = "", onHold }: Pick<StateProps, "typed" | "onHold"> & { look?: "" | "primary" }) => (
-  <ActButton act="save" args={typed} look={look} busy="Saving…" onDone={useSaved(typed)} onHold={onHold}>Save it as it is</ActButton>
-);
+/** An answer that is typed and not sent is saved too. */
+function SaveAsItIs({ kept, look = "" }: { kept: Entry; look?: "" | "primary" }) {
+  const tab = useTab(), entry = keyOf(kept.typed), all = withOwn(kept);
+  return (
+    <ActButton
+      act="save" args={sentAs(all)} look={look} busy="Saving…" entry={entry} slot="save"
+      onDone={({ args, id }) => saved(entry, all, args as AppActs["save"], id, tab)}
+    >
+      Save it as it is
+    </ActButton>
+  );
+}
 
-function NotRead({ shop, typed, kept, keep, onHold, acting }: StateProps & { acting: Acting }) {
+function NotRead({ acting, ...state }: StateProps & { acting: Acting }) {
   const { refused } = acting, saves = !!refused?.ways.some((way) => "act" in way && way.act === "save");
   return (
     <Page {...NEW} title={<Title>{saves ? KEEP : "This isn't read yet"}</Title>} sub={refused?.said}>
-      <TypedWords shop={shop} typed={typed} kept={kept} keep={keep} />
-      <Decide changing={isChanging(kept, typed)}>
+      <TypedWords {...state} />
+      <Decide changing={isChanging(state.kept)}>
         <Ways acting={acting} lead />
-        {refused?.unanswered && !saves ? <div className="nx-actions"><SaveAsItIs typed={typed} onHold={onHold} /></div> : null}
+        {refused?.unanswered && !saves ? <div className="nx-actions"><SaveAsItIs kept={state.kept} /></div> : null}
       </Decide>
     </Page>
   );
@@ -136,51 +200,52 @@ function NotRead({ shop, typed, kept, keep, onHold, acting }: StateProps & { act
 /* ---------------------------------------------------- what a reading is */
 
 /** The one thing to know before it can be planned. An answer is read together with what was typed. */
-function Question({ shop, typed, kept, keep, onHold, asking }: StateProps & { asking: Asking }) {
-  const go = useNavigate(), tab = useTab(), id = useId(), { answer: own = "" } = kept;
-  // An answer goes on with the words as they were, and saving those would let go of the new ones.
-  const changing = isChanging(kept, typed);
-  const say = (words: string) => go(addressOf(answered(typed, asking.ask, words), tab));
-  // An answer that is typed and not sent is saved too.
-  const all = own.trim() ? answered(typed, asking.ask, own) : typed;
+function Question({ asking, ...state }: StateProps & { asking: Asking }) {
+  const { shop, kept, keep, locked } = state, go = useGoOn(kept), id = useId(), { typed, answer: own = "" } = kept;
+  // An answer goes on with the words as they were, and would leave the new ones behind.
+  const changing = isChanging(kept), all = withOwn(kept), theirs = all.answers.slice(typed.answers.length);
+  /** What they typed goes along with what they pick. */
+  const pick = (answer: string) => go({ ...typed, answers: [...typed.answers, { question: asking.ask, answer, picked: true }, ...theirs] });
   const send = (e: FormEvent) => {
     sendNothing(e);
-    if (own.trim() && !changing) say(own);
+    if (theirs.length && !changing && !locked) go(all);
   };
   return (
     <Page {...NEW} title={<Title>{asking.ask}</Title>} sub={asking.why}>
-      <TypedWords shop={shop} typed={typed} kept={kept} keep={keep} />
+      <TypedWords {...state} />
       {asking.picks.length ? (
         <div className="nx-options" role="group" aria-label="Pick an answer">
-          {asking.picks.map((pick) => <button type="button" key={pick} disabled={changing} onClick={() => say(pick)}>{pick}</button>)}
+          {asking.picks.map((x) => <button type="button" key={x} disabled={changing || locked} onClick={() => pick(x)}>{x}</button>)}
         </div>
       ) : null}
       <form className="nx-panel" onSubmit={send}>
         <label htmlFor={id}>{asking.picks.length ? "Or say it in your own words" : "Say it in your own words"}</label>
-        <textarea id={id} className="nx-field" rows={3} value={own} onChange={(e) => keep({ answer: e.target.value })} />
-        <div className="nx-actions"><Button look="primary" type="submit" disabled={!own.trim() || changing}>Answer</Button></div>
+        <textarea id={id} className="nx-field" rows={3} readOnly={locked} value={own} onChange={(e) => keep({ answer: e.target.value })} />
+        <div className="nx-actions">
+          <Button look="primary" type="submit" disabled={!theirs.length || changing || locked}>Answer</Button>
+        </div>
       </form>
       {shop.can("save") || changing ? (
         <Decide said="Not sure yet? You can answer this later." changing={changing}>
-          <div className="nx-actions"><SaveAsItIs typed={all} onHold={onHold} /></div>
+          <div className="nx-actions"><SaveAsItIs kept={kept} /></div>
         </Decide>
       ) : null}
     </Page>
   );
 }
 
-const BUILDS = { ask: "Is this something to build?", yes: "Yes, it's something to build." };
+const BUILDS = { question: "Is this something to build?", answer: "Yes, it's something to build.", picked: true as const };
 
 /** A question wants an answer and not a request. */
-function Answer({ shop, typed, kept, keep, said }: StateProps & { said: string }) {
-  const go = useNavigate(), tab = useTab();
+function Answer({ said, ...state }: StateProps & { said: string }) {
+  const { kept: { typed } } = state, go = useGoOn(state.kept);
   return (
     <Page {...NEW} title={<Title>You asked a question</Title>}>
-      <TypedWords shop={shop} typed={typed} kept={kept} keep={keep} />
+      <TypedWords {...state} />
       <section className="nx-would"><h2 className="nx-eyebrow">The answer</h2><p>{sentence(said)}</p></section>
-      <Decide said="Nothing was saved. If you want something changed, say so.">
+      <Decide said="Nothing was saved. If you want something changed, say so." changing={isChanging(state.kept)}>
         <div className="nx-actions">
-          <Button onClick={() => go(addressOf(answered(typed, BUILDS.ask, BUILDS.yes), tab))}>It's something to build</Button>
+          <Button onClick={() => go({ ...typed, answers: [...typed.answers, BUILDS] })}>It's something to build</Button>
           <Go to="/ask">Ask something else</Go>
         </div>
       </Decide>
@@ -200,17 +265,19 @@ function standsAs(shop: Shop, r: Req): { title: string; said: string; action: st
   return { title: "You asked for this already", said: lackOf(shop, r)?.said ?? "It's in your pending work.", action: "See the request" };
 }
 
-function Have({ shop, typed, r }: { shop: Shop; typed: Typed; r: Req | undefined }) {
-  const go = useNavigate(), tab = useTab(), gone = "It's an older one that isn't listed here.";
+function Have({ r, ...state }: StateProps & { r: Req | undefined }) {
+  const { shop, kept: { typed } } = state, go = useGoOn(state.kept), gone = "It's an older one that isn't listed here.";
   const { title, said, action } = r ? standsAs(shop, r) : { title: "You asked for this already", said: gone, action: "" };
-  const same = r ? `Is this the same as “${brief(r.label, 200)}”?` : "Is this the same as an older request?";
+  const question = r ? `Is this the same as “${brief(r.label, 200)}”?` : "Is this the same as an older request?";
   return (
     <Page {...NEW} title={<Title>{title}</Title>} sub={said}>
-      <Said {...typed} />
+      <TypedWords {...state} />
       {r ? <Panel title={r.label}>{r.plain ? <p>{r.plain}</p> : null}</Panel> : null}
-      <Decide said="If you meant something else, say so.">
+      <Decide said="If you meant something else, say so." changing={isChanging(state.kept)}>
         <div className="nx-actions">
-          <Button onClick={() => go(addressOf(answered(typed, same, ELSE), tab))}>It's something else</Button>
+          <Button onClick={() => go({ ...typed, answers: [...typed.answers, { question, answer: ELSE, picked: true }] })}>
+            It's something else
+          </Button>
           {r ? <Go look="primary" to={pathOf(r)}>{action}</Go> : <Go look="primary" to="/about/changes">See what changed</Go>}
         </div>
       </Decide>

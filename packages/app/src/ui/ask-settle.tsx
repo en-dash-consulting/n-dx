@@ -1,82 +1,130 @@
 import { useParams } from "@graview/pages";
-import { useId, useRef, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { ActButton } from "./act-button.js";
-import { Lines, PartChoice, Said, sendNothing, Title, useLock } from "./ask-parts.js";
+import { Lines, PartChoice, Said, sendNothing, Title } from "./ask-parts.js";
 import { linesOf } from "./asking.js";
-import { useKept } from "./kept.js";
-import { Go, Page, Panel } from "./kit.js";
+import { useTab } from "./kept.js";
+import { Button, Go, Page, Panel } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { useSending } from "./on-its-way.js";
 import { canSettle, missingIn, type Missing } from "./settle.js";
+import { answeredIn, piecesUnsent, settled, settling, useUnsent, type Unsent } from "./unsaved.js";
 
 /*
  * WHAT A SAVED REQUEST STILL NEEDS: an answer, a way to know it is finished,
  * a part. One panel for each that is missing, and it goes away once the
- * record has it. No model is asked anything here.
+ * record has it. One with something typed in it stays until that is let go of,
+ * whatever became of the request meanwhile. No model is asked anything here.
  */
 const PENDING = { label: "Pending work", to: "/pending" };
 
-/** What was typed here and isn't sent yet. */
-interface Unsent { answer: string; done: string[]; part: string }
-const NONE: Unsent = { answer: "", done: [""], part: "" };
-
 export function AskAbout({ context }: { context: Ctx }) {
-  const shop = useShop(context), id = useParams()["id"], r = shop.requests.find((x) => x.id === id);
-  if (r) return <Settle key={r.id} shop={shop} r={r} />;
-  const gone = "It may have been removed, or it is an older one that isn't listed.";
-  return (
-    <Page
-      narrow trail={[PENDING, { label: "Not here" }]} title="This request isn't here"
-      sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/pending">See pending work</Go>}
-    />
-  );
+  const shop = useShop(context), id = useParams()["id"] ?? "";
+  return <Settle key={id} shop={shop} id={id} r={shop.requests.find((x) => x.id === id)} />;
 }
 
-type Keep = (patch: Partial<Unsent>) => void;
-/** `settled` is called once the record has it, with what is no longer unsent. */
-interface PanelProps { shop: Shop; r: Req; unsent: Unsent; keep: Keep; settled: Keep }
+interface PanelProps {
+  shop: Shop; id: string; unsent: Unsent; keep: (patch: Unsent) => void;
+  /** Why it can't be sent anymore, though something is typed. */
+  past: string | undefined;
+}
 
-function Settle({ shop, r }: { shop: Shop; r: Req }) {
-  const [unsent, keep] = useKept<Unsent>(`settle:${r.id}`, NONE), heading = useRef<HTMLSpanElement>(null);
-  const missing = missingIn(shop, r), able = missing.filter((m) => canSettle(shop, m));
-  const all: PanelProps = {
-    shop, r, unsent, keep,
-    settled(patch) {
-      keep(patch);
-      // The panel with the keyboard in it is gone.
-      heading.current?.focus();
-    },
-  };
+function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined }) {
+  const [unsent, keep] = useUnsent(id, r?.label), sending = useSending(settling(id)), heading = useRef<HTMLSpanElement>(null);
+  useHeadingAfter(heading);
+  const missing = r ? missingIn(shop, r) : [], able = missing.filter((m) => canSettle(shop, m)), theirs = piecesUnsent(unsent);
+  if (!r && !theirs.length) {
+    const gone = "It may have been removed, or it is an older one that isn't listed.";
+    return (
+      <Page
+        narrow trail={[PENDING, { label: "Not here" }]} title="This request isn't here"
+        sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/pending">See pending work</Go>}
+      />
+    );
+  }
+  /** One is drawn while it can be sent, while it is on its way, and for as long as something is typed in it. */
+  const drawn = (slot: string, open: boolean, typed: boolean) => open || typed || sending?.slot === slot;
+  const past = (slot: string, open: boolean, needs: Missing, has: boolean) =>
+    (open || sending?.slot === slot ? undefined : pastOf(shop, r, needs, has));
+  const asked = r && able.includes("answer") ? r.question : undefined, all = { shop, id, unsent, keep };
+  const questions = [...new Set([...(asked ? [asked] : []), ...answeredIn(unsent)])];
+  const finish = able.includes("finish"), part = able.includes("part"), of = (kind: "line" | "part") => theirs.some((p) => p.of === kind);
+  const label = r?.label ?? unsent.label ?? "This request";
   // One with a question is settled on this very page, so its own page is the other way to see it.
-  const to = r.standing === "question" ? `/requests/${r.id}` : pathOf(r);
+  const to = r?.standing === "question" ? `/requests/${id}` : r ? pathOf(r) : "/pending";
   return (
     <Page
-      narrow trail={[PENDING, { label: r.label }]} title={<Title ref={heading}>{r.label}</Title>} sub={subOf(missing, able)}
-      actions={<Go look={able.length ? "" : "primary"} to={to}>See the request</Go>}
+      narrow trail={[PENDING, { label }]} title={<Title ref={heading}>{label}</Title>} sub={subOf(shop, r, missing, able)}
+      actions={<Go look={able.length ? "" : "primary"} to={to}>{r ? "See the request" : "See pending work"}</Go>}
     >
-      {r.said ? <Said said={r.said} /> : null}
-      {able.includes("answer") ? <AnswerIt {...all} /> : null}
-      {able.includes("finish") ? <FinishIt {...all} /> : null}
-      {able.includes("part") ? <SortIt {...all} heading={heading} /> : null}
+      {r?.said ? <Said said={r.said} /> : null}
+      {questions.map((q) => (
+        <AnswerIt key={q} {...all} question={q} past={past(answerSlot(q), q === asked, "answer", r?.question !== q)} />
+      ))}
+      {drawn("finish", finish, of("line")) ? <FinishIt {...all} past={past("finish", finish, "finish", !!r?.done.length)} /> : null}
+      {drawn("part", part, of("part")) ? (
+        <SortIt {...all} heading={heading} past={past("part", part, "part", !!r?.part)} />
+      ) : null}
     </Page>
   );
 }
+const answerSlot = (question: string) => `answer:${question}`;
 
-function subOf(missing: Missing[], able: Missing[]): string {
+/** Takes the keyboard to the heading when what had it is gone, and leaves it alone everywhere else. */
+function useHeadingAfter(heading: RefObject<HTMLElement | null>): void {
+  const had = useRef<Element>(null);
+  useEffect(() => {
+    const note = (e: FocusEvent) => { had.current = e.target as Element; };
+    document.addEventListener("focusin", note);
+    return () => document.removeEventListener("focusin", note);
+  }, []);
+  useLayoutEffect(() => {
+    if (!had.current || had.current.isConnected || document.activeElement !== document.body) return;
+    had.current = null;
+    heading.current?.focus();
+  });
+}
+
+function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing[]): string {
+  if (!r) return shop.missing("plan") ? "The plan can't be read right now." : "This request isn't here anymore.";
   if (!missing.length) return "Nothing is missing from this request.";
   if (!able.length) return "Something is still missing from this request, and it can't be settled here right now.";
   return able.length === 1 ? "One thing is still missing." : "A few things are still missing. You can settle them in any order.";
 }
 
-function AnswerIt({ r, unsent, keep, settled }: PanelProps) {
-  const id = useId(), answer = unsent.answer.trim(), lock = useLock(keep);
+/** What happened to a panel somebody typed in. `has`: the record has it already. */
+function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean): string {
+  const left = needs === "part" ? "What you picked isn't used." : "What you typed isn't in it.";
+  if (!r && shop.missing("plan")) return "This can't be saved while the plan can't be read. It is kept here.";
+  if (!r) return `The request isn't in the list anymore. ${left}`;
+  if (has) {
+    const what = { answer: "This was answered", finish: "Somebody said this", part: "It was put in a part" }[needs];
+    return `${what} in the meantime. ${left}`;
+  }
+  if (missingIn(shop, r).includes(needs)) return "This can't be saved right now. It is kept here.";
+  return `The request has moved on, so this can't be added to it anymore. ${left}`;
+}
+
+const Past = ({ said, onDrop }: { said: string | undefined; onDrop: () => void }): ReactNode => (said ? (
+  <>
+    <p role="status">{said}</p>
+    <div className="nx-actions"><Button small onClick={onDrop}>Let go of it</Button></div>
+  </>
+) : null);
+
+function AnswerIt({ id, unsent, keep, past, question }: PanelProps & { question: string }) {
+  const field = useId(), entry = settling(id), slot = answerSlot(question), tab = useTab(), locked = useSending(entry)?.slot === slot;
+  const text = unsent.answers?.[question] ?? "", answer = text.trim();
+  const write = (words: string) => keep({ answers: { ...unsent.answers, [question]: words } });
   return (
     <form className="nx-panel" onSubmit={sendNothing}>
-      <h2><label htmlFor={id}>{r.question}</label></h2>
-      <textarea id={id} className="nx-field" rows={3} value={unsent.answer} onChange={(e) => lock.keep({ answer: e.target.value })} />
+      <h2><label htmlFor={field}>{question}</label></h2>
+      <textarea id={field} className="nx-field" rows={3} readOnly={locked} value={text} onChange={(e) => write(e.target.value)} />
+      <Past said={past} onDrop={() => write("")} />
       <div className="nx-actions">
         <ActButton
-          submit act="agree" args={{ id: r.id, answer }} look="primary" busy="Saving…" disabled={!answer}
-          onHold={lock.onHold} onDone={() => settled({ answer: "" })}
+          submit act="agree" args={{ id, answer }} look="primary" busy="Saving…" disabled={!answer} offered={!past}
+          entry={entry} slot={slot} onDone={() => settled({ id, answer }, tab, question)}
         >
           Answer
         </ActButton>
@@ -85,15 +133,16 @@ function AnswerIt({ r, unsent, keep, settled }: PanelProps) {
   );
 }
 
-function FinishIt({ r, unsent, keep, settled }: PanelProps) {
-  const done = linesOf(unsent.done), lock = useLock(keep);
+function FinishIt({ id, unsent, keep, past }: PanelProps) {
+  const lines = unsent.done ?? [""], done = linesOf(lines), entry = settling(id), tab = useTab();
   return (
     <Panel title="How will you know it's finished?" sub="Something you can see or try. One line for each.">
-      <Lines lines={unsent.done} onChange={(next) => lock.keep({ done: next })} />
+      <Lines lines={lines} locked={useSending(entry)?.slot === "finish"} onChange={(next) => keep({ done: next })} />
+      <Past said={past} onDrop={() => keep({ done: [""] })} />
       <div className="nx-actions">
         <ActButton
-          act="agree" args={{ id: r.id, done }} look="primary" busy="Saving…" disabled={!done.length}
-          onHold={lock.onHold} onDone={() => settled({ done: [""] })}
+          act="agree" args={{ id, done }} look="primary" busy="Saving…" disabled={!done.length} offered={!past}
+          entry={entry} slot="finish" onDone={() => settled({ id, done }, tab)}
         >
           Agree on this
         </ActButton>
@@ -102,15 +151,17 @@ function FinishIt({ r, unsent, keep, settled }: PanelProps) {
   );
 }
 
-function SortIt({ shop, r, unsent, keep, settled }: PanelProps & { heading: RefObject<HTMLSpanElement | null> }) {
-  const choice = useRef<HTMLSelectElement>(null), part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "", lock = useLock(keep);
+function SortIt({ shop, id, unsent, keep, past, heading }: PanelProps & { heading: RefObject<HTMLSpanElement | null> }) {
+  const choice = useRef<HTMLSelectElement>(null), entry = settling(id), tab = useTab(), locked = useSending(entry)?.slot === "part";
+  const part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "";
   return (
     <Panel title="Where does it belong?">
-      <PartChoice shop={shop} ref={choice} none="Choose a part" part={part} onPick={(next) => lock.keep({ part: next })} />
+      <PartChoice shop={shop} ref={choice} none="Choose a part" part={part} locked={locked} onPick={(next) => keep({ part: next })} />
+      <Past said={past} onDrop={() => keep({ part: "" })} />
       <div className="nx-actions">
         <ActButton
-          act="sort-into" args={{ id: r.id, part }} look="primary" busy="Sorting…" disabled={!part} place={choice}
-          onHold={lock.onHold} onDone={() => settled({ part: "" })}
+          act="sort-into" args={{ id, part }} look="primary" busy="Sorting…" disabled={!part} offered={!past}
+          entry={entry} slot="part" place={past ? heading : choice} onDone={() => settled({ id, part }, tab)}
         >
           Put it there
         </ActButton>

@@ -1,10 +1,13 @@
 import { Link } from "@graview/pages";
-import { useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
+import { useTab } from "./kept.js";
 import { Button, Chip, Go } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
+import { useSending } from "./on-its-way.js";
 import { lackOf } from "./settle.js";
+import { settled, settling, useUnsent } from "./unsaved.js";
 import { brief, figure, sentence, STANDING } from "./words.js";
 
 /*
@@ -95,17 +98,20 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
 }
 
 function SortInto({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
-  const [part, setPart] = useState(""), id = `sort-${r.id}`;
+  // The same choice as on /ask/<id>, so it is there too, and neither is sent while the other is on its way.
+  const [unsent, keep] = useUnsent(r.id, r.label), entry = settling(r.id), locked = useSending(entry)?.slot === "part";
+  const part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "", id = `sort-${r.id}`, tab = useTab();
   if (!shop.can("sort-into") || !shop.parts.length) return null;
   return (
     <>
       <label className="sr" htmlFor={id}>{`The part ${r.label} belongs to`}</label>
-      <select id={id} className="nx-field" value={part} onChange={(e) => setPart(e.target.value)}>
+      <select id={id} className="nx-field" disabled={locked} value={part} onChange={(e) => keep({ part: e.target.value })}>
         <option value="">Choose a part</option>
         {shop.parts.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
       </select>
       <ActButton
         small act="sort-into" args={{ id: r.id, part }} name={`Put it there: ${r.label}`} busy="Sorting…" disabled={!part} onHold={onHold}
+        entry={entry} slot="part" onDone={() => settled({ id: r.id, part }, tab)}
       >
         Put it there
       </ActButton>

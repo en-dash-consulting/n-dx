@@ -112,12 +112,14 @@ describe("what was typed", () => {
     await write("Describe your request", DRAWING);
     await drawn.press("Ask");
     await drawn.follow("Home");
-    expect(main().querySelector("input")!.value).toBe(DRAWING);
+    expect(main().querySelector("textarea")!.value).toBe(DRAWING);
+    expect(text()).not.toContain("saved yet");
     await drawn.press("Ask");
     expect(sent("read")).toHaveLength(1);
     await drawn.press("Save for later");
     await drawn.follow("Home");
-    expect(main().querySelector("input")!.value).toBe("");
+    expect(main().querySelector("textarea")!.value).toBe("");
+    expect(text()).not.toContain("saved yet");
   });
 
   it("is kept for the tab when it is too long for an address, and all of it is sent", async () => {
@@ -168,7 +170,7 @@ describe("what was typed", () => {
 });
 
 describe("while it is read", () => {
-  it("says so after half a second, and a reply that comes after somebody left changes nothing", async () => {
+  it("says so after half a second, and a reply that comes after somebody left is there when they come back", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const server = fakeServer(), held = gate();
     server.before = (one) => (one.path.endsWith("/act/read") ? held.opened : Promise.resolve());
@@ -179,7 +181,10 @@ describe("while it is read", () => {
     await drawn.follow("Home");
     await act(async () => held.open());
     expect(heading()).toBe("What do you want to build or change?");
-    expect(Object.keys(sessionStorage).filter((k) => k.includes(":read:"))).toEqual([]);
+    await drawn.follow("See it");
+    await drawn.follow(DRAWING);
+    expect(heading()).toBe("Is this right?");
+    expect(sent("read")).toHaveLength(1);
   });
 });
 

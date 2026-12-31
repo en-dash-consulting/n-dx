@@ -1,38 +1,38 @@
 import { useRef } from "react";
 import type { Draft } from "../contract.js";
-import { Decide, Lines, NEW, PartChoice, Title, TypedWords, useSaved } from "./ask-parts.js";
-import { isChanging, linesOf, type Read, type Typed } from "./asking.js";
+import { Decide, Lines, NEW, PartChoice, Title, TypedWords, type StateProps } from "./ask-parts.js";
+import { keyOf, linesOf, sentAs } from "./asking.js";
+import { useTab } from "./kept.js";
 import { Button, Page, Panel } from "./kit.js";
-import type { Shop } from "./model.js";
-import { Refused, useAct, type Hold } from "./refused.js";
+import { Refused, useAct } from "./refused.js";
+import { isChanging, linesIn, saved } from "./unsaved.js";
 
 /*
  * WHAT WAS UNDERSTOOD, to be checked and put right before anything is saved.
  * Whether it is a fix is not on the page: it goes back exactly as it came,
  * and the server asks when it matters and nobody could tell.
  */
-interface DraftProps {
-  shop: Shop; typed: Typed; draft: Draft; kept: Read; keep: (patch: Partial<Read>) => void; onHold: (why: Hold | undefined) => void;
-}
-
-export function DraftPage({ shop, typed, draft, kept, keep, onHold }: DraftProps) {
-  const lines = kept.done ?? draft.done, done = linesOf(lines), save = useRef<HTMLButtonElement>(null);
+export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
+  const { shop, kept, keep, locked } = state, { typed } = kept, tab = useTab(), entry = keyOf(typed);
+  const lines = linesIn(kept, draft), done = linesOf(lines), save = useRef<HTMLButtonElement>(null);
   const { part: read, ...rest } = draft, picked = kept.part ?? read, part = shop.parts.find((p) => p.id === picked)?.id;
-  const args = { ...typed, draft: { ...rest, done, ...(part ? { part } : {}) } };
-  const acting = useAct({ about: args, onDone: useSaved(typed), onHold, place: save }), { sending, ask } = acting;
+  const args = { ...sentAs(typed), draft: { ...rest, done, ...(part ? { part } : {}) } };
+  const acting = useAct({
+    about: args, entry, slot: "save", place: save, onDone: (it) => saved(entry, typed, it.args as unknown as typeof args, it.id, tab),
+  });
+  const { sending, ask } = acting, off = acting.busy ? { "aria-disabled": true } : {};
   const limited = shop.can("build-now") && shop.stopped, builds = shop.can("build-now") && !limited;
-  const off = sending === undefined ? {} : { "aria-disabled": true };
   const saveNow = () => void ask("save", "save", args), buildNow = () => void ask("build", "save", { ...args, build: true });
   const foot = limited ? "This week's plan is used up, so it can only be saved for now." : "Nothing is saved until you say so.";
   return (
     <Page {...NEW} title={<Title>Is this right?</Title>}>
-      <TypedWords shop={shop} typed={typed} kept={kept} keep={keep} />
+      <TypedWords {...state} />
       <section className="nx-would">
         <h2 className="nx-eyebrow">What will be different</h2>
         <p>{draft.plain}</p>
       </section>
       <Panel title="It's done when" sub="Change a line, add one, or take one out.">
-        <Lines lines={lines} onChange={(next) => keep({ done: next })} />
+        <Lines lines={lines} locked={locked} onChange={(next) => keep({ done: next })} />
         {done.length ? null : <p role="status">Say at least one way to know it's finished.</p>}
       </Panel>
       {draft.plan.length ? (
@@ -42,11 +42,11 @@ export function DraftPage({ shop, typed, draft, kept, keep, onHold }: DraftProps
       ) : null}
       {shop.parts.length ? (
         <Panel>
-          <PartChoice shop={shop} none="Not sure yet" part={part ?? ""} onPick={(next) => keep({ part: next })} />
+          <PartChoice shop={shop} none="Not sure yet" part={part ?? ""} locked={locked} onPick={(next) => keep({ part: next })} />
         </Panel>
       ) : null}
       {shop.can("save") ? (
-        <Decide said={foot} changing={isChanging(kept, typed)}>
+        <Decide said={foot} changing={isChanging(kept)}>
           <div className="nx-actions">
             <Button ref={save} look={builds ? "" : "primary"} disabled={!done.length} onClick={saveNow} {...off}>
               {sending === "save" ? "Saving…" : builds ? "Save for later" : "Save"}

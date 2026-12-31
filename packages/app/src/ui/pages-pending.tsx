@@ -7,6 +7,7 @@ import { pathOf, useShop, type Ctx, type Part, type Req, type Shop, type Standin
 import { PendingRow, type RowProps } from "./pending-row.js";
 import { lackOf } from "./settle.js";
 import { Unread } from "./unread.js";
+import { NotInIt } from "./unsaved-list.js";
 import { ago, count, figure, list } from "./words.js";
 
 /*
@@ -100,6 +101,7 @@ function JustSaved({ shop }: { shop: Shop }) {
         <h2>Saved</h2>
         <p><Link to={pathOf(r)}>{r.label}</Link></p>
         <p className="nx-dim">{lacks?.said ?? fine}</p>
+        <NotInIt id={r.id} />
       </div>
       {lacks?.way ? <Go look="primary" to={lacks.way.to}>{lacks.way.action}</Go> : null}
     </section>

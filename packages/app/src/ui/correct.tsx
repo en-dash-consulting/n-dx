@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { AppActs } from "../contract.js";
 import { ActButton } from "./act-button.js";
-import { Button, Panel } from "./kit.js";
+import { Button, onEscape, Panel } from "./kit.js";
 import type { Part, Shop } from "./model.js";
 
 /*
@@ -45,7 +45,6 @@ function useEditing() {
 }
 /** The act's own button sends it, and Enter in a field presses that button. */
 const sendNothing = (e: FormEvent) => e.preventDefault();
-const onEscape = (close: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
 
 function Line({ field, name, value }: { field: Field; name: string; value: string }) {
   const { open, opener, start, close } = useEditing(), [text, setText] = useState(value), id = useId();
