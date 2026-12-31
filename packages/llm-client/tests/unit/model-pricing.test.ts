@@ -87,6 +87,7 @@ describe("resolveModelPricing", () => {
     ["claude-haiku-5-5", { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }],
     ["gemini-4-carbon", { input: 4, output: 20, cacheWrite: 4, cacheRead: 0.2 }],
     ["gpt-6.2-sol", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 }],
+    ["gpt-6.3-astra", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.4 }],
     ["gpt-6.2-astra", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.4 }],
     ["claude-fable-5-1", { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }],
     // Sonnet 5's $2/$10 launch price became its standard price; the scheduled

@@ -1,9 +1,23 @@
 schema: "rex/v2"
 items:
   "5aa4aef6-b58e-4dda-befc-01eaaa688885":
-    lastModified: "2026-12-31T21:36:27.534Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:37:32.340Z"
+    completedAt: "2026-12-31T21:40:42.859Z"
+    endedAt: "2026-12-31T21:40:42.859Z"
+    activeIntervals: [{"end":"2026-12-31T21:40:42.859Z","start":"2026-12-31T21:37:32.340Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Updated the Codex heavy default, both catalogs, direct API support, context and pricing for GPT-6.3 Astra. All 707 scoped tests passed."
+    lastModified: "2026-12-31T21:40:42.859Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bf188ed6-08a0-48fa-956d-29f586768254":
+    status: "completed"
+    startedAt: "2026-12-31T21:40:42.859Z"
+    completedAt: "2026-12-31T21:40:42.859Z"
+    endedAt: "2026-12-31T21:40:42.859Z"
+    activeIntervals: [{"end":"2026-12-31T21:40:42.859Z","start":"2026-12-31T21:40:42.859Z"}]
+    appliedAt: "2026-12-31T21:40:42.859Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T21:36:11.278Z"
-    lastModified: "2026-12-31T21:36:27.534Z"
+    lastModified: "2026-12-31T21:40:42.859Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
