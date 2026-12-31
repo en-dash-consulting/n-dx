@@ -8,7 +8,7 @@
  * kind, a field or a relation renamed in the declaration fails `tsc` here
  * instead of drawing a blank section.
  */
-import { isCurrent, labelOf, type AnySchema, type Store } from "@graview/core";
+import { isCurrent, isFrameworkKind, labelOf, type AnySchema, type Store } from "@graview/core";
 import { readableFields } from "@graview/core/words";
 import { typedReader } from "@graview/core/typed";
 import type { AnyRecord, Edges, Kinds, Types } from "./types.js";
@@ -22,8 +22,17 @@ export type Reader = Store<AnySchema>;
 
 const read = (store: Reader) => typedReader<Types>(store);
 
-/** A kind name the compiled schema lists is one the document declares: the schema and `types.ts` come from the one file. */
+/** A kind name `declaredKinds` lists is one the document declares: the schema and `types.ts` come from the one file. */
 export const asKind = (name: string): Kind => name as Kind;
+
+/**
+ * The kinds the document declares, in its order: the compiled schema's,
+ * less the framework's own (Graview 0.2.18 folds a `message` kind into every
+ * app for its rooms). n-dx keeps no rooms, so such a kind gets no list, no
+ * record page and no place in the rail.
+ */
+export const declaredKinds = (schema: AnySchema): readonly string[] =>
+  (schema.kinds as readonly string[]).filter((kind) => !isFrameworkKind(schema.tryDefinition(kind)));
 
 export const OPEN = new Set<string>(["pending", "in_progress", "failing", "blocked", "deferred"]);
 export const CLOSED = new Set<string>(["completed", "cancelled", "deleted"]);

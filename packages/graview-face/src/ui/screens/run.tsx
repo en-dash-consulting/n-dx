@@ -1,5 +1,4 @@
-import { recordFacts, useStoreTick } from "@graview/pages";
-import { useParams } from "react-router-dom";
+import { recordFacts, useParams, useStoreTick } from "@graview/pages";
 import type { App } from "../../app.js";
 import { edgesOf, nodeOf, said, toneOfStatus, tokens, when } from "../../model/graph.js";
 import { DeclaredBlocks, declaredPage, opening } from "../declared.js";
