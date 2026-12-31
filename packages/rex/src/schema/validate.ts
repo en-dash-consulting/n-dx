@@ -144,6 +144,7 @@ export const RunSettingsSchema = z
     reviewTier: RunTierSchema.optional(),
     reviewModels: RunModelsSchema.optional(),
     reviewOptional: z.boolean().optional(),
+    quickReview: z.boolean().optional(),
     skipTestGate: z.boolean().optional(),
     maxTurns: z.number().int().min(RUN_SETTING_MAX_TURNS_MIN).max(RUN_SETTING_MAX_TURNS_MAX).optional(),
     tokenBudget: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),

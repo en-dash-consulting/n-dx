@@ -433,7 +433,7 @@ ndx config hench.quickReview.enabled true .   # true or false (default false)
 ndx config hench.quickReview.reviews 3 .      # reviewers at once, 1-5 (default 3)
 ```
 
-`--quick-review` and `--no-quick-review` turn it on or off for one run, over the project setting; passing both is refused. The reviewers use the review model: `llm.<vendor>.reviewModel`, then `llm.reviewModel`, then the vendor default. Quick review needs the CLI provider: on the API provider `--quick-review` is refused, and `hench.quickReview.enabled` is skipped with a warning. `ndx work --task=<id> --resolve .` reports both settings under `quickReview`, with the key that supplied each.
+`--quick-review` and `--no-quick-review` turn it on or off for one run; passing both is refused. A task can save its own choice as `quickReview` (true or false) in its `run` block; it outranks the project setting and loses to a flag. The reviewers use the review model: `llm.<vendor>.reviewModel`, then `llm.reviewModel`, then the vendor default. Quick review needs the CLI provider: on the API provider `--quick-review` is refused, and a saved or configured `true` is skipped with a warning. `ndx work --task=<id> --resolve .` reports both settings under `quickReview`, with the key that supplied each.
 
 ### Agent prompt file
 

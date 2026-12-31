@@ -324,6 +324,14 @@ describe("settings saved on the task", () => {
       expect(saveCount(prep, defaultsOf(prep), {})).toBe(2);
     });
 
+    it("keeps the task's saved quick review choice, which the modal does not show", () => {
+      for (const quickReview of [true, false]) {
+        const prep = prepFixture({ saved: { quickReview } });
+        const d = defaultsOf(prep);
+        expect(saveBodyOf(prep, d, setField(d, {}, "tokenBudget", 1000))).toEqual({ tokenBudget: 1000, quickReview });
+      }
+    });
+
     it("keeps a pin for a vendor this project is not on", () => {
       // The modal only ever resolves one vendor's model, so a block rebuilt
       // from the resolved value alone dropped a codex pin the moment a claude

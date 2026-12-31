@@ -80,6 +80,7 @@ export interface RunSettingsData {
   reviewTier?: "light" | "standard" | "heavy";
   reviewModels?: Partial<Record<"claude" | "codex" | "google" | "local", string>>;
   reviewOptional?: boolean;
+  quickReview?: boolean;
   skipTestGate?: boolean;
   maxTurns?: number;
   tokenBudget?: number;

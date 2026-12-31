@@ -497,6 +497,10 @@ export function saveBodyOf(
     if (Object.keys(map).length > 0) block[pins] = map;
   }
 
+  // The modal has no quick review field, and a save replaces the whole block, so
+  // the task's own choice goes back as it was.
+  if (saved["quickReview"] !== undefined) block["quickReview"] = saved["quickReview"];
+
   // A reviewer pinned with no review to run is not a setting, it is a leftover.
   // Judged on whether a review would run — a `review: true` the config
   // supplies is omitted from the block above, and the reviewer still applies.

@@ -182,9 +182,9 @@ export interface RunResolution {
   };
   /**
    * The experimental quick review step: `--quick-review` / `--no-quick-review`
-   * over `hench.quickReview.enabled`, and `hench.quickReview.reviews`. Outside
-   * {@link resolved} while a task cannot save it and the dashboard does not
-   * edit it; the flags still reach {@link command}.
+   * over the task's saved `quickReview` over `hench.quickReview.enabled`, and
+   * `hench.quickReview.reviews`. Outside {@link resolved} while the dashboard
+   * does not edit it; the flags still reach {@link command}.
    */
   quickReview: {
     enabled: Resolved<boolean>;
@@ -577,7 +577,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     saved: settings.saved ?? null,
     resolved,
     review: { rounds: settings.reviewRounds },
-    quickReview: { enabled: settings.quickReview, reviews: settings.quickReviews },
+    quickReview: { enabled: withFallback(settings.quickReview, "quickReview"), reviews: settings.quickReviews },
     auth: settings.auth,
     escalation: {
       enabled: config.escalation?.enabled === true,

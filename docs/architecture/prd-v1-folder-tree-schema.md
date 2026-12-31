@@ -209,6 +209,7 @@ run: {"tier":"heavy","models":{"claude":"claude-opus-5-5","codex":"gpt-6-astra"}
 | `reviewTier` | same values as `tier`, for the reviewer |
 | `reviewModels` | same shape as `models`, for the reviewer |
 | `reviewOptional` | boolean |
+| `quickReview` | boolean — the experimental quick review step; `false` turns off one the project set |
 | `skipTestGate` | boolean (`false` is meaningful: it re-enables a gate hench config skips) |
 | `maxTurns` | integer 1–500 |
 | `tokenBudget` | integer ≥ 0 (`0` = unlimited) |

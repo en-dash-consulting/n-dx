@@ -22,6 +22,9 @@
  * `reviewModels`, plus `contextNotes`. The dashboard's `RunOptions` (what one
  * launch sends to execute) keep an explicit model id, because a launch knows
  * its vendor; a saved task may run on any vendor, so it cannot.
+ *
+ * `quickReview` is saved on a task but is in neither option table: `--resolve`
+ * reports it under its own `quickReview` block until the dashboard edits it.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -45,7 +48,10 @@ const DASHBOARD_ONLY = new Set(["contextNotes"]);
 const LAUNCH_ONLY = new Set(["fresh", "allowDirty", "requireUnblocked"]);
 /** Launch-time model options and the portable keys a saved block holds instead. */
 const SAVED_MODEL_KEYS = { model: ["tier", "models"], reviewModel: ["reviewTier", "reviewModels"] };
-const savedKeys = (keys) => keys.flatMap((k) => SAVED_MODEL_KEYS[k] ?? [k]);
+/** Saved on a task, but not yet an option the dashboard edits. */
+const SAVED_ONLY = new Set(["quickReview"]);
+const savedOptionKeys = RUN_SETTING_KEYS.filter((k) => !SAVED_ONLY.has(k));
+const savedKeys =(keys) => keys.flatMap((k) => SAVED_MODEL_KEYS[k] ?? [k]);
 const EXCLUDED_VALUES = { permissionMode: ["plan"] };
 /**
  * Values one launch may send but a saved block may not hold. A launch is the
@@ -178,12 +184,12 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     it("holds hench's task-scope options (model → tier + models, reviewModel → reviewTier + reviewModels) plus contextNotes", () => {
       const taskScope = henchOptions.filter((o) => o.scope === "task").map((o) => o.key);
       expect(taskScope.length).toBeGreaterThan(0);
-      expect([...RUN_SETTING_KEYS]).toEqual([...savedKeys(taskScope), "contextNotes"]);
+      expect(savedOptionKeys).toEqual([...savedKeys(taskScope), "contextNotes"]);
     });
 
     it("holds the dashboard's options apart from launch-time ones", () => {
       const dashboard = RUN_OPTION_SPECS.map((s) => s.key).filter((k) => !LAUNCH_ONLY.has(k));
-      expect([...RUN_SETTING_KEYS]).toEqual(savedKeys(dashboard));
+      expect(savedOptionKeys).toEqual(savedKeys(dashboard));
     });
 
     it("accepts and refuses exactly what the dashboard does at each bound", () => {

@@ -1294,6 +1294,7 @@ describe("serializeFolderTree: run settings", () => {
     reviewTier: "standard",
     reviewModels: { claude: "claude-sonnet-5" },
     reviewOptional: false,
+    quickReview: false,
     skipTestGate: false,
     maxTurns: 40,
     tokenBudget: 0,
