@@ -10,7 +10,10 @@ items:
     lastModified: "2026-12-31T05:54:09.564Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1e6ccdd8-a748-496c-bf0b-af09caff5c16":
-    lastModified: "2026-12-31T05:54:07.602Z"
+    startedAt: "2026-12-31T05:57:41.300Z"
+    activeIntervals: [{"end":"2026-12-31T06:03:30.291Z","start":"2026-12-31T05:57:41.300Z"}]
+    failureReason: "Blocked: `pnpm install` needs an approval this run does not have. The new workspace package @n-dx/app needs it for its node_modules links and pnpm-lock.yaml entry, so the pages cannot be built, typechecked or tested. Run `pnpm install` in this worktree (packages/app/package.json and web's devDependency are written, uncommitted), or allow it for runs, then retry."
+    lastModified: "2026-12-31T06:06:24.399Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "429b2683-cbca-4dbd-973b-45f851b46e8f":
     lastModified: "2026-12-31T05:54:19.796Z"

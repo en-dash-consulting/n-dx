@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>n-dx</title>
+<!-- No icon of its own: without this line a browser asks for /favicon.ico, and the 404 is an error on the console. -->
+<link rel="icon" href="data:," />
+<style>
+  /* Only the ground before the theme is on, so the page never flashes white. src/theme.ts puts the real one on. */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0e1a; color: #eceef5; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
