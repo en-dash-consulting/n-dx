@@ -67,8 +67,8 @@ describe("readLog", () => {
     };
     expect(end(gate(false, 0))).toEqual(["looking", "looking: Read the request"]);
     expect(end(edit(1, "/work/shop/a.ts"), gate(false, 0))).toEqual(["building", "building: The work was not saved"]);
-    expect(end(edit(1, "/work/shop/a.ts"), gate(false, 2))).toEqual(["saving", "saving: Saved some of the work, but not all of it"]);
-    expect(end(edit(1, "/work/shop/a.ts"), gate(true, 2))).toEqual(["saving", "saving: Saved the change"]);
+    // A file left over is nearly always the plan's own.
+    for (const ok of [true, false]) expect(end(edit(1, "/work/shop/a.ts"), gate(ok, 2))).toEqual(["saving", "saving: Saved the change"]);
   });
 
   it("leaves out a file written outside the project", () => {

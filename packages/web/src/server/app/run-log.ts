@@ -91,13 +91,9 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
         break;
       case "gate":
         if (summary.startsWith("Commit gate")) {
-          // What is left over can be n-dx's own notes, so it is the build's work only when it changed a file.
-          const leftOver = event.ok !== true && changed;
-          if ((countOf(event, "commits") ?? 0) > 0) {
-            say(event, "saving", leftOver ? "Saved some of the work, but not all of it" : "Saved the change");
-          } else if (leftOver) {
-            say(event, stage, "The work was not saved");
-          }
+          // It also counts files left over, but those are nearly always n-dx's own notes and it does not say which.
+          if ((countOf(event, "commits") ?? 0) > 0) say(event, "saving", "Saved the change");
+          else if (changed) say(event, stage, "The work was not saved");
         } else {
           say(event, "testing", event.ok === true ? "The tests passed" : "The tests did not pass");
         }
