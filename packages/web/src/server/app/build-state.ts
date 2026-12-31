@@ -13,7 +13,7 @@ import { WorkspaceScoped } from "../workspace-scoped.js";
 import { notStarted } from "./build-refusals.js";
 import { buildsIn, isBusy, type Build } from "./build-store.js";
 import type { AskedBuild } from "./requests.js";
-import { filesOf, keptSaid } from "./stop-refusals.js";
+import { filesOf, keptSaid, savedOf } from "./stop-refusals.js";
 
 /** A build that just left the queue takes a moment to arrive here. */
 const ARRIVES_WITHIN_MS = 10_000;
@@ -30,7 +30,7 @@ export function askedBuilds(ctx: ServerContext, admission: HubAdmissionHeader | 
 
 function shown(build: Build, admission: HubAdmissionHeader | null, lost: Map<string, number>, now: number): AskedBuild {
   const { request, step, kept, askedAt, run } = build;
-  const files = filesOf(kept), filesSaid = keptSaid(kept);
+  const changed = filesOf(kept), files = [...new Set([...changed, ...savedOf(kept)])], filesSaid = keptSaid(kept);
   const its = {
     step, since: askedAt, ...(run ? { run } : {}), ...(files.length > 0 ? { filesKept: files } : {}), ...(filesSaid ? { filesSaid } : {}),
   };
@@ -49,6 +49,8 @@ function shown(build: Build, admission: HubAdmissionHeader | null, lost: Map<str
   const { trouble, troubleWhy, stillInFolder } = build;
   return {
     ...its, is: build.phase === "done" ? "done" : build.phase === "stopped" ? "stopped" : "failed",
-    ...(trouble ? { trouble } : {}), ...(troubleWhy ? { troubleWhy } : {}), ...(stillInFolder ? { stillInFolder } : {}),
+    ...(trouble ? { trouble } : {}), ...(troubleWhy ? { troubleWhy } : {}), 
+    // Setting a step aside is refused while the person's own files differ, so those are settled first.
+    ...(stillInFolder && changed.length === 0 ? { stillInFolder } : {}),
   };
 }

@@ -26,6 +26,7 @@ import { newestRunOf } from "./build-processes.js";
 import {
   busyWith, fromRunEnd, halfSetAside, noSavePoint, notStarted, ownRefusal, restricted, type Asked,
 } from "./build-refusals.js";
+import { savedSaid, savedSince } from "./build-saved.js";
 import { buildOf, buildOfStep, callOff, endBuild, putBuild, takeCallOff, withoutTrouble, type Build } from "./build-store.js";
 import { startThroughHub, takeOutOfQueue, waitingHere, type HubAnswer, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
@@ -110,12 +111,12 @@ export async function finishHalfDone(ctx: ServerContext, asked: Asked): Promise<
       return halfSetAside(asked.requestOf(request) ?? { id: request, label: "something else" });
     }
     const build = buildOf(ctx, request);
-    if (build?.before?.id === before) putBuild(ctx, withoutTrouble(build));
+    if (build?.before?.id === before) putBuild(ctx, { ...withoutTrouble(build), ...(build.phase === "stopped" ? savedSaid(build) : {}) });
   }
   return null;
 }
 
-async function pointBefore(ctx: ServerContext, asked: Asked): Promise<{ id: string; files: string[] } | ActRefused> {
+async function pointBefore(ctx: ServerContext, asked: Asked): Promise<NonNullable<Build["before"]> | ActRefused> {
   const refused = (not: NotDone): ActRefused => {
     console.warn(`[app-build] no save point was made (${not.code}): ${not.said}`);
     return noSavePoint(asked, not);
@@ -161,7 +162,7 @@ const hooks: StepHooks = {
     if (before instanceof ActRefused) return no(before);
     const meanwhile = dashboardExecutionsFor(ctx.projectDir).find((e) => e.taskId !== step);
     if (meanwhile) return no(busyWith(now.asked, now.asked.requestOf(meanwhile.taskId) ?? null));
-    putBuild(ctx, { ...starting, before: { id: before.id, files: before.files }, startedAt: new Date().toISOString() });
+    putBuild(ctx, { ...starting, before: { id: before.id, files: before.files, head: before.head }, startedAt: new Date().toISOString() });
     return null;
   },
 
@@ -199,10 +200,11 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
   if (isOver()) return;
   const { projectDir } = ctx;
   const run = newestRunOf(projectDir, running.step, running.startedAt)?.id;
-  const kept = await readKept(projectDir, running.kept, running.startedAt) ?? running.kept;
+  const saved = await savedSince(projectDir, running);
+  const kept = await readKept(projectDir, running.kept, running.startedAt, saved ?? []) ?? running.kept;
   const now = await wanted(ctx, { id: running.request, without: running.without });
   if (isOver()) return;
-  const build: Build = { ...running, kept, ...(run ? { run } : {}) };
+  const build: Build = { ...running, saved, kept, ...(run ? { run } : {}) };
   if (now instanceof ActRefused) return failed(ctx, running, build, now);
 
   const step = now.plan.index.resolve(running.step), next = nextStep(now);
@@ -212,7 +214,7 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
     return failed(ctx, running, build, fromRunEnd(now.asked, end.output) ?? (run ? undefined : notStarted(now.asked)));
   }
   if (next.of === "built") return endBuild(ctx, putBuild(ctx, build));
-  const between = putBuild(ctx, { ...withoutTrouble(build), phase: "asked" });
+  const between = putBuild(ctx, { ...withoutTrouble(build), saved: [], phase: "asked" });
   if (next.of === "waits") return failed(ctx, between, between, next.refusal);
   await goOn(ctx, { prefix: running.prefix, workspace: running.workspace, broadcast }, now, next.id, between);
 }

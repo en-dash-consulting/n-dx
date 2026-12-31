@@ -17,6 +17,7 @@ import { nextStep, wanted } from "./build-folder.js";
 import { newestRunOf } from "./build-processes.js";
 import { notStarted } from "./build-refusals.js";
 import { finishHalfDone, troubleFrom } from "./build-start.js";
+import { savedSaid, savedSince } from "./build-saved.js";
 import { buildOf, buildsIn, endBuild, isBusy, putBuild, withoutTrouble, type Build } from "./build-store.js";
 import { isLive } from "./builds.js";
 import { leftInFolder, readKept } from "./own-files.js";
@@ -75,12 +76,13 @@ async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Pro
     return;
   }
   const { projectDir } = ctx, { before } = build;
-  const kept = await readKept(projectDir, build.kept, build.startedAt) ?? build.kept;
+  const saved = await savedSince(projectDir, build);
+  const kept = await readKept(projectDir, build.kept, build.startedAt, saved ?? []) ?? build.kept;
   const left = before ? await leftInFolder(projectDir, before.files) : [];
   const now = await wanted(ctx, { id: build.request });
   if (buildOf(ctx, build.request) !== build) return;
   const run = newestRunOf(projectDir, build.step, build.startedAt);
-  const known: Build = { ...withoutTrouble(build), kept, ...(run?.id ? { run: run.id } : {}) };
+  const known: Build = { ...withoutTrouble(build), saved, kept, ...(run?.id ? { run: run.id } : {}) };
   // It finished its step all the same: nothing to say of this one, and what is left to build can be carried on.
   if (run?.status === "completed") {
     const isBuilt = !(now instanceof ActRefused) && nextStep(now).of === "built";
@@ -98,6 +100,6 @@ async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Pro
     ...(isLeft ? {
       before, stillInFolder: true, trouble: "What it had done is still in the folder.",
       troubleWhy: "n-dx ended while this was being built.",
-    } : {}),
+    } : savedSaid(known)),
   });
 }

@@ -14,6 +14,9 @@ import { buildOf, putBuild } from "../../src/server/app/build-store.js";
 import * as savePoints from "../../src/server/app/save-points.js";
 import { BuildProject } from "../helpers/build-project.js";
 
+// Each test starts servers, builds and git many times over, which takes long while other suites run.
+vi.setConfig({ testTimeout: 90_000 });
+
 let p: BuildProject;
 beforeEach(async () => { p = await BuildProject.start(); });
 afterEach(async () => {

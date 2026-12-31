@@ -20,6 +20,8 @@ const MOST_OUTPUT = 64 * 1024 * 1024;
 
 interface Copy extends KeptFiles {
   createdAt: string;
+  /** All it holds. */
+  all: string[];
   /** Every file and its place in git's own list is as it was. */
   same: boolean;
 }
@@ -45,7 +47,7 @@ const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter
 
 /** n-dx's own folders and its log, wherever in the repository the project is: they are not the person's work. */
 const OURS = /(?:^|\/)(?:\.(?:rex|hench|sourcevision|ndx)\/|claude_commands\.log)/;
-const isTheirs = (path: string): boolean => !OURS.test(path);
+export const isTheirs = (path: string): boolean => !OURS.test(path);
 
 async function copiesOf(projectDir: string): Promise<Copy[] | null> {
   const answer = await hench(projectDir, ["list"]);
@@ -54,7 +56,7 @@ async function copiesOf(projectDir: string): Promise<Copy[] | null> {
     if (typeof copy.run !== "string") return [];
     const files = records(copy.files).filter((f) => typeof f.path === "string" && isTheirs(f.path));
     return [{
-      run: copy.run, createdAt: typeof copy.createdAt === "string" ? copy.createdAt : "",
+      run: copy.run, createdAt: typeof copy.createdAt === "string" ? copy.createdAt : "", all: files.map((f) => String(f.path)),
       files: files.filter((f) => f.file !== "same").map((f) => String(f.path)),
       same: files.every((f) => f.file === "same" && f.index === "same"),
       newer: [], replaced: Number(copy.replaced) > 0,
@@ -65,19 +67,26 @@ async function copiesOf(projectDir: string): Promise<Copy[] | null> {
 /**
  * What is kept of the builds in `known`, and of any started since `since`, oldest first. A
  * copy that holds nothing but files that are as they were is let go of, so
- * nobody is told of one they don't need. Null when that could not be read.
+ * nobody is told of one they don't need. `saved` is what was saved in the project
+ * meanwhile: such a file can look the same, and is not what the person left.
+ * Null when that could not be read.
  */
-export async function readKept(projectDir: string, known: readonly KeptFiles[], since?: string): Promise<KeptFiles[] | null> {
+export async function readKept(
+  projectDir: string, known: readonly KeptFiles[], since?: string, saved: readonly string[] = [],
+): Promise<KeptFiles[] | null> {
   const copies = await copiesOf(projectDir);
   if (!copies) return null;
   const kept: KeptFiles[] = [];
-  for (const { createdAt, same, ...copy } of copies) {
+  for (const { createdAt, all, same, ...copy } of copies) {
     const before = known.find((k) => k.run === copy.run);
     if (!before && !(since !== undefined && createdAt >= since)) continue;
-    if (same && !copy.replaced && await letGo(projectDir, copy.run)) continue;
+    const theirs = before?.saved ?? all.filter((path) => saved.includes(path));
+    if (same && theirs.length === 0 && !copy.replaced && await letGo(projectDir, copy.run)) continue;
     // Once its files were all put back, what differs from it is what the person did since.
     const isSettled = before !== undefined && before.replaced && before.files.length === 0;
-    kept.push({ ...copy, files: isSettled ? [] : copy.files, newer: before?.newer ?? [] });
+    kept.push({
+      ...copy, files: isSettled ? [] : copy.files, newer: before?.newer ?? [], ...(theirs.length > 0 ? { saved: theirs } : {}),
+    });
   }
   return kept;
 }

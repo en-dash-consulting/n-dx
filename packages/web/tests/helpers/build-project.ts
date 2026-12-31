@@ -34,6 +34,10 @@ const dist = (path: string): string => pathToFileURL(resolve(import.meta.dirname
 export interface StepWork {
   /** Files it writes. */
   writes?: Record<string, string>;
+  /** Of what is in the folder now, it commits these: an AI may, long before its step is finished. */
+  saves?: string[];
+  /** Files it writes after that. */
+  leaves?: Record<string, string>;
   /** It prints this before it recorded anything, and ends. */
   refuses?: string;
   /** "done" finishes and saves the step, "fails" ends without, and "waits" goes on until it is stopped. */
@@ -76,6 +80,11 @@ const record = (more) => put(".hench/runs/" + id + ".json", JSON.stringify({
   vendor: "claude", turns: 1, toolCalls: [], tokenUsage: { input: 1, output: 1 }, ...more,
 }));
 for (const [path, text] of Object.entries(work.writes ?? {})) put(path, text);
+if (work.saves) {
+  execFileSync("git", ["add", "-A", "--", ...work.saves], { cwd: dir });
+  execFileSync("git", ["commit", "-qm", "half of " + step, "--", ...work.saves], { cwd: dir });
+}
+for (const [path, text] of Object.entries(work.leaves ?? {})) put(path, text);
 let vendorPid;
 if (work.ai) {
   const ai = spawn(process.execPath, ["-e", "setInterval(() => require('fs').writeFileSync(process.argv[1], String(Date.now())), 20)", join(dir, work.ai)],

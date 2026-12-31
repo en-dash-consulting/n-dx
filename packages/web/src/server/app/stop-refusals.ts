@@ -113,26 +113,40 @@ export function notSetAside(id: string, still: StillThere, running: "run" | "bui
 
 export const filesOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kept.flatMap((k) => k.files))];
 
+/** Those that were saved in the project while it was built. The person had not done that. */
+export const savedOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kept.flatMap((k) => k.saved ?? []))];
+
 export const putThemBack = (id: string): WayOn => ({ label: "Put them back as they were", act: "files-back", args: { id } });
 export const leaveThem = (id: string, kept: readonly KeptFiles[]): WayOn => ({
   label: "They are fine as they are", act: "files-fine", args: { id },
   ...(kept.some((k) => k.replaced) ? { note: "This also deletes what was there before you put your files back." } : {}),
 });
 
+const theirs = ([first, ...others]: readonly string[]): string =>
+  (others.length > 0 ? `${first} and ${others.length} more of your own files` : `${first}, a file of your own,`);
+
 /** What the record says of the person's own files. Undefined when there is nothing to say. */
 export function keptSaid(kept: readonly KeptFiles[]): string | undefined {
-  const files = filesOf(kept);
-  if (files.length > 0) {
-    const [first, ...others] = files;
-    const who = others.length > 0 ? `${first} and ${others.length} more of your own files` : `${first}, a file of your own,`;
-    const them = others.length > 0 ? "them as they were" : "it as it was";
-    return `${who} changed while this was being built. n-dx kept a copy of ${them}, on this computer.`;
-  }
+  const files = filesOf(kept), saved = savedOf(kept);
+  const said = [
+    ...(saved.length > 0 ? [`${theirs(saved)} ${verb(saved, "was", "were")} saved in the project while this was being built, `
+      + `though you had not saved ${verb(saved, "it", "them")} yet.`] : []),
+    ...(files.length > 0 ? [`${theirs(files)} changed while this was being built. `
+      + `n-dx kept a copy of ${verb(files, "it as it was", "them as they were")}, on this computer.`] : []),
+  ];
+  if (said.length > 0) return said.join(" ");
   const newer = [...new Set(kept.flatMap((k) => k.newer))];
   if (newer.length === 0) return undefined;
   return newer.length === 1
     ? `${newer[0]} is as you had it. The project has a newer version of it by now, so look at both before you save it.`
     : `${listed(newer)} are as you had them. The project has newer versions of them by now, so look at both before you save them.`;
+}
+
+/** Putting them back does not take them out of the project again. */
+export function savedAsWell(id: string, kept: readonly KeptFiles[]): ActRefused {
+  const files = savedOf(kept);
+  return new ActRefused(409, `${listed(files)} ${verb(files, "is", "are")} in the folder as you had ${verb(files, "it", "them")}, `
+    + `but ${verb(files, "it is", "they are")} saved in the project too. n-dx can't undo that here.`, [leaveThem(id, kept)]);
 }
 
 /** Setting aside is refused as long as the person's own files differ, so those come first. */

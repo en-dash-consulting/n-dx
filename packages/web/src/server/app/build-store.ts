@@ -33,6 +33,8 @@ export interface KeptFiles {
   run: string;
   /** Those that are not as they were. */
   files: string[];
+  /** Those that were saved in the project while it was built, though they were unsaved before it. */
+  saved?: string[];
   /** Files put back that the project has a newer version of. */
   newer: string[];
   /** It also holds what stood there when files were put back. */
@@ -53,8 +55,8 @@ export interface Build {
   prefix: string | null;
   /** The worktree's key there; null for the project's own folder. */
   workspace: string | null;
-  /** The save point from before the step, and the files in it, which are the person's. */
-  before?: { id: string; files: string[] };
+  /** The save point from before the step, the files in it, which are the person's, and the commit it was made at. */
+  before?: { id: string; files: string[]; head?: string | null };
   startedAt?: string;
   /** hench's own id of the newest run. */
   run?: string;
@@ -69,6 +71,8 @@ export interface Build {
   stillInFolder?: true;
   /** It was tried, and only the person can change that it does not work: their own files are different now, for example. */
   cantSetAside?: true;
+  /** What was saved in the project while the step was built, once it ended. Null when that is not known. */
+  saved?: string[] | null;
   kept: KeptFiles[];
 }
 

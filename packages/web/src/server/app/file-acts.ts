@@ -14,7 +14,7 @@ import type { Through } from "./hub-link.js";
 import { letGo, putFilesBack, readKept } from "./own-files.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
-import { filesOf, leaveThem, putThemBack } from "./stop-refusals.js";
+import { filesOf, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
 
 /** Refused as busy while anything is built in this folder: it would be changed under the build's hands. */
 async function keptBy(ctx: ServerContext, through: Through, id: string): Promise<Build | undefined> {
@@ -40,13 +40,18 @@ export async function filesBack(ctx: ServerContext, through: Through, id: string
     failed.push(...result.failed);
     newer.set(run, result.newer);
   }
-  const known = build.kept.map((k) => ({ ...k, newer: newer.get(k.run) ?? k.newer }));
+  // One the project has another version of was saved too, and that is what is said of it from here on.
+  const known = build.kept.map((k) => {
+    const its = newer.get(k.run) ?? k.newer;
+    return { ...k, newer: its, ...(k.saved ? { saved: k.saved.filter((path) => !its.includes(path)) } : {}) };
+  });
   const kept = await readKept(ctx.projectDir, known) ?? known;
   settle(ctx, build, kept);
   if (failed.length > 0) {
     const said = `n-dx could not put ${listed([...new Set(failed)])} back. The copy is still kept.`;
     throw new ActRefused(409, said, [putThemBack(id), leaveThem(id, kept)]);
   }
+  if (savedOf(kept).length > 0) throw savedAsWell(id, kept);
   return { ok: true, id };
 }
 

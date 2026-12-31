@@ -12,7 +12,7 @@ import {
   planUsedUp, signedOut, type Asked,
 } from "../../../../src/server/app/build-refusals.js";
 import type { ActRefused } from "../../../../src/server/app/refusal.js";
-import { filesFirst, keptSaid, leaveThem, notSetAside, recordOf } from "../../../../src/server/app/stop-refusals.js";
+import { filesFirst, keptSaid, leaveThem, notSetAside, recordOf, savedAsWell } from "../../../../src/server/app/stop-refusals.js";
 
 const RUN = "0f8f2c1e-1111-4222-8333-444455556666";
 const DIRT = `Run 'ndx work --task=${RUN}' in /Users/ann/shop, or git stash`;
@@ -274,6 +274,17 @@ describe("the person's own files", () => {
     expect(refused(filesFirst("R", kept)).ways).toMatchObject([{ act: "files-back" }, { act: "files-fine" }]);
     expect(leaveThem("R", kept)).toMatchObject({ note: "This also deletes what was there before you put your files back." });
     expect(leaveThem("R", [{ ...kept[0]!, replaced: false }])).not.toHaveProperty("note");
+  });
+  it("are said to have been saved in the project, beside what became of the others", () => {
+    const one = [{ ...kept[0]!, files: [], saved: ["a"] }];
+    expect(keptSaid(one)).toBe("a, a file of your own, was saved in the project while this was being built, though you had not saved it yet.");
+    expect(keptSaid([{ ...kept[0]!, files: ["b"], saved: ["a", "b"] }])).toBe(
+      "a and 1 more of your own files were saved in the project while this was being built, though you had not saved them yet. "
+        + "b, a file of your own, changed while this was being built. n-dx kept a copy of it as it was, on this computer.",
+    );
+    expect(refused(savedAsWell("R", one))).toMatchObject({
+      said: "a is in the folder as you had it, but it is saved in the project too. n-dx can't undo that here.", ways: [{ act: "files-fine" }],
+    });
   });
   it("are said to be older than the project's when they are", () => {
     expect(keptSaid([{ ...kept[0]!, files: [], newer: ["a"] }]))

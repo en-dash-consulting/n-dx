@@ -9,6 +9,7 @@
 import type { ServerContext } from "../types.js";
 import type { Wanted } from "./build-folder.js";
 import { leftBehind } from "./build-refusals.js";
+import { savedSaid } from "./build-saved.js";
 import { buildOf, buildsIn, endBuild, putBuild, withoutTrouble, type Build } from "./build-store.js";
 import { leftInFolder } from "./own-files.js";
 import type { ActRefused } from "./refusal.js";
@@ -38,6 +39,6 @@ async function isThereStill(ctx: ServerContext, build: Build): Promise<boolean> 
   if (buildOf(ctx, build.request) !== build) return false;
   // One that went wrong has its reason on the record of its own run.
   if (build.phase === "failed") endBuild(ctx, build);
-  else putBuild(ctx, withoutTrouble(build));
+  else putBuild(ctx, { ...withoutTrouble(build), ...savedSaid(build) });
   return false;
 }

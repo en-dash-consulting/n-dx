@@ -28,17 +28,28 @@ export function newestRunOf(projectDir: string, step: string, since = ""): RunDi
     .sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""))[0];
 }
 
-/** The numbers a run's record names, when it was made on this computer. hench takes the AI's out when that has ended. */
-export function processesOf(projectDir: string, run: RunDigest | undefined): number[] {
-  if (!run?.id || (run.host !== null && run.host !== hostname())) return [];
+function recordOf(projectDir: string, run: RunDigest | undefined): Record<string, unknown> {
+  if (!run?.id) return {};
   try {
     const record: unknown = JSON.parse(readFileSync(join(resolveLayout(projectDir).henchDir, "runs", `${run.id}.json`), "utf-8"));
-    const named = isRecord(record) ? [record.pid, record.vendorPid] : [];
-    return named.filter((pid): pid is number => Number.isInteger(pid) && (pid as number) > 1 && pid !== process.pid);
+    return isRecord(record) ? record : {};
   } catch (err) {
     console.warn(`[app-build] the record of a build could not be read: ${errorMessage(err)}`);
-    return [];
+    return {};
   }
+}
+
+/** The numbers a run's record names, when it was made on this computer. hench takes the AI's out when that has ended. */
+export function processesOf(projectDir: string, run: RunDigest | undefined): number[] {
+  if (!run || (run.host !== null && run.host !== hostname())) return [];
+  const { pid: own, vendorPid } = recordOf(projectDir, run);
+  return [own, vendorPid].filter((pid): pid is number => Number.isInteger(pid) && (pid as number) > 1 && pid !== process.pid);
+}
+
+/** The commit the folder was at when the run began, as its record has it. */
+export function startHeadOf(projectDir: string, run: RunDigest | undefined): string | undefined {
+  const { startHead } = recordOf(projectDir, run);
+  return typeof startHead === "string" && /^[0-9a-f]{40,64}$/.test(startHead) ? startHead : undefined;
 }
 
 /** When a run last wrote its record, and so when the numbers in it were still its own. */

@@ -16,6 +16,7 @@ import { runStatusOf } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import { liveRunOf, nextStep, wanted, type Wanted } from "./build-folder.js";
 import { endAll, newestRunOf, processesOf, theBuilds, writtenAt } from "./build-processes.js";
+import { savedSaid, savedSince } from "./build-saved.js";
 import { sendingOf } from "./build-start.js";
 import { buildOf, callOff, endBuild, isBusy, putBuild, withoutReason, withoutTrouble, type Build } from "./build-store.js";
 import { takeOutOfQueue, waitingHere, type Through } from "./hub-link.js";
@@ -106,7 +107,9 @@ async function stopped(ctx: ServerContext, build: Build, more: Pick<Build, "trou
   const known = now instanceof ActRefused ? null : now;
   const isBuilt = known !== null && nextStep(known).of === "built";
   const hasBegun = build.startedAt !== undefined || (known?.request.children ?? []).some((s) => isStep(s) && s.status === "completed");
-  const record = putBuild(ctx, { ...withoutTrouble(build), phase: "stopped", ...more });
+  // What a finished step saved is meant to stay.
+  const isFinished = known?.plan.index.resolve(build.step)?.status === "completed";
+  const record = putBuild(ctx, { ...withoutTrouble(build), phase: "stopped", ...(isFinished ? {} : savedSaid(build)), ...more });
   if (isBuilt || !hasBegun) endBuild(ctx, record);
 }
 
@@ -126,7 +129,7 @@ async function stopRunning(ctx: ServerContext, through: Through, build: Build): 
     ...await endAll(certain), ...await endAll(others, writtenAt(run)), ...await endAll(since, writtenAt(wrote)), ...await endAll(own),
   ];
 
-  const known: Build = { ...build, ...(wrote?.id ? { run: wrote.id } : {}) };
+  const known: Build = { ...build, ...(wrote?.id ? { run: wrote.id } : {}), saved: await savedSince(projectDir, build) };
   if (left.length > 0) {
     return stays(ctx, { ...known, pids: left, leftAt: new Date().toISOString() }, { code: NOT_ENDED, files: [] });
   }
@@ -141,13 +144,15 @@ async function tryAgain(ctx: ServerContext, build: Build): Promise<ActReply> {
   const { pids = processesOf(ctx.projectDir, last), leftAt = writtenAt(last) } = build;
   const left = await endAll(pids, leftAt);
   if (left.length > 0) return stays(ctx, { ...build, pids: left, leftAt }, { code: NOT_ENDED, files: [] });
-  return setAside(ctx, build, false);
+  // While something of it was left it could save more.
+  const saved = build.pids || build.saved === undefined ? await savedSince(ctx.projectDir, build) : build.saved;
+  return setAside(ctx, { ...build, saved }, false);
 }
 
 async function setAside(ctx: ServerContext, build: Build, isFirst: boolean): Promise<ActReply> {
   const { projectDir } = ctx, { before, run, request: id } = build;
   const result = before ? await askTwice(projectDir, before.id, run) : await withoutCopy(projectDir);
-  const known: Build = { ...build, kept: await readKept(projectDir, build.kept, build.startedAt) ?? build.kept };
+  const known: Build = { ...build, kept: await readKept(projectDir, build.kept, build.startedAt, build.saved ?? []) ?? build.kept };
   if (!result.ok) return stays(ctx, known, result);
   if (build.phase === "failed") {
     // It was not stopped but went wrong, and what its own record says of that is true still.

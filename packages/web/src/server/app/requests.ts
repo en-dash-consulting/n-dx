@@ -70,7 +70,7 @@ export interface AskedBuild {
   troubleWhy?: string;
   /** What it did is still in the folder, and it can be tried again to set it aside. */
   stillInFolder?: true;
-  /** The person's own files that are not as they were. */
+  /** The person's own files that were changed, or saved in the project, while it was built. */
   filesKept?: string[];
   /** What there is to say of them. */
   filesSaid?: string;
@@ -201,9 +201,8 @@ function askedFields(asked: AskedBuild | undefined, stage: RequestStage, isComin
   const { is, filesKept, filesSaid, trouble, troubleWhy, stillInFolder } = asked;
   const names = filesKept ? { filesKept } : {};
   if (stage === "building") return { ...(isComing ? NO_TROUBLE : {}), ...names };
-  // Setting a step aside is refused while the person's own files differ, so those are said first.
   const files = { ...(filesSaid ? { troubleWhy: filesSaid } : {}), ...names };
-  const why = { ...(troubleWhy ? { troubleWhy } : {}), ...(stillInFolder && !filesKept ? { stillInFolder } : {}) };
+  const why = { ...(troubleWhy ? { troubleWhy } : {}), ...(stillInFolder ? { stillInFolder } : {}) };
   if (stage === "out" && is === "stopped") return { outWas: "building", ...NO_TROUBLE, ...(trouble ? { trouble } : {}), ...why, ...files };
   const isOpen = stage === "idea" || stage === "ready";
   return { ...(is === "failed" && isOpen ? { ...(trouble ? { ...NO_TROUBLE, trouble } : {}), ...why } : {}), ...files };
