@@ -9,6 +9,7 @@
 import { isRecord } from "../../shared/index.js";
 import { digestRun, type RunDigest } from "../routes-worktrees.js";
 import { readDiagnosis } from "../run-diagnosis.js";
+import { planRowsOf, type PlanRow } from "./claude-week.js";
 import type { RecordedFinding } from "./findings.js";
 import { planLimitOf, type PlanLimit } from "./plan-limit.js";
 import type { RunLog } from "./run-log.js";
@@ -44,6 +45,8 @@ export interface RunFacts extends Pick<
   diagnosis?: { class: string; action?: string };
   /** It failed because the AI's plan had no room left. */
   planLimit?: PlanLimit;
+  /** What the AI said of its plan while it worked. */
+  planUsage?: PlanRow[];
   reviewGated: boolean;
   commits: Array<{ sha: string; subject: string }>;
   quick?: QuickReviewFacts;
@@ -62,12 +65,14 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
   const diagnosis = readDiagnosis(record.diagnosis);
   const failedAt = Date.parse(finishedAt ?? lastActivityAt ?? startedAt ?? "") || 0;
   const planLimit = typeof record.error === "string" ? planLimitOf(record.error.slice(0, MESSAGE_CHARS), failedAt) : undefined;
+  const planUsage = planRowsOf(record.planUsage);
   const quick = quickOf(record.quickReview);
   const gate = recordOf(record.testGate);
   return {
     id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot, vendor, taskTitle,
     ...(diagnosis ? { diagnosis: { class: diagnosis.class, action: diagnosis.actions[0]?.kind } } : {}),
     ...(planLimit ? { planLimit } : {}),
+    ...(planUsage.length > 0 ? { planUsage } : {}),
     reviewGated: recordOf(record.review).gated === true,
     commits: listOf(record.commits).flatMap((c) =>
       typeof c.sha === "string" && typeof c.subject === "string" ? [{ sha: c.sha, subject: c.subject }] : []),

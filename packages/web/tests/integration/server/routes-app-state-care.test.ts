@@ -103,6 +103,35 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     expect(JSON.stringify(state)).not.toMatch(/\$|usd|dollar|cost/i);
   });
 
+  it("sends the newest share a run recorded of Claude's week, until that week ends", async () => {
+    const resets = Math.floor(Date.now() / 1000) * 1000 + 3_600_000;
+    const useRun = (id: string, used: number, ago: number): string => {
+      const recordedAt = new Date(Date.now() - ago).toISOString();
+      mkdirSync(join(dir, ".hench", "runs"), { recursive: true });
+      writeFileSync(join(dir, ".hench", "runs", `${id}.json`), JSON.stringify({
+        id, taskId: "t", status: "completed", vendor: "claude", startedAt: recordedAt, finishedAt: recordedAt,
+        planUsage: [{ window: "week", used, resetsAt: new Date(resets).toISOString(), recordedAt }],
+      }));
+      return recordedAt;
+    };
+    const usedAt = useRun("a", 0.5, 1_000);
+    useRun("b", 0.3, 60_000);
+    const state = await answer();
+    expect(nodes(state, "assistant")[0]).toMatchObject({
+      used: 0.5, usedAt, resets: new Date(resets).toISOString(), began: new Date(resets - 7 * 24 * 3_600_000).toISOString(),
+    });
+    expect(said(state, "usage").filter((s) => s.includes("Claude"))).toEqual([]);
+
+    const newer = useRun("c", 0.6, 0);
+    expect(nodes(await answer(), "assistant")[0]).toMatchObject({ used: 0.6, usedAt: newer });
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(resets);
+    const after = await answer();
+    for (const field of ["used", "usedAt", "resets", "began"]) expect(nodes(after, "assistant")[0]).not.toHaveProperty(field);
+    expect(said(after, "usage")).toContain("Claude has not said how much of its plan is used since its week started again.");
+  });
+
   it("answers 304 for an unchanged project and parses nothing to do it", async () => {
     useAnalysis();
     useCodex(Date.now() + 3_600_000);
@@ -123,7 +152,7 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     const after = await answer();
     expect(after.version).not.toBe(before.version);
     for (const field of ["used", "usedAt", "resets", "began"]) expect(nodes(after, "assistant")[1]).not.toHaveProperty(field);
-    expect(said(after, "usage")[1]).toMatch(/^Codex has not been used here since its week started again/);
+    expect(said(after, "usage")[1]).toMatch(/^Codex has not said how much of its plan is used since its week started again/);
     vi.setSystemTime(resets + 9_000);
     expect((await answer()).version).toBe(after.version);
   });

@@ -174,6 +174,15 @@ export interface SessionTurnSpawn {
 
 // ── Driver contract ──────────────────────────────────────────────────────
 
+/** How much of one of its plan's windows a vendor says is used. */
+export interface PlanUsageReading {
+  readonly window: "week" | "five-hour";
+  /** 0 to 1. */
+  readonly used: number;
+  /** When the window starts again, ISO 8601. */
+  readonly resetsAt: string;
+}
+
 export interface VendorSessionDriver {
   readonly vendor: LLMVendor;
   /** Whether a session can be branched by id (Claude `--fork-session`). */
@@ -199,6 +208,11 @@ export interface VendorSessionDriver {
   parseLineEvents(line: string, turn: number, options?: ParseLineOptions): RuntimeEvent[];
   /** The session id one parsed line names, if it names one. */
   extractSessionId(rawJson: unknown): string | undefined;
+  /**
+   * What one parsed line says of the plan, at most once for each window.
+   * Absent for a vendor whose stream says nothing of it.
+   */
+  readPlanUsage?(rawJson: unknown): PlanUsageReading[];
   /**
    * A `token_usage` event for one parsed line, or `null`.
    *
@@ -528,6 +542,34 @@ export function extractClaudeSessionId(rawJson: unknown): string | undefined {
   return typeof id === "string" && id ? id : undefined;
 }
 
+/** The plan's own windows. A limit for one model, or for overage, is another limit. */
+const CLAUDE_PLAN_WINDOWS = [["seven_day", "week"], ["five_hour", "five-hour"]] as const;
+
+/**
+ * The plan's use in a `rate_limit_event` line. The shape is from the Agent
+ * SDK's documentation and the CLI's own program, so every field is untyped
+ * input: a window with no share from 0 to 1 or no reset time is left out, and
+ * nothing else on the line is read.
+ */
+function readClaudePlanUsage(rawJson: unknown): PlanUsageReading[] {
+  const line = asRecord(rawJson);
+  const info = line?.type === "rate_limit_event" ? asRecord(line.rate_limit_info) : undefined;
+  if (!info) return [];
+  const windows = asRecord(info.unifiedWindows);
+  return CLAUDE_PLAN_WINDOWS.flatMap(([name, window]) => {
+    const said = (info.rateLimitType === name ? planShare(info) : undefined) ?? planShare(asRecord(windows?.[name]));
+    return said ? [{ window, ...said }] : [];
+  });
+}
+
+function planShare(said: Record<string, unknown> | undefined): Omit<PlanUsageReading, "window"> | undefined {
+  const { utilization: used, resetsAt: seconds } = said ?? {};
+  if (typeof used !== "number" || !(used >= 0 && used <= 1)) return undefined;
+  // Seconds since 1970. More than this is milliseconds.
+  if (typeof seconds !== "number" || !(seconds > 0 && seconds <= 1e11)) return undefined;
+  return { used, resetsAt: new Date(seconds * 1000).toISOString() };
+}
+
 function claudeUsageEvent(
   rawJson: unknown,
   turn: number,
@@ -573,6 +615,7 @@ export const claudeSessionDriver: VendorSessionDriver = {
   parseLine: parseClaudeStreamLine,
   parseLineEvents: parseClaudeStreamEvents,
   extractSessionId: extractClaudeSessionId,
+  readPlanUsage: readClaudePlanUsage,
   usageEvent: claudeUsageEvent,
 };
 

@@ -472,6 +472,8 @@ export const RunRecordSchema = z.object({
   tokenUsage: TokenUsageSchema,
   tokens: RunTokensSchema.optional(),
   turnTokenUsage: z.array(TurnTokenUsageSchema).optional(),
+  // Any value: hench only writes it, and an odd one must not cost the run.
+  planUsage: z.unknown().optional(),
   toolCalls: z.array(ToolCallRecordSchema),
   model: z.string(),
   trust: z.object({

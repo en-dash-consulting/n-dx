@@ -391,6 +391,8 @@ export const claudeCliAdapter: VendorAdapter = {
     return claudeSessionDriver.extractSessionId(rawJson);
   },
 
+  readPlanUsage: claudeSessionDriver.readPlanUsage,
+
   detectBackgroundWait: detectClaudeBackgroundWait,
 
   classifyError(err: unknown): FailureCategory {

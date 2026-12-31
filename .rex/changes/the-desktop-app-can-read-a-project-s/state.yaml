@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "2c3f990b-07f5-47f1-9c86-a3be1831e929":
-    lastModified: "2026-12-31T07:22:23.806Z"
+    status: "completed"
+    startedAt: "2026-12-31T09:38:06.523Z"
+    completedAt: "2026-12-31T09:46:06.888Z"
+    endedAt: "2026-12-31T09:46:06.888Z"
+    activeIntervals: [{"end":"2026-12-31T09:46:06.888Z","start":"2026-12-31T09:38:06.523Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Claude's rate_limit_event lines are kept as planUsage on the run record by both stream readers, and the app state answer sends the newest week's figure."
+    lastModified: "2026-12-31T09:46:06.888Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9e331c61-7158-41d7-89b5-e6709a5229d7":
     status: "completed"

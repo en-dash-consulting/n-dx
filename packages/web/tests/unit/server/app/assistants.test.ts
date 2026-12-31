@@ -36,7 +36,7 @@ describe("composeAssistants", () => {
   it("drops a figure once its week has ended, and says why", () => {
     const { codex, gaps } = at(facts(), Date.parse(FIGURE.resets));
     expect(Object.keys(codex)).toEqual(["id", "kind", "label", "state", "role"]);
-    expect(gaps[1]).toEqual({ about: "usage", said: "Codex has not been used here since its week started again, so how much of its plan is used is not known." });
+    expect(gaps[1]).toEqual({ about: "usage", said: "Codex has not said how much of its plan is used since its week started again." });
   });
 
   it("changes at no other moment than those it names", () => {

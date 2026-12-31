@@ -812,6 +812,7 @@ export type {
   ClaudeTurnFlags,
   CodexTurnFlags,
   VendorSessionDriver,
+  PlanUsageReading,
   NormalizedCodexResponse,
   NormalizedCodexToolEvent,
   ParseLineOptions,

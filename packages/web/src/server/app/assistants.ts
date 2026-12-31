@@ -33,7 +33,7 @@ export interface AssistantFacts {
   assistants: AssistantsHere | null;
   /** Why `assistants` is null. */
   missing: Missing;
-  /** `figure` is null when none was recorded. No entry for an AI that records none that n-dx keeps. */
+  /** `figure` is null when none was recorded. */
   plans: Partial<Record<AssistantId, { figure: PlanFigure | null; missing: Missing }>>;
   troubles: Partial<Record<AssistantId, Trouble>>;
 }
@@ -132,7 +132,7 @@ function usageGap({ assistants, plans }: AssistantFacts, id: AssistantId, label:
   if (plan?.figure && Date.parse(plan.figure.resets) > now) return [];
   const said = plan?.missing === "not yet" ? `How much of your ${label} plan is used has not been read yet.`
     : plan?.missing === "failed" ? `How much of your ${label} plan is used could not be read.`
-      : plan?.figure ? `${label} has not been used here since its week started again, so how much of its plan is used is not known.`
+      : plan?.figure ? `${label} has not said how much of its plan is used since its week started again.`
         : assistants && !assistants.here[id] ? `${label} is not on this computer, so how much of its plan is used is not known.`
           : `How much of your ${label} plan is used is not known.`;
   return [{ about: "usage", said }];
