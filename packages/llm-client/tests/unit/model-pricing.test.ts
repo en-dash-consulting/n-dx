@@ -55,6 +55,14 @@ describe("MODEL_COSTS covers the selectable catalog", () => {
     }
   });
 
+  it("gives every Claude model a 1-hour write rate of 2x input, and no other model one", () => {
+    for (const [modelId, cost] of Object.entries(MODEL_COSTS)) {
+      expect(cost.cacheWrite1hPerMToken, modelId).toBe(
+        modelId.startsWith("claude-") ? cost.inputPerMToken * 2 : undefined,
+      );
+    }
+  });
+
   it("prices output above input for every model", () => {
     for (const [modelId, cost] of Object.entries(MODEL_COSTS)) {
       expect(cost.outputPerMToken, `${modelId}`).toBeGreaterThan(cost.inputPerMToken);
@@ -101,6 +109,7 @@ describe("resolveModelPricing", () => {
         inputPerMillion: rates.input,
         outputPerMillion: rates.output,
         cacheWritePerMillion: rates.cacheWrite,
+        ...(modelId.startsWith("claude-") ? { cacheWrite1hPerMillion: rates.input * 2 } : {}),
         cacheReadPerMillion: rates.cacheRead,
       });
     }
@@ -181,6 +190,30 @@ describe("priceTokens", () => {
     const sonnet = priceTokens(oneMillionEach, resolveModelPricing("claude-sonnet-5").pricing);
     const opus = priceTokens(oneMillionEach, resolveModelPricing("claude-opus-5").pricing);
     expect(opus.totalRaw).toBeGreaterThan(sonnet.totalRaw);
+  });
+
+  describe("1-hour cache writes", () => {
+    const writes = (model: string, cacheCreation1hTokens?: number) =>
+      priceTokens(
+        { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 1_000_000, cacheReadTokens: 0, cacheCreation1hTokens },
+        resolveModelPricing(model).pricing,
+      );
+
+    it.each([
+      ["all of them", 1_000_000, 8],
+      ["half of them", 500_000, 6.5],
+      ["none of them", 0, 5],
+      ["an unrecorded share", undefined, 5],
+      ["a share larger than the write count", 3_000_000, 8],
+    ])("prices %s on Opus 5.6", (_label, share, usd) => {
+      const cost = writes("claude-opus-5-6", share);
+      expect(cost.cacheWriteCost).toBe(usd);
+      expect(cost.totalRaw).toBe(usd);
+    });
+
+    it("uses the ordinary write rate for a model without a 1-hour rate", () => {
+      expect(writes("gpt-6.2-sol", 1_000_000).cacheWriteCost).toBe(writes("gpt-6.2-sol").cacheWriteCost);
+    });
   });
 
   it("returns zero for zero tokens", () => {

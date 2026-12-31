@@ -207,6 +207,11 @@ export interface ModelCost {
   outputPerMToken: number;
   /** Writing a token into the prompt cache. At or above the input rate. */
   cacheWritePerMToken: number;
+  /**
+   * Writing a token into the 1-hour prompt cache. Absent when the vendor has no
+   * separate rate; such a write is then priced at {@link cacheWritePerMToken}.
+   */
+  cacheWrite1hPerMToken?: number;
   /** Reading a token back out of the prompt cache. Below the input rate. */
   cacheReadPerMToken: number;
 }
@@ -229,16 +234,17 @@ export interface ModelCost {
  *
  * | Vendor | Cache write | Cache read |
  * |--------|-------------|------------|
- * | Claude | 1.25x input | 0.1x input (exceptions: Opus and Sonnet 5.5 and 5.6 0.05x, Fable 5.1 and 5.2 0.025x) |
+ * | Claude | 1.25x input for 5 minutes, 2x for 1 hour | 0.1x input (exceptions: Opus and Sonnet 5.5 and 5.6 0.05x, Fable 5.1 and 5.2 0.025x) |
  * | OpenAI | Model/duration-specific; see openai-model-metadata.ts | Model-specific |
  * | Google | 1x input (explicit cache write is billed as input) | 0.25x input (exceptions: Gemini 4 0.05x, 3.8 and 3.6 Flash 0.1x) |
  *
- * Two known inaccuracies, both of which under-report and neither of which the
- * aggregate data can currently distinguish:
+ * A Claude cache write is priced by how long it is kept: the recorded 1-hour
+ * share at `cacheWrite1hPerMToken`, the rest at `cacheWritePerMToken`. Records
+ * without the split are priced at the 5-minute rate.
  *
- * - **1-hour cache TTL.** Anthropic bills a 1h cache write at 2x input, not
- *   1.25x. Recorded token counts carry no TTL, so a run using the long TTL is
- *   priced as though it used the 5-minute one.
+ * One known inaccuracy, which under-reports and which the aggregate data cannot
+ * currently distinguish:
+ *
  * - **Long-context surcharge.** Several models charge a higher rate above
  *   their per-request input threshold in a single request. Aggregates are summed across
  *   requests, so per-request input size is not recoverable here.
@@ -285,58 +291,58 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
     inputPerMToken: 1.25, outputPerMToken: 10.00,
     cacheWritePerMToken: 1.25, cacheReadPerMToken: 0.3125,
   },
-  // Claude — cache write at 1.25x input, read at 0.1x (exceptions noted inline).
+  // Claude — cache write at 1.25x input (2x for 1 hour), read at 0.1x (exceptions noted inline).
   "claude-haiku-4-5": {
     inputPerMToken: 1.00, outputPerMToken: 5.00,
-    cacheWritePerMToken: 1.25, cacheReadPerMToken: 0.10,
+    cacheWritePerMToken: 1.25, cacheWrite1hPerMToken: 2.00, cacheReadPerMToken: 0.10,
   },
   // Rates for prompts up to 100K tokens; above that the request bills at
   // $0.50 / $2.50, which aggregates cannot distinguish (see above).
   "claude-haiku-5-5": {
     inputPerMToken: 0.10, outputPerMToken: 0.50,
-    cacheWritePerMToken: 0.125, cacheReadPerMToken: 0.01,
+    cacheWritePerMToken: 0.125, cacheWrite1hPerMToken: 0.20, cacheReadPerMToken: 0.01,
   },
   // Cache read at 0.025x input.
   "claude-fable-5-2": {
     inputPerMToken: 8.00, outputPerMToken: 40.00,
-    cacheWritePerMToken: 10.00, cacheReadPerMToken: 0.20,
+    cacheWritePerMToken: 10.00, cacheWrite1hPerMToken: 16.00, cacheReadPerMToken: 0.20,
   },
   // Cache read at 0.025x input.
   "claude-fable-5-1": {
     inputPerMToken: 10.00, outputPerMToken: 50.00,
-    cacheWritePerMToken: 12.50, cacheReadPerMToken: 0.25,
+    cacheWritePerMToken: 12.50, cacheWrite1hPerMToken: 20.00, cacheReadPerMToken: 0.25,
   },
   // Opus 5.6 and Sonnet 5.6 (verified 2026-12-30) kept their 5.5 prices,
   // cache read at 0.05x input included.
   "claude-opus-5-6": {
     inputPerMToken: 4.00, outputPerMToken: 20.00,
-    cacheWritePerMToken: 5.00, cacheReadPerMToken: 0.20,
+    cacheWritePerMToken: 5.00, cacheWrite1hPerMToken: 8.00, cacheReadPerMToken: 0.20,
   },
   "claude-sonnet-5-6": {
     inputPerMToken: 2.00, outputPerMToken: 10.00,
-    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.10,
+    cacheWritePerMToken: 2.50, cacheWrite1hPerMToken: 4.00, cacheReadPerMToken: 0.10,
   },
   // Cache read at 0.05x input.
   "claude-opus-5-5": {
     inputPerMToken: 4.00, outputPerMToken: 20.00,
-    cacheWritePerMToken: 5.00, cacheReadPerMToken: 0.20,
+    cacheWritePerMToken: 5.00, cacheWrite1hPerMToken: 8.00, cacheReadPerMToken: 0.20,
   },
   // Cache read at 0.05x input: Sonnet 5.5 kept Sonnet 5's prices except this one.
   "claude-sonnet-5-5": {
     inputPerMToken: 2.00, outputPerMToken: 10.00,
-    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.10,
+    cacheWritePerMToken: 2.50, cacheWrite1hPerMToken: 4.00, cacheReadPerMToken: 0.10,
   },
   "claude-fable-5": {
     inputPerMToken: 10.00, outputPerMToken: 50.00,
-    cacheWritePerMToken: 12.50, cacheReadPerMToken: 1.00,
+    cacheWritePerMToken: 12.50, cacheWrite1hPerMToken: 20.00, cacheReadPerMToken: 1.00,
   },
   "claude-opus-5": {
     inputPerMToken: 5.00, outputPerMToken: 25.00,
-    cacheWritePerMToken: 6.25, cacheReadPerMToken: 0.50,
+    cacheWritePerMToken: 6.25, cacheWrite1hPerMToken: 10.00, cacheReadPerMToken: 0.50,
   },
   "claude-opus-4-8": {
     inputPerMToken: 5.00, outputPerMToken: 25.00,
-    cacheWritePerMToken: 6.25, cacheReadPerMToken: 0.50,
+    cacheWritePerMToken: 6.25, cacheWrite1hPerMToken: 10.00, cacheReadPerMToken: 0.50,
   },
   // Sonnet 5 is cheaper than Sonnet 4.6, not the same price. This row carried
   // 4.6's $3/$15 — the rates of the model it replaced — which overstated every
@@ -345,15 +351,15 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
   // far more surfaces than the runs that actually named this model.
   "claude-sonnet-5": {
     inputPerMToken: 2.00, outputPerMToken: 10.00,
-    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.20,
+    cacheWritePerMToken: 2.50, cacheWrite1hPerMToken: 4.00, cacheReadPerMToken: 0.20,
   },
   "claude-sonnet-4-6": {
     inputPerMToken: 3.00, outputPerMToken: 15.00,
-    cacheWritePerMToken: 3.75, cacheReadPerMToken: 0.30,
+    cacheWritePerMToken: 3.75, cacheWrite1hPerMToken: 6.00, cacheReadPerMToken: 0.30,
   },
   "claude-opus-4-7": {
     inputPerMToken: 5.00, outputPerMToken: 25.00,
-    cacheWritePerMToken: 6.25, cacheReadPerMToken: 0.50,
+    cacheWritePerMToken: 6.25, cacheWrite1hPerMToken: 10.00, cacheReadPerMToken: 0.50,
   },
   ...OPENAI_MODEL_COSTS,
 };

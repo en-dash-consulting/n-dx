@@ -26,7 +26,7 @@ import { codexGuardLimitations } from "./codex-policy.js";
 import { CodexManagedUsage } from "./codex-managed-usage.js";
 import { createHash } from "node:crypto";
 import type { PRDStore } from "../../prd/rex-gateway.js";
-import type { PermissionMode, RetryConfig, RunRecord, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
+import type { PermissionMode, RetryConfig, RunRecord, RunReviewSpend, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
 import { validateCompletion, formatValidationResult } from "../../validation/completion.js";
 import { isFinalizeReadyParent } from "../../validation/finalize-ready.js";
 import { toolRexAppendLog } from "../../tools/rex.js";
@@ -253,7 +253,7 @@ export interface SpawnResult {
   usageNotes?: string[];
   turns: number;
   toolCalls: ToolCallRecord[];
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: TokenUsage;
   turnTokenUsage: TurnTokenUsage[];
   summary?: string;
   error?: string;
@@ -760,6 +760,10 @@ function extractTokenUsage(
     result.tokenUsage.cacheCreationInput = (result.tokenUsage.cacheCreationInput ?? 0) + parsed.cacheCreationInput;
     turnUsage.cacheCreationInput = parsed.cacheCreationInput;
   }
+  if (parsed.cacheCreation1hInput) {
+    result.tokenUsage.cacheCreation1hInput = (result.tokenUsage.cacheCreation1hInput ?? 0) + parsed.cacheCreation1hInput;
+    turnUsage.cacheCreation1hInput = parsed.cacheCreation1hInput;
+  }
   if (parsed.cacheReadInput) {
     result.tokenUsage.cacheReadInput = (result.tokenUsage.cacheReadInput ?? 0) + parsed.cacheReadInput;
     turnUsage.cacheReadInput = parsed.cacheReadInput;
@@ -811,6 +815,12 @@ function addTokenUsage(
     next.cacheCreationInput = (total.cacheCreationInput ?? 0) + increment.cacheCreationInput;
   } else if (total.cacheCreationInput != null) {
     next.cacheCreationInput = total.cacheCreationInput;
+  }
+
+  if (increment.cacheCreation1hInput) {
+    next.cacheCreation1hInput = (total.cacheCreation1hInput ?? 0) + increment.cacheCreation1hInput;
+  } else if (total.cacheCreation1hInput != null) {
+    next.cacheCreation1hInput = total.cacheCreation1hInput;
   }
 
   if (increment.cacheReadInput) {
@@ -902,7 +912,7 @@ export interface SpawnWithAdapterOptions {
 /** Mid-spawn counters. Mutated in place; read by the heartbeat. */
 export interface LiveSpawnProgress {
   turns: number;
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: TokenUsage;
   /**
    * Pid of the vendor CLI while a spawn is live; cleared when it closes. Not
    * touched by {@link resetLiveSpawnProgress} — that runs between spawns, and
@@ -1788,12 +1798,14 @@ export function chargeReviewToRun(
   reviewModel: string,
 ): void {
   // The review's own share, kept apart for the Live page's Review tab.
-  const spend = run.reviewSpend ?? { turns: 0, input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  const spend: RunReviewSpend = run.reviewSpend ?? { turns: 0, input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  const cacheCreation1hInput = (spend.cacheCreation1hInput ?? 0) + (result.tokenUsage.cacheCreation1hInput ?? 0);
   run.reviewSpend = {
     turns: spend.turns + result.turnTokenUsage.length,
     input: spend.input + (result.tokenUsage.input ?? 0),
     output: spend.output + (result.tokenUsage.output ?? 0),
     cacheCreationInput: spend.cacheCreationInput + (result.tokenUsage.cacheCreationInput ?? 0),
+    ...(cacheCreation1hInput ? { cacheCreation1hInput } : {}),
     cacheReadInput: spend.cacheReadInput + (result.tokenUsage.cacheReadInput ?? 0),
   };
   chargeSpawnToRun(run, result, reviewModel);

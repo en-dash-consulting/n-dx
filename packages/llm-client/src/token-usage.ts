@@ -56,7 +56,7 @@ function classifyPresence(
 
 /** Cache accounting read off a vendor payload, normalized to one shape. */
 interface CacheAccounting
-  extends Pick<TokenUsage, "cacheCreationInput" | "cacheReadInput"> {
+  extends Pick<TokenUsage, "cacheCreationInput" | "cacheCreation1hInput" | "cacheReadInput"> {
   /**
    * Tokens already counted inside the vendor's input figure that belong to
    * the cache half. Subtracted from `input` so the two are not counted twice.
@@ -91,6 +91,10 @@ function cacheCount(source: Record<string, unknown>, key: string): number | unde
  * 80,544 — a 77% overcount — which is the trap that keeps the two dialects
  * from being merged into one key list.
  *
+ * Anthropic also splits its cache writes by duration in a nested
+ * `cache_creation` object. The 1-hour count is part of the write count, so it
+ * is capped at it.
+ *
  * Zero-valued fields are still *presence*: `"cached_input_tokens": 0` is the
  * vendor saying nothing was cached, which is a measurement. Only their absence
  * is `unavailable`. The counts themselves stay omitted when zero, so the
@@ -119,6 +123,9 @@ function extractCacheAccounting(source: Record<string, unknown>): CacheAccountin
     provenance: measured ? "measured" : "unavailable",
   };
   if (creation !== undefined && creation > 0) result.cacheCreationInput = creation;
+  const split = asRecord(source.cache_creation);
+  const creation1h = split && Math.min(cacheCount(split, "ephemeral_1h_input_tokens") ?? 0, anthropicCreation ?? 0);
+  if (creation1h) result.cacheCreation1hInput = creation1h;
   if (read !== undefined && read > 0) result.cacheReadInput = read;
   return result;
 }
@@ -136,6 +143,7 @@ function withCacheAccounting(
     output,
   };
   if (cache.cacheCreationInput !== undefined) usage.cacheCreationInput = cache.cacheCreationInput;
+  if (cache.cacheCreation1hInput !== undefined) usage.cacheCreation1hInput = cache.cacheCreation1hInput;
   if (cache.cacheReadInput !== undefined) usage.cacheReadInput = cache.cacheReadInput;
   return usage;
 }
@@ -375,6 +383,8 @@ export interface AggregateTokenUsage {
   inputTokens: number;
   outputTokens: number;
   cacheCreationInputTokens?: number;
+  /** The part of `cacheCreationInputTokens` kept for 1 hour. Never added to a total. */
+  cacheCreation1hInputTokens?: number;
   cacheReadInputTokens?: number;
 }
 
@@ -382,8 +392,10 @@ export interface AggregateTokenUsage {
 export function addTokenUsage(total: TokenUsage, add: TokenUsage): TokenUsage {
   const sum: TokenUsage = { input: total.input + add.input, output: total.output + add.output };
   const creation = (total.cacheCreationInput ?? 0) + (add.cacheCreationInput ?? 0);
+  const creation1h = (total.cacheCreation1hInput ?? 0) + (add.cacheCreation1hInput ?? 0);
   const read = (total.cacheReadInput ?? 0) + (add.cacheReadInput ?? 0);
   if (creation) sum.cacheCreationInput = creation;
+  if (creation1h) sum.cacheCreation1hInput = creation1h;
   if (read) sum.cacheReadInput = read;
   return sum;
 }
@@ -414,6 +426,10 @@ export function accumulateTokenUsage(
   if (usage.cacheCreationInput) {
     aggregate.cacheCreationInputTokens =
       (aggregate.cacheCreationInputTokens ?? 0) + usage.cacheCreationInput;
+  }
+  if (usage.cacheCreation1hInput) {
+    aggregate.cacheCreation1hInputTokens =
+      (aggregate.cacheCreation1hInputTokens ?? 0) + usage.cacheCreation1hInput;
   }
   if (usage.cacheReadInput) {
     aggregate.cacheReadInputTokens =

@@ -11,24 +11,30 @@ import { tmpdir } from "node:os";
 import { spawnWithAdapter } from "../../src/agent/lifecycle/cli-loop.js";
 import { claudeCliAdapter } from "../../src/agent/lifecycle/adapters/claude-cli-adapter.js";
 import { EventAccumulator } from "../../src/agent/lifecycle/event-accumulator.js";
+import { priceRunUsd } from "../../src/agent/lifecycle/spend-cap.js";
+import { checkTokenBudget } from "../../src/agent/lifecycle/token-budget.js";
+import { formatTokenReport } from "../../src/cli/token-logging.js";
 import { loadConfig } from "../../src/store/config.js";
 import { loadRun } from "../../src/store/runs.js";
-import type { TurnTokenUsage } from "../../src/schema/index.js";
+import { normalizeRunTokens, type TurnTokenUsage } from "../../src/schema/index.js";
 import { cleanupProjectDir } from "../helpers/index.js";
 import { createScriptedClaudeCli, setupScriptedProject } from "../helpers/scripted-claude-cli.js";
 import {
   NEW_SESSION,
   RESUMED_SESSION,
+  SPLIT_SUBAGENT_SESSION,
   SUBAGENT_SESSION,
   TWO_RESULTS,
   messageLine,
   usageResultLine,
   type ExpectedUsage,
+  type UsageStream,
 } from "../helpers/claude-usage-streams.js";
 
 function sumRows(rows: readonly TurnTokenUsage[]): ExpectedUsage {
-  const sum = { input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  const sum: ExpectedUsage = { input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
   for (const row of rows) {
+    if (row.cacheCreation1hInput) sum.cacheCreation1hInput = (sum.cacheCreation1hInput ?? 0) + row.cacheCreation1hInput;
     sum.input += row.input;
     sum.output += row.output;
     sum.cacheCreationInput += row.cacheCreationInput ?? 0;
@@ -75,6 +81,7 @@ describe.each([
     ["a resumed session", RESUMED_SESSION],
     ["two result lines in one process", TWO_RESULTS],
     ["a session with a subagent", SUBAGENT_SESSION],
+    ["a session that splits its cache writes by duration", SPLIT_SUBAGENT_SESSION],
   ])("counts %s once", async (_label, { lines, expected }) => {
     const { result, liveProgress } = await spawnStream(lines);
 
@@ -146,10 +153,7 @@ describe.each([
     await cleanupProjectDir(projectDir);
   });
 
-  it.each([
-    ["new", NEW_SESSION],
-    ["resumed", RESUMED_SESSION],
-  ])("saves a %s session's real usage, with per-turn rows that add up to it", async (_label, { lines, expected }) => {
+  async function savedRun(lines: UsageStream["lines"]) {
     const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
     const cli = createScriptedClaudeCli(actual.spawn);
     cli.script(() => ({ lines }));
@@ -169,8 +173,46 @@ describe.each([
       reviewOptional: true,
     });
 
-    const saved = await loadRun(henchDir, run.id);
+    return loadRun(henchDir, run.id);
+  }
+
+  it.each([
+    ["new", NEW_SESSION],
+    ["resumed", RESUMED_SESSION],
+  ])("saves a %s session's real usage, with per-turn rows that add up to it", async (_label, { lines, expected }) => {
+    const saved = await savedRun(lines);
     expect(saved.tokenUsage).toEqual(expected);
     expect(sumRows(saved.turnTokenUsage ?? [])).toEqual(expected);
+  });
+
+  it("saves the 1-hour share of the cache writes, which changes the price and no count", async () => {
+    const { lines, expected } = SPLIT_SUBAGENT_SESSION;
+    const saved = await savedRun(lines);
+    const rows = saved.turnTokenUsage ?? [];
+
+    expect(saved.tokenUsage).toEqual(expected);
+    expect(sumRows(rows)).toEqual(expected);
+    expect(rows.map((row) => [row.cacheCreationInput, row.cacheCreation1hInput])).toEqual([
+      [6019, 6019],
+      [25761, undefined], // the subagent
+      [515, 515],
+      [undefined, undefined], // the result line: output only
+    ]);
+
+    const withoutSplit = {
+      model: "claude-opus-5-6",
+      tokenUsage: { ...saved.tokenUsage, cacheCreation1hInput: undefined },
+      turnTokenUsage: rows.map((row) => ({ ...row, model: undefined, cacheCreation1hInput: undefined })),
+    };
+    const withSplit = {
+      model: "claude-opus-5-6",
+      tokenUsage: saved.tokenUsage,
+      turnTokenUsage: rows.map((row) => ({ ...row, model: undefined })),
+    };
+    // Opus 5.6 charges $3 per million more for a 1-hour write.
+    expect(priceRunUsd(withSplit) - priceRunUsd(withoutSplit)).toBeCloseTo((6534 * 3) / 1_000_000, 10);
+    expect(checkTokenBudget(withSplit.tokenUsage, 50_000)).toEqual(checkTokenBudget(withoutSplit.tokenUsage, 50_000));
+    expect(normalizeRunTokens(withSplit.tokenUsage, rows)).toEqual(normalizeRunTokens(withoutSplit.tokenUsage, rows));
+    expect(formatTokenReport(withSplit.tokenUsage)).toBe(formatTokenReport(withoutSplit.tokenUsage));
   });
 });

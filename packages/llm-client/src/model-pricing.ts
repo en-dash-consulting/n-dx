@@ -19,12 +19,14 @@
 
 import { MODEL_COSTS, resolveModel, type ModelCost } from "./config.js";
 
-/** Per-million-token rates for all four billed token kinds. */
+/** Per-million-token rates for all four billed token kinds, plus the 1-hour cache write rate. */
 export interface ModelTokenPricing {
   inputPerMillion: number;
   outputPerMillion: number;
   /** Writing a token to the prompt cache. At or above the input rate. */
   cacheWritePerMillion: number;
+  /** Writing a token to the 1-hour cache. Absent when the model has no separate rate. */
+  cacheWrite1hPerMillion?: number;
   /** Reading a token back from the prompt cache. Below the input rate. */
   cacheReadPerMillion: number;
 }
@@ -59,6 +61,7 @@ function toPricing(cost: ModelCost): ModelTokenPricing {
     inputPerMillion: cost.inputPerMToken,
     outputPerMillion: cost.outputPerMToken,
     cacheWritePerMillion: cost.cacheWritePerMToken,
+    ...(cost.cacheWrite1hPerMToken !== undefined ? { cacheWrite1hPerMillion: cost.cacheWrite1hPerMToken } : {}),
     cacheReadPerMillion: cost.cacheReadPerMToken,
   };
 }
@@ -101,6 +104,8 @@ export interface BillableTokens {
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` written to the 1-hour cache. Never added to it. */
+  cacheCreation1hTokens?: number;
   cacheReadTokens: number;
 }
 
@@ -120,6 +125,10 @@ export interface TokenCostBreakdown {
  * on a cache-heavy agent workload was not an approximation but an
  * order-of-magnitude error — and it hid the one term the cost work exists to
  * move.
+ *
+ * `cacheWriteCost` covers both cache durations. The 1-hour share is capped at
+ * the cache-write count, and a model without a 1-hour rate prices it as an
+ * ordinary cache write.
  */
 export function priceTokens(
   tokens: BillableTokens,
@@ -127,7 +136,11 @@ export function priceTokens(
 ): TokenCostBreakdown {
   const inputCost = (tokens.inputTokens / 1_000_000) * pricing.inputPerMillion;
   const outputCost = (tokens.outputTokens / 1_000_000) * pricing.outputPerMillion;
-  const cacheWriteCost = (tokens.cacheCreationTokens / 1_000_000) * pricing.cacheWritePerMillion;
+  const write1h = Math.min(tokens.cacheCreation1hTokens ?? 0, tokens.cacheCreationTokens);
+  const write1hRate = pricing.cacheWrite1hPerMillion ?? pricing.cacheWritePerMillion;
+  const cacheWriteCost =
+    ((tokens.cacheCreationTokens - write1h) / 1_000_000) * pricing.cacheWritePerMillion +
+    (write1h / 1_000_000) * write1hRate;
   const cacheReadCost = (tokens.cacheReadTokens / 1_000_000) * pricing.cacheReadPerMillion;
   return {
     inputCost,

@@ -36,6 +36,7 @@ function priceBucket(usage: Partial<TokenUsage> | undefined, model: string | und
       inputTokens: usage.input ?? 0,
       outputTokens: usage.output ?? 0,
       cacheCreationTokens: usage.cacheCreationInput ?? 0,
+      cacheCreation1hTokens: usage.cacheCreation1hInput ?? 0,
       cacheReadTokens: usage.cacheReadInput ?? 0,
     },
     resolveModelPricing(model).pricing,
@@ -55,12 +56,13 @@ export function priceRunUsd(run: PricedUsage): number {
   const total = run.tokenUsage ?? { input: 0, output: 0 };
   const turns = run.turnTokenUsage ?? [];
   let cost = 0;
-  const covered = { input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  const covered = { input: 0, output: 0, cacheCreationInput: 0, cacheCreation1hInput: 0, cacheReadInput: 0 };
   for (const turn of turns) {
     cost += priceBucket(turn, turn.model ?? run.model);
     covered.input += turn.input ?? 0;
     covered.output += turn.output ?? 0;
     covered.cacheCreationInput += turn.cacheCreationInput ?? 0;
+    covered.cacheCreation1hInput += turn.cacheCreation1hInput ?? 0;
     covered.cacheReadInput += turn.cacheReadInput ?? 0;
   }
   cost += priceBucket(
@@ -68,6 +70,7 @@ export function priceRunUsd(run: PricedUsage): number {
       input: Math.max(0, (total.input ?? 0) - covered.input),
       output: Math.max(0, (total.output ?? 0) - covered.output),
       cacheCreationInput: Math.max(0, (total.cacheCreationInput ?? 0) - covered.cacheCreationInput),
+      cacheCreation1hInput: Math.max(0, (total.cacheCreation1hInput ?? 0) - covered.cacheCreation1hInput),
       cacheReadInput: Math.max(0, (total.cacheReadInput ?? 0) - covered.cacheReadInput),
     },
     run.model,

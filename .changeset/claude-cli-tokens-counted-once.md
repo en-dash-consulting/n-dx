@@ -9,4 +9,4 @@ Action needed: if you tuned `hench.tokenBudget` or a spend cap such as `hench.ma
 
 The Claude CLI reports usage on each message and again as a total on its closing `result` line. Runs added the two together, so input and cache tokens counted twice. The `result` line now adds only what the messages left out, which is mostly output tokens: a message's own output count is a placeholder. Subagent tokens still count, and a session that ends without a `result` line still reports the usage of its messages.
 
-Run records saved before this change keep their old, higher numbers, so totals that span the upgrade mix both. Codex runs are unchanged. Costs still price every cache write at the 5-minute rate, including writes kept for 1 hour.
+Run records saved before this change keep their old, higher numbers, so totals that span the upgrade mix both. Codex runs are unchanged.

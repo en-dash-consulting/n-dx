@@ -119,6 +119,21 @@ describe("UsageMessageFilter.take", () => {
     expect(seen.take(result, { input: 3, output: 4 })).toEqual({ input: 3, output: 4 });
   });
 
+  it("lets the result line add only the 1-hour cache writes its messages left out", () => {
+    const seen = new UsageMessageFilter();
+    seen.take(message("msg_01"), { input: 2, output: 1, cacheCreationInput: 50, cacheCreation1hInput: 50 });
+    seen.take(message("msg_02"), { input: 2, output: 1, cacheCreationInput: 20, cacheCreation1hInput: 20 });
+    expect(seen.take(result, { input: 4, output: 9, cacheCreationInput: 100, cacheCreation1hInput: 90 })).toEqual({
+      input: 0, output: 7, cacheCreationInput: 30, cacheCreation1hInput: 20,
+    });
+  });
+
+  it("adds no 1-hour share when no cache writes are left to hold it", () => {
+    const seen = new UsageMessageFilter();
+    seen.take(message("msg_01"), { input: 2, output: 1, cacheCreationInput: 50 });
+    expect(seen.take(result, { input: 2, output: 1, cacheCreationInput: 50, cacheCreation1hInput: 50 })).toBeNull();
+  });
+
   it("never counts a negative remainder", () => {
     const seen = new UsageMessageFilter();
     seen.take(message("msg_01"), { input: 9, output: 1, cacheCreationInput: 50 });

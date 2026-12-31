@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "0431e517-f983-475d-9a16-f3fd0f96a893":
-    lastModified: "2026-12-31T19:09:42.690Z"
+    status: "completed"
+    startedAt: "2026-12-31T19:10:37.100Z"
+    completedAt: "2026-12-31T19:19:14.020Z"
+    endedAt: "2026-12-31T19:19:14.020Z"
+    activeIntervals: [{"end":"2026-12-31T19:19:14.020Z","start":"2026-12-31T19:10:37.100Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hench records the 1-hour share of Claude cache writes and prices it at 2x input; token counts are unchanged."
+    lastModified: "2026-12-31T19:19:14.020Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "97d1c494-fc06-4d6f-ac39-a5ceb26bb290":
     lastModified: "2026-12-31T19:10:29.087Z"

@@ -86,13 +86,18 @@ export function usageMessageId(rawJson: unknown): string | undefined {
   return undefined;
 }
 
-/** `total` less `counted`, never below zero; cache fields appear only when non-zero. */
+/**
+ * `total` less `counted`, never below zero; cache fields appear only when
+ * non-zero. The 1-hour share never exceeds the cache writes that are left.
+ */
 function subtractTokenUsage(total: TokenUsage, counted: TokenUsage): TokenUsage {
   const left = (a = 0, b = 0): number => Math.max(0, a - b);
   const rest: TokenUsage = { input: left(total.input, counted.input), output: left(total.output, counted.output) };
   const creation = left(total.cacheCreationInput, counted.cacheCreationInput);
+  const creation1h = Math.min(left(total.cacheCreation1hInput, counted.cacheCreation1hInput), creation);
   const read = left(total.cacheReadInput, counted.cacheReadInput);
   if (creation) rest.cacheCreationInput = creation;
+  if (creation1h) rest.cacheCreation1hInput = creation1h;
   if (read) rest.cacheReadInput = read;
   return rest;
 }

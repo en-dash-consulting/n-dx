@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
+  accumulateTokenUsage,
+  addTokenUsage,
+  emptyAggregateTokenUsage,
   parseApiTokenUsage,
   parseApiTokenUsageWithDiagnostic,
   parseCliTokenUsage,
@@ -531,6 +534,46 @@ describe("cache accounting", () => {
       expect(usage.input).toBe(534);
       expect(usage.cacheReadInput).toBe(34_100);
       expect(cacheProvenance).toBe("measured");
+    });
+
+    const written = (split: unknown) => ({
+      input_tokens: 2, output_tokens: 16, cache_creation_input_tokens: 9034, cache_creation: split,
+    });
+
+    it("reads the 1-hour share of the cache writes, leaving their count alone", () => {
+      const payload = written({ ephemeral_5m_input_tokens: 34, ephemeral_1h_input_tokens: 9000 });
+      const usage = { input: 2, output: 16, cacheCreationInput: 9034, cacheCreation1hInput: 9000 };
+      expect(parseApiTokenUsage(payload)).toEqual(usage);
+      expect(parseCliTokenUsage(payload)).toEqual(usage);
+      expect(parseStreamTokenUsage({ type: "result", usage: payload })).toEqual(usage);
+    });
+
+    it.each([
+      ["absent", undefined],
+      ["null", null],
+      ["zero", { ephemeral_5m_input_tokens: 9034, ephemeral_1h_input_tokens: 0 }],
+      ["not a count", { ephemeral_1h_input_tokens: "9034" }],
+    ])("omits the share when it is %s", (_label, split) => {
+      expect(parseApiTokenUsage(written(split))).not.toHaveProperty("cacheCreation1hInput");
+    });
+
+    it("caps the share at the cache-write count", () => {
+      expect(parseApiTokenUsage(written({ ephemeral_1h_input_tokens: 99_999 })).cacheCreation1hInput).toBe(9034);
+    });
+
+    it("sums the share on its own, never into another count", () => {
+      const usage = parseApiTokenUsage(written({ ephemeral_1h_input_tokens: 9000 }));
+      const plain = parseApiTokenUsage(written(undefined));
+      expect(addTokenUsage(addTokenUsage(usage, usage), plain)).toEqual({
+        input: 6, output: 48, cacheCreationInput: 27_102, cacheCreation1hInput: 18_000,
+      });
+
+      const aggregate = emptyAggregateTokenUsage();
+      for (const call of [usage, plain, usage]) accumulateTokenUsage(aggregate, call);
+      expect(aggregate).toEqual({
+        calls: 3, inputTokens: 6, outputTokens: 48,
+        cacheCreationInputTokens: 27_102, cacheCreation1hInputTokens: 18_000,
+      });
     });
   });
 

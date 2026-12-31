@@ -10,6 +10,8 @@ export interface ExpectedUsage {
   input: number;
   output: number;
   cacheCreationInput: number;
+  /** Only on streams that carry the cache-duration split. */
+  cacheCreation1hInput?: number;
   cacheReadInput: number;
 }
 
@@ -39,6 +41,21 @@ export function messageLine(id: string, counts: Counts, parentToolUseId: string 
 
 export function usageResultLine(numTurns: number, counts: Counts): Record<string, unknown> {
   return { type: "result", num_turns: numTurns, usage: usage(counts) };
+}
+
+/**
+ * The line with the split of its cache writes, as the CLI prints it: the main
+ * conversation writes to the 1-hour cache and subagents to the 5-minute one.
+ */
+function withCacheSplit(line: Record<string, unknown>): Record<string, unknown> {
+  const holder = (line.message ?? line) as { usage: Record<string, number> };
+  const writes = holder.usage.cache_creation_input_tokens;
+  const oneHour = line.parent_tool_use_id ? 0 : writes;
+  const usage = {
+    ...holder.usage,
+    cache_creation: { ephemeral_5m_input_tokens: writes - oneHour, ephemeral_1h_input_tokens: oneHour },
+  };
+  return line.message ? { ...line, message: { ...holder, usage } } : { ...line, usage };
 }
 
 export const NEW_SESSION: UsageStream = {
@@ -84,4 +101,10 @@ export const SUBAGENT_SESSION: UsageStream = {
     usageResultLine(2, [4, 346, 6534, 62373]),
   ],
   expected: expected([6, 363, 32295, 62373]),
+};
+
+/** {@link SUBAGENT_SESSION} with the split: all but the subagent's 25761 writes are 1-hour. */
+export const SPLIT_SUBAGENT_SESSION: UsageStream = {
+  lines: SUBAGENT_SESSION.lines.map(withCacheSplit),
+  expected: { ...SUBAGENT_SESSION.expected, cacheCreation1hInput: 6534 },
 };

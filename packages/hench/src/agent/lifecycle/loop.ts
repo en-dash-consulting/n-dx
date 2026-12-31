@@ -425,6 +425,9 @@ function addTurnUsage(
   if (usage.cacheCreationInput) {
     run.tokenUsage.cacheCreationInput = (run.tokenUsage.cacheCreationInput ?? 0) + usage.cacheCreationInput;
   }
+  if (usage.cacheCreation1hInput) {
+    run.tokenUsage.cacheCreation1hInput = (run.tokenUsage.cacheCreation1hInput ?? 0) + usage.cacheCreation1hInput;
+  }
   if (usage.cacheReadInput) {
     run.tokenUsage.cacheReadInput = (run.tokenUsage.cacheReadInput ?? 0) + usage.cacheReadInput;
   }
@@ -439,6 +442,7 @@ function addTurnUsage(
     model,
   };
   if (usage.cacheCreationInput) turnUsage.cacheCreationInput = usage.cacheCreationInput;
+  if (usage.cacheCreation1hInput) turnUsage.cacheCreation1hInput = usage.cacheCreation1hInput;
   if (usage.cacheReadInput) turnUsage.cacheReadInput = usage.cacheReadInput;
   run.turnTokenUsage!.push(turnUsage);
 }
