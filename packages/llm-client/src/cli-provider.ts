@@ -42,6 +42,7 @@ import { resolveClaudeCliEffort } from "./claude-effort.js";
 import { printRateLimitRetryLine } from "./progress-reporter.js";
 import { CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS } from "./rate-limit.js";
 import { resolveVendorCliEnv } from "./child-env.js";
+import { closeSoonAfterExit } from "./process-tree.js";
 import { isLlmDebugEnabled } from "./output.js";
 
 /** Regex patterns for stderr content indicating an auth error. */
@@ -132,6 +133,8 @@ function spawnOnce(
       cwd: request.cwd ?? cwd,
       searchPathOnly: true,
     });
+    // The call settles on `close`, which a process claude left behind can hold back.
+    closeSoonAfterExit(proc);
     proc.stdin!.on("error", () => {/* handled by proc error/close */});
     proc.stdin!.write(request.prompt);
     proc.stdin!.end();

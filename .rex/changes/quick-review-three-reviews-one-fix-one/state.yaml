@@ -4,7 +4,14 @@ items:
     lastModified: "2026-12-31T00:25:57.569Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
-    lastModified: "2026-12-31T21:19:34.738Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:35:50.043Z"
+    completedAt: "2026-12-31T21:41:08.523Z"
+    endedAt: "2026-12-31T21:41:08.523Z"
+    activeIntervals: [{"end":"2026-12-31T21:41:08.523Z","start":"2026-12-31T21:35:50.043Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
+    lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     lastModified: "2026-12-31T00:25:54.486Z"

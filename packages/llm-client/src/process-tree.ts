@@ -272,6 +272,31 @@ function waitForChildExit(child: ChildProcess): Promise<void> {
   });
 }
 
+/** How long output may stay open after the child has exited. */
+const HELD_OUTPUT_GRACE_MS = 1_000;
+
+/**
+ * Bound the wait between a child's `exit` and its `close`.
+ *
+ * `close` waits for every holder of the child's stdout and stderr, so a process
+ * the child started and left behind can delay it for ever. Once the grace is
+ * over, this end of the pipes is destroyed, and node then emits `close` with the
+ * child's own exit code. Nothing is signalled: the holder keeps running.
+ */
+export function closeSoonAfterExit(child: ChildProcess): void {
+  child.once("exit", () => {
+    const timer = setTimeout(() => {
+      // After a blocked event loop, timers run before pending reads: let one
+      // read pass go first, so output the child had written is not lost.
+      setImmediate(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      });
+    }, HELD_OUTPUT_GRACE_MS);
+    child.once("close", () => clearTimeout(timer));
+  });
+}
+
 /** SIGTERM the direct child, escalating to SIGKILL if it outlives the grace period. */
 async function terminateChildProcess(
   child: ChildProcess,
