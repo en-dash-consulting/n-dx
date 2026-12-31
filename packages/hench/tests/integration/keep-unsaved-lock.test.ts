@@ -213,8 +213,11 @@ describe("the lock is given back", () => {
 
   it.skipIf(!posix)("not before the run has ended, when the run stops for a signal itself", async () => {
     const lock = `(await import("node:fs")).readdirSync(${JSON.stringify(join(p.henchDir, "locks"))}).length`;
+    const interrupt = JSON.stringify(pathToFileURL(join(DIST, "process/run-interrupt.js")).href);
     const stop = `const alive = setTimeout(() => {}, 20_000);
-      process.once("SIGINT", () => setTimeout(async () => { clearTimeout(alive); process.exit(40 + ${lock}); }, 50));
+      (await import(${interrupt})).installRunInterrupt({
+        onStop: () => setTimeout(async () => { clearTimeout(alive); process.exit(40 + ${lock}); }, 50),
+      });
       console.log("ready");`;
     expect(await node(holding(stop), (_out, kill) => kill("SIGINT"))).toMatchObject({ code: 41 });
     expect(locks()).toEqual([]);
@@ -223,8 +226,13 @@ describe("the lock is given back", () => {
   it.skipIf(!posix)("when Ctrl-C ends a build that is still starting, whose copy stays", async () => {
     const hold = await holdTheStart();
     p.leaveUnsavedFiles();
-    const poll = setInterval(() => { if (hold.waiting()) stop?.("SIGINT"); }, 50);
     let stop: ((signal: NodeJS.Signals) => void) | undefined;
+    // Once: whoever pressed it once does not expect to have to press it again.
+    const poll = setInterval(() => {
+      if (!stop || !hold.waiting()) return;
+      clearInterval(poll);
+      stop("SIGINT");
+    }, 50);
     try {
       const ended = await node(
         [join(DIST, "cli/index.js"), "run", "--task=task-1", "--auto", "--yes", "--keep-unsaved", "--reset-deferred", p.projectDir],

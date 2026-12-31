@@ -16,6 +16,7 @@ import { rmSync } from "node:fs";
 import { readdir, rename, writeFile, unlink, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LOCKS_DIRNAME } from "../store/paths.js";
+import { runStopsFor } from "./run-interrupt.js";
 
 // ---------------------------------------------------------------------------
 // Error types
@@ -163,14 +164,13 @@ const ENDING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /**
  * Remove `path` when the process ends without a release: `process.exit`, or a
- * signal nothing else handles, which then ends the process as it would have.
- * A run that stops for the signal itself is left to do so. Gives back how to
- * stop watching.
+ * signal, which then ends the process as it would have. A run that stops for
+ * the signal itself is left to do so. Gives back how to stop watching.
  */
 function removeWhenProcessEnds(path: string): () => void {
   const remove = (): void => rmSync(path, { force: true });
   const onSignal = (signal: NodeJS.Signals): void => {
-    if (process.listenerCount(signal) > 1) return;
+    if (runStopsFor(signal)) return;
     remove();
     stop();
     process.kill(process.pid, signal);

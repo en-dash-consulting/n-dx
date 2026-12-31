@@ -112,6 +112,18 @@ export async function forceStopVendorProcesses(timeoutMs = 5_000): Promise<void>
 const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 export type StopSignal = (typeof STOP_SIGNALS)[number];
 
+/** Interrupts installed on this process and not disposed of. */
+let installed = 0;
+
+/**
+ * Whether a run in this process stops for `signal` by itself, so nothing else
+ * may end the process for it. Counting the listeners does not say so: while a
+ * command runs, one of them only passes Ctrl-C on to that command.
+ */
+export function runStopsFor(signal: NodeJS.Signals): boolean {
+  return installed > 0 && (STOP_SIGNALS as readonly NodeJS.Signals[]).includes(signal);
+}
+
 /** The reason an interrupted run's abort signal carries. */
 export class RunInterruptedError extends Error {
   readonly signal: StopSignal;
@@ -178,6 +190,8 @@ export function installRunInterrupt(opts: InstallRunInterruptOptions = {}): RunI
     target.on(name, listener);
     return { name, listener };
   });
+  let counted = target === process;
+  if (counted) installed++;
 
   return {
     signal: controller.signal,
@@ -186,6 +200,8 @@ export function installRunInterrupt(opts: InstallRunInterruptOptions = {}): RunI
     },
     dispose() {
       for (const { name, listener } of listeners) target.removeListener(name, listener);
+      if (counted) installed--;
+      counted = false;
     },
   };
 }
