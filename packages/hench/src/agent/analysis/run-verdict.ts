@@ -215,7 +215,7 @@ const quickFixHeld: Rule = ({ run }) => {
   if (!fix) return null;
   return {
     class: "completion-held",
-    summary: `A failed quick review fix is still in the tree: ${list(fix.held.files)}.`,
+    summary: `A failed quick review fix is still in the tree: ${list(fix.held.files) || "files not known"}.`,
     evidence: [`quickReview.fix.held: ${fix.held.reason.split("\n")[0]}`],
     actions: [
       { kind: "clean-tree", label: "Put the files back or keep them, then commit" },

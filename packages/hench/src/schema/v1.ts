@@ -1796,7 +1796,7 @@ export interface RunQuickFixRecord {
   undoneValidation?: string;
   /**
    * Set when the fix must not be used and is still in the tree, whole or in
-   * part: why, and every file it touched. The run commits none of them and
+   * part: why, and every file it is known to have touched. The run commits none of them and
    * does not complete its task. Read it through `heldQuickFix`.
    */
   held?: { reason: string; files: string[] };

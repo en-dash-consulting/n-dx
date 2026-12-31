@@ -14,7 +14,7 @@
  * and defers the findings it had fixed. So a step starts at most the
  * reviewers, two fix sessions and two checks. A fix that stands can still be
  * undone later, when the full test gate fails with it ({@link StandingQuickFix}).
- * A fix that cannot be undone is held (`fix.held`).
+ * A fix that cannot be undone, or whose files cannot be told, is held (`fix.held`).
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -35,6 +35,7 @@ import {
   buildQuickReviewMessage,
   countQuickReviewers,
   describeUnusableReply,
+  formatExposedFiles,
   formatQuickReviewFindings,
   isQuickFixable,
   numberQuickFindings,
@@ -73,6 +74,8 @@ export interface QuickFixSessionResult {
   answer?: string;
   /** Files the session changed, outside hench's records. */
   changedFiles: string[];
+  /** Set when which files it changed cannot be told: why. The fix is then held. */
+  unknown?: string;
   /** Tokens the session spent, already charged to the run by the caller. */
   tokenUsage?: TokenUsage;
   /** Turns those tokens were spent over. */
@@ -86,6 +89,11 @@ export interface QuickFixSessionResult {
   diff?: () => Promise<QuickReviewDiff>;
   /** A hash of what the files this session and its resume touched hold now. */
   contents?: () => Promise<string>;
+  /**
+   * Files git ignored before this session that are visible to it now. They are
+   * nobody's change: never in `changedFiles`, the diff or an undo.
+   */
+  exposed?: () => Promise<string[]>;
   /**
    * Save the diff an undo would take out, as the files are on disk now.
    * Resolves to its path, or undefined when there is nothing to save.
@@ -402,7 +410,11 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
   if (result.error) problems.push(result.error);
   if (unreadable !== undefined && unreadable !== result.error) problems.push(`its answer could not be read: ${unreadable}`);
   if (problems.length > 0) fix.error = problems.join("; ");
-  if (result.changedFiles.length === 0) return undefined;
+  if (result.unknown) {
+    await holdUnknownFix(step, fix, result, result.unknown);
+    return undefined;
+  }
+  if (result.changedFiles.length === 0 && (await exposureFailure(result)) === undefined) return undefined;
   if (deps.validate && !(await testFix(step, deps.validate, fix, given, result))) return undefined;
   if (!result.undo || !result.contents) return undefined;
   return {
@@ -453,6 +465,19 @@ function addFixSpend(fix: RunQuickFixRecord, result: QuickFixSessionResult): voi
   };
 }
 
+/** Why the fix fails for making ignored files visible to git, or undefined. */
+async function exposureFailure(session: QuickFixSessionResult): Promise<string | undefined> {
+  try {
+    const files = (await session.exposed?.()) ?? [];
+    return files.length === 0
+      ? undefined
+      : `git ignored these files before the fix and shows them now, ${formatExposedFiles(files)}. ` +
+        "Put back the ignore rules that hid them, and leave the files as they are.";
+  } catch (err) {
+    return `could not tell whether the fix made ignored files visible to git: ${(err as Error).message}`;
+  }
+}
+
 /** Why validation failed, or undefined when it passed. A throw is a failure. */
 async function validationFailure(validate: NonNullable<QuickReviewStepDeps["validate"]>): Promise<string | undefined> {
   try {
@@ -464,9 +489,10 @@ async function validationFailure(validate: NonNullable<QuickReviewStepDeps["vali
 }
 
 /**
- * Validate the fix, then have it checked. The first failure of either goes
- * back to the fix session, which gets one repair for both; then validation and
- * the check run again. What still fails undoes the fix.
+ * Validate the fix, then have it checked. A fix that made ignored files
+ * visible to git has failed validation. The first failure of either goes back
+ * to the fix session, which gets one repair for both; then validation and the
+ * check run again. What still fails undoes the fix.
  *
  * @returns whether the fix stands.
  */
@@ -482,7 +508,7 @@ async function testFix(
   // At most twice round: the second time `fix.repair` is set, and a failure undoes.
   for (;;) {
     await step.enter("testing");
-    const failure = await validationFailure(validate);
+    const failure = (await exposureFailure(session)) ?? (await validationFailure(validate));
     let mustFix: RunQuickReviewFinding[] = [];
     if (failure === undefined) {
       mustFix = await checkFix(step, fix, asked, session);
@@ -500,6 +526,10 @@ async function testFix(
       if (mustFix.length > 0) {
         settleFromAnswer(mustFix, repair);
         asked.push(...mustFix);
+      }
+      if (repair.unknown) {
+        await holdUnknownFix(step, fix, session, repair.unknown);
+        return false;
       }
       repaired = repair.changedFiles.length > 0;
       if (repaired && failure !== undefined) resettleAfterRepair(given, fix, repair);
@@ -667,6 +697,18 @@ async function holdFix(fix: RunQuickFixRecord, session: QuickFixSessionResult, r
   } catch (err) {
     warn(`Could not unstage the quick review fix: ${(err as Error).message}`);
   }
+}
+
+/** Hold a fix whose files cannot be told from anybody else's: nothing is attributed to it or put back. */
+async function holdUnknownFix(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, why: string): Promise<void> {
+  const reason = `was left as it is, because which files it changed cannot be told (${why})`;
+  await holdFix(fix, session, reason);
+  for (const f of step.record.findings) {
+    if (f.outcome !== "fixed") continue;
+    f.outcome = "deferred";
+    f.reason = `the fix ${reason}`;
+  }
+  warn(`Quick review fix ${reason}`);
 }
 
 /** Keep a recorded reason short; the whole output was printed and given to the repair. */

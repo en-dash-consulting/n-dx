@@ -40,6 +40,8 @@ import { section, subsection, stream, info, detail, warn, withHeartbeat } from "
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
 import type { CreateToolSandboxOptions } from "../../guard/index.js";
 import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason, warnIfTreeKillIncomplete } from "../../process/run-interrupt.js";
+import { captureRunGitOrigin, checkRunGitOrigin } from "../../process/git-origin.js";
+import type { RunGitOrigin } from "../../process/git-origin.js";
 import { startHostIdentityLookup, validationSlotFromConfig, withSessionValidationSlotDir, type ValidationSlotRunOptions } from "../../process/validation-run.js";
 import type { HostIdentityCache } from "../../process/validation-slot-dir.js";
 import { createSpendGate, priceRunUsd } from "./spend-cap.js";
@@ -80,6 +82,7 @@ import {
   QUICK_FIX_TOOLS,
   collectQuickFixDiff,
   collectQuickReviewDiff,
+  formatExposedFiles,
   heldQuickFix,
   pathsOnDisk,
   writeQuickReviewReply,
@@ -92,7 +95,7 @@ import type {
   ReviewReport,
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
-import { snapshotDirtyState, diffDirtyState, committedPaths } from "../analysis/review-repairs.js";
+import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead, readIgnored } from "../analysis/review-repairs.js";
 import { changedIndexPaths, copyDirtyFiles, hashFiles, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
 import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
@@ -2107,7 +2110,9 @@ export interface QuickFixSessionContext {
  * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
  * The index is read around each session too, because Codex can stage from its
  * shell. A Claude session cannot, so what is staged during one is somebody
- * else's and is left alone.
+ * else's and is left alone. So is a file git ignored before the session, even
+ * when the fix made it visible ({@link QuickFixSessionResult.exposed}), and
+ * everything once the checkout moved ({@link checkoutMoved}).
  *
  * Never throws: whatever goes wrong is in the result, and any file the
  * session changed is still reported, so it is still handled as a fix.
@@ -2126,21 +2131,31 @@ async function runQuickFixSession(
   }
 
   const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
+  const origin = captureRunGitOrigin(ctx.projectDir);
+  if (!origin.worktreeRoot) return { ...base, notStarted: "git could not say which checkout this is" };
   let copies: FileCopies;
+  let wasIgnored: QuickFixStart["wasIgnored"];
   let index: IndexEntries = new Map();
   try {
     copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
+    wasIgnored = await readIgnored(ctx.projectDir);
     if (canStage) index = await readIndex(copies.root);
   } catch (err) {
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
   }
+
+  const start: QuickFixStart = { origin, head: copies.head, wasIgnored };
+  const refuseIfMoved = async (): Promise<void> => {
+    const moved = await checkoutMoved(ctx, start);
+    if (moved) throw new Error(moved);
+  };
 
   stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
   emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
   // Paths whose index entry the fix or its repair changed.
   const staged = new Set<string>();
   const spawnAndNoteStaged = async (text: string, before: IndexEntries, resumeId?: string): ReturnType<typeof spawnQuickFix> => {
-    const spawned = await spawnQuickFix(ctx, run, text, resumeId);
+    const spawned = await spawnQuickFix(ctx, run, start, text, resumeId);
     if (!canStage) return spawned;
     try {
       for (const path of changedIndexPaths(before, await readIndex(copies.root))) staged.add(path);
@@ -2155,18 +2170,29 @@ async function runQuickFixSession(
   // Every file the fix or its repair touched, for its diff and the undo.
   const touched = new Set(first.result.changedFiles);
   const diff = () => collectQuickFixDiff(copies, [...touched]);
+  const exposed = async (): Promise<string[]> => {
+    const head = await readHead(ctx.projectDir);
+    const committed = copies.head && head && head !== copies.head ? await committedPaths(ctx.projectDir, copies.head, head) : [];
+    const visible = [...(await snapshotDirtyState(ctx.projectDir)).keys(), ...committed];
+    return [...new Set(visible)].filter(wasIgnored).sort();
+  };
   const undo = async (): Promise<string[]> => {
     const paths = [...touched];
+    await refuseIfMoved();
     await restoreFiles(copies, paths);
     await restoreIndex(copies, index, [...staged]);
+    // A commit of the session's, or a rule outside the repository, still shows them.
+    const shown = await exposed();
+    if (shown.length > 0) throw new Error(`git still shows files it ignored before the fix: ${formatExposedFiles(shown)}`);
     // The session committed: the files put back differ from HEAD now, and are
     // committed again so the broken fix does not stay in HEAD.
-    return captureStartingHead(ctx.projectDir) !== copies.head ? paths : [];
+    return (await readHead(ctx.projectDir)) !== copies.head ? paths : [];
   };
   // Once the session committed, the index matches its commit: the entries from
-  // before it would stage the reverse.
+  // before it would stage the reverse. After a move the index is not the fix's.
   const unstage = async (): Promise<void> => {
-    if (captureStartingHead(ctx.projectDir) === copies.head) await restoreIndex(copies, index, [...staged]);
+    if (await checkoutMoved(ctx, start)) return;
+    if ((await readHead(ctx.projectDir)) === copies.head) await restoreIndex(copies, index, [...staged]);
   };
   const sessionId = first.sessionId;
   let resumed = false;
@@ -2174,6 +2200,8 @@ async function runQuickFixSession(
     ? async (repairMessage: string): Promise<QuickFixSessionResult> => {
         if (resumed) throw new Error("the fix session was already resumed once");
         resumed = true;
+        const moved = await checkoutMoved(ctx, start);
+        if (moved) return { ...base, unknown: moved };
         stream("Fix", "Resuming the fix session for its one repair...");
         emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
         const repair = await spawnAndNoteStaged(repairMessage, canStage ? await readIndex(copies.root) : index, sessionId);
@@ -2182,18 +2210,51 @@ async function runQuickFixSession(
       }
     : undefined;
   const contents = () => hashFiles(copies.root, [...touched]);
-  const savePatch = () => writeQuickUndonePatch(ctx.henchDir, run.id, copies, [...touched]);
-  return { ...first.result, diff, contents, savePatch, undo, unstage, ...(resume ? { resume } : {}) };
+  const savePatch = async () => {
+    await refuseIfMoved();
+    return writeQuickUndonePatch(ctx.henchDir, run.id, copies, [...touched]);
+  };
+  return { ...first.result, diff, contents, exposed, savePatch, undo, unstage, ...(resume ? { resume } : {}) };
+}
+
+/** What was there before the fix session, to tell its changes from anything else's. */
+interface QuickFixStart {
+  /** The checkout it started in. */
+  origin: RunGitOrigin;
+  /** HEAD then; undefined in a repository with no commit yet. */
+  head?: string;
+  /** Whether git ignored a repository-relative path then. */
+  wasIgnored: (path: string) => boolean;
+}
+
+/**
+ * Why the tree can no longer be compared with the one the fix started from, or
+ * undefined when it can: another worktree or branch, or a HEAD the session
+ * cannot have moved. Only Codex has a shell to commit from, and a commit of
+ * its own follows the HEAD it started at.
+ */
+async function checkoutMoved(ctx: QuickFixSessionContext, start: QuickFixStart): Promise<string | undefined> {
+  const drift = checkRunGitOrigin(ctx.projectDir, start.origin);
+  if (drift) return drift;
+  const head = await readHead(ctx.projectDir);
+  if (head === start.head) return undefined;
+  const moved = `HEAD moved from ${start.head?.slice(0, 8) ?? "no commit"} to ${head?.slice(0, 8) ?? "no commit"}`;
+  if (ctx.vendor === LLM_VENDOR.CLAUDE) return `${moved}, and the fix session cannot commit`;
+  const follows = start.head && head &&
+    (await readGit(ctx.projectDir, ["merge-base", start.head, head]).catch(() => "")).trim() === start.head;
+  return follows ? undefined : `${moved}, which does not follow it`;
 }
 
 /**
  * One fix session spawn: fresh, or the fix session resumed with `resumeSessionId`
  * for its repair, with the same tools. What it changed is read from snapshots
- * taken around it, plus what it committed when HEAD moved.
+ * taken around it, plus what it committed when HEAD moved. When that cannot be
+ * told, `unknown` says why.
  */
 async function spawnQuickFix(
   ctx: QuickFixSessionContext,
   run: RunRecord,
+  start: QuickFixStart,
   message: string,
   resumeSessionId?: string,
 ): Promise<{ result: QuickFixSessionResult; sessionId?: string }> {
@@ -2203,12 +2264,13 @@ async function spawnQuickFix(
   const overBudget = ctx.budgetReached?.();
   if (overBudget) return { result: { ...base, notStarted: overBudget } };
   let before: DirtySnapshot;
+  let headBefore: string | undefined;
   try {
     before = await snapshotDirtyState(ctx.projectDir);
+    headBefore = await readHead(ctx.projectDir);
   } catch (err) {
     return { result: { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` } };
   }
-  const headBefore = captureStartingHead(ctx.projectDir);
 
   const envelope = createPromptEnvelope([
     { name: "system" as PromptSectionName, content: QUICK_FIX_PROMPT } as PromptSection,
@@ -2251,28 +2313,39 @@ async function spawnQuickFix(
   // What changed, whatever became of the session: a fix that died halfway
   // still left its edits, and they need an owner. A file it committed is
   // clean again, so the commits it made are read too.
-  const headAfter = captureStartingHead(ctx.projectDir);
-  const moved = headBefore !== undefined && headAfter !== undefined && headAfter !== headBefore;
   let changed: string[] = [];
-  let snapshotError: string | undefined;
-  try {
+  let ownCommit: string | undefined;
+  let unknown: string | undefined;
+  const readChanges = async (): Promise<void> => {
+    const headAfter = await readHead(ctx.projectDir);
+    const after = await snapshotDirtyState(ctx.projectDir);
+    // Asked after the snapshot, so it was not taken on another branch.
+    unknown = await checkoutMoved(ctx, start);
+    if (unknown) return;
+    let committed: string[] = [];
+    if (headBefore && headAfter && headBefore !== headAfter) {
+      ownCommit = `it committed (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`;
+      committed = await committedPaths(ctx.projectDir, headBefore, headAfter);
+    }
     // Snapshot keys are repository-relative; the bookkeeping paths are the project's.
     const repoPrefix = await repoRelativePrefix(ctx.projectDir);
-    const dirty = diffDirtyState(before, await snapshotDirtyState(ctx.projectDir));
-    const committed = moved ? await committedPaths(ctx.projectDir, headBefore, headAfter) : [];
-    changed = [...new Set([...dirty, ...committed])]
-      .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix));
+    changed = [...new Set([...diffDirtyState(before, after), ...committed])]
+      .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix) && !start.wasIgnored(path));
+  };
+  try {
+    // Once more after a failure: not knowing costs the task its completion.
+    await readChanges().catch(readChanges);
   } catch (err) {
-    snapshotError = `could not tell which files it changed: ${(err as Error).message}`;
+    unknown = (err as Error).message;
   }
-  if (thrown !== undefined && changed.length === 0) return { result: { ...base, notStarted: thrown } };
+  if (thrown !== undefined && changed.length === 0 && !unknown) return { result: { ...base, notStarted: thrown } };
   // An error before any sign of a session (no session id, no vendor turn, no
   // tool call, no edit) is a CLI that never got going: a startup failure, not
   // a session that lost its answer. A turn counted only for plain output is a
   // placeholder, and that output is the startup reason.
   if (
     spawned?.error && !spawned.sessionId && (spawned.turns === 0 || spawned.plainOutputOnly) &&
-    spawned.toolCalls.length === 0 && changed.length === 0
+    spawned.toolCalls.length === 0 && changed.length === 0 && !unknown
   ) {
     chargeSpawnToRun(run, spawned, ctx.model);
     const said = spawned.plainOutputOnly ? spawned.summary?.trim() : undefined;
@@ -2292,11 +2365,8 @@ async function spawnQuickFix(
       errors.push("it ended without a final result");
     }
   }
-  if (snapshotError) errors.push(snapshotError);
   // Only a shell can commit: on Codex, which always has one.
-  if (moved) {
-    errors.push(`it committed (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`);
-  }
+  if (ownCommit) errors.push(ownCommit);
 
   // The answer is the session's final reply, kept whole. A session that
   // failed, or whose turn never finished, has none: what it last said may be
@@ -2309,6 +2379,7 @@ async function spawnQuickFix(
     result: {
       ...base,
       changedFiles: changed,
+      ...(unknown ? { unknown } : {}),
       ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
       ...(answer !== undefined ? { answer } : {}),
       ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),

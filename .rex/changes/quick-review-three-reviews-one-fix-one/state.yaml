@@ -94,7 +94,14 @@ items:
     lastModified: "2026-12-31T00:26:06.878Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ba223457-584f-44c8-87a1-3d9402d6f707":
-    lastModified: "2026-12-31T21:53:54.015Z"
+    status: "completed"
+    startedAt: "2026-12-31T22:04:40.249Z"
+    completedAt: "2026-12-31T22:28:42.835Z"
+    endedAt: "2026-12-31T22:28:42.835Z"
+    activeIntervals: [{"end":"2026-12-31T22:28:42.835Z","start":"2026-12-31T22:04:40.249Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Files ignored before the fix are never attributed to it; git failures refuse or hold the fix; a moved checkout holds it."
+    lastModified: "2026-12-31T22:28:42.835Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "be3ca862-8fb4-4a0e-985d-5728f343a652":
     status: "completed"

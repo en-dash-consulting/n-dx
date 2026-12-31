@@ -23,17 +23,61 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
-import { execStdout } from "../../process/exec.js";
+import { exec, execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 
 const GIT_TIMEOUT = 30_000;
+/** Longer git output (a status, a listing, a diff of one file) fails rather than arriving cut. */
+export const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** Sentinel hash for a path that is listed as dirty but unreadable (deleted). */
 const ABSENT = "<absent>";
 
 /** Dirty working-tree paths (repo-relative) mapped to a content hash. */
 export type DirtySnapshot = Map<string, string>;
+
+/** What git printed. Throws when git fails, times out or prints more than the buffer holds. */
+export async function readGit(
+  cwd: string,
+  args: string[],
+  extra: { timeout?: number; env?: NodeJS.ProcessEnv; input?: string } = {},
+): Promise<string> {
+  const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: GIT_MAX_BUFFER, ...extra });
+  if (!result.launched || result.exitCode !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.error?.message || `exit ${result.exitCode}`}`);
+  }
+  return result.stdout;
+}
+
+/** The commit HEAD is at, or undefined when the repository has none yet. Throws when git cannot say. */
+export async function readHead(projectDir: string): Promise<string | undefined> {
+  const result = await exec("git", ["rev-parse", "--verify", "-q", "HEAD"], { cwd: projectDir, timeout: GIT_TIMEOUT });
+  const head = result.stdout.trim();
+  if (result.launched && result.exitCode === 0 && head) return head;
+  // A branch with no commit and a broken one both exit 1 here. Asked about the ref, git fails or warns for the broken one.
+  if (result.launched && result.exitCode === 1) {
+    const ref = (await readGit(projectDir, ["symbolic-ref", "HEAD"])).trim();
+    const listed = await exec("git", ["for-each-ref", ref], { cwd: projectDir, timeout: GIT_TIMEOUT });
+    if (listed.launched && listed.exitCode === 0 && !listed.stdout.trim() && !listed.stderr.trim()) return undefined;
+  }
+  throw new Error(`git could not read HEAD: ${result.stderr.trim() || result.error?.message || `exit ${result.exitCode}`}`);
+}
+
+/**
+ * Which paths git ignores now, as a test on repository-relative paths: an
+ * ignored file, or anything in an ignored folder.
+ *
+ * `git status`, not `git ls-files -o -i --directory`: that also lists a folder
+ * that is empty or holds only ignored files, and a new file there is not ignored.
+ */
+export async function readIgnored(projectDir: string): Promise<(path: string) => boolean> {
+  const raw = await readGit(projectDir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
+  const ignored = raw.split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
+  const exact = new Set(ignored);
+  const folders = ignored.filter((path) => path.endsWith("/"));
+  return (path) => exact.has(path) || folders.some((folder) => path.startsWith(folder));
+}
 
 /**
  * Snapshot every dirty path in the working tree (tracked modifications,
@@ -43,6 +87,8 @@ export type DirtySnapshot = Map<string, string>;
  * Keys are repository-relative, as porcelain v1 prints them whatever the
  * cwd, so each file is read from the repository root: in a project nested
  * inside its repository, `projectDir` + key names a file that does not exist.
+ *
+ * @throws when git cannot report the whole tree: a failed status is not a clean one.
  */
 export async function snapshotDirtyState(
   projectDir: string,
@@ -50,12 +96,12 @@ export async function snapshotDirtyState(
 ): Promise<DirtySnapshot> {
   const [raw, top, fileMode] = await Promise.all([
     // Without rename detection a rename is a deletion and a new file, so both of its paths are recorded.
-    execStdout("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: projectDir, timeout }),
-    execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout }),
+    readGit(projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { timeout }),
+    readGit(projectDir, ["rev-parse", "--show-toplevel"], { timeout }),
     // Unset reads as true, git's default; only an explicit false turns it off.
     execStdout("git", ["config", "--bool", "core.fileMode"], { cwd: projectDir, timeout }).catch(() => ""),
   ]);
-  const root = top.trim() || projectDir;
+  const root = top.trim();
   const trackMode = fileMode.trim() !== "false";
 
   const paths = raw.split("\0").filter((entry) => entry.length >= 4).map((entry) => entry.slice(3));

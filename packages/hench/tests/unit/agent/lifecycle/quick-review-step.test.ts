@@ -578,6 +578,40 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(stuck.standing).toBeUndefined();
   });
 
+  it("holds the fix without an undo when which files its repair changed cannot be told", async () => {
+    const undo = vi.fn(async () => [] as string[]);
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one,
+      validate: async () => failed("Tests failed"),
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo,
+        resume: async () => ({ vendor: "claude", model: "m", changedFiles: [], answer, unknown: "HEAD moved" }),
+      }),
+    }));
+    expect(undo).not.toHaveBeenCalled();
+    expect(standing).toBeUndefined();
+    expect(record.fix?.held).toEqual({
+      reason: "was left as it is, because which files it changed cannot be told (HEAD moved)",
+      files: ["src/a.ts"],
+    });
+    expect(record.findings[0]).toMatchObject({ outcome: "deferred" });
+  });
+
+  it("names the first ten files an ignore rule no longer hides, and skips the validation", async () => {
+    const validate = vi.fn(async () => ({ valid: true }));
+    const { record } = await runQuickReviewStep(deps({
+      ...one,
+      validate,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: [".gitignore"], answer, undo: async () => [],
+        exposed: async () => Array.from({ length: 12 }, (_, i) => `${i}.log`),
+      }),
+    }));
+    expect(record.fix?.undone).toContain("12 file(s): 0.log, 1.log, 2.log, 3.log, 4.log, 5.log, 6.log, 7.log, 8.log, 9.log and 2 more");
+    // Only the run after the undo.
+    expect(validate).toHaveBeenCalledTimes(1);
+  });
+
   it("settles the findings again from a repair's answer, and keeps what it leaves out or cannot say", async () => {
     const results = (...entries: object[]) => JSON.stringify({ results: entries });
     const settle = async (repairAnswer?: string) => {

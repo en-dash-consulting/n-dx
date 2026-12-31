@@ -659,6 +659,12 @@ export function buildQuickCheckRepairMessage(findings: readonly RunQuickReviewFi
     "Fix your change so these are gone. Answer as before, with one JSON object, using the numbers above.\n";
 }
 
+/** Files an ignore rule used to hide, for a message: how many, and the first ten. */
+export function formatExposedFiles(files: readonly string[]): string {
+  const more = files.length > 10 ? ` and ${files.length - 10} more` : "";
+  return `${files.length} file(s): ${files.slice(0, 10).join(", ")}${more}`;
+}
+
 /** One result from the fix session's answer. */
 export interface QuickFixResult {
   action: "fixed" | "skipped";
@@ -912,7 +918,7 @@ export function formatHeldQuickFixRefusal(fix: HeldQuickFix): string {
   const reason = fix.held.reason.replace(/\s+/g, " ");
   return [
     `The quick review fix ${reason.length > 300 ? `${reason.slice(0, 300)}…` : reason}`,
-    `Files: ${fix.held.files.join(", ")}`,
+    `Files: ${fix.held.files.join(", ") || "not known"}`,
     ...(fix.undonePatch ? [`Its changes are saved at ${fix.undonePatch}`] : []),
     "Look at the files, put them back or keep them, commit, then run the task again.",
   ].join("\n");
@@ -931,7 +937,7 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
       ? `Fix session (${who}): its changes were put back.`
       : fix.changedFiles.length > 0
         ? `Fix session (${who}) changed ${fix.changedFiles.length} file(s): ${fix.changedFiles.join(", ")}`
-        : `Fix session (${who}) changed no file.`,
+        : `Fix session (${who}) ${fix.held ? "ran" : "changed no file"}.`,
   ];
   if (fix.repair) {
     lines.push(
