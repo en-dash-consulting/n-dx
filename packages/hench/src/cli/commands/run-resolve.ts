@@ -46,6 +46,7 @@ import { decideEscalation } from "../../agent/analysis/escalation.js";
 import {
   parseBudgetFlags,
   parsePermissionModeFlag,
+  parseQuickReviewFlag,
   parseReviewOptions,
   planEscalation,
   resolveTaskRunSettings,
@@ -180,6 +181,16 @@ export interface RunResolution {
     rounds: Resolved<number>;
   };
   /**
+   * The experimental quick review step: `--quick-review` / `--no-quick-review`
+   * over `hench.quickReview.enabled`, and `hench.quickReview.reviews`. Outside
+   * {@link resolved} while a task cannot save it and the dashboard does not
+   * edit it; the flags still reach {@link command}.
+   */
+  quickReview: {
+    enabled: Resolved<boolean>;
+    reviews: Resolved<number>;
+  };
+  /**
    * `llm.<vendor>.auth` (cli, api or auto) for the vendor this run uses, with
    * the key that supplied it (`built-in` for the `auto` default); null for a
    * vendor that takes no credential. No per-run flag, so it sits outside
@@ -220,6 +231,8 @@ const PASSTHROUGH_FLAGS: ReadonlyArray<{ flag: string; type: "boolean" | "string
   { flag: "mine", type: "boolean" },
   { flag: "priority", type: "string" },
   { flag: "context-file", type: "string" },
+  { flag: "quick-review", type: "boolean" },
+  { flag: "no-quick-review", type: "boolean" },
 ];
 
 /**
@@ -269,6 +282,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   // the shared resolver's to compute; these calls exist for the throw, so a
   // malformed request fails as a bad request rather than as a refusal report.
   parseReviewOptions(flags);
+  parseQuickReviewFlag(flags);
   parsePermissionModeFlag(flags);
   parseBudgetFlags(flags);
 
@@ -469,6 +483,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   const reviewError = settings.review.value ? reviewProviderError(vendor, provider.value) : undefined;
   if (reviewError) refuse("provider-unsupported", reviewError);
   if (settings.reviewPairError) refuse("provider-unsupported", settings.reviewPairError);
+  if (settings.quickReviewError) refuse("provider-unsupported", settings.quickReviewError);
   if (!provider.error && provider.value === "cli" && vendor !== LLM_VENDOR.GOOGLE && vendor !== LLM_VENDOR.LOCAL) {
     // Looks the binary up on disk / PATH; the CLI itself is never started.
     try {
@@ -562,6 +577,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     saved: settings.saved ?? null,
     resolved,
     review: { rounds: settings.reviewRounds },
+    quickReview: { enabled: settings.quickReview, reviews: settings.quickReviews },
     auth: settings.auth,
     escalation: {
       enabled: config.escalation?.enabled === true,

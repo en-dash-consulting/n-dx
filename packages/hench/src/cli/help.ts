@@ -62,6 +62,8 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--review-model=<model>", description: "Model for the review pass (default: the recommended reviewer for your vendor)" },
       { flag: "--review-optional", description: "Accept a best-effort review: warn instead of refusing the completion when the reviewer cannot start" },
       { flag: "--no-review", description: "No review pass for this run, even when the task saved review:true. Refused with --review, --review-model or --review-optional" },
+      { flag: "--quick-review", description: "Experimental: run the quick review step for this run, over hench.quickReview.enabled. Fresh reviewers (hench.quickReview.reviews, default 3) read the validated diff, one session fixes what they find, one reviewer checks the fix. Needs the CLI provider; refused with --no-quick-review" },
+      { flag: "--no-quick-review", description: "Experimental: no quick review for this run, even when hench.quickReview.enabled is true. Refused with --quick-review" },
       { flag: "--approve-diff", description: "Show proposed changes and prompt for approval (was --review before the review pass took that flag)" },
       { flag: "--max-turns=<n>", description: "Override max agent turns per task" },
       { flag: "--token-budget=<n>", description: "Cap total tokens per run (0 = unlimited)" },

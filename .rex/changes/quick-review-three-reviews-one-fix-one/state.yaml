@@ -29,7 +29,14 @@ items:
     lastModified: "2026-12-31T00:26:03.766Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "efa337db-724e-4022-9399-2a27327dabc0":
-    lastModified: "2026-12-31T00:25:42.159Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:38:59.485Z"
+    completedAt: "2026-12-31T00:45:57.328Z"
+    endedAt: "2026-12-31T00:45:57.328Z"
+    activeIntervals: [{"end":"2026-12-31T00:45:57.328Z","start":"2026-12-31T00:38:59.485Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added hench.quickReview.enabled/reviews (schema, zod, CONFIG_FIELDS, web field list, core validators and BOOLEAN/NUMBER settings), --quick-review/--no-quick-review resolved in run-settings, API refusal/warning, --resolve quickReview block, help text, docs, tests, changeset."
+    lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T00:26:09.931Z"

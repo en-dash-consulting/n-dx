@@ -29,3 +29,5 @@ Rules:
 ### Review modes
 
 `hench.review.mode` is `off`, `self` or `pair`; `.vendor` names the pair reviewer (unset = the other CLI vendor) and `.rounds` (1-3, default 2) bounds fix rounds. Reviewer model: `llm.<vendor>.reviewModel`. Pair needs a CLI on both sides and a reviewer that is not the executor's vendor. The pair reviewer only reports; must-fix findings resume the executor's session (`agent/lifecycle/pair-review-rounds.ts`), lesser findings are captured to the PRD. User docs: `docs/guide/configuration.md`.
+
+Quick review (experimental): `hench.quickReview.enabled` (default false) and `.reviews` (1-5, default 3), overridden by `--quick-review` / `--no-quick-review`; resolved in `cli/commands/run-settings.ts` beside the review settings, reported under `quickReview` by `--resolve`.

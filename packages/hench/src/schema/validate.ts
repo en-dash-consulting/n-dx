@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { DEFAULT_HENCH_CONFIG, PROJECT_LANGUAGES, DEFAULT_PROMPT_AGENT_TO_MARK_IN_PROGRESS, DEFAULT_PRUNE_CONFIG, DEFAULT_RETRY_CONFIG, MAX_REVIEW_ROUNDS, MIN_PRUNE_PAIRS, MIN_REVIEW_ROUNDS } from "./v1.js";
+import { DEFAULT_HENCH_CONFIG, PROJECT_LANGUAGES, DEFAULT_PROMPT_AGENT_TO_MARK_IN_PROGRESS, DEFAULT_PRUNE_CONFIG, DEFAULT_RETRY_CONFIG, MAX_QUICK_REVIEWS, MAX_REVIEW_ROUNDS, MIN_PRUNE_PAIRS, MIN_QUICK_REVIEWS, MIN_REVIEW_ROUNDS } from "./v1.js";
 import { DEFAULT_WRITE_SHRINK_MIN_BYTES, DEFAULT_WRITE_SHRINK_RATIO } from "./v1.js";
 import type { HenchConfig } from "./v1.js";
 import { guardBaselineForLanguage } from "../prd/llm-gateway.js";
@@ -222,6 +222,13 @@ export const HenchConfigSchema = z.object({
       mode: z.enum(["off", "self", "pair"]).optional(),
       vendor: z.enum(["claude", "codex"]).optional(),
       rounds: z.number().int().min(MIN_REVIEW_ROUNDS).max(MAX_REVIEW_ROUNDS).optional(),
+    })
+    .optional(),
+  // No defaults, like review: the run-settings resolver applies them.
+  quickReview: z
+    .object({
+      enabled: z.boolean().optional(),
+      reviews: z.number().int().min(MIN_QUICK_REVIEWS).max(MAX_QUICK_REVIEWS).optional(),
     })
     .optional(),
   // No defaults, like review: the escalation resolver applies them.

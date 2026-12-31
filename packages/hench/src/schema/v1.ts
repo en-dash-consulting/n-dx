@@ -361,6 +361,27 @@ export interface ReviewConfig {
   rounds?: number;
 }
 
+/** Bounds and default of {@link QuickReviewConfig.reviews}. */
+export const MIN_QUICK_REVIEWS = 1;
+export const MAX_QUICK_REVIEWS = 5;
+export const DEFAULT_QUICK_REVIEWS = 3;
+
+/**
+ * `hench.quickReview.*` — the experimental quick review step: several fresh
+ * reviewers read a validated diff, one session fixes what they find, one
+ * reviewer checks the fix. One rung below `--quick-review` /
+ * `--no-quick-review`. No zod defaults, like `review`: the run-settings
+ * resolver applies them so `--resolve` can tell a set value from an absent one.
+ * The reviewers use the review model (`llm.<vendor>.reviewModel`, then
+ * `llm.reviewModel`, then the vendor default).
+ */
+export interface QuickReviewConfig {
+  /** Off (default) runs no quick review. */
+  enabled?: boolean;
+  /** Reviewers started at once, 1-5. Default 3. */
+  reviews?: number;
+}
+
 /** Default {@link EscalationConfig.after}. */
 export const DEFAULT_ESCALATION_AFTER = 2;
 /** Default {@link EscalationConfig.maxAttempts}. */
@@ -670,6 +691,8 @@ export interface HenchConfig {
   testGate?: TestGateConfig;
   /** The project's review pass. See {@link ReviewConfig}. */
   review?: ReviewConfig;
+  /** The experimental quick review step. See {@link QuickReviewConfig}. */
+  quickReview?: QuickReviewConfig;
   /** Escalating a failing task before it is skipped as stuck. See {@link EscalationConfig}. */
   escalation?: EscalationConfig;
   /**

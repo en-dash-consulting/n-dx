@@ -401,6 +401,17 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 **Per task.** A task can save its own `reviewMode` and `reviewVendor` in its `run` block, so one task is pair-reviewed by a chosen vendor whatever the project default is. A saved value that cannot be honoured is skipped with a warning and never stops a loop: a `reviewVendor` equal to the executor's vendor falls back to `hench.review.vendor`, then the executor's other vendor; a `reviewMode` of `pair` on an executor with no CLI counterpart, or on the API provider, falls back to the task's `run.review`, then the project. A reviewer or mode typed on the command line is refused instead.
 
+### Quick review (experimental)
+
+Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time, one fresh session fixes what they find, and one last reviewer checks that fix.
+
+```sh
+ndx config hench.quickReview.enabled true .   # true or false (default false)
+ndx config hench.quickReview.reviews 3 .      # reviewers at once, 1-5 (default 3)
+```
+
+`--quick-review` and `--no-quick-review` turn it on or off for one run, over the project setting; passing both is refused. The reviewers use the review model: `llm.<vendor>.reviewModel`, then `llm.reviewModel`, then the vendor default. Quick review needs the CLI provider: on the API provider `--quick-review` is refused, and `hench.quickReview.enabled` is skipped with a warning. `ndx work --task=<id> --resolve .` reports both settings under `quickReview`, with the key that supplied each.
+
 ### Agent prompt file
 
 Instructions every n-dx agent should follow go in one Markdown file: `.ndx/agent-prompt.md` (on the legacy layout, `.n-dx-agent-prompt.md` at the project root). Its text is appended, under a `## Project instructions from <path>` heading, to the system prompt of every `ndx work` run (CLI and API providers), the run's reviewer, and the dashboard Sidecar. An absent or empty file changes nothing.

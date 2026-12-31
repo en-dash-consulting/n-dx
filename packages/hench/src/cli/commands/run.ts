@@ -1762,6 +1762,7 @@ async function runOne(
     if (!dryRun) {
       if (settings.provider.error) throw settings.provider.error;
       if (settings.reviewPairError) throw settings.reviewPairError;
+      if (settings.quickReviewError) throw settings.quickReviewError;
       if (reviewPass) {
         const reviewError = reviewProviderError(taskVendor ?? settingsCtx.vendor, settings.provider.value);
         if (reviewError) throw reviewError;
@@ -2226,6 +2227,7 @@ export async function cmdRun(
   if (!dryRun) {
     if (invocationSettings.provider.error) throw invocationSettings.provider.error;
     if (invocationSettings.reviewPairError) throw invocationSettings.reviewPairError;
+    if (invocationSettings.quickReviewError) throw invocationSettings.quickReviewError;
     const reviewError = reviewOpts.reviewPass ? reviewProviderError(llmVendor, provider) : undefined;
     if (reviewError) throw reviewError;
   }

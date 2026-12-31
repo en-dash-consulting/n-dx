@@ -415,6 +415,31 @@ describe("n-dx config", () => {
       expect(config.review).toBeUndefined();
     });
 
+    it("accepts hench.quickReview.enabled and reviews and stores them under quickReview", async () => {
+      run(["hench.quickReview.enabled", "true", tmpDir]);
+      run(["hench.quickReview.reviews", "5", tmpDir]);
+
+      const config = JSON.parse(
+        await readFile(join(tmpDir, ".hench", "config.json"), "utf-8"),
+      );
+      expect(config.quickReview).toEqual({ enabled: true, reviews: 5 });
+    });
+
+    it.each([
+      ["hench.quickReview.enabled", "yes", /"true" or "false"/],
+      ["hench.quickReview.reviews", "0", /whole number from 1 to 5/],
+      ["hench.quickReview.reviews", "6", /whole number from 1 to 5/],
+      ["hench.quickReview.reviews", "2.5", /whole number from 1 to 5/],
+      ["hench.quickReview.reviews", "many", /whole number from 1 to 5/],
+    ])("rejects %s %s naming the allowed values", async (key, value, message) => {
+      expect(runFail([key, value, tmpDir])).toMatch(message);
+
+      const config = JSON.parse(
+        await readFile(join(tmpDir, ".hench", "config.json"), "utf-8"),
+      );
+      expect(config.quickReview).toBeUndefined();
+    });
+
     it("accepts a whole-number hench.testGate.maxWorkers", async () => {
       run(["hench.testGate.maxWorkers", "2", tmpDir]);
 
