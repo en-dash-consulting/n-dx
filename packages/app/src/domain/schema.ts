@@ -34,7 +34,6 @@ export const project = defineNode("project", {
     open: z.boolean().optional(),
     /** The day its first result was kept, counting the older ones an answer leaves out. */
     firstKept: isoDate.optional(),
-    keptSinceAnalysis: z.number().int().min(0).optional(),
   }),
   edges: {
     "builds-with": {
@@ -86,13 +85,6 @@ export const rule = defineNode("rule", {
   label: (n) => n.label,
 });
 
-/** The layouts a sketch of a request can use. The words in it are the request's own. */
-export const SKETCHED = [
-  "form", "checkout", "themes", "footer", "email", "sheet", "stamps", "untangle", "split", "tests",
-  "marks", "choices", "hours", "list", "price", "notice", "stars", "speed", "page", "swap",
-] as const;
-export type SketchKind = (typeof SKETCHED)[number];
-
 /** A line of what was agreed and who can say it is so: the contract's AgreedLine. */
 const agreedLine = z.object({ said: z.string(), by: z.enum(["test", "you", "not yet"]), seen: z.boolean().optional() });
 
@@ -112,21 +104,16 @@ export const request = defineNode("request", {
     question: z.string().optional(),
     answer: z.string().optional(),
     priority: z.enum(["High", "Medium", "Low"]).optional(),
-    source: z.string().optional(),
     /** How many steps it will take, when they are planned. */
     size: z.number().int().min(0).optional(),
     plan: z.array(z.string()).optional(),
-    /** What it would look like: one of a few layouts, and the words in it. "+" marks what is new. */
-    sketch: z.enum(SKETCHED).optional(),
-    sketchSays: z.array(z.string()).optional(),
     order,
     /** Who has it, when that is not the person at this computer. */
     holder: z.string().optional(),
     keptOn: isoDate.optional(),
     /** Where the kept change is, as the contract's WhereItIs says it. */
     where: z.enum(["here", "pushed", "unknown"]).optional(),
-    /** Share of the week's plan this used, when the plan's own figures are recorded. */
-    used: share.optional(),
+    /** What went wrong when it was last built. A request whose build failed is back in line, with this on it. */
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
   }),
@@ -148,8 +135,13 @@ export const step = defineNode("step", {
     state: z.enum(["next", "working", "done"]),
     /** How far it is. Empty until it starts. */
     stage: z.enum(STAGE).optional(),
+    /** Every stage its newest build recorded, in STAGE's order. A build can skip some. */
+    stages: z.array(z.enum(STAGE)).optional(),
     order,
     note: z.string().optional(),
+    /** When its build began, while that is still going. */
+    startedAt: z.string().optional(),
+    /** How long its newest build took, once that has ended. */
     seconds: z.number().min(0).optional(),
     /** Why the fix was undone, when it was. The work before it is kept. */
     undone: z.string().optional(),
@@ -171,7 +163,6 @@ export const review = defineNode("review", {
     reads: z.enum(["the change", "the fix", "everything"]),
     /** "failed" when it never answered. The others still count. */
     state: z.enum(["reading", "finished", "failed"]),
-    seconds: z.number().min(0).optional(),
     order,
   }),
   edges: {
@@ -202,13 +193,24 @@ export const problem = defineNode("problem", {
 
 export const run = defineNode("run", {
   description: "One time an assistant worked on a request.",
-  fields: z.object({ label, took: z.string().optional(), state: z.enum(["working", "waiting", "finished"]) }),
+  fields: z.object({
+    label,
+    took: z.string().optional(),
+    /** "finished" says only that it ended. ui/model.ts reads it together with `failed`. */
+    state: z.enum(["working", "waiting", "finished"]),
+    startedAt: z.string().optional(),
+    seconds: z.number().min(0).optional(),
+    /** It ended without doing its work. */
+    failed: z.boolean().optional(),
+  }),
   edges: {
     "run-of": { to: ["request"], cardinality: "one", description: "the request it worked on", inverse: "its runs" },
     "run-by": { to: ["assistant"], cardinality: "one", description: "the assistant that did it", inverse: "what it worked on" },
   },
   plural: "Runs",
-  label: (n) => n.label,
+  // Its own page may not call a build that failed finished. How long it took is said in words by `took`.
+  display: { hide: ["seconds"], format: { state: (state) => (state === "finished" ? "ended" : String(state)) } },
+  label: (n) => (n.failed ? `${n.label} that failed` : n.label),
 });
 
 export const save = defineNode("save", {
@@ -281,6 +283,9 @@ export const assistant = defineNode("assistant", {
     /** When its plan's week began and when it starts again, as the plan says. */
     began: z.string().optional(),
     resets: z.string().optional(),
+    /** How much of that week's plan was used, by everything on it, and when the AI last said so. */
+    used: share.optional(),
+    usedAt: z.string().optional(),
     /** Share of its current five-hour window that is left. */
     windowLeft: share.optional(),
   }),

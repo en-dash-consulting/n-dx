@@ -8,7 +8,7 @@ import { LinkLine } from "./link-line.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { isRail, NARROW, session, useSession } from "./session.js";
 import { pathOfSection, Sidebar } from "./sidebar.js";
-import { countText, needs, noAiLine, share } from "./words.js";
+import { countText, needs, noAiLine, planLine } from "./words.js";
 
 /*
  * THE WINDOW: a top bar, a sidebar, the page and a status bar. Graview still
@@ -90,9 +90,7 @@ function AiStanding({ shop }: { shop: Shop }) {
 }
 
 function PlanStanding({ shop }: { shop: Shop }) {
-  const { plan, project, stopped } = shop;
+  const { plan, stopped } = shop;
   if (!plan) return null;
-  const tone = stopped ? "over" : plan.used >= 0.8 ? "near" : "";
-  const said = stopped === "limit" ? `${project!.label} reached its weekly limit` : `${share(plan.used)} of this week's plan used`;
-  return <Link to="/usage" className={tone}>{said}</Link>;
+  return <Link to="/usage" className={stopped ? "over" : plan.used >= 0.8 ? "near" : ""}>{planLine(plan, shop.now)}</Link>;
 }

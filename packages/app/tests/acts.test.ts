@@ -39,7 +39,7 @@ const USES: { [K in LocalAct]: { args: AppActs[K]; first?: [LocalAct, AppActs[Lo
   "ask-tweak": { args: { id: "distance", said: "Show feet as well" } },
   "fix-finding": { args: { id: "long-page" } },
   "mark-fine": { args: { id: "long-page" } },
-  "limit-week": { args: { most: null } },
+  "limit-week": { args: { most: 0.5 } },
   "correct-project": { args: { field: "users", said: "Anybody who walks" } },
   "correct-part": { args: { id: "routes", leftOut: true } },
   "add-part": { args: { label: "Members", one: "Who is in the club." } },

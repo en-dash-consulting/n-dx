@@ -3,11 +3,9 @@
   "version": "fixture-1",
   "now": "2026-06-17T09:40:00Z",
   "nodes": [
-    { "id": "trailnotes", "kind": "project", "label": "trailnotes", "summary": "A hiking log for a walking club.", "users": "The club's members", "runsOn": "The club's own server", "atMost": 0.5, "open": true, "firstKept": "2026-02-11" },
-    { "id": "claude", "kind": "assistant", "label": "Claude", "state": "connected", "role": "Builds and reviews", "began": "2026-06-15T09:00:00", "resets": "2026-06-22T09:00:00" },
+    { "id": "trailnotes", "kind": "project", "label": "trailnotes", "summary": "A hiking log for a walking club.", "users": "The club's members", "runsOn": "The club's own server", "open": true, "firstKept": "2026-02-11" },
+    { "id": "claude", "kind": "assistant", "label": "Claude", "state": "connected", "role": "Builds and reviews", "began": "2026-06-15T09:00:00Z", "resets": "2026-06-22T09:00:00Z", "used": 0.3, "usedAt": "2026-06-17T09:20:00Z" },
     { "id": "codex", "kind": "assistant", "label": "Codex", "state": "signed out" },
-    { "id": "use-here", "kind": "use", "label": "trailnotes builds", "share": 0.18 },
-    { "id": "use-chats", "kind": "use", "label": "Outside n-dx", "share": 0.12 },
 
     { "id": "logbook", "kind": "part", "label": "Logbook", "one": "Where a member writes down a walk.", "order": 0 },
     { "id": "routes", "kind": "part", "label": "Routes", "one": "The walks the club knows, on a map.", "order": 1 },
@@ -17,13 +15,13 @@
     { "id": "private-walks", "kind": "rule", "label": "A private walk is never shown to anybody else" },
 
     { "id": "photos", "kind": "request", "label": "Photos on a walk", "said": "let me add pictures to a walk", "stage": "building", "done": "A walk can hold up to ten photos\nA photo can be removed", "size": 3, "order": 0 },
-    { "id": "photos-1", "kind": "step", "label": "Keep photos with a walk", "state": "done", "stage": "saving", "order": 0, "seconds": 212, "log": ["09:21:04 building: Added a place for photos"] },
-    { "id": "photos-2", "kind": "step", "label": "Pick photos on the page", "state": "working", "stage": "reviewing", "order": 1, "log": ["09:31:10 building: Added the picker", "09:36:42 reviewing: Reading the picker"] },
+    { "id": "photos-1", "kind": "step", "label": "Keep photos with a walk", "state": "done", "stage": "saving", "stages": ["looking", "building", "reviewing", "testing", "saving"], "order": 0, "seconds": 212, "log": ["09:21:04 building: Added a place for photos"] },
+    { "id": "photos-2", "kind": "step", "label": "Pick photos on the page", "state": "working", "stage": "reviewing", "stages": ["looking", "building", "reviewing"], "startedAt": "2026-06-17T09:30:40Z", "order": 1, "log": ["09:31:10 building: Added the picker", "09:36:42 reviewing: Reading the picker"] },
     { "id": "photos-3", "kind": "step", "label": "Remove a photo", "state": "next", "order": 2 },
-    { "id": "photos-run", "kind": "run", "label": "Build", "state": "working" },
+    { "id": "photos-run", "kind": "run", "label": "Build", "state": "working", "took": "so far", "startedAt": "2026-06-17T09:30:40Z" },
     { "id": "photos-review", "kind": "review", "label": "Reviewer 1", "reads": "the change", "state": "reading", "order": 0 },
 
-    { "id": "distance", "kind": "request", "label": "Distance in miles", "said": "show miles too", "stage": "trying", "done": "Every distance shows miles beside kilometers", "lines": [{ "said": "Every distance shows miles beside kilometers", "by": "you" }], "size": 1, "order": 1, "used": 0.02 },
+    { "id": "distance", "kind": "request", "label": "Distance in miles", "said": "show miles too", "stage": "trying", "done": "Every distance shows miles beside kilometers", "lines": [{ "said": "Every distance shows miles beside kilometers", "by": "you" }], "size": 1, "order": 1 },
     { "id": "distance-1", "kind": "step", "label": "Show both distances", "state": "done", "stage": "saving", "order": 0, "seconds": 95 },
 
     { "id": "sharing", "kind": "request", "label": "Share a route by link", "said": "send a route to a friend", "stage": "idea", "question": "Should a link stop working after a while?", "order": 2 },
@@ -42,9 +40,6 @@
   ],
   "edges": [
     { "kind": "builds-with", "from": "trailnotes", "to": "claude" },
-    { "kind": "use-of", "from": "use-here", "to": "claude" },
-    { "kind": "use-by", "from": "use-here", "to": "trailnotes" },
-    { "kind": "use-of", "from": "use-chats", "to": "claude" },
     { "kind": "ability-of", "from": "write-walk", "to": "logbook" },
     { "kind": "ability-of", "from": "add-photo", "to": "logbook" },
     { "kind": "ability-of", "from": "see-route", "to": "routes" },

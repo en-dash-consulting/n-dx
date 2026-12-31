@@ -5,7 +5,7 @@ import { Icon, type IconName } from "./icon.js";
 import { Bar, Dot, type Tone } from "./kit.js";
 import type { Req, Shop } from "./model.js";
 import { isRail, session, useSession } from "./session.js";
-import { count, countText, healthLine, machineLine, noAiLine, share, whereOf, type Need } from "./words.js";
+import { count, countText, healthLine, machineLine, noAiLine, planLine, share, whereOf, type Need } from "./words.js";
 
 const NAV = [
   { to: "/", icon: "home", label: "Home" },
@@ -25,6 +25,9 @@ const SECTIONS: Record<string, { name: string; icon: IconName; /** It can't be h
   ai: { name: "AI connections", icon: "ai" },
   health: { name: "Project health", icon: "health" },
 };
+
+/** A section with nothing to be about is neither drawn nor offered: how much of a plan is used is said only when it is recorded. */
+const canShow = (id: string, shop: Shop) => id !== "usage" || shop.plan !== undefined;
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="nx-empty">{children}</p>;
 
@@ -56,13 +59,12 @@ function BuildLine({ r }: { r: Req }) {
 }
 
 function UsageLine({ shop }: { shop: Shop }) {
-  const { plan, project } = shop, mine = plan?.projects.find((p) => p.id === project?.id), most = project?.["atMost"] as number | undefined;
-  if (!plan) return <Empty>How much of the plan is used isn't known.</Empty>;
+  if (!shop.plan) return null;
+  const figure = share(shop.plan.used);
   return (
     <Link className="nx-use" to="/usage">
-      <span><b>{share(plan.used)}</b> of this week's plan</span>
-      <Bar value={plan.used} label="This week's plan used" />
-      {mine ? <small>{mine.label} used {share(mine.used)}{most === undefined ? "" : ` of its ${share(most)}`}</small> : null}
+      <span><b>{figure}</b>{planLine(shop.plan, shop.now).slice(figure.length)}</span>
+      <Bar value={shop.plan.used} label="This week's plan used" />
     </Link>
   );
 }
@@ -113,11 +115,11 @@ function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: N
   }
 }
 
-/** Moves a section one place up. */
-const moveUp = (id: string) => session.set(({ shown }) => {
-  const next = [...shown], i = next.indexOf(id);
-  next.splice(i - 1, 2, id, next[i - 1]!);
-  return { shown: next };
+/** Moves a section above the one drawn over it. */
+const moveUp = (id: string, over: string) => session.set((was) => {
+  const shown = was.shown.filter((x) => x !== id);
+  shown.splice(shown.indexOf(over), 0, id);
+  return { shown };
 });
 const hide = (id: string) => session.set((was) => ({ shown: was.shown.filter((x) => x !== id) }));
 
@@ -125,7 +127,8 @@ const Tool = ({ icon, label, press }: { icon: IconName; label: string; press: ()
   <button type="button" aria-label={label} onClick={press}><Icon name={icon} size={12} /></button>
 );
 
-function Section({ id, first, shop, waiting }: { id: string; first: boolean; shop: Shop; waiting: Need[] }) {
+/** `over` is the section drawn above it. */
+function Section({ id, over, shop, waiting }: { id: string; over: string | undefined; shop: Shop; waiting: Need[] }) {
   const s = useSession(), { name, icon, fixed } = SECTIONS[id]!, rail = isRail(s);
   const shut = s.closed.includes(id), badge = id === "needs" ? waiting.length : 0;
   const press = () => {
@@ -140,7 +143,7 @@ function Section({ id, first, shop, waiting }: { id: string; first: boolean; sho
         </button>
         {rail ? null : (
           <span className="tools">
-            {first ? null : <Tool icon="up" label={`Move ${name} up`} press={() => moveUp(id)} />}
+            {over ? <Tool icon="up" label={`Move ${name} up`} press={() => moveUp(id, over)} /> : null}
             {fixed ? null : <Tool icon="close" label={`Hide ${name}`} press={() => hide(id)} />}
           </span>
         )}
@@ -150,8 +153,8 @@ function Section({ id, first, shop, waiting }: { id: string; first: boolean; sho
   );
 }
 
-function Picker({ shown }: { shown: string[] }) {
-  const hidden = Object.keys(SECTIONS).filter((k) => !shown.includes(k));
+function Picker({ shop, shown }: { shop: Shop; shown: string[] }) {
+  const hidden = Object.keys(SECTIONS).filter((id) => !shown.includes(id) && canShow(id, shop));
   if (!hidden.length) return <div className="nx-picker"><Empty>Every section is showing.</Empty></div>;
   const add = (id: string) => session.set((was) => ({ shown: [...was.shown, id], picking: hidden.length > 1 }));
   return (
@@ -165,7 +168,7 @@ function Picker({ shown }: { shown: string[] }) {
 
 /** `here` is the path of the page's place in the list of pages, or the page's own. */
 export function Sidebar({ shop, waiting, here }: { shop: Shop; waiting: Need[]; here: string }) {
-  const s = useSession(), rail = isRail(s);
+  const s = useSession(), rail = isRail(s), shown = s.shown.filter((id) => canShow(id, shop));
   return (
     <aside className="nx-side" aria-label="Sidebar">
       <nav aria-label="Pages">
@@ -180,13 +183,13 @@ export function Sidebar({ shop, waiting, here }: { shop: Shop; waiting: Need[]; 
         })}
       </nav>
       <div className="nx-sections">
-        {s.shown.map((id, i) => <Section key={id} id={id} first={i === 0} shop={shop} waiting={waiting} />)}
+        {shown.map((id, i) => <Section key={id} id={id} over={shown[i - 1]} shop={shop} waiting={waiting} />)}
         {rail ? null : (
           <button type="button" className="nx-add" aria-expanded={s.picking} onClick={() => session.set({ picking: !s.picking })}>
             <Icon name="plus" size={13} /> Add a section
           </button>
         )}
-        {s.picking && !rail ? <Picker shown={s.shown} /> : null}
+        {s.picking && !rail ? <Picker shop={shop} shown={s.shown} /> : null}
       </div>
     </aside>
   );

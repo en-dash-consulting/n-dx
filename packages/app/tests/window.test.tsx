@@ -4,7 +4,7 @@ import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppState } from "../src/contract.js";
 import { fixture } from "../src/source/fixture.js";
-import { draw, type Drawn } from "./draw.js";
+import { changed, draw, type Drawn } from "./draw.js";
 
 const PATHS = [
   "/", "/ask", "/ask/sharing", "/building", "/building/photos", "/result/distance", "/about", "/about/logbook",
@@ -69,7 +69,10 @@ describe("what a page may not say or offer", () => {
   });
 
   it("says nothing about the plan when nobody recorded how much of it is used", async () => {
-    const { page } = await open(without("use"));
+    const { page, press } = await open(changed("claude", { used: undefined }), "/", { shown: ["needs", "usage", "building"] });
+    expect(page.querySelector(".nx-side")!.textContent).not.toContain("Usage this week");
+    await press("Add a section");
+    expect(page.querySelector(".nx-picker")!.textContent).not.toContain("Usage this week");
     expect(page.querySelector(".nx-status")!.textContent).not.toContain("plan");
   });
 
@@ -101,5 +104,41 @@ describe("building from home", () => {
     await press("Build Search the logbook");
     expect(page.querySelector('section[aria-label="Building"]')!.textContent).toContain("Search the logbook");
     expect(page.querySelector('section[aria-label="Ideas"]')!.textContent).not.toContain("Search the logbook");
+  });
+});
+
+describe("the usage section", () => {
+  it("says the share, how old it is and nothing about a share or a limit for the project", async () => {
+    const { page } = await open(changed("claude", { usedAt: "2026-06-16T09:00:00Z" }), "/", { shown: ["needs", "usage"] });
+    expect(page.querySelector(".nx-use")!.textContent).toBe("30% of this week's plan used, recorded yesterday");
+    expect(page.querySelector(".nx-status")!.textContent).toContain("30% of this week's plan used, recorded yesterday");
+  });
+
+  it("moves up past a section that isn't showing", async () => {
+    const { page, press } = await open(changed("claude", { used: undefined }), "/", { shown: ["needs", "usage", "building"] });
+    await press("Move Building now up");
+    expect([...page.querySelectorAll(".nx-sections h2")].map((h) => h.textContent)).toEqual(["Building now", "Needs you3"]);
+  });
+});
+
+describe("the page of a build that failed", () => {
+  it("says it failed, and never that it finished", async () => {
+    const { page } = await open(changed("photos-run", { state: "finished", took: "9s", seconds: 9, failed: true }), "/runs/photos-run");
+    expect(page.querySelector("h1")!.textContent).toBe("Build that failed");
+    expect(page.querySelector("main")!.textContent!.toLowerCase()).not.toContain("finished");
+  });
+});
+
+describe("an idea whose build failed", () => {
+  const TROUBLE = "The build stopped before it finished.";
+
+  it("comes before the ones nobody tried yet, and says what went wrong in place of its finish line", async () => {
+    const { page, buttons } = await open(changed("export", { trouble: TROUBLE, troubleWhy: "n-dx could not tell why." }));
+    const [, card] = [...page.querySelectorAll('section[aria-label="Ideas"] article')];
+    expect(card!.textContent).toContain("Print a year of walks");
+    expect(card!.textContent).toContain(TROUBLE);
+    expect(card!.textContent).toContain("build failed");
+    expect(card!.textContent).not.toContain("One page lists every walk of a year");
+    expect(buttons('section[aria-label="Ideas"]')).toEqual(["Answer", "Build Print a year of walks", "Build Search the logbook"]);
   });
 });

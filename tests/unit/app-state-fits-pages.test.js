@@ -5,13 +5,16 @@
  * the contract between them types a record's own fields as unknown, so a field
  * renamed, retyped or added on one side is seen by neither typecheck.
  *
- * This holds an answer made by the server's own composer to the pages' own
- * declarations, strictly. The plan in it is invented and fills every field the
- * composer can send; a last test fails when a new field is not in it.
+ * This holds an answer made by the server's own composers to the pages' own
+ * declarations, strictly. The plan and the builds in it are invented and fill
+ * every field the composers can send; a last test fails when a new field is
+ * not in it.
  */
 import { describe, expect, it } from "vitest";
 import { schema } from "../../packages/app/src/domain/schema.ts";
-import { composeState } from "../../packages/web/src/server/app/state.ts";
+import { runFactsOf } from "../../packages/web/src/server/app/run-facts.ts";
+import { readLog } from "../../packages/web/src/server/app/run-log.ts";
+import { composePlan, composeWork } from "../../packages/web/src/server/app/state.ts";
 
 const node = (type, id, fields = {}) => ({ type, id, title: id, slug: id, ...fields });
 
@@ -37,17 +40,39 @@ const tree = {
         node("task", "paint"),
       ],
     }),
-    node("change", "scale", { title: "Weigh the flour" }),
+    node("change", "scale", { title: "Weigh the flour", acceptanceCriteria: ["It weighs"] }),
     node("change", "door", { status: "completed", completedAt: "2026-03-02T10:00:00.000Z", acceptanceCriteria: ["It shuts"] }),
     node("change", "smoke", { status: "cancelled", endedAt: "2026-03-03T10:00:00.000Z" }),
   ],
 };
 
-const answer = composeState({
+/** A build as its record tells it: one that ended an hour before `now`, unless said otherwise. */
+const run = (id, taskId, record = {}) => ({
+  ...runFactsOf({
+    id, taskId, status: "completed", startedAt: "2026-03-04T08:00:00.000Z", finishedAt: "2026-03-04T09:00:00.000Z", ...record,
+  }),
+  log: readLog([{ kind: "brief_loaded", at: "2026-03-04T08:00:01.000Z", summary: "" }], null),
+});
+const quickReview = {
+  model: "m", reviews: 2, usable: 2,
+  findings: [{ id: "q1", reviewer: 1, title: "It sticks", location: "src/door.ts:shut", outcome: "deferred", reason: "Too large for this change." }],
+  fix: { vendor: "v", model: "m", findings: ["q1"], changedFiles: ["src/door.ts"], undone: "the check of the fix found a problem" },
+};
+const runs = [
+  { ...run("ringing", "switch", { status: "running", finishedAt: undefined }), liveness: "live" },
+  run("weighing", "scale", { status: "failed" }),
+  run("shutting", "door", { startedAt: "2026-03-02T08:00:00.000Z", commits: [{ sha: "c".repeat(40), subject: "Shut the door" }], quickReview }),
+];
+
+const plan = composePlan({ of: "plan", title: "Bakery", tree, unread: 0 }, "Ann Lee <ann@bakery.example>");
+const work = composeWork({
   project: { name: "bakery", description: "Bread, by the hour." },
-  plan: { of: "plan", title: "Bakery", tree, unread: 0 },
-  me: "Ann Lee <ann@bakery.example>",
-}, new Date("2026-03-04T10:00:00.000Z"));
+  plan,
+  building: { runs, today: "2026-04-04", stuckAfter: 3, whereIs: () => "here" },
+  unreadRuns: 0,
+  unreadLogs: 0,
+});
+const answer = { nodes: [...work.nodes, ...plan.product.nodes], edges: [...work.edges, ...plan.product.edges] };
 
 const declared = new Map(schema.definitions.map((def) => [def.kind, def]));
 
@@ -84,7 +109,7 @@ describe("an answer made by a project's own server", () => {
     expect(misfits({ nodes: answer.nodes, edges: [{ kind: "about", from: "timer", to: "scale" }] })).toHaveLength(1);
   });
 
-  it("is a plan that fills every field and link the server sends today", () => {
+  it("is a plan and builds that fill every field and link the server sends today", () => {
     const fields = {};
     for (const { id: _, kind, ...rest } of answer.nodes) fields[kind] = [...new Set([...(fields[kind] ?? []), ...Object.keys(rest)])].sort();
     expect(fields).toEqual({
@@ -92,9 +117,18 @@ describe("an answer made by a project's own server", () => {
       part: ["label", "one", "order"],
       ability: ["label", "order", "state"],
       rule: ["label"],
-      request: ["done", "holder", "keptOn", "label", "order", "plain", "priority", "question", "said", "size", "stage"],
-      step: ["label", "note", "order", "state"],
+      request: [
+        "done", "holder", "keptOn", "label", "lines", "order", "plain", "priority", "question", "said", "size", "stage", "trouble",
+        "troubleWhy", "where",
+      ],
+      step: ["label", "log", "note", "order", "seconds", "stage", "stages", "startedAt", "state", "undone"],
+      run: ["failed", "label", "seconds", "startedAt", "state", "took"],
+      review: ["label", "order", "reads", "state"],
+      problem: ["label", "order", "state", "where", "why"],
+      save: ["label", "ref"],
     });
-    expect([...new Set(answer.edges.map((e) => e.kind))].sort()).toEqual(["ability-of", "about", "adds", "after", "rule-of", "step-of"]);
+    expect([...new Set(answer.edges.map((e) => e.kind))].sort()).toEqual([
+      "ability-of", "about", "adds", "after", "raised-by", "review-of", "rule-of", "run-of", "saved-by", "step-of",
+    ]);
   });
 });

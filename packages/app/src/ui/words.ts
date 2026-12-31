@@ -1,4 +1,4 @@
-import type { Rec } from "../domain/usage.js";
+import type { Rec, Week } from "../domain/usage.js";
 import type { Req, Shop, Standing } from "./model.js";
 
 /* The sentences more than one page says, so they are said the same way. */
@@ -21,6 +21,11 @@ export function ago(iso: string, now: string): string {
 }
 
 export const share = (n: number) => `${n > 0 && n < 0.01 ? (n * 100).toFixed(1) : Math.round(n * 100)}%`;
+/** The figure is as old as the AI's own last word on it, so one that is not from today says which day it is from. */
+export function planLine({ used, usedAt }: Week, now: string): string {
+  const day = ago(usedAt, now);
+  return `${share(used)} of this week's plan used${day === "today" ? "" : `, recorded ${day}`}`;
+}
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const list = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
@@ -85,14 +90,15 @@ function needOfAi(shop: Shop, ai: Rec): Need {
 /** Derived from the records every time, so nothing "needs you" after it is dealt with. */
 export function needs(shop: Shop): Need[] {
   const said = shop.assistants.filter((a) => a["state"] !== "connected").map((ai) => needOfAi(shop, ai));
-  if (shop.stopped) {
-    const { project, builder } = shop;
+  // An AI that is at its limit has said so already.
+  if (shop.stopped && shop.builder?.["state"] === "connected") {
     said.push({
       id: "limit", tone: "stop", action: "See options", to: "/usage", body: "New builds wait until the week starts again.",
-      title: shop.stopped === "plan" ? `This week's ${builder!.label} plan is used up` : `${project!.label} reached its weekly limit`,
+      title: `This week's ${shop.builder.label} plan is used up`,
     });
   }
-  for (const r of shop.inFlight.filter((x) => x.trouble)) {
+  // A request whose build failed is back in line, where nothing else would say that somebody has to look at it.
+  for (const r of [...shop.inFlight, ...shop.pending].filter((x) => x.trouble)) {
     said.push({
       id: `stuck-${r.id}`, tone: "stop", action: "Look at it", to: `/building/${r.id}`,
       title: `${r.label}: ${r.trouble}`, body: r.troubleWhy ?? "",

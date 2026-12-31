@@ -2,7 +2,7 @@ import { useStoreTick, type PageContext } from "@graview/pages";
 import type { AppActName } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
-import { stoppedBy, weekOf, type Rec, type Records } from "../domain/usage.js";
+import { weekOf, type Rec, type Records } from "../domain/usage.js";
 import type { Said } from "../source/store.js";
 import { useLive } from "./live-context.js";
 
@@ -21,15 +21,23 @@ export type Standing =
   | "out";
 export interface Line { at: string; stage: string; said: string }
 export interface Step {
-  id: string; label: string; state: "next" | "working" | "done"; stage?: StageName; seconds?: number; undone?: string; log: Line[];
+  id: string; label: string; state: "next" | "working" | "done"; undone?: string; log: Line[];
+  /** Where it is, and every stage it recorded. */
+  stage?: StageName; stages?: StageName[];
+  /** When its build began while that is going, and how long it took after. */
+  startedAt?: string; seconds?: number;
 }
+/** One build of a request. "finished" is one that did its work: a record that ended and failed is "failed" here. */
+export interface Run { id: string; state: "working" | "waiting" | "finished" | "failed"; startedAt?: string; seconds?: number; ai?: Rec }
 export interface Req {
   id: string; label: string; stage: string; standing: Standing;
-  done: string[]; question?: string; trouble?: string; troubleWhy?: string; size?: number; keptOn?: string; used?: number; holder?: string;
+  done: string[]; question?: string; trouble?: string; troubleWhy?: string; size?: number; keptOn?: string; holder?: string;
   part?: Rec; after?: Rec; adds: Rec[];
   /** Its place in the order things are built, from 1. */
   rank?: number;
   steps: Step[];
+  /** Newest first. */
+  runs: Run[];
   /** The step it is on, from 1. */
   at: number;
   /** Finished steps out of all of them: the only progress that is recorded. */
@@ -47,12 +55,12 @@ const lineOf = (raw: string): Line => {
 };
 /** Finish lines are recorded as one text, a line for each. */
 const finishLines = (done: unknown) => (typeof done === "string" ? done.split("\n").map((l) => l.trim()).filter(Boolean) : []);
-const byOrder =(a: Rec, b: Rec) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0);
+const byOrder = (a: Rec, b: Rec) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0);
 
 /** Where a request stands, from its own fields and what it is linked to. */
-function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: Rec | undefined, ai: Rec | undefined): Standing {
+function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: Run | undefined, ai: Rec | undefined): Standing {
   const stage = String(r["stage"]);
-  if (stage === "building") return run?.["state"] === "waiting" ? "queued" : ai && ai["state"] !== "connected" ? "paused" : "building";
+  if (stage === "building") return run?.state === "waiting" ? "queued" : ai && ai["state"] !== "connected" ? "paused" : "building";
   if (stage === "trying" || stage === "kept" || stage === "out") return stage;
   if (r["question"]) return "question";
   if (stage === "idea") return part ? "shape" : "sort";
@@ -82,15 +90,20 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
   const assistants = all("assistant").filter((a) => a["state"] !== "not here");
   const builder = project ? out(project.id, "builds-with")[0] : undefined;
 
+  const runsOf = (request: string) => into(request, "run-of").map((run): Run => {
+    const ai = out(run.id, "run-by")[0];
+    return { ...(run as unknown as Run), ...(run["failed"] ? { state: "failed" as const } : {}), ...(ai ? { ai } : {}) };
+  }).sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+
   let rank = 0;
   const requests = all("request").sort(byOrder).map((r): Req => {
     const steps = into(r.id, "step-of").sort(byOrder)
       .map((s) => ({ ...s, log: ((s["log"] as string[] | undefined) ?? []).map(lineOf) }) as unknown as Step);
-    const run = into(r.id, "run-of").at(-1), ai = (run && out(run.id, "run-by")[0]) ?? builder;
+    const runs = runsOf(r.id), ai = runs[0]?.ai ?? builder;
     const part = out(r.id, "about")[0], after = out(r.id, "after").find((x) => x["stage"] !== "kept");
-    const standing = standingOf(r, part, after, run, ai), finished = steps.filter((s) => s.state === "done").length;
+    const standing = standingOf(r, part, after, runs[0], ai), finished = steps.filter((s) => s.state === "done").length;
     return {
-      ...(r as unknown as Req), standing, steps, adds: out(r.id, "adds"), done: finishLines(r["done"]),
+      ...(r as unknown as Req), standing, steps, runs, adds: out(r.id, "adds"), done: finishLines(r["done"]),
       ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}), ...(standing === "ready" ? { rank: ++rank } : {}),
       at: Math.min(finished + 1, Math.max(steps.length, 1)),
       progress: standing === "trying" || standing === "kept" ? 1 : steps.length ? finished / steps.length : 0,
@@ -101,13 +114,13 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
 
   const running = all("running").sort(byOrder), memory = running.map((r) => r["memory"] as number | undefined);
   const programs = (of: Rec[]) => of.reduce((n, r) => n + Number(r["count"]), 0);
-  const plan = builder && weekOf(g, builder);
+  const plan = builder && weekOf(builder, said.now);
   return {
     project, assistants, builder, requests, running,
     /** The builder's plan this week. Undefined when nobody recorded it, and then no page mentions it. */
     plan,
-    /** Why no new build may start, if none may. */
-    stopped: stoppedBy(plan, project),
+    /** The whole plan is used up, so no new build may start. */
+    stopped: plan !== undefined && plan.used >= 1,
     pending: standing("sort", "question", "shape", "ready", "held", "waiting"),
     inFlight: standing("building", "paused", "queued"),
     trying: standing("trying"),

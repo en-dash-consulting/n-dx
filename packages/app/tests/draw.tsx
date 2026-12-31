@@ -25,7 +25,7 @@ export interface Drawn {
   close: () => Promise<void>;
 }
 
-const named = (b: Element) => b.getAttribute("aria-label") ?? b.textContent ?? "";
+const named = (b: Element) => b.getAttribute("aria-label") ?? b.textContent!.trim();
 
 /** Draws the app over a server. It waits for the first answer unless the server holds it back. */
 export async function drawOver(server: FakeServer, path = "/", remembered: Partial<Session> = {}): Promise<Drawn> {

@@ -3,8 +3,9 @@ import { mountOf } from "../src/base.js";
 import type { AppNode, AppState } from "../src/contract.js";
 import { fixture } from "../src/source/fixture.js";
 import { storeOf } from "../src/source/store.js";
+import { schema } from "../src/domain/schema.js";
 import { read } from "../src/ui/model.js";
-import { ago, countText, machineLine, needs, whereOf } from "../src/ui/words.js";
+import { ago, countText, machineLine, needs, planLine, whereOf } from "../src/ui/words.js";
 
 const shopOf = async (state: AppState = fixture) => read(await storeOf(state), state);
 /** The fixture with some fields of one record changed. */
@@ -45,9 +46,77 @@ describe("what the pages read", () => {
     expect(machineLine(shop)).toBe("This computer can't be read");
   });
 
-  it("stops new builds at the project's own weekly limit", async () => {
-    expect((await shopOf()).stopped).toBeUndefined();
-    expect((await shopOf(changed("trailnotes", { atMost: 0.1 }))).stopped).toBe("limit");
+  it("holds an invented project that has only what the records declare", () => {
+    const declared = new Map(schema.definitions.map((def) => [def.kind as string, def]));
+    const unknown = fixture.nodes.flatMap(({ id, kind, ...fields }) => {
+      const read = declared.get(kind)!.fields.strict().safeParse(fields);
+      return read.success ? [] : [`${id}: ${read.error.message}`];
+    });
+    expect(unknown).toEqual([]);
+  });
+
+  it("declares nothing that no project records", () => {
+    const declared = schema.definitions.flatMap((def) => Object.keys(def.fields.shape).map((field) => `${def.kind}.${field}`));
+    for (const field of ["request.used", "request.source", "request.sketch", "request.sketchSays", "review.seconds", "project.keptSinceAnalysis"]) {
+      expect(declared).not.toContain(field);
+    }
+  });
+});
+
+describe("a build that failed", () => {
+  const LIMIT = { trouble: "The AI reached its plan's limit, so the build stopped.", troubleWhy: "It can be built again once the plan has room." };
+  /** "Print a year of walks", back in line after two builds of it. The newest is listed first, so the order can't be what tells them apart. */
+  const failed = (): AppState => {
+    const { nodes, edges, ...rest } = changed("export", LIMIT);
+    const run = (id: string, fields: Record<string, unknown>) => ({ id, kind: "run" as const, label: "Build", state: "finished", ...fields });
+    return {
+      ...rest,
+      nodes: [
+        ...nodes, run("second", { startedAt: "2026-06-17T08:00:00Z", seconds: 9, failed: true }),
+        run("first", { startedAt: "2026-06-16T08:00:00Z", seconds: 300 }),
+      ],
+      edges: [...edges, { kind: "run-of", from: "second", to: "export" }, { kind: "run-of", from: "first", to: "export" }],
+    };
+  };
+
+  it("reads as failed and not as finished, newest build first", async () => {
+    const request = (await shopOf(failed())).pending.find((r) => r.id === "export")!;
+    expect(request.runs.map((r) => [r.id, r.state])).toEqual([["second", "failed"], ["first", "finished"]]);
+  });
+
+  it("needs the person, though its request is back in line", async () => {
+    const shop = await shopOf(failed());
+    expect(shop.pending.find((r) => r.id === "export")!.standing).toBe("ready");
+    expect(needs(shop).find((n) => n.id === "stuck-export")).toEqual({
+      id: "stuck-export", tone: "stop", action: "Look at it", to: "/building/export",
+      title: `Print a year of walks: ${LIMIT.trouble}`, body: LIMIT.troubleWhy,
+    });
+  });
+});
+
+describe("how much of a plan is used", () => {
+  it("is said with the day it was recorded, unless that is today", async () => {
+    const line = async (usedAt: string) => planLine((await shopOf(changed("claude", { usedAt }))).plan!, fixture.now);
+    expect(await line("2026-06-17T02:00:00Z")).toBe("30% of this week's plan used");
+    expect(await line("2026-06-16T02:00:00Z")).toBe("30% of this week's plan used, recorded yesterday");
+  });
+
+  it.each([
+    ["no figure", { used: undefined }], ["no day it was recorded", { usedAt: undefined }], ["no week it belongs to", { resets: undefined }],
+    ["a week that is over", { resets: "2026-06-17T09:00:00Z" }],
+  ])("is not known with %s", async (_, fields) => {
+    expect((await shopOf(changed("claude", fields))).plan).toBeUndefined();
+  });
+
+  it("stops new builds only when all of it is used, whatever limit the project once had", async () => {
+    expect((await shopOf(changed("trailnotes", { atMost: 0.1 }))).stopped).toBe(false);
+    expect((await shopOf(changed("claude", { used: 1 }))).stopped).toBe(true);
+  });
+
+  it("is said once when the AI is at its limit", async () => {
+    const said = needs(await shopOf(changed("claude", { used: 1, state: "at its limit" }))).filter((n) => n.title.includes("Claude"));
+    expect(said.map((n) => n.title)).toEqual(["Claude reached its usage limit"]);
+    expect(needs(await shopOf(changed("claude", { used: 1 })))[1]!.title).toBe("This week's Claude plan is used up");
   });
 });
 

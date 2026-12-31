@@ -52,7 +52,11 @@ function Ask({ shop }: { shop: Shop }) {
 /* ------------------------------------------------------ the three columns */
 
 function Board({ shop }: { shop: Shop }) {
-  const ideas = [...shop.pending.filter((r) => r.standing === "question"), ...shop.pending.filter((r) => r.rank)];
+  // What needs the person first: a question, then a build that failed, then the ones in line.
+  const inLine = shop.pending.filter((r) => r.rank);
+  const ideas = [
+    ...shop.pending.filter((r) => r.standing === "question"), ...inLine.filter((r) => r.trouble), ...inLine.filter((r) => !r.trouble),
+  ];
   /** Requests as they were when their button was pressed, while the act is on its way and until its refusal is dismissed. */
   const [held, setHeld] = useState<ReadonlyMap<string, { r: Req; why: Hold }>>(new Map());
   const hold = (r: Req, why: Hold | undefined) => setHeld((was) => {
@@ -182,7 +186,7 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
   const build = (
     <>
       <ActButton
-        small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={!!shop.stopped}
+        small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={shop.stopped}
         onHold={(why) => hold(r, why)}
       >
         Build it
@@ -190,7 +194,8 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
       {dismissible ? <Button small look="quiet" aria-label={`Dismiss ${r.label}`} onClick={dismiss}>Dismiss</Button> : null}
     </>
   );
-  return <Card ref={card} r={r} said={list(r.done)} chip={r.size ? <Chip>{count(r.size, "step")}</Chip> : null} action={build} />;
+  const chip = r.trouble ? <Chip tone="stop">build failed</Chip> : r.size ? <Chip>{count(r.size, "step")}</Chip> : null;
+  return <Card ref={card} r={r} said={r.trouble ?? list(r.done)} chip={chip} action={build} />;
 }
 
 /** One build, the same wherever builds are listed. */
