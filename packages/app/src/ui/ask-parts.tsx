@@ -1,11 +1,12 @@
 import { useNavigate } from "@graview/pages";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { addressOf, byQuestion, type Answered, type Typed } from "./asking.js";
+import { Discarded } from "./discarded.js";
 import { Icon } from "./icon.js";
 import { Button, isComposing, onEscape } from "./kit.js";
 import { useTab } from "./kept.js";
 import type { Shop } from "./model.js";
-import { goOn, withOwn, type Entry } from "./unsaved.js";
+import { goOn, isChanging, withOwn, type Entry } from "./unsaved.js";
 
 /* What the pages for asking are made of. Their looks are in css/ask.css. */
 
@@ -14,11 +15,22 @@ export const NEW = { narrow: true, trail: [{ label: "New request" }] };
 
 export const sendNothing = (e: FormEvent) => e.preventDefault();
 
+/** The field the words are changed in, as far as it isn't kept with the entry. It outlives a change of the page around it. */
+export interface Field {
+  /** Emptied on the way to other words, and still open. */
+  blank?: boolean;
+  /** Other words that were typed in it and cancelled. */
+  cancelled?: string;
+  /** Its words were used, and their page is about to open. */
+  used?: boolean;
+}
 /** What each page of an entry gets. */
 export interface StateProps {
   shop: Shop;
   kept: Entry;
   keep: (patch: Partial<Entry>) => void;
+  field: Field;
+  onField: (field: Field) => void;
   /** Whether something is on its way, so that what was typed can only be read. */
   locked: boolean;
   /** What happened to these words since, said right above them. */
@@ -88,44 +100,55 @@ export const Said = ({ said, answers = [], children }: { said: string; answers?:
   </blockquote>
 );
 
+/** Whether the field for other words is open. */
+export const isEditing = ({ again }: Entry, { blank }: Field) => !!again || !!blank;
+
 /** The words, and a way to say them differently. What is typed there is kept like everything else. */
 export const TypedWords = ({ since, ...state }: StateProps) => <>{since}<Changeable {...state} /></>;
 
-function Changeable({ shop, kept, keep, locked }: StateProps) {
+function Changeable({ shop, kept, keep, field, onField, locked }: StateProps) {
   const go = useGoOn(kept), id = useId(), opener = useRef<HTMLButtonElement>(null), was = useRef(false);
-  const { typed, again } = kept, open = again !== undefined && again !== "";
-  const [blank, setBlank] = useState(false), editing = open || blank;
+  const { typed, again = "" } = kept, { cancelled } = field, editing = isEditing(kept, field);
   useEffect(() => {
     if (was.current && !editing) opener.current?.focus();
     was.current = editing;
   }, [editing]);
+  /** Closes it. Other words that were typed there can be brought back. */
   const close = () => {
-    setBlank(false);
+    const other = isChanging(kept) ? again : cancelled;
+    onField(other ? { cancelled: other } : {});
     keep({ again: "" });
+  };
+  const bringBack = () => {
+    onField({});
+    keep({ again: cancelled! });
   };
   if (!editing) {
     return (
-      <Said {...typed}><Button small ref={opener} disabled={locked} onClick={() => keep({ again: typed.said })}>Change it</Button></Said>
+      <>
+        <Said {...typed}><Button small ref={opener} disabled={locked} onClick={() => keep({ again: typed.said })}>Change it</Button></Said>
+        {cancelled ? <Discarded quiet onBack={bringBack} /> : null}
+      </>
     );
   }
-  const next = (again ?? "").trim();
+  const next = again.trim();
   const say = (e: FormEvent) => {
     e.preventDefault();
     if (!next || locked) return;
-    close();
     // An answer that isn't sent yet goes along, since it was typed about these words.
-    if (next !== typed.said) go({ ...withOwn(kept), said: next });
+    if (next === typed.said) return close();
+    onField({ used: true });
+    go({ ...withOwn(kept), said: next });
   };
   const type = (words: string) => {
-    // Emptied on the way to other words: the field stays open.
-    setBlank(!words);
+    onField({ ...field, blank: !words });
     keep({ again: words });
   };
   return (
     <form className="nx-said" onSubmit={say} onKeyDown={onEscape(() => { if (!locked) close(); })}>
       <label className="nx-eyebrow" htmlFor={id}>Say it another way</label>
       <textarea
-        id={id} className="nx-field" rows={4} autoFocus readOnly={locked} value={again ?? ""} onChange={(e) => type(e.target.value)}
+        id={id} className="nx-field" rows={4} autoFocus readOnly={locked} value={again} onChange={(e) => type(e.target.value)}
       />
       <div className="nx-actions">
         <Button small look="primary" type="submit" disabled={!next || locked}>

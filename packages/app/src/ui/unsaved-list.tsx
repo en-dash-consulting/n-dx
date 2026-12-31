@@ -25,7 +25,7 @@ function rowsOf(shop: Shop, tab: Tab): Row[] {
       key, to: addressOf(typed, tab), title: typed.said, drop: () => discard(key, tab),
       notes: left.filter((p) => p.of !== "words" || p.text !== typed.said).map((p) => noteOf(shop, p)),
     })),
-    ...unsentIn(tab).map(({ id, unsent, left }) => ({
+    ...unsentIn(tab, shop.requests).map(({ id, unsent, left }) => ({
       key: settling(id), to: `/ask/${id}`, title: shop.requests.find((r) => r.id === id)?.label ?? unsent.label ?? "A request",
       drop: () => discardUnsent(id, unsent, tab), notes: left.map((p) => noteOf(shop, p)),
     })),
@@ -69,8 +69,8 @@ export function NotSaved({ shop }: { shop: Shop }) {
 }
 
 /** One line on Home while something is in that list. */
-export function NotSavedLine() {
-  const tab = useWholeTab(), n = unsavedIn(tab).length + unsentIn(tab).length;
+export function NotSavedLine({ shop }: { shop: Shop }) {
+  const tab = useWholeTab(), n = unsavedIn(tab).length + unsentIn(tab, shop.requests).length;
   if (!n) return null;
   const said = n === 1 ? "One thing you typed isn't saved yet." : `${figure(n)} things you typed aren't saved yet.`;
   return <p>{said} <More to="/ask">{n === 1 ? "See it" : "See them"}</More></p>;

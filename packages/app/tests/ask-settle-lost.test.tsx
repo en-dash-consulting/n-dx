@@ -127,3 +127,69 @@ describe("what a saved request still lacks", () => {
     expect(await listed()).toBe("");
   });
 });
+
+describe("what the record has as it was typed", () => {
+  const COUNTED = "One thing you typed isn't saved yet.";
+  /** Nothing about it is called unsent: not on its page, not on the list, not on Home. */
+  async function known() {
+    expect(text()).not.toMatch(/isn't in it|isn't used|may not be in it/);
+    expect(await listed()).toBe("");
+    await at("/");
+    expect(text()).not.toContain(COUNTED);
+  }
+
+  it.each([
+    ["the answer", () => write(QUESTION, "After a month"), { question: undefined, answer: "After a month" }],
+    ["every line", () => write("Line 1", " The link  opens"), { done: "The link opens" }],
+  ])("is not unsent after its reply got lost: %s", async (_, type, had) => {
+    await at("/ask/sharing", fakeServer(unfinished));
+    await type();
+    await at("/");
+    expect(text()).toContain(COUNTED);
+    drawn.server.change({ nodes: changed("sharing", had, unfinished).nodes });
+    await at("/ask/sharing");
+    await known();
+  });
+
+  it("is not unsent when it is the part", async () => {
+    await at("/ask/sharing", fakeServer(unfinished));
+    await write("The part it changes", "routes");
+    drawn.server.change({ edges: [...unfinished.edges, { kind: "about", from: "sharing", to: "routes" }] });
+    await at("/ask/sharing");
+    await known();
+  });
+
+  it("is unsent when one of the lines is missing", async () => {
+    await at("/ask/sharing", fakeServer(unfinished));
+    await write("Line 1", "The link opens");
+    await drawn.press("Add a line");
+    await write("Line 2", "It works on a phone");
+    drawn.server.change({ nodes: changed("sharing", { done: "The link opens" }, unfinished).nodes });
+    await drawn.look();
+    expect(text()).toContain("What you typed isn't in it.");
+    expect(await listed()).toContain("It works on a phone");
+  });
+
+  it("keeps its panel while somebody types past it", async () => {
+    await at("/ask/sharing", fakeServer(unfinished));
+    await write("Line 1", "The link");
+    const field = document.activeElement;
+    drawn.server.change({ nodes: changed("sharing", { done: "The link opens" }, unfinished).nodes });
+    await drawn.look();
+    await write("Line 1", "The link opens");
+    expect(document.activeElement).toBe(field);
+    expect(text()).toContain("Somebody said this in the meantime.");
+    expect(text()).not.toContain("isn't in it");
+    await write("Line 1", "The link opens anywhere");
+    expect(text()).toContain("What you typed isn't in it.");
+  });
+
+  it("isn't guessed when the record doesn't say what the answer was", async () => {
+    await at("/ask/sharing", fakeServer(unfinished));
+    await write(QUESTION, "After a month");
+    drawn.server.change({ nodes: changed("sharing", { question: undefined }, unfinished).nodes });
+    await drawn.look();
+    expect(text()).toContain("This was answered in the meantime. What you typed may not be in it.");
+    expect(await listed()).toContain("After a month");
+  });
+});

@@ -9,13 +9,13 @@ import { Button, Go, Page, Panel } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { canSettle, missingIn, type Missing } from "./settle.js";
-import { answeredIn, discardUnsent, piecesUnsent, settled, settling, useUnsent, type BringBack, type Unsent } from "./unsaved.js";
+import { answeredIn, discardUnsent, lacking, piecesUnsent, settled, settling, useUnsent, type BringBack, type Unsent } from "./unsaved.js";
 
 /*
  * WHAT A SAVED REQUEST STILL NEEDS: an answer, a way to know it is finished,
  * a part. One panel for each that is missing, and it goes away once the
  * record has it. One with something typed in it stays until that is discarded,
- * whatever became of the request meanwhile. No model is asked anything here.
+ * whatever became of the request meanwhile, unless the record has just that. No model is asked anything here.
  */
 const PENDING = { label: "Pending work", to: "/pending" };
 
@@ -33,7 +33,15 @@ interface PanelProps {
 }
 
 function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined }) {
-  const [unsent, keep] = useUnsent(id, r?.label), sending = useSending(settling(id)), heading = useRef<HTMLSpanElement>(null);
+  const [kept, put] = useUnsent(id, r?.label), sending = useSending(settling(id)), heading = useRef<HTMLSpanElement>(null);
+  /** What the record had when something was typed here last. */
+  const [over, setOver] = useState<string>(), has = JSON.stringify([r?.question, r?.answer, r?.done, r?.part?.id]);
+  const lacks = lacking(kept, r), unsent = sending || over === has ? kept : lacks;
+  const keep = (patch: Unsent) => {
+    // A panel doesn't go away under somebody whose words come by what the record says.
+    setOver(has);
+    put(patch);
+  };
   const tab = useTab(), [gone, setGone] = useState<BringBack>();
   useHeadingAfter(heading);
   const drop = (what: Unsent) => {
@@ -60,8 +68,11 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
   }
   /** One is drawn while it can be sent, while it is on its way, and for as long as something is typed in it. */
   const drawn = (slot: string, open: boolean, typed: boolean) => open || typed || sending?.slot === slot;
-  const past = (slot: string, open: boolean, needs: Missing, has: boolean) =>
-    (open || sending?.slot === slot ? undefined : pastOf(shop, r, needs, has));
+  const past = (slot: string, open: boolean, needs: Missing, has: boolean, left: string) =>
+    (open || sending?.slot === slot ? undefined : pastOf(shop, r, needs, has, left));
+  const isnt = "What you typed isn't in it.";
+  /** The record can have an answer without what it was, and then nobody can tell. */
+  const answerLeft = (q: string) => (lacks.answers?.[q] === undefined ? "" : r && !r.answer ? "What you typed may not be in it." : isnt);
   const asked = r && able.includes("answer") ? r.question : undefined, all = { shop, id, unsent, keep, drop };
   const questions = [...new Set([...(asked ? [asked] : []), ...answeredIn(unsent)])];
   const finish = able.includes("finish"), part = able.includes("part"), of = (kind: "line" | "part") => theirs.some((p) => p.of === kind);
@@ -76,11 +87,13 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
       {r?.said ? <Said said={r.said} /> : null}
       {discarded}
       {questions.map((q) => (
-        <AnswerIt key={q} {...all} question={q} past={past(answerSlot(q), q === asked, "answer", r?.question !== q)} />
+        <AnswerIt key={q} {...all} question={q} past={past(answerSlot(q), q === asked, "answer", r?.question !== q, answerLeft(q))} />
       ))}
-      {drawn("finish", finish, of("line")) ? <FinishIt {...all} past={past("finish", finish, "finish", !!r?.done.length)} /> : null}
+      {drawn("finish", finish, of("line")) ? (
+        <FinishIt {...all} past={past("finish", finish, "finish", !!r?.done.length, lacks.done ? isnt : "")} />
+      ) : null}
       {drawn("part", part, of("part")) ? (
-        <SortIt {...all} heading={heading} past={past("part", part, "part", !!r?.part)} />
+        <SortIt {...all} heading={heading} past={past("part", part, "part", !!r?.part, lacks.part ? "What you picked isn't used." : "")} />
       ) : null}
     </Page>
   );
@@ -109,14 +122,13 @@ function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing
   return able.length === 1 ? "One thing is still missing." : "A few things are still missing. You can settle them in any order.";
 }
 
-/** What happened to a panel somebody typed in. `has`: the record has it already. */
-function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean): string {
-  const left = needs === "part" ? "What you picked isn't used." : "What you typed isn't in it.";
+/** What happened to a panel somebody typed in. `has`: the record has one already. `left`: what that means for what was typed. */
+function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean, left: string): string {
   if (!r && shop.missing("plan")) return "This can't be saved while the plan can't be read. It is kept here.";
   if (!r) return `The request isn't in the list anymore. ${left}`;
   if (has) {
     const what = { answer: "This was answered", finish: "Somebody said this", part: "It was put in a part" }[needs];
-    return `${what} in the meantime. ${left}`;
+    return `${what} in the meantime. ${left}`.trim();
   }
   if (missingIn(shop, r).includes(needs)) return "This can't be saved right now. It is kept here.";
   return `The request has moved on, so this can't be added to it anymore. ${left}`;

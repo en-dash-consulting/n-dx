@@ -5,7 +5,7 @@ import { keyOf, linesOf, sentAs } from "./asking.js";
 import { useTab } from "./kept.js";
 import { Button, Page, Panel } from "./kit.js";
 import { Refused, useAct } from "./refused.js";
-import { isChanging, linesIn, saved } from "./unsaved.js";
+import { giveBack, isChanging, linesIn, saved } from "./unsaved.js";
 
 /*
  * WHAT WAS UNDERSTOOD, to be checked and put right before anything is saved.
@@ -18,11 +18,16 @@ export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
   const { part: read, ...rest } = draft, picked = kept.part ?? read, part = shop.parts.find((p) => p.id === picked)?.id;
   const args = { ...sentAs(typed), draft: { ...rest, done, ...(part ? { part } : {}) } };
   const acting = useAct({
-    about: args, entry, slot: "save", place: save, onDone: (it) => saved(entry, typed, it.args as unknown as typeof args, it.id, tab),
+    about: args, entry, slot: "save", words: typed.said, place: save,
+    onDone: (it) => saved(entry, typed, it.args as unknown as typeof args, it.id, tab),
   });
-  const { sending, ask } = acting, off = acting.busy ? { "aria-disabled": true } : {};
+  const { sending, saving, ask } = acting, off = acting.busy || saving ? { "aria-disabled": true } : {};
   const limited = shop.can("build-now") && shop.stopped, builds = shop.can("build-now") && !limited;
   const saveNow = () => void ask("save", "save", args), buildNow = () => void ask("build", "save", { ...args, build: true });
+  const write = (next: string[]) => {
+    giveBack(kept, lines, next, tab);
+    keep({ done: next });
+  };
   const foot = limited ? "This week's plan is used up, so it can only be saved for now." : "Nothing is saved until you say so.";
   return (
     <Page {...NEW} title={<Title>Is this right?</Title>}>
@@ -33,7 +38,7 @@ export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
         {draft.assumed ? <p className="nx-granted"><b>Taken for granted:</b> {draft.assumed}</p> : null}
       </section>
       <Panel title="It's done when" sub="Change a line, add one, or take one out.">
-        <Lines lines={lines} locked={locked} onChange={(next) => keep({ done: next })} />
+        <Lines lines={lines} locked={locked} onChange={write} />
         {done.length ? null : <p role="status">Say at least one way to know it's finished.</p>}
       </Panel>
       {draft.plan.length ? (
@@ -52,7 +57,7 @@ export function DraftPage({ draft, ...state }: StateProps & { draft: Draft }) {
         <Decide said={foot} changing={isChanging(kept)}>
           <div className="nx-actions">
             <Button ref={save} look={builds ? "" : "primary"} disabled={!done.length} onClick={saveNow} {...off}>
-              {sending === "save" ? "Saving…" : builds ? "Save for later" : "Save"}
+              {sending === "save" || saving ? "Saving…" : builds ? "Save for later" : "Save"}
             </Button>
             {builds ? (
               <Button look="primary" disabled={!done.length} onClick={buildNow} {...off}>

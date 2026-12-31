@@ -12,6 +12,8 @@ export interface Answered {
   answer: string;
   /** Pressed and not typed, so there is nothing of theirs in it to lose. */
   picked?: true;
+  /** Typed beside the pick right before it, so the two are one answer to one question. */
+  beside?: true;
 }
 export interface Typed {
   said: string;
@@ -19,12 +21,12 @@ export interface Typed {
   answers: Answered[];
 }
 
-/** The answers under the question each is for. A pick and what was typed beside it are one answer. */
+/** The answers under the question each is for. The same question can be asked twice, and then it is there twice. */
 export function byQuestion(answers: Answered[]): { question: string; answers: string[] }[] {
   const rounds: { question: string; answers: string[] }[] = [];
-  for (const { question, answer } of answers) {
+  for (const { question, answer, beside } of answers) {
     const last = rounds.at(-1);
-    if (last?.question === question) last.answers.push(answer);
+    if (beside && last) last.answers.push(answer);
     else rounds.push({ question, answers: [answer] });
   }
   return rounds;
@@ -42,7 +44,7 @@ export function sentAs({ said, answers }: Typed): AppActs["read"] {
 /** What everything about these words and answers is kept under. */
 export const ASKED = "asked:";
 export const keyOf = ({ said, answers }: Typed) =>
-  `${ASKED}${JSON.stringify([said, ...answers.flatMap(({ question, answer }) => [question, answer])])}`;
+  `${ASKED}${JSON.stringify([said, ...answers.flatMap(({ question, answer, beside }) => [beside ? null : question, answer])])}`;
 
 /** Longer addresses than this are not made where the words can be kept, and the server refuses ones over the second. */
 const LONG = 1_500, LONGEST = 3_500;
@@ -60,9 +62,9 @@ function shortOf(text: string): string {
 /** Where words are read. The page there reads them only when they were not read yet. */
 export function addressOf(typed: Typed, tab: Tab): string {
   const query = new URLSearchParams({ said: typed.said });
-  for (const { question, answer, picked } of typed.answers) {
-    query.append("question", question);
-    query.append(picked ? "picked" : "answer", answer);
+  for (const { question, answer, picked, beside } of typed.answers) {
+    if (!beside) query.append("question", question);
+    query.append(beside ? "beside" : picked ? "picked" : "answer", answer);
   }
   const { length } = query.toString();
   if (length <= LONG) return `/ask?${query}`;
@@ -78,11 +80,12 @@ export function typedIn(query: URLSearchParams, tab: Tab): Typed | undefined {
   if (!said) return undefined;
   const answers: Answered[] = [];
   let question = "";
-  // Each answer comes right after its question.
+  // Each answer comes right after its question, and what was typed beside a pick right after that.
   for (const [name, value] of query) {
     if (name === "question") question = value;
     else if (name === "answer") answers.push({ question, answer: value });
     else if (name === "picked") answers.push({ question, answer: value, picked: true });
+    else if (name === "beside") answers.push({ question, answer: value, beside: true });
   }
   return { said, answers };
 }

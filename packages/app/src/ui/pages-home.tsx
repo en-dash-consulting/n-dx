@@ -39,7 +39,7 @@ function Ask({ shop }: { shop: Shop }) {
   const [said, type] = useTyping(), go = useNavigate(), tab = useTab(), able = shop.can("read"), [touched, setTouched] = useState(false);
   // A field with words in it is never taken away, nor one that is being emptied.
   if (!able && !said && !touched) {
-    return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1><NotSavedLine /></header>;
+    return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1><NotSavedLine shop={shop} /></header>;
   }
   const fresh = !shop.requests.length && !shop.more("request") && !shop.missing("plan");
   const ask = (e: SyntheticEvent) => {
@@ -63,7 +63,7 @@ function Ask({ shop }: { shop: Shop }) {
         <Button look="primary" type="submit" disabled={!able}>Ask</Button>
       </form>
       <p>{able ? "You see what was understood before anything is built." : "Asking isn't possible right now. What you typed is kept."}</p>
-      <NotSavedLine />
+      <NotSavedLine shop={shop} />
     </header>
   );
 }

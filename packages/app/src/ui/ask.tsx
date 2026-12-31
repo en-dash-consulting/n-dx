@@ -3,8 +3,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { AppActs, Asking } from "../contract.js";
 import { ActButton } from "./act-button.js";
 import { DraftPage } from "./ask-draft.js";
-import { Decide, NEW, Said, sendNothing, Title, TypedWords, useGoOn, type StateProps } from "./ask-parts.js";
-import { addressOf, ELSE, keyOf, sentAs, typedIn, type Typed } from "./asking.js";
+import { Decide, isEditing, NEW, Said, sendNothing, Title, TypedWords, useGoOn, type Field, type StateProps } from "./ask-parts.js";
+import { addressOf, ELSE, keyOf, sentAs, typedIn, type Answered, type Typed } from "./asking.js";
 import { Discarded } from "./discarded.js";
 import { useKept, useTab, useWholeTab } from "./kept.js";
 import { Button, Go, Page, Panel } from "./kit.js";
@@ -13,7 +13,7 @@ import { useWhenDone } from "./on-its-way.js";
 import { useAct, Ways, type Acting } from "./refused.js";
 import { lackOf } from "./settle.js";
 import { NotSaved } from "./unsaved-list.js";
-import { askNew, discard, isChanging, leftIn, saved, savedAs, useTyping, withOwn, type BringBack, type Entry } from "./unsaved.js";
+import { askNew, discard, entryOf, isChanging, leftIn, saved, savedAs, useTyping, withOwn, type BringBack, type Entry } from "./unsaved.js";
 import { ago, brief, sentence } from "./words.js";
 
 /*
@@ -63,58 +63,63 @@ function Start({ shop }: { shop: Shop }) {
 }
 
 /**
- * One thing that was typed: what came of reading it, or the request it became already. A page with typed words in it is
- * not swapped for the request. That one can show words that are being changed, so those are no reason to stay.
+ * One thing that was typed: what came of reading it, or the request it became already. Which of the two is settled as the
+ * page opens, and only the person changes it: what happens elsewhere is said above it and swaps nothing under somebody
+ * who types. The page of the request can show words that are being changed, so those are no reason for the other one.
  */
 function Asked({ shop, typed }: { shop: Shop; typed: Typed }) {
-  const tab = useWholeTab(), entry = keyOf(typed), [now, patch] = useKept<Entry>(entry, { typed, at: 0 });
+  const tab = useWholeTab(), entry = keyOf(typed);
+  /** What this page last had. A save can let go of the entry while it is open, and what is typed next goes on from this. */
+  const last = useRef<Entry>(undefined), [kept, patch] = useKept<Entry>(entry, last.current ?? entryOf(typed, tab));
+  last.current = kept;
   const keep = (some: Partial<Entry>) => patch({ ...some, at: Date.now() });
-  const id = savedAs(typed, tab), r = id ? shop.requests.find((x) => x.id === id) : undefined;
-  const holds = () => leftIn(now, tab).some((p) => p.of !== "words");
-  const [at, setAt] = useState<{ id: string | undefined; have: boolean; back?: BringBack }>(() => ({ id: r?.id, have: !!r && !holds() }));
-  /** The page as it was when its words were saved, until the one that comes after it is there. */
-  const left = useRef<Entry>(undefined), kept = left.current ?? now;
-  // Decided only when a request appears or goes, so that nothing changes under somebody who types.
-  if (!left.current && at.id !== r?.id) setAt({ id: r?.id, have: !!r && !holds() });
+  const id = savedAs(typed, tab), r = id ? shop.requests.find((x) => x.id === id) : undefined, had = useRef(r);
+  if (r) had.current = r;
+  const left = leftIn(kept, tab), [field, setField] = useState<Field>({});
+  const [at, setAt] = useState<{ have: boolean; back?: BringBack }>(() => ({ have: !!r && left.every((p) => p.of === "words") }));
+  // The request is gone, so the words are read after all, once nobody is changing them.
+  if (at.have && !r && !isEditing(kept, field) && !field.used && !shop.missing("plan")) setAt({ have: false });
   useEffect(() => {
     // As the page opens, and when the request it showed goes away: what was typed is on the list from here on, whatever
     // becomes of it, and so is the way back.
     if (tab.get(entry) || at.have) return;
-    tab.set(entry, { typed, at: Date.now() });
+    keep({});
     addressOf(typed, tab);
   }, [at.have]);
   const { back } = at, bringBack = () => {
     back?.();
-    setAt({ id: r?.id, have: false });
+    setAt({ have: false });
   };
-  if (r && at.have) {
-    return <Have shop={shop} kept={kept} keep={keep} locked={false} since={back ? <Discarded onBack={bringBack} /> : null} r={r} />;
-  }
-  const drop = () => setAt({ id: r?.id, have: true, back: discard(entry, tab) });
-  const since = r ? <Since r={r} onDrop={drop} /> : null;
-  return <One shop={shop} kept={kept} keep={keep} since={since} onSaved={() => { left.current = kept; }} />;
+  const state = { shop, kept, keep, field, onField: setField };
+  if (at.have) return <Have {...state} locked={false} since={back ? <Discarded onBack={bringBack} /> : null} r={r ?? had.current} />;
+  const drop = () => {
+    last.current = undefined;
+    setField({});
+    setAt({ have: true, back: discard(entry, tab) });
+  };
+  const more = left.some((p) => p.of !== "words" || p.text !== typed.said);
+  return <One {...state} since={r ? <Since r={r} onDrop={more ? drop : undefined} /> : null} />;
 }
 
-/** These words were saved, by another way than this page, and more was typed here. */
-const Since = ({ r, onDrop }: { r: Req; onDrop: () => void }) => (
+/** These words were saved, by another way than this page. `onDrop`: more was typed here. */
+const Since = ({ r, onDrop }: { r: Req; onDrop: (() => void) | undefined }) => (
   <section className="nx-strip" aria-label="Saved in the meantime">
     <p>
-      These words were saved as <Link to={pathOf(r)}>“{brief(r.label)}”</Link>. What else you typed here isn't in it. Saving this makes
-      another request.
+      These words were saved as <Link to={pathOf(r)}>“{brief(r.label)}”</Link>. {onDrop ? "What else you typed here isn't in it. " : ""}
+      Saving this makes another request.
     </p>
-    <Button small onClick={onDrop}>Discard the rest</Button>
+    {onDrop ? <Button small onClick={onDrop}>Discard the rest</Button> : null}
   </section>
 );
 
-interface OneProps extends Omit<StateProps, "locked"> { onSaved: () => void }
 /** What came of one thing that was typed. It is read once, and a reload finds what was read. */
-function One({ onSaved, ...state }: OneProps) {
+function One(state: Omit<StateProps, "locked">) {
   const { shop, kept } = state, { typed, reading } = kept, entry = keyOf(typed), about = sentAs(typed);
   const tab = useTab(), go = useNavigate(), place = useRef<HTMLElement>(null);
   /** The server read it and had nothing to say of it. */
   const [nothing, setNothing] = useState(false);
   const acting = useAct({
-    about, place, entry, slot: "read",
+    about, place, entry, slot: "read", words: typed.said,
     // Kept also when nobody is here anymore, since it was a model call. What was discarded meanwhile stays gone.
     onDone(done) {
       if (done.act === "save") saved(entry, typed, done.args as AppActs["save"], done.id, tab);
@@ -127,7 +132,6 @@ function One({ onSaved, ...state }: OneProps) {
       if (read && !tab.get(entry)) state.keep({});
       return setNothing(!read);
     }
-    onSaved();
     if (args["build"] && id) go(`/building/${id}`, { replace: true });
     else go(id ? `/pending?saved=${encodeURIComponent(id)}` : "/pending", { replace: true });
   });
@@ -153,14 +157,14 @@ function One({ onSaved, ...state }: OneProps) {
 /** How long it may take before that is said, in milliseconds. */
 const SOON = 500;
 function BeingRead(state: StateProps) {
-  const [slow, setSlow] = useState(false), { kept, since } = state;
+  const [slow, setSlow] = useState(false), { kept, field, since } = state;
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SOON);
     return () => clearTimeout(timer);
   }, []);
   return (
     <Page {...NEW} title={<Title>Your request</Title>}>
-      {isChanging(kept) ? <TypedWords {...state} /> : <>{since}<Said {...kept.typed} /></>}
+      {isChanging(kept) || field.cancelled ? <TypedWords {...state} /> : <>{since}<Said {...kept.typed} /></>}
       <p role="status">{slow ? "Reading what you typed. This can take a few seconds." : ""}</p>
     </Page>
   );
@@ -186,7 +190,7 @@ function SaveAsItIs({ kept, look = "" }: { kept: Entry; look?: "" | "primary" })
   const tab = useTab(), entry = keyOf(kept.typed), all = withOwn(kept);
   return (
     <ActButton
-      act="save" args={sentAs(all)} look={look} busy="Saving…" entry={entry} slot="save"
+      act="save" args={sentAs(all)} look={look} busy="Saving…" entry={entry} slot="save" words={kept.typed.said}
       onDone={({ args, id }) => saved(entry, all, args as AppActs["save"], id, tab)}
     >
       Save it as it is
@@ -214,8 +218,11 @@ function Question({ asking, ...state }: StateProps & { asking: Asking }) {
   const { shop, kept, keep, locked } = state, go = useGoOn(kept), id = useId(), { typed, answer: own = "" } = kept;
   // An answer goes on with the words as they were, and would leave the new ones behind.
   const changing = isChanging(kept), all = withOwn(kept), theirs = all.answers.slice(typed.answers.length);
-  /** What they typed goes along with what they pick. */
-  const pick = (answer: string) => go({ ...typed, answers: [...typed.answers, { question: asking.ask, answer, picked: true }, ...theirs] });
+  /** What they typed goes along with what they pick, as one answer. */
+  const pick = (answer: string) => {
+    const beside = theirs.map((own): Answered => ({ ...own, beside: true }));
+    go({ ...typed, answers: [...typed.answers, { question: asking.ask, answer, picked: true }, ...beside] });
+  };
   const send = (e: FormEvent) => {
     sendNothing(e);
     if (theirs.length && !changing && !locked) go(all);

@@ -26,10 +26,13 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   (`src/ui/unsaved.ts`, stored by `kept.ts`), with what was read from it: a
   reading is a model call. A save writes down the pieces it sent, and only those
   are let go of. A discard can be taken back while the page is open. A new thing
-  to type in is a new piece there, never a state of its own. A page or panel with
-  typed words in it is not swapped or taken away.
+  to type in is a new piece there, never a state of its own. A piece that goes along
+  to other words counts there and no longer where it came from. A page that is open
+  is not swapped by what happens elsewhere, and a panel with typed words in it is not
+  taken away.
 - **What is on its way belongs to the entry** (`src/ui/on-its-way.ts`): give an
-  `ActButton` its `entry` and `slot`, and make its fields read-only meanwhile.
+  `ActButton` its `entry` and `slot`, and make its fields read-only meanwhile. One
+  that saves has its `words` too: the same words are saved one time at once.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.

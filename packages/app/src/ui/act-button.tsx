@@ -23,6 +23,8 @@ interface ActButtonProps<Name extends AppActName> {
   /** What it works on, when other buttons do too, and which of them this is. One act at a time is sent for it (on-its-way.ts). */
   entry?: string;
   slot?: string;
+  /** The words it saves, when other places can save them too. */
+  words?: string;
   /** False where what it does can't be done anymore: only what came of pressing it is still said. */
   offered?: boolean;
   /** Told once the act was done and the page shows it. A way on that was pressed can have been another act. */
@@ -42,11 +44,12 @@ interface ActButtonProps<Name extends AppActName> {
  * can't be pressed again; a refusal is said right under it, with its ways on.
  */
 export function ActButton<Name extends AppActName>(props: ActButtonProps<Name>) {
-  const { act, args, busy, name, children, disabled, submit, entry, slot, offered = true, onDone, onHold, place, ...looks } = props;
+  const { act, args, busy, name, children, disabled, submit, entry, slot, words, offered = true, onDone, onHold, place, ...looks } = props;
   const { said } = useLive(), button = useRef<HTMLButtonElement>(null);
-  const acting = useAct({ about: args, entry, slot, onDone, onHold, place: place ?? button }), mine = acting.sending === act;
+  const acting = useAct({ about: args, entry, slot, words, onDone, onHold, place: place ?? button });
+  const mine = acting.sending === act || acting.saving;
   // `aria-disabled` and not `disabled` while something is on its way: a disabled button drops the keyboard's place.
-  const onItsWay = acting.busy ? { "aria-disabled": true } : {};
+  const onItsWay = acting.busy || acting.saving ? { "aria-disabled": true } : {};
   return (
     <>
       {offered && said.can.includes(act) ? (

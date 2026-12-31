@@ -72,6 +72,12 @@ export function useWay(entry?: string): Way {
   return entry === undefined ? own : wayFor(send, entry);
 }
 
+/**
+ * The one that every save of the same words goes by, whatever was answered on the way, since each would make a request
+ * of its own. It is apart from the ones of the entries, so nothing else about them waits for it.
+ */
+export const useSavesOf = (words?: string): Way => useWay(words === undefined ? undefined : `saves:${words}`);
+
 /** What is on its way for an entry, whoever sent it. */
 export function useSending(entry: string): Sending | undefined {
   const way = useWay(entry);

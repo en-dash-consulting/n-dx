@@ -46,7 +46,7 @@ export interface Run {
 }
 export interface Req {
   id: string; label: string; stage: string; standing: Standing;
-  done: string[]; question?: string; trouble?: string; troubleWhy?: string; stuck?: boolean; elsewhere?: boolean;
+  done: string[]; question?: string; answer?: string; trouble?: string; troubleWhy?: string; stuck?: boolean; elsewhere?: boolean;
   size?: number; keptOn?: string; holder?: string;
   /** The words it was asked for in. */
   said?: string;
