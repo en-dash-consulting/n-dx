@@ -22,17 +22,30 @@ import type { NodeType, ProductEdges } from "./rex-gateway.js";
 export interface GraviewDocumentData {
   $schema?: string;
   format: "graview-document";
-  formatVersion: number;
+  /** Document format 2 since Graview 0.3.0; `graview migrate` rewrites the file, never a hand. */
+  formatVersion: 2;
   name: string;
   kinds: Record<string, { plural?: string; edges?: Record<string, unknown> } & Record<string, unknown>>;
+  /** Format 2 keeps the titled views (format 1's `lenses`) under `views.items`, beside the per-kind blocks. */
+  views?: { items?: DeclaredView[] } & Record<string, unknown>;
   [key: string]: unknown;
+}
+
+/** A titled view: a place on the map that `draws` a lens over the kind it is `of`. */
+export interface DeclaredView {
+  id: string;
+  title: string;
+  of?: string;
+  draws: string;
+  bindings?: Record<string, unknown>;
+  options?: Record<string, unknown>;
 }
 
 /** The checked-in declaration, beside `package.json`; the same path from `src/` and from `dist/`. */
 export const DOCUMENT_PATH = fileURLToPath(new URL("../n-dx.graview.json", import.meta.url));
 
 /** The graview release the `npx` fallback pins and the document was checked against. */
-export const GRAVIEW_VERSION = "0.1.67";
+export const GRAVIEW_VERSION = "0.4.14";
 
 /** Read the declaration fresh: callers get their own copy to set `name` on. */
 export function loadDocument(): GraviewDocumentData {

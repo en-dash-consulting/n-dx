@@ -56,8 +56,16 @@ declaration from where it lives (`../graview/n-dx.graview.json`, so there is
 no copy to drift), every titled place draws with `describePlace` over
 `tests/fixtures/snapshot.json` (`pnpm fixture` refreshes it), and the sync
 loop runs against a fake door. `pnpm doctor` says whether every Graview pin
-and the React pair agree. `pnpm a11y` runs axe-core over the built site in
+and the React pair agree. Headless tests cannot see a page that throws once
+React mounts it in a real router, so `pnpm browser`
+(`scripts/browser-check.mjs`, run by ci.yml's `face-browser` job) opens the
+built site over the fixture in Chromium: the home, every list and a record
+of each kind must draw a heading without a page error, and Graview's
+Page / Nearby / Map control must cover no rail link at 1440x900 or a phone's
+width (the rail keeps it clear through `--graview-nav-side`). Router pieces
+come from `@graview/pages`, which mounts its own React Router; never add
+`react-router` or `react-router-dom` here. `pnpm a11y` runs axe-core over the built site in
 both schemes at phone and desktop width; `pnpm shots` photographs every
 place with `graview shots`, and `pnpm look` opens the default faces on the
-emitted files with `graview preview`. The last three need Playwright's
+emitted files with `graview preview`. The last four need Playwright's
 Chromium or a browser.

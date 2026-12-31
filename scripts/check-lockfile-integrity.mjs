@@ -20,7 +20,9 @@
  *   2. No dependency is specified by git, http(s) or file protocol, and every
  *      `link:` stays inside the repository.
  *   3. `.npmrc` still sets `ignore-scripts=true`, still holds a meaningful
- *      `minimum-release-age`, and still points at the public npm registry.
+ *      `minimum-release-age`, and still points at the public npm registry;
+ *      and neither it nor pnpm-workspace.yaml (which pnpm 10 reads in its
+ *      place) lowers the wait or exempts a name beyond RELEASE_AGE_EXEMPTIONS.
  *   4. No package.json in the workspace declares an install-time script.
  *
  * Deliberately dependency-free. The root package has no production
@@ -55,6 +57,31 @@ export const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall"];
  * number small enough to mean nothing.
  */
 export const MIN_RELEASE_AGE_FLOOR_MINUTES = 1440;
+
+/**
+ * The only names that may skip the release-age wait: n-dx's own packages,
+ * which publish together and install each other the day they ship, and the
+ * Graview CLI and framework, which the product face follows release by
+ * release. Anything else exempted — a bare `*` included — reopens the window
+ * the wait exists to close.
+ */
+export const RELEASE_AGE_EXEMPTIONS = new Set(["@n-dx/*", "graview", "@graview/*"]);
+
+/** The pnpm-workspace.yaml release-age keys this check reads; any other key with the prefix fails closed. */
+const WORKSPACE_RELEASE_AGE_KEYS = ["minimumReleaseAge", "minimumReleaseAgeExclude", "minimumReleaseAgeStrict"];
+
+function checkExemptions(file, line, names, fail) {
+  for (const name of names) {
+    if (!RELEASE_AGE_EXEMPTIONS.has(name)) {
+      fail(
+        file,
+        line,
+        `Release-age wait exempts "${name}". Only ${[...RELEASE_AGE_EXEMPTIONS].join(", ")} may skip it; `
+          + "any other name installs versions published minutes ago.",
+      );
+    }
+  }
+}
 
 /** Repo-relative and forward-slashed, so a finding reads the same on every OS. */
 function displayPath(rootDir, path) {
@@ -144,6 +171,11 @@ function checkNpmrc(rootDir, fail) {
     const value = trimmed.slice(eq + 1).trim();
     settings.set(key, value);
 
+    // pnpm's exemption list, as `key[]=name` entries or one comma-separated value.
+    if (key === "minimum-release-age-exclude" || key === "minimum-release-age-exclude[]") {
+      checkExemptions(".npmrc", i + 1, value.split(",").map((name) => name.trim()).filter(Boolean), fail);
+    }
+
     // `registry=` and `@scope:registry=` both redirect where packages come from.
     if (key === "registry" || key.endsWith(":registry")) {
       const host = value.match(/^https?:\/\/([^/\s]+)/)?.[1];
@@ -171,6 +203,123 @@ function checkNpmrc(rootDir, fail) {
         + `(found ${releaseAge ?? "nothing"}). It is what keeps a version published minutes ago `
         + "out of an install, which is the shape most registry compromises take.",
     );
+  }
+}
+
+// ── 3b: pnpm-workspace.yaml's release-age settings ──────────────────────────
+
+/** The line without its `# comment`, where the `#` stands outside quotes after a space or at the start. */
+function withoutComment(line) {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i).trimEnd();
+    }
+  }
+  return line.trimEnd();
+}
+
+/**
+ * A YAML scalar this check can read without a parser: single- or
+ * double-quoted with no quote or escape inside, or plain and starting with
+ * nothing YAML reads as an indicator (`*` an alias, `&` an anchor, `@`
+ * reserved, `[`/`{` a flow collection, …). Anything else is undefined, which
+ * the caller fails closed on.
+ */
+function plainScalar(text) {
+  const value = text.trim();
+  const quoted = value.match(/^'([^']*)'$/) ?? value.match(/^"([^"\\]*)"$/);
+  if (quoted) return quoted[1];
+  if (/^[A-Za-z0-9._/-][^'"#:[\]{},]*$/.test(value)) return value;
+  return undefined;
+}
+
+/**
+ * pnpm 10 reads `minimumReleaseAge` and `minimumReleaseAgeExclude` from
+ * pnpm-workspace.yaml and, where that file sets them, ignores .npmrc's — so
+ * a `*` exemption or an age of 0 here would pass the .npmrc check while
+ * waiving the wait for every package. Read as text, like the lockfile, and
+ * only the shapes below: a top-level key with a scalar, a block list of
+ * scalars, or a one-line flow list. Any other line that names a release-age
+ * setting fails closed.
+ */
+function checkWorkspace(rootDir, fail) {
+  const file = "pnpm-workspace.yaml";
+  const path = join(rootDir, file);
+  if (!existsSync(path)) return;
+
+  const lines = readFileSync(path, "utf-8").split(/\r?\n/);
+  const unreadable = (index) =>
+    fail(
+      file,
+      index + 1,
+      `Release-age setting is not a shape this check reads: ${lines[index].trim()}. `
+        + "Write it as a top-level key with a number, or a list of quoted names, "
+        + "or widen scripts/check-lockfile-integrity.mjs to read it.",
+    );
+  const seen = new Set();
+
+  for (let i = 0; i < lines.length; i++) {
+    const code = withoutComment(lines[i]);
+    if (!code.includes("minimumReleaseAge")) continue;
+
+    const top = code.match(/^(minimumReleaseAge[A-Za-z]*):(\s.*)?$/);
+    const key = top?.[1];
+    if (!key || !WORKSPACE_RELEASE_AGE_KEYS.includes(key) || seen.has(key)) {
+      unreadable(i);
+      continue;
+    }
+    seen.add(key);
+    const value = (top[2] ?? "").trim();
+
+    if (key === "minimumReleaseAge") {
+      const age = plainScalar(value);
+      if (age === undefined || !/^\d+$/.test(age) || Number(age) < MIN_RELEASE_AGE_FLOOR_MINUTES) {
+        fail(
+          file,
+          i + 1,
+          `minimumReleaseAge must be at least ${MIN_RELEASE_AGE_FLOOR_MINUTES} minutes (found ${value || "nothing"}). `
+            + "pnpm reads it here in place of .npmrc's minimum-release-age.",
+        );
+      }
+    } else if (key === "minimumReleaseAgeStrict") {
+      if (!["true", "false"].includes(value)) unreadable(i);
+    } else if (value === "") {
+      // A block list: `- name` items, indented alike, with blank and comment
+      // lines between. YAML lets the items sit at the key's own indent
+      // (column 0), and pnpm reads them so, so only a column-0 line that is
+      // not a `-` item ends the list.
+      const names = [];
+      let indent;
+      let j = i + 1;
+      for (; j < lines.length; j++) {
+        const item = withoutComment(lines[j]);
+        if (!item.trim()) continue;
+        if (/^[^\s-]/.test(item)) break;
+        const entry = item.match(/^(\s*)-\s+(.+)$/);
+        const name = entry ? plainScalar(entry[2]) : undefined;
+        if (!entry || name === undefined || (indent !== undefined && entry[1] !== indent)) {
+          unreadable(j);
+          continue;
+        }
+        indent = entry[1];
+        names.push(name);
+      }
+      checkExemptions(file, i + 1, names, fail);
+      i = j - 1;
+    } else if (value.startsWith("[") && value.endsWith("]")) {
+      const inner = value.slice(1, -1).trim();
+      const names = inner === "" ? [] : inner.split(",").map(plainScalar);
+      if (names.includes(undefined)) unreadable(i);
+      else checkExemptions(file, i + 1, names, fail);
+    } else {
+      unreadable(i);
+    }
   }
 }
 
@@ -225,6 +374,7 @@ export function findSupplyChainIssues(rootDir) {
   const fail = (file, line, message) => findings.push({ file, line, message });
   checkLockfile(rootDir, fail);
   checkNpmrc(rootDir, fail);
+  checkWorkspace(rootDir, fail);
   checkInstallScripts(rootDir, fail);
   return findings;
 }

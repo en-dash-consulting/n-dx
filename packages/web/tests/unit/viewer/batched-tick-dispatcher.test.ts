@@ -412,19 +412,29 @@ describe("compute error resilience", () => {
 
 describe("single tick subscription", () => {
   it("subscribes to onTick only once regardless of registration count", () => {
-    const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
-    const initialCallCount = setIntervalSpy.mock.calls.length;
+    // Counted, not spied: a spy on a fake timer outlives this file
+    // (tests/setup/real-interval-guard.ts).
+    const initialTimerCount = vi.getTimerCount();
 
-    const unregs = Array.from({ length: 10 }, (_, i) =>
-      registerTickUpdater(() => `${i}s`, vi.fn(), { current: "" }),
-    );
+    const register = (compute: () => string) =>
+      registerTickUpdater(compute, vi.fn(), { current: "" });
+    const early = vi.fn(() => "0s");
+    const late = Array.from({ length: 9 }, (_, i) => vi.fn(() => `${i + 1}s`));
+
+    const unregs = [register(early)];
+    vi.advanceTimersByTime(500);
+    unregs.push(...late.map(register));
 
     // Only one setInterval should have been created (by tick-timer via
     // the dispatcher's single onTick subscription)
-    expect(setIntervalSpy.mock.calls.length - initialCallCount).toBe(1);
+    expect(vi.getTimerCount() - initialTimerCount).toBe(1);
+
+    // The count misses a re-subscription on each registration, which restarts
+    // the interval and ticks after the first updater's 1-second mark.
+    vi.advanceTimersByTime(500);
+    for (const compute of [early, ...late]) expect(compute).toHaveBeenCalledTimes(1);
 
     for (const unreg of unregs) unreg();
-    setIntervalSpy.mockRestore();
   });
 });
 
