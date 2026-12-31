@@ -3,6 +3,7 @@
  *
  * @see src/server/app/claude-week.ts
  */
+import { hostname } from "node:os";
 import { describe, it, expect } from "vitest";
 import { claudeWeekOf } from "../../../../src/server/app/claude-week.js";
 import { runFactsOf } from "../../../../src/server/app/run-facts.js";
@@ -26,6 +27,11 @@ describe("claudeWeekOf", () => {
     expect(claudeWeekOf([run([row(), { ...short, used: 1 }])])).toMatchObject({ used: 0.4, fullUntil: "2026-12-31T12:00:00.000Z" });
     expect(claudeWeekOf([run([row({ used: 1 }), short])])).toMatchObject({ fullUntil: RESETS });
     expect(claudeWeekOf([run([short])])).toBeNull();
+  });
+
+  it("is not what another computer's run said of somebody else's plan", () => {
+    const from = (host: string | undefined) => runFactsOf({ id: "r", taskId: "t", status: "completed", vendor: "claude", host, planUsage: [row()] })!;
+    expect([hostname(), undefined, "somebody-elses"].map((host) => claudeWeekOf([from(host)])?.used)).toEqual([0.4, 0.4, undefined]);
   });
 
   it("passes over a row that is not as it should be, and another AI's run", () => {

@@ -66,7 +66,8 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
   const diagnosis = readDiagnosis(record.diagnosis);
   const failedAt = Date.parse(finishedAt ?? lastActivityAt ?? startedAt ?? "") || 0;
   const planLimit = typeof record.error === "string" ? planLimitOf(record.error.slice(0, MESSAGE_CHARS), failedAt) : undefined;
-  const planUsage = planRowsOf(record.planUsage);
+  // Of the plan of whoever ran it.
+  const planUsage = ranHere({ host }) ? planRowsOf(record.planUsage) : [];
   const quick = quickOf(record.quickReview);
   const gate = recordOf(record.testGate);
   return {
