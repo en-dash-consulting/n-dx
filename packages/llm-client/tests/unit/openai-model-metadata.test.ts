@@ -26,6 +26,24 @@ describe("dated OpenAI metadata", () => {
     expect(resolveOpenAICost("gpt-6.1-sol", { inputTokens: 272_001 })).toMatchObject({ inputPerMToken: 4, outputPerMToken: 15, cacheReadPerMToken: 0.2, cacheWritePerMToken: 5 });
     expect(budgetPreflight("gpt-6.1-sol", 300_000 * 4).estimatedCostUsd).toBe(1.2);
   });
+  it("prices GPT-6.3 Astra at its API limits and excludes unsupported modes", () => {
+    const model = "gpt-6.3-astra";
+    expect(resolveOpenAIModel(model)).toMatchObject({ apiContext: 1_050_000, apiMaxInput: 922_000 });
+    expect(budgetPreflight(model, 600_000, { surface: "codex" })).toMatchObject({
+      contextKnown: true, contextWindow: 272_000, estimatedCostUsd: undefined,
+    });
+    expect(resolveOpenAICost(model, { inputTokens: 272_000 })).toEqual({
+      inputPerMToken: 8, outputPerMToken: 40, cacheReadPerMToken: 0.4, cacheWritePerMToken: 10,
+    });
+    expect(resolveOpenAICost(model, { inputTokens: 272_001, cacheDuration: "12h" })).toEqual({
+      inputPerMToken: 16, outputPerMToken: 60, cacheReadPerMToken: 0.8, cacheWritePerMToken: 40,
+    });
+    expect(resolveOpenAICost(model, { mode: "batch" })?.inputPerMToken).toBe(4);
+    expect(resolveOpenAICost(model, { mode: "fast" })?.outputPerMToken).toBe(80);
+    expect(resolveOpenAICost(model, { mode: "flex" })).toBeUndefined();
+    expect(resolveOpenAICost(model, { mode: "ultrafast" })).toBeUndefined();
+    expect(resolveOpenAICost("gpt-6.2-astra", { mode: "ultrafast" })?.inputPerMToken).toBe(24);
+  });
   it("selects only published modes and cache durations", () => {
     expect(resolveOpenAICost("gpt-6.1-sol", { mode: "fast", cacheDuration: "12h", inputTokens: 300_000 })).toMatchObject({ inputPerMToken: 8, outputPerMToken: 30, cacheWritePerMToken: 20 });
     expect(resolveOpenAICost("gpt-6-astra", { mode: "ultrafast" })?.inputPerMToken).toBe(60);
