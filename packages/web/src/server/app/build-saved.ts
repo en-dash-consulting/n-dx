@@ -47,5 +47,6 @@ export function savedSaid({ saved, kept }: Build): Pick<Build, "trouble"> {
     return { trouble: "n-dx could not find out whether anything was saved in the project while this was being built." };
   }
   const theirs = new Set(savedOf(kept)), others = saved.filter((path) => !theirs.has(path));
-  return { trouble: `What was saved in the project while this was being built stays there${others.length > 0 ? `: ${listed(others)}` : ""}.` };
+  const names = others.length > 0 ? `: ${listed(others)}` : "";
+  return { trouble: `What was saved in the project while this was being built stays there${names}.` };
 }
