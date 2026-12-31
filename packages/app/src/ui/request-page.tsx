@@ -3,8 +3,8 @@ import { useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
-import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
-import { ago, count, figure, sentence, STANDING, whereItIs, whereOf } from "./words.js";
+import { canBuild, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { ago, count, figure, sentence, STANDING, whereItIs, whereOf, whyNotInLine } from "./words.js";
 
 /*
  * A REQUEST'S OWN PAGE: what it is, when it is finished, and what stands
@@ -32,9 +32,9 @@ export function RequestPage({ context }: { context: Ctx }) {
 
 function Request({ shop, r }: { shop: Shop; r: Req }) {
   const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
-  /** Back in line after a build that failed. Anywhere else, trouble doesn't change where it stands. */
-  const failed = r.rank && trouble;
-  const facts = factsOf(shop, r);
+  /** Pending work again after a build that failed. Anywhere else, trouble doesn't change where it stands. */
+  const failed = (r.standing === "ready" || r.standing === "parked") && trouble;
+  const facts = factsOf(shop, r), why = whyNotInLine(r);
   return (
     <Page
       narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} title={r.label} sub={r.plain}
@@ -43,6 +43,7 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
     >
       {trouble ? <Settle tone="stop" said={trouble} to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
+      {why ? <div className="nx-strip"><p>{why}</p></div> : null}
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}
       <Steps r={r} />
@@ -71,7 +72,7 @@ function factsOf(shop: Shop, r: Req): [string, ReactNode][] {
 function Acts({ shop, r }: { shop: Shop; r: Req }) {
   /** Keeps the button while it has something to say, though the request has moved on. */
   const [held, setHeld] = useState<Hold>();
-  if (r.rank || held) {
+  if (canBuild(r) || held) {
     return (
       <>
         <ActButton act="build-now" args={{ id: r.id }} look="primary" busy="Starting…" disabled={shop.stopped} onHold={setHeld}>

@@ -4,7 +4,7 @@
  * @see src/server/app/codex-week.ts
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCodexWeek } from "../../../../src/server/app/codex-week.js";
@@ -43,6 +43,17 @@ describe("readCodexWeek", () => {
     write("2026/12/30", "a", [row("2026-12-31T09:45:00.000Z", { primary: week(7) })]);
     write("2026/12/31", "b", [row("2026-12-31T08:00:00.000Z", { primary: week(5) }), row("2026-12-31T09:00:00.000Z", { primary: week(6) })]);
     expect((await read())!.used).toBe(0.07);
+  });
+
+  it("finds the figure of a session that goes on for days beside newer ones that ended", async () => {
+    const stamp = (day: string, name: string, at: string) => utimesSync(join(sessions, day, `rollout-${name}.jsonl`), new Date(at), new Date(at));
+    write("2026/11/28", "long", [row("2026-12-31T09:45:00.000Z", { primary: week(70) })]);
+    stamp("2026/11/28", "long", "2026-12-31T09:45:00.000Z");
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      write("2026/12/31", name, [row("2026-12-31T08:00:00.000Z", { primary: week(5) })]);
+      stamp("2026/12/31", name, "2026-12-31T08:00:00.000Z");
+    }
+    expect((await read())!.used).toBe(0.7);
   });
 
   it.each([
