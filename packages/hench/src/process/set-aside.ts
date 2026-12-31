@@ -19,22 +19,23 @@
 
 import { randomUUID } from "node:crypto";
 import { constants, existsSync } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { chmod, copyFile, link, lstat, mkdir, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { matchesProjectPath, repoRelativePrefix } from "../store/artifacts.js";
 import { stateDirNameUnder } from "../store/paths.js";
+import { execStdout } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
 import { isPidAlive } from "./run-liveness.js";
 import {
-  asRefusal, findSavePoint, plainMode, readFolder, readSavePoints, reasonOf, refuseDuringBuild, SavePointRefused, savePointsDir, worktreeOf,
-  type AsidePoint, type BeforePoint, type FileState, type FolderNow,
+  aloneInFolder, asRefusal, findSavePoint, plainMode, readFolder, readSavePoints, reasonOf, SavePointRefused, savePointsDir,
+  type AsidePoint, type BeforePoint, type FileState, type FolderFacts, type FolderNow,
 } from "./save-points.js";
-import { realIndexPath, withScratchIndex } from "./scratch-index.js";
+import { clearScratchLeftovers, realIndexPath, withScratchIndex } from "./scratch-index.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import { createIn, dirIn, gitDirOf, originOf, writeCopies, writeList, type CopiedFile } from "./unsaved-copy.js";
 import {
-  fold, hashFile, hashRecorded, hashUnsaved, LIST_BUFFER, readCommitEntries, readIndexEntries, readList, type RecordedEntry,
+  fold, hashFile, hashRecorded, hashUnsaved, LIST_BUFFER, listDirtyEntries, readCommitEntries, readIndexEntries, readList, type RecordedEntry,
 } from "./unsaved-files.js";
 import { wasIgnored } from "./unsaved-ignored.js";
 import { bareEntry, besidePrefix, entryBack, putEntries, putLeaf, readCopyStates, readHead, readNow } from "./unsaved-put-back.js";
@@ -74,34 +75,20 @@ const gitBusy = (): SavePointRefused => new SavePointRefused(
   "git-busy", "Git is working in this folder, or was stopped while it did. Wait until it has finished, then try again.",
 );
 
-/** Run `act` when nothing else works in this folder, and keep a second one of ours out. */
+/** Run `act` when nothing else works in this folder, git included, and keep a second one of ours out. */
 async function alone<T>(projectDir: string, act: () => Promise<T>): Promise<T> {
-  refuseDuringBuild(projectDir);
-  const operation = await operationName(projectDir);
-  if (operation) {
-    throw new SavePointRefused(
-      "git-busy", `Git is in the middle of a ${operation} in this folder. Finish it or cancel it, then try again.`,
-    );
-  }
-  if (existsSync(`${await realIndexPath(projectDir)}.lock`)) throw gitBusy();
-
-  const lock = join(savePointsDir(projectDir), `.lock-${(await worktreeOf(projectDir)).replace("/", "-") || "main"}`);
-  const take = (): Promise<void> => writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-  try {
-    await take();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    if (isPidAlive(Number(await readFile(lock, "utf-8").catch(() => "")))) {
-      throw new SavePointRefused("build-running", "A step is already being set aside or brought back in this folder. Wait until that has ended.");
+  return aloneInFolder(projectDir, async () => {
+    const operation = await operationName(projectDir);
+    if (operation) {
+      throw new SavePointRefused(
+        "git-busy", `Git is in the middle of a ${operation} in this folder. Finish it or cancel it, then try again.`,
+      );
     }
-    await rm(lock, { force: true });
-    await take();
-  }
-  try {
-    return await act();
-  } finally {
-    await rm(lock, { force: true });
-  }
+    // Among them the index lock of a walk that was killed.
+    await clearScratchLeftovers(projectDir);
+    if (existsSync(`${await realIndexPath(projectDir)}.lock`)) throw gitBusy();
+    return act();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -187,14 +174,14 @@ async function isAt({ root, trackMode }: Place, state: FileState): Promise<boole
   return !stands || (stands.isDirectory() && await hashUnsaved(path, trackMode) === ABSENT);
 }
 
-/** Remove the folders above a file that are empty now, those in `keep` and the project's own left. */
+/**
+ * Remove the folders above a file that are empty now, those in `keep` and the
+ * project's own left. One that cannot be removed stays: git does not see it,
+ * and the file itself has moved by then.
+ */
 async function removeEmptyAbove({ root, prefix }: Place, path: string, keep: ReadonlySet<string>): Promise<void> {
   for (let at = dirname(path); at !== "." && `${at}/` !== prefix && !keep.has(at); at = dirname(at)) {
-    const isGone = await rmdir(join(root, at)).then(() => true, (err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") return true;
-      if (["ENOTEMPTY", "EEXIST", "ENOTDIR"].includes(err.code ?? "")) return false;
-      throw err;
-    });
+    const isGone = await rmdir(join(root, at)).then(() => true, (err: NodeJS.ErrnoException) => err.code === "ENOENT");
     if (!isGone) return;
   }
 }
@@ -243,8 +230,12 @@ async function swapIndex({ projectDir, root }: Place, dir: string, moves: readon
       file: { path, ...(to.flag ? { flag: to.flag } : {}), ...(objects ? { objects } : {}) }, index: to.index,
     })), env);
     // The way git takes the index for itself: whoever makes this file has it, and renaming it is the change.
+    // A link, so that clearScratchLeftovers knows it for ours when this process is killed; a copy where the disk has none.
     const lock = `${realIndex}.lock`;
-    await copyFile(index, lock, constants.COPYFILE_EXCL).catch((err: NodeJS.ErrnoException) => {
+    await link(index, lock).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "EEXIST") throw err;
+      return copyFile(index, lock, constants.COPYFILE_EXCL);
+    }).catch((err: NodeJS.ErrnoException) => {
       throw err.code === "EEXIST" ? gitBusy() : err;
     });
     try {
@@ -273,9 +264,11 @@ interface Walk {
   refuse: (paths: readonly string[]) => SavePointRefused;
   /** Called once nothing stands in the way, before the first change. */
   begin?: () => Promise<void>;
+  /** Called once every file has moved, before the index is swapped. When it throws, all is undone. */
+  moved?: () => Promise<void>;
 }
 
-async function walk({ place, dir, moves, emptyTo, emptyFrom, again, refuse, begin }: Walk, { beforeFile }: WalkOptions): Promise<void> {
+async function walk({ place, dir, moves, emptyTo, emptyFrom, again, refuse, begin, moved }: Walk,{ beforeFile }: WalkOptions): Promise<void> {
   const index = await readIndexText(place.root);
   const now = await statesNow(place, moves);
   const isKnown = (is: FileState, { from, to }: Move): boolean =>
@@ -296,6 +289,7 @@ async function walk({ place, dir, moves, emptyTo, emptyFrom, again, refuse, begi
       await makeMove(place, move, empty, wasEmpty);
       done.push(move);
     }
+    await moved?.();
     await swapIndex(place, dir, moves.filter((move) => !sameIndex(now.get(move.path)!, move.to)), index);
   } catch (err) {
     const stuck: string[] = [];
@@ -346,26 +340,49 @@ function movesOf(dir: string, aside: AsidePoint, committed: ReadonlyMap<string, 
 const wasThere = (before: BeforePoint, committed: ReadonlyMap<string, string>, path: string): boolean =>
   committed.has(path) && before.marked[path]?.there !== false;
 
+/**
+ * Settings with which git runs its filters in the folder `NDX_TOP` names, as it
+ * does when that is its work tree, and fails when one of them does.
+ */
+async function filtersAtTop(projectDir: string): Promise<string[]> {
+  const listed = await execStdout("git", ["config", "-z", "--get-regexp", "^filter\\..*\\.(smudge|process)$"], { cwd: projectDir, timeout: GIT_TIMEOUT });
+  const commands = new Map<string, string>();
+  for (const line of listed.split("\0").filter(Boolean)) {
+    const [key, ...command] = line.split("\n");
+    commands.set(key!, command.join("\n"));
+  }
+  return [...commands].filter(([, command]) => command !== "").flatMap(([key, command]) => [
+    "-c", `${key}=cd "$NDX_TOP" && unset GIT_WORK_TREE && ${command}`, "-c", `${key.replace(/\w+$/, "required")}=true`,
+  ]);
+}
+
 /** Write git's copy of the step's files to `<dir>/left/`, and say what each file goes back to. */
 async function writeLeft(
-  { projectDir, root, trackMode }: Place, dir: string, before: BeforePoint, steps: readonly RecordedEntry[], committed: ReadonlyMap<string, string>,
+  { projectDir, root, trackMode, prefix }: Place, dir: string, before: BeforePoint, steps: readonly RecordedEntry[], committed: ReadonlyMap<string, string>,
 ): Promise<FileState[]> {
   const left = join(dir, "left");
   await mkdir(left);
   await withScratchIndex(projectDir, async ({ index, realIndex, env, noHooks }) => {
     if (existsSync(realIndex)) await copyFile(realIndex, index);
-    // Without marks: git writes no file it was told is not there.
-    await putEntries(dir, root, steps.map(({ path }) => ({ file: { path }, index: committed.get(path) ?? "" })), env);
-    // Git takes the attributes from the index, and those of a file it does not track from the folder.
-    const attributes = before.files.filter(({ path, kind }) => basename(path) === ".gitattributes" && kind === "file");
-    for (const { path } of attributes) {
+    // Attributes that may be unsaved: the person's own, and those of the folders above the project, which no save point lists.
+    const attributes = before.files.filter(({ path, kind }) => basename(path) === ".gitattributes" && kind === "file").map(({ path }) => path);
+    for (let at = prefix; at !== "" && at !== ".";) {
+      at = dirname(at);
+      const path = at === "." ? ".gitattributes" : `${at}/.gitattributes`;
+      if ((await lstat(join(root, path)).catch(() => undefined))?.isFile()) attributes.push(path);
+    }
+    // Without marks: git writes no file it was told is not there. Attributes go by the folder only when the index has none.
+    await putEntries(dir, root, [
+      ...steps.map(({ path }) => ({ file: { path }, index: committed.get(path) ?? "" })), ...attributes.map((path) => ({ file: { path }, index: "" })),
+    ], env);
+    for (const path of attributes) {
       await mkdir(dirname(join(left, path)), { recursive: true });
       await copyFile(join(root, path), join(left, path));
     }
-    await execCheckedGit(left, ["checkout-index", "-f", "-z", "--stdin"], GIT_TIMEOUT, {
-      ...env, GIT_DIR: await gitDirOf(projectDir), GIT_WORK_TREE: left,
+    await execCheckedGit(left, [...await filtersAtTop(projectDir), "checkout-index", "-f", "-z", "--stdin"], GIT_TIMEOUT, {
+      ...env, GIT_DIR: await gitDirOf(projectDir), GIT_WORK_TREE: left, NDX_TOP: root,
     }, { hooksPath: noHooks, maxBuffer: LIST_BUFFER, input: steps.filter(({ path }) => wasThere(before, committed, path)).map(({ path }) => `${path}\0`).join("") });
-    for (const { path } of attributes) await rm(join(left, path));
+    for (const path of attributes) await rm(join(left, path));
   });
 
   const states: FileState[] = [];
@@ -428,6 +445,30 @@ async function changedUnseen(
   return changed;
 }
 
+const ignoredIn = ({ ignored }: FolderFacts): Parameters<typeof wasIgnored>[0] =>
+  ({ files: new Map(ignored.files.map((path) => [path, ""])), folders: ignored.folders });
+
+/**
+ * Refuse when files that only the step's own ignore rules hid are new files now
+ * that those rules are gone. `now` is the folder as the step left it. They are
+ * not copied, as nothing git ignores is. Those in `moving` are, and the index
+ * may lack them until it is swapped.
+ */
+async function refuseUnhidden({ projectDir, prefix }: Place, before: BeforePoint, now: FolderNow, moving: ReadonlySet<string>): Promise<void> {
+  const [was, is] = [ignoredIn(before), ignoredIn(now.facts)];
+  const isHidden = (path: string): boolean => wasIgnored(is, path) && !wasIgnored(was, path);
+  if (![...is.files.keys(), ...is.folders].some(isHidden)) return;
+  const own = new Set([...before.files, ...before.repositories].map(({ path }) => path));
+  const shown = (await listDirtyEntries(projectDir)).map(({ path, index }) => (index === "" ? path : ""))
+    .filter((path) => path !== "" && isHidden(path) && !own.has(path) && !moving.has(path) && !matchesProjectPath(path, PLAN_DIRS, prefix));
+  if (shown.length === 0) return;
+  throw new SavePointRefused(
+    "in-the-way",
+    "The step made git ignore these files, so n-dx keeps no copy of them, and they would stay behind as new files. Everything was left as it was. Move or delete them, then try again.",
+    shown,
+  );
+}
+
 /** The step's files. Throws when a file of the person's or a repository is not as it was. */
 async function findStepFiles(
   place: Place, before: BeforePoint, now: FolderNow, committed: ReadonlyMap<string, string>,
@@ -436,7 +477,7 @@ async function findStepFiles(
   const theirs = before.files.filter(({ path }) => !isPlan(path));
   const states = await readCopyStates(place.projectDir, theirs);
   const differ = states.filter((state) => state.file !== "same" || state.index !== "same").map(({ path }) => path);
-  const ignored = { files: new Map(before.ignored.files.map((path) => [path, ""])), folders: before.ignored.folders };
+  const ignored = ignoredIn(before);
   const own = new Set(theirs.map(({ path }) => path));
   const steps = now.entries.filter(({ path }) => !own.has(path) && !isPlan(path));
   // No copy was made of a file git ignored, so nobody can say what it held.
@@ -487,6 +528,15 @@ export async function setAside(projectDir: string, id: string, options: SetAside
     if (stopped) await clearBeside(place.root, stopped.left.map(({ path }) => path));
 
     const committed = await readHead(place.root);
+    // What a stopped one goes back to is of the commit it was made at, and would undo a newer one.
+    const newer = (stopped?.left ?? []).filter(({ path, index }) => index !== (committed.get(path) ?? "")).map(({ path }) => path);
+    if (newer.length > 0) {
+      throw new SavePointRefused(
+        "changed-meanwhile",
+        "These files were committed after setting the step aside was stopped, so nothing was changed. Bring the step back, then set it aside again.",
+        newer,
+      );
+    }
     const now = await readFolder(projectDir, points, before);
     const steps = await findStepFiles(place, before, now, committed);
     if (!stopped && steps.length === 0) return null;
@@ -508,6 +558,7 @@ export async function setAside(projectDir: string, id: string, options: SetAside
       await walk({
         place, dir, moves, emptyTo: aside.emptyBefore, emptyFrom: aside.emptyFolders, again: stopped !== undefined, refuse,
         begin: async () => { if (since.length > 0) throw refuse([]); },
+        moved: () => refuseUnhidden(place, before, now, known),
       }, options);
     } catch (err) {
       // When all of it is undone the next try starts afresh. A killed one that is refused can still be finished.

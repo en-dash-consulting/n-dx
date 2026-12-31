@@ -85,6 +85,7 @@ import { formatQueueStatus } from "../../queue/format.js";
 import { resolveSchedulingPriority } from "../../queue/priority-scheduler.js";
 import type { TaskPriority } from "../../queue/execution-queue.js";
 import { ProcessLimiter } from "../../process/limiter.js";
+import { savePointWorkRefusal } from "../../process/save-points.js";
 import { MemoryThrottle } from "../../process/memory-throttle.js";
 import { checkQuotaRemaining, formatQuotaLog } from "../../quota/index.js";
 import { formatTokenReport } from "../token-logging.js";
@@ -2549,6 +2550,10 @@ async function runInvocation(
   await limiter.acquire(flags.task);
 
   try {
+    // Setting a step aside changes files. It looks for the lock just taken once it has its own.
+    const inUse = await savePointWorkRefusal(dir);
+    if (inUse) throw new CLIError(inUse);
+
     // Create execution queue for in-process concurrency control.
     // The queue limits concurrent task runs within this process
     // (loop mode, epic-by-epic).

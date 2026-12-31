@@ -19,14 +19,14 @@
 
 import { randomUUID } from "node:crypto";
 import { lstatSync, type Stats } from "node:fs";
-import { lstat, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { repoRelativePrefix } from "../store/artifacts.js";
 import { resolveHenchPaths } from "../store/paths.js";
 import { getCurrentHead } from "./exec.js";
-import { collectLiveLocks, locksDirOf } from "./run-liveness.js";
+import { collectLiveLocks, isPidAlive, locksDirOf } from "./run-liveness.js";
 import { readTreeFacts } from "./tree-files.js";
 import {
   clearUnfinishedIn, createIn, gitDirOf, originOf, readLists, removeIn, UnsavedCopyError, worktreeName, writeCopies,
@@ -150,6 +150,67 @@ export function refuseDuringBuild(projectDir: string): void {
   throw new SavePointRefused("build-running", "A build is running in this folder. Wait until it has ended, then try again.");
 }
 
+/** This worktree, as a save point names it. */
+export const worktreeOf = async (projectDir: string): Promise<string> => worktreeName(projectDir, await gitDirOf(projectDir));
+
+const IN_USE = "n-dx is already working with the save points of this folder. Wait until that has ended, then try again.";
+/** How long a lock may be there before its process has written its id into it. */
+const LOCK_GRACE_MS = 5_000;
+
+const lockOf = (projectDir: string, worktree: string): string =>
+  join(savePointsDir(projectDir), `.lock-${worktree.replace("/", "-") || "main"}`);
+
+/** Whether the process that made `lock` still runs. */
+async function isHeld(lock: string): Promise<boolean> {
+  const pid = await readFile(lock, "utf-8").catch(() => undefined);
+  if (pid === "") return lstat(lock).then(({ mtimeMs }) => Date.now() - mtimeMs < LOCK_GRACE_MS, () => false);
+  return isPidAlive(Number(pid ?? ""));
+}
+
+/**
+ * Make the file `lock`, or refuse. Only who holds the lock on it removes one a
+ * dead process left, after looking again: two could find the same dead one, and
+ * the later would remove the lock the earlier just made.
+ */
+async function takeLock(lock: string): Promise<void> {
+  const take = (): Promise<boolean> => writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 }).then(() => true, (err: NodeJS.ErrnoException) => {
+    if (err.code === "EEXIST") return false;
+    throw err;
+  });
+  const inUse = (): SavePointRefused => new SavePointRefused("build-running", IN_USE);
+  if (await take()) return;
+  if (await isHeld(lock)) throw inUse();
+  const removal = `${lock}.old`;
+  await takeLock(removal);
+  try {
+    if (await isHeld(lock)) throw inUse();
+    await rm(lock, { force: true });
+    if (!(await take())) throw inUse();
+  } finally {
+    await rm(removal, { force: true });
+  }
+}
+
+/** Run `act` with no build and nothing else of ours at work in the folder, or on the save points of `worktree`. */
+export async function aloneInFolder<T>(projectDir: string, act: () => Promise<T>, worktree?: string): Promise<T> {
+  const lock = lockOf(projectDir, worktree ?? await worktreeOf(projectDir));
+  await mkdir(savePointsDir(projectDir), { recursive: true, mode: 0o700 }).catch((err: unknown) => { throw new UnsavedCopyError([], err); });
+  await takeLock(lock);
+  try {
+    // After taking the lock: a build looks for it once it has its own, so one of the two always sees the other.
+    refuseDuringBuild(projectDir);
+    return await act();
+  } finally {
+    await rm(lock, { force: true });
+  }
+}
+
+/** Why no build can start in this folder now, or undefined. To be asked once the build has its own lock. */
+export async function savePointWorkRefusal(projectDir: string): Promise<string | undefined> {
+  if (!getGitCommonDir(projectDir)) return undefined;
+  return await isHeld(lockOf(projectDir, await worktreeOf(projectDir))) ? IN_USE : undefined;
+}
+
 /** Permission bits a new file and a new program get here, by trying it in `dir`. */
 async function readPlainModes(dir: string): Promise<FolderFacts["plainModes"]> {
   const tryMode = async (mode: number): Promise<number> => {
@@ -251,9 +312,6 @@ export async function readSavePoints(projectDir: string): Promise<SavePoint[]> {
   return points.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-/** This worktree, as a save point names it. */
-export const worktreeOf = async (projectDir: string): Promise<string> => worktreeName(projectDir, await gitDirOf(projectDir));
-
 /** The save point `id`, made in this worktree. */
 export async function findSavePoint(projectDir: string, id: string): Promise<SavePoint> {
   const point = (await readSavePoints(projectDir)).find((candidate) => candidate.id === id);
@@ -274,24 +332,25 @@ async function keepNewest(projectDir: string): Promise<void> {
 
 /** Make a save point for `request`. */
 export async function makeSavePoint(projectDir: string, request: string): Promise<BeforePoint> {
-  const points = savePointsDir(projectDir);
-  await clearUnfinishedIn(points);
-  const id = randomUUID();
-  const point = await createIn(points, id, async (dir): Promise<BeforePoint> => {
-    const origin = await originOf(projectDir);
-    const { entries, facts } = await readFolder(projectDir, dir);
-    const files = await writeCopies(projectDir, dir, entries);
-    if ((getCurrentHead(projectDir) ?? undefined) !== origin.head) throw new Error("the project moved to another commit meanwhile");
-    return { ...origin, id, kind: "before", request, files, ...facts };
+  return aloneInFolder(projectDir, async () => {
+    const points = savePointsDir(projectDir);
+    await clearUnfinishedIn(points);
+    const id = randomUUID();
+    const point = await createIn(points, id, async (dir): Promise<BeforePoint> => {
+      const origin = await originOf(projectDir);
+      const { entries, facts } = await readFolder(projectDir, dir);
+      const files = await writeCopies(projectDir, dir, entries);
+      if ((getCurrentHead(projectDir) ?? undefined) !== origin.head) throw new Error("the project moved to another commit meanwhile");
+      return { ...origin, id, kind: "before", request, files, ...facts };
+    });
+    await keepNewest(projectDir);
+    return point;
   });
-  await keepNewest(projectDir);
-  return point;
 }
 
 /** Delete a save point, of whichever worktree. */
 export async function deleteSavePoint(projectDir: string, id: string): Promise<void> {
-  if (!(await readSavePoints(projectDir)).some((point) => point.id === id)) {
-    throw new SavePointRefused("not-found", "There is no such save point. It may have been deleted.");
-  }
-  await removeIn(savePointsDir(projectDir), id);
+  const point = (await readSavePoints(projectDir)).find((candidate) => candidate.id === id);
+  if (!point) throw new SavePointRefused("not-found", "There is no such save point. It may have been deleted.");
+  await aloneInFolder(projectDir, () => removeIn(savePointsDir(projectDir), id), point.worktree);
 }
