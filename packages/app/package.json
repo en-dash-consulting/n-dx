@@ -10,6 +10,10 @@
     "directory": "packages/app"
   },
   "type": "module",
+  "files": [
+    "dist",
+    "!dist/.build-stamp.json"
+  ],
   "engines": {
     "node": ">=22.22.0"
   },

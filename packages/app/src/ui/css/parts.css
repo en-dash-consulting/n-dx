@@ -1,0 +1,153 @@
+/* The parts in kit.tsx, and the outline of a page. */
+.nx-dim { color: var(--dim); }
+.nx-eyebrow { font-size: .75rem; font-weight: 600; color: var(--dim); }
+.nx-empty { color: var(--dim); font-size: .8125rem; }
+
+.nx-dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--go); }
+.nx-dot.ask { background: var(--ask); }
+.nx-dot.stop { background: var(--stop); }
+.nx-dot.off { background: color-mix(in oklab, var(--dim) 55%, transparent); }
+
+.nx-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  margin-inline-start: auto;
+  padding: 0 .3rem;
+  border-radius: 1rem;
+  background: var(--stop);
+  color: var(--ground);
+  font: 700 .6875rem/1 var(--graview-font-body);
+}
+
+.nx-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  padding: 0 .55rem;
+  border-radius: 6px;
+  background: var(--lift);
+  color: var(--dim);
+  font-size: .75rem;
+  font-weight: 500;
+}
+.nx-chip.go { color: var(--go); background: color-mix(in oklab, var(--go) 9%, var(--panel)); }
+.nx-chip.ask { color: var(--ask); background: color-mix(in oklab, var(--ask) 9%, var(--panel)); }
+.nx-chip.stop { color: var(--stop); background: color-mix(in oklab, var(--stop) 9%, var(--panel)); }
+.nx-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+.nx .nx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 2.25rem;
+  padding: 0 .95rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--dim) 45%, var(--edge));
+  font-weight: 600;
+  white-space: nowrap;
+}
+.nx .nx-btn:hover:not(:disabled) { background: var(--lift); }
+.nx .nx-btn.primary { background: var(--press); border-color: var(--press); color: var(--press-ink); }
+.nx .nx-btn.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--press) 88%, var(--ink)); }
+.nx .nx-btn.quiet { border-color: transparent; color: var(--dim); }
+.nx .nx-btn.small { min-height: 1.85rem; padding: 0 .7rem; font-size: .8125rem; border-radius: 8px; }
+
+.nx .nx-more {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  min-height: 1.5rem;
+  color: var(--press);
+  font-weight: 600;
+  font-size: .8125rem;
+}
+.nx-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.nx-bar { height: 4px; border-radius: 4px; background: color-mix(in oklab, var(--dim) 25%, transparent); overflow: hidden; }
+.nx-bar i { display: block; height: 100%; border-radius: 4px; background: var(--press); }
+.nx-bar.stop i { background: var(--stop); }
+
+.nx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.nx-facts { display: grid; gap: .45rem; }
+.nx-facts > div { display: grid; grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr); gap: 1rem; }
+.nx-facts dt { color: var(--dim); }
+
+/* a page */
+.nx-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1.15rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.4rem 2rem 3rem;
+}
+.nx-page.narrow { max-width: 48rem; }
+.nx-trail { display: flex; flex-wrap: wrap; gap: .4rem; font-size: .8125rem; color: var(--dim); }
+.nx-trail a:hover { color: var(--ink); text-decoration: underline; }
+.nx-trail i { font-style: normal; margin-inline-end: .4rem; }
+.nx-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem 2rem; }
+.nx-head > div:first-child { flex: 1 1 22rem; min-width: 0; }
+.nx-head .nx-chips { margin-top: .6rem; }
+.nx-page h1 { font: 650 1.75rem/1.2 var(--graview-font-display); letter-spacing: -.018em; text-wrap: balance; overflow-wrap: anywhere; }
+.nx-page h2 { font: 600 1rem/1.35 var(--graview-font-display); letter-spacing: -.005em; }
+.nx-page h3 { font: 600 .9375rem/1.35 var(--graview-font-display); overflow-wrap: anywhere; }
+.nx .nx-sub { margin-top: .4rem; color: var(--dim); max-width: 66ch; font-size: .9375rem; }
+
+.nx-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .9rem;
+  padding: 1.1rem 1.25rem;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  min-width: 0;
+}
+.nx-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.nx-disclosure { padding: 0; gap: 0; background: transparent; }
+.nx .nx-disclosure > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: .85rem 1.25rem;
+  border-radius: 14px;
+}
+.nx-disclosure > button:hover { background: var(--panel); }
+.nx-disclosure > button > span:first-child { display: grid; }
+.nx-disclosed { display: grid; gap: 1.1rem; padding: .3rem 1.25rem 1.2rem; }
+
+.nx-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
+.nx .nx-strip { padding: .8rem 1rem; }
+.nx-strip > p { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-strip.ask {
+  border-color: color-mix(in oklab, var(--ask) 40%, var(--edge));
+  background: color-mix(in oklab, var(--ask) 8%, var(--panel));
+}
+.nx-strip.ask .nx-eyebrow { color: var(--ask); }
+.nx-strip.stop {
+  border-color: color-mix(in oklab, var(--stop) 45%, var(--edge));
+  background: color-mix(in oklab, var(--stop) 8%, var(--panel));
+}
+.nx-strip.stop .nx-eyebrow { color: var(--stop); }
+
+@container main (max-width: 46rem) {
+  .nx-page { padding-inline: 1.1rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-btn { transition: background .12s; }
+  .nx-bar i { transition: width .7s cubic-bezier(.2, .8, .2, 1); }
+}

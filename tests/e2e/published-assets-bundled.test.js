@@ -18,6 +18,37 @@ import { execFileSyncCli } from "../../packages/core/win-spawn.js";
 const CORE_DIR = join(import.meta.dirname, "../../packages/core");
 const ASSET_DIR = join(CORE_DIR, "assistant-assets");
 
+const WEB_DIR = join(import.meta.dirname, "../../packages/web");
+
+/**
+ * The desktop pages are a private package's build that @n-dx/web copies to
+ * dist/app/. A tarball without it answers /app/ with "not in this copy", and
+ * one that named React or Graview would pull them into every install.
+ */
+describe("@n-dx/web publishes the desktop pages, built", () => {
+  it("ships the page and every file it names, and no build stamp of theirs", () => {
+    const out = execFileSyncCli(
+      "pnpm",
+      ["pack", "--dry-run", "--json"],
+      { cwd: WEB_DIR, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+    const report = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
+    const shipped = new Set(report.files.map((f) => f.path));
+    expect(shipped).toContain("dist/app/index.html");
+    const page = readFileSync(join(WEB_DIR, "dist/app/index.html"), "utf-8");
+    const named = [...page.matchAll(/"\.\/(assets\/[^"]+)"/g)].map((m) => `dist/app/${m[1]}`);
+    expect(named.length).toBeGreaterThan(1);
+    expect(named.filter((file) => !shipped.has(file))).toEqual([]);
+    expect([...shipped].filter((file) => file.endsWith(".build-stamp.json"))).toEqual([]);
+  });
+
+  it("names neither React, Graview nor the pages among what an install fetches", () => {
+    const pkg = JSON.parse(readFileSync(join(WEB_DIR, "package.json"), "utf-8"));
+    const fetched = Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies, ...pkg.optionalDependencies });
+    expect(fetched.filter((name) => /^(react|react-dom|graview|@graview\/.*|@n-dx\/app)$/.test(name))).toEqual([]);
+  });
+});
+
 describe("@n-dx/core publishes assistant-assets/", () => {
   it("asset directory is colocated inside the package", () => {
     expect(existsSync(ASSET_DIR)).toBe(true);

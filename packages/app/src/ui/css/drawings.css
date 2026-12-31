@@ -1,0 +1,46 @@
+/* The colors of the drawings, one per state of a piece of work. Never used for text. */
+.nx { --works: oklch(66% .15 275); --rising: oklch(76% .14 55); --new: oklch(80% .14 178); }
+:root[data-graview-scheme="light"] .nx { --works: oklch(62% .15 275); --rising: oklch(74% .14 60); --new: oklch(68% .13 178); }
+
+/* isometric boxes */
+.hue-works { --c: var(--works); }
+.hue-building { --c: var(--rising); }
+.hue-trying { --c: var(--new); }
+.iso polygon { stroke: color-mix(in oklab, var(--c) 30%, #000); stroke-width: .5; stroke-linejoin: round; }
+.iso .roof { fill: color-mix(in oklab, var(--c) 86%, #fff); }
+.iso .right { fill: color-mix(in oklab, var(--c) 72%, #0a0c1c); }
+.iso .left { fill: color-mix(in oklab, var(--c) 48%, #0a0c1c); }
+:root[data-graview-scheme="light"] .iso:not(.ghost) .right { fill: color-mix(in oklab, var(--c) 82%, #23264d); }
+:root[data-graview-scheme="light"] .iso:not(.ghost) .left { fill: color-mix(in oklab, var(--c) 62%, #23264d); }
+.iso.ghost polygon {
+  fill: color-mix(in oklab, var(--c) 7%, transparent);
+  stroke: color-mix(in oklab, var(--c) 75%, var(--ink));
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+/* the stage icons, where the computer has no WebGL2 */
+stage-icon { flex: none; }
+.nx-stage { flex: none; overflow: visible; }
+.nx-stage .glass { fill: color-mix(in oklab, var(--rising) 22%, var(--panel)); stroke: var(--rising); stroke-width: 2; }
+.nx-stage .halo { fill: var(--rising); opacity: .13; transform-origin: 0 -13px; }
+.nx-stage .shine { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; opacity: .55; }
+.nx-stage .spark { fill: var(--rising); transform-origin: 0 -17px; }
+.nx-stage .base { fill: none; stroke: var(--dim); stroke-width: 3; stroke-linecap: round; }
+.nx-stage .under { fill: color-mix(in oklab, var(--new) 45%, #042); }
+.nx-stage .face { fill: color-mix(in oklab, var(--new) 80%, var(--panel)); }
+.nx-stage .rim { fill: none; stroke: color-mix(in oklab, var(--new) 50%, #fff); stroke-width: 1.5; opacity: .6; }
+.nx-stage .mark { fill: none; stroke: #080a14; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.nx-stage .coin { transform-origin: 0 -8px; }
+
+/* What is alive moves, and nothing does for somebody who asked for none. */
+@media (prefers-reduced-motion: no-preference) {
+  .nx-stage .halo { animation: nx-pulse 3.2s infinite ease-in-out; }
+  .nx-stage .spark { animation: nx-spark 3.2s infinite ease-in-out; }
+  .nx-stage .coin { animation: nx-flip .9s cubic-bezier(.3, 1.3, .5, 1); }
+  .nx-stage .newest { animation: nx-drop .6s both cubic-bezier(.3, 1.4, .5, 1); }
+}
+@keyframes nx-pulse { 50% { opacity: .26; transform: scale(1.1); } }
+@keyframes nx-spark { 50% { transform: scale(1.18) rotate(18deg); } }
+@keyframes nx-flip { from { transform: scaleX(-1); } 50% { transform: scaleX(0) translateY(-8px); } }
+@keyframes nx-drop { from { opacity: 0; transform: translateY(-22px); } }

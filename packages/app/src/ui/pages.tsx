@@ -1,0 +1,48 @@
+import { createPageRegistry, type PageComponent } from "@graview/pages";
+import { registerDefaultViews } from "@graview/primitives";
+import { createViews } from "@graview/react";
+import { schema, type AppSchema } from "../domain/schema.js";
+import { Page } from "./kit.js";
+import type { Ctx } from "./model.js";
+import { Home } from "./pages-home.js";
+import { Shell } from "./shell.js";
+
+type Drawn = PageComponent<AppSchema>;
+const page = (component: (props: { context: Ctx }) => React.ReactNode) => component as Drawn;
+
+/** A page that has its place and its name, and says that is all there is so far. */
+const later = (title: string) => page(() => <Page narrow trail={[{ label: title }]} title={title} sub="This page isn't ready yet." />);
+
+/** The pages that come after this one, by address. Each is replaced whole when it is built. */
+const LATER: Record<string, string> = {
+  "/ask": "Ask for something",
+  "/ask/:id": "Answer a question",
+  "/building": "Builds",
+  "/building/:id": "Building now",
+  "/result/:id": "Result",
+  "/about/changes": "What changed",
+  "/about": "About this project",
+  "/about/:part": "A part of the product",
+  "/pending": "Pending work",
+  "/health": "Project health",
+  "/usage": "Usage this week",
+  "/computer": "This computer",
+};
+
+/**
+ * Our pages, over Graview's. A path written here is ours; every kind's list
+ * and record still has Graview's own page behind it, which is what Find opens.
+ */
+export function pages() {
+  let registry = createPageRegistry<AppSchema, Drawn>(schema)
+    .surface("shell", Shell as never, { without: ["bar", "places", "undo"] })
+    .surface("home", page(Home))
+    .section(["part", "ability", "rule"], "About this project", { path: "/about" })
+    .section(["request", "step", "review", "problem", "run", "save"], "Pending work", { path: "/pending" })
+    .section(["code", "finding", "check"], "Project health", { path: "/health" });
+  for (const [path, title] of Object.entries(LATER)) registry = registry.route(path, later(title));
+  return registry;
+}
+
+/** Graview's own views for every kind, for the records it draws. */
+export const views = () => registerDefaultViews(schema, createViews(schema));

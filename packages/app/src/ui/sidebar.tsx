@@ -1,0 +1,194 @@
+import { Link } from "@graview/pages";
+import type { ReactNode } from "react";
+import type { Rec } from "../domain/usage.js";
+import { Icon, type IconName } from "./icon.js";
+import { Bar, Dot, type Tone } from "./kit.js";
+import type { Req, Shop } from "./model.js";
+import { session, useSession } from "./session.js";
+import { count, countText, healthLine, machineLine, share, whereOf, type Need } from "./words.js";
+
+const NAV = [
+  { to: "/", icon: "home", label: "Home" },
+  { to: "/about", icon: "about", label: "About this project" },
+  { to: "/pending", icon: "pending", label: "Pending work" },
+  { to: "/health", icon: "health", label: "Project health" },
+] as const;
+
+const SECTIONS: Record<string, { name: string; icon: IconName; /** It can't be hidden. */ fixed?: boolean }> = {
+  needs: { name: "Needs you", icon: "needs", fixed: true },
+  building: { name: "Building now", icon: "building" },
+  projects: { name: "Projects", icon: "projects" },
+  computer: { name: "This computer", icon: "computer" },
+  ideas: { name: "Up next", icon: "ideas" },
+  results: { name: "Recently kept", icon: "results" },
+  usage: { name: "Usage this week", icon: "usage" },
+  ai: { name: "AI connections", icon: "ai" },
+  health: { name: "Project health", icon: "health" },
+};
+
+const Empty = ({ children }: { children: ReactNode }) => <p className="nx-empty">{children}</p>;
+
+interface RowProps { to: string; tone?: Tone | "off"; title: string; sub?: ReactNode; badge?: number; children?: ReactNode }
+function Row({ to, tone = "off", title, sub, badge, children }: RowProps) {
+  return (
+    <Link className="nx-row" to={to}>
+      <Dot tone={tone} />
+      <span><b>{title}</b>{sub ? <small>{sub}</small> : null}{children}</span>
+      {badge ? <em className="nx-badge">{badge}</em> : null}
+    </Link>
+  );
+}
+
+const NeedLine = ({ need: { tone, to, title, body } }: { need: Need }) => (
+  <Link className={`nx-need ${tone}`} to={to}><b>{title}</b><small>{body}</small></Link>
+);
+
+function BuildLine({ r }: { r: Req }) {
+  const paused = r.standing === "paused", where = whereOf(r);
+  return (
+    <Row
+      to={`/building/${r.id}`} tone={paused ? "stop" : r.standing === "queued" ? "off" : "go"} title={r.label}
+      sub={`${where[0]!.toUpperCase()}${where.slice(1)}`}
+    >
+      <Bar value={r.progress} tone={paused ? "stop" : "go"} label={`${r.label}, finished steps`} />
+    </Row>
+  );
+}
+
+function UsageLine({ shop }: { shop: Shop }) {
+  const { plan, project } = shop, mine = plan?.projects.find((p) => p.id === project?.id), most = project?.["atMost"] as number | undefined;
+  if (!plan) return <Empty>How much of the plan is used isn't known.</Empty>;
+  return (
+    <Link className="nx-use" to="/usage">
+      <span><b>{share(plan.used)}</b> of this week's plan</span>
+      <Bar value={plan.used} label="This week's plan used" />
+      {mine ? <small>{mine.label} used {share(mine.used)}{most === undefined ? "" : ` of its ${share(most)}`}</small> : null}
+    </Link>
+  );
+}
+
+function AiLine({ ai, builds }: { ai: Rec; builds: boolean }) {
+  const connected = ai["state"] === "connected", role = ai["role"] as string | undefined;
+  const sub = connected ? (builds ? "Used for builds" : role) : ai["state"] === "signed out" ? "Signed out" : "At its limit";
+  return <Row to="/usage" tone={connected ? "go" : "stop"} title={ai.label} sub={sub} />;
+}
+
+function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: Need[] }) {
+  switch (id) {
+    case "needs":
+      if (!waiting.length) return <Empty>Nothing {shop.gaps.length ? "that could be read needs you" : "needs you right now"}.</Empty>;
+      return <>{waiting.map((n) => <NeedLine key={n.id} need={n} />)}</>;
+    case "building":
+      if (shop.missing("runs") && !shop.inFlight.length) return <Empty>Builds can't be read right now.</Empty>;
+      if (!shop.inFlight.length) return <Empty>Nothing is being built.</Empty>;
+      return <>{shop.inFlight.map((r) => <BuildLine key={r.id} r={r} />)}</>;
+    case "projects":
+      if (!shop.project) return <Empty>No project to show yet.</Empty>;
+      return <Row to="/" tone={waiting.length ? "ask" : "go"} title={shop.project.label} sub={countText(shop)} badge={waiting.length} />;
+    case "computer": {
+      const { behind, programs } = shop.machine, tone = behind ? "ask" : programs ? "go" : "off";
+      return <Row to="/computer" tone={tone} title={machineLine(shop)} sub={behind ? `${behind} left behind` : undefined} />;
+    }
+    case "ideas": {
+      const next = shop.pending.filter((r) => r.rank).slice(0, 3);
+      if (!next.length) return <Empty>Nothing is in line.</Empty>;
+      return <>{next.map((r) => <Row key={r.id} to="/pending" title={r.label} sub={`Number ${r.rank} in line`} />)}</>;
+    }
+    case "results":
+      if (!shop.kept.length) return <Empty>Nothing kept yet.</Empty>;
+      return <>{shop.kept.slice(0, 3).map((r) => <Row key={r.id} to={`/result/${r.id}`} tone="go" title={r.label} />)}</>;
+    case "usage":
+      return <UsageLine shop={shop} />;
+    case "ai":
+      if (!shop.assistants.length) return <Empty>No AI connected yet.</Empty>;
+      return <>{shop.assistants.map((a) => <AiLine key={a.id} ai={a} builds={a.id === shop.builder?.id} />)}</>;
+    default: {
+      const serious = shop.findings.some((f) => f["state"] === "open" && f["weight"] === "serious");
+      const files = shop.code.reduce((n, c) => n + Number(c["files"]), 0);
+      const sub = shop.code.length ? `${count(files, "file")} in ${count(shop.code.length, "group")}` : undefined;
+      return <Row to="/health" tone={shop.missing("code") ? "off" : serious ? "stop" : "go"} title={healthLine(shop)} sub={sub} />;
+    }
+  }
+}
+
+/** Moves a section one place up. */
+const moveUp = (id: string) => session.set(({ shown }) => {
+  const next = [...shown], i = next.indexOf(id);
+  next.splice(i - 1, 2, id, next[i - 1]!);
+  return { shown: next };
+});
+const hide = (id: string) => session.set((was) => ({ shown: was.shown.filter((x) => x !== id) }));
+
+const Tool = ({ icon, label, press }: { icon: IconName; label: string; press: () => void }) => (
+  <button type="button" aria-label={label} onClick={press}><Icon name={icon} size={12} /></button>
+);
+
+function Section({ id, first, shop, waiting }: { id: string; first: boolean; shop: Shop; waiting: Need[] }) {
+  const s = useSession(), { name, icon, fixed } = SECTIONS[id]!, rail = s.rail || (s.narrow && !s.open);
+  const shut = s.closed.includes(id), badge = id === "needs" ? waiting.length : 0;
+  const press = () => {
+    if (rail) return session.set({ rail: false, open: true });
+    session.set((was) => ({ closed: shut ? was.closed.filter((x) => x !== id) : [...was.closed, id] }));
+  };
+  return (
+    <section>
+      <h2>
+        <button type="button" aria-expanded={!shut && !rail} aria-label={badge ? `${name}, ${badge}` : name} title={name} onClick={press}>
+          <Icon name={icon} size={rail ? 17 : 14} /><span>{name}</span>{badge ? <em className="nx-badge">{badge}</em> : null}
+        </button>
+        {rail ? null : (
+          <span className="tools">
+            {first ? null : <Tool icon="up" label={`Move ${name} up`} press={() => moveUp(id)} />}
+            {fixed ? null : <Tool icon="close" label={`Hide ${name}`} press={() => hide(id)} />}
+          </span>
+        )}
+      </h2>
+      {shut || rail ? null : <SectionBody id={id} shop={shop} waiting={waiting} />}
+    </section>
+  );
+}
+
+function Picker({ shown }: { shown: string[] }) {
+  const hidden = Object.keys(SECTIONS).filter((k) => !shown.includes(k));
+  if (!hidden.length) return <div className="nx-picker"><Empty>Every section is showing.</Empty></div>;
+  const add = (id: string) => session.set((was) => ({ shown: [...was.shown, id], picking: hidden.length > 1 }));
+  return (
+    <div className="nx-picker">
+      {hidden.map((id) => (
+        <button type="button" key={id} onClick={() => add(id)}><Icon name={SECTIONS[id]!.icon} size={15} />{SECTIONS[id]!.name}</button>
+      ))}
+    </div>
+  );
+}
+
+/** `here` is the path of the page's place in the list of pages, or the page's own. */
+export function Sidebar({ shop, waiting, here }: { shop: Shop; waiting: Need[]; here: string }) {
+  const s = useSession(), rail = s.rail || (s.narrow && !s.open);
+  return (
+    <aside className="nx-side" aria-label="Sidebar">
+      <nav aria-label="Pages">
+        {NAV.map(({ to, icon, label }) => {
+          const said = shop.project ? label.replace("this project", shop.project.label) : label;
+          const on = to === "/" ? here === "/" : here === to || here.startsWith(`${to}/`);
+          return (
+            <Link key={to} to={to} title={said} aria-label={said} {...(on ? { "aria-current": "page" as const } : {})}>
+              <Icon name={icon} size={17} /><span>{said}</span>
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="nx-sections">
+        {s.shown.map((id, i) => <Section key={id} id={id} first={i === 0} shop={shop} waiting={waiting} />)}
+        {rail ? null : (
+          <button type="button" className="nx-add" aria-expanded={s.picking} onClick={() => session.set({ picking: !s.picking })}>
+            <Icon name="plus" size={13} /> Add a section
+          </button>
+        )}
+        {s.picking && !rail ? <Picker shown={s.shown} /> : null}
+      </div>
+    </aside>
+  );
+}
+
+/** The page in the list that a section's name belongs to, for a record Graview draws. */
+export const pathOfSection = (section: string | undefined) => NAV.find((n) => n.label === section)?.to;

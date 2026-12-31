@@ -46,6 +46,8 @@ released together; the member list is the `fixed` group in
 
 Also included and covered by ELv2:
 
+- **The desktop app's pages** — `packages/app` (`@n-dx/app`), a private package
+  that is never published; `@n-dx/web` ships what it builds.
 - **All source, tests, and build tooling** — `packages/*/src`, `tests/`,
   `scripts/`, and the monorepo build/CI configuration.
 - **Documentation** — `README.md`, `docs/`, `documentation/`, and the

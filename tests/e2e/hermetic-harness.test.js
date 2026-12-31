@@ -232,6 +232,7 @@ describe("every suite", () => {
       if (config) configs.push(`packages/${dir}/${config}`);
     }
     expect(configs).toContain("packages/graview-face/vitest.config.ts");
+    expect(configs).toContain("packages/app/vitest.config.ts");
     const missing = [];
     const noTeardown = [];
     for (const config of configs) {

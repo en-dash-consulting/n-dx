@@ -640,7 +640,7 @@ describe("architecture policy: pack tier boundary (@n-dx/lang-runtime and packs)
  */
 describe("architecture policy: packs are loaded, never imported", () => {
   /** Every package outside the pack tier, by directory under packages/. */
-  const NON_PACK_PACKAGES = ["sourcevision", "rex", "hench", "web", "core", "llm-client", "lang-kit", "graview", "graview-face"];
+  const NON_PACK_PACKAGES = ["sourcevision", "rex", "hench", "web", "core", "llm-client", "lang-kit", "graview", "graview-face", "app"];
   const LOADER = "packages/sourcevision/src/language/pack-loader.ts";
   // The runtime, any pack (every @n-dx/lang-* but lang-kit), or web-tree-sitter.
   const TARGET = String.raw`["'](@n-dx\/lang-(?!kit["'])[a-z-]+|web-tree-sitter)["']`;
@@ -1891,6 +1891,8 @@ const DOCUMENTED_DYNAMIC_IMPORTS = new Map([
   ["packages/hench/src/tools/test-command-resolver.ts", "Lazy-loads node:readline only when interactive prompts are needed for test command resolution — avoids import cost in automated/config-resolved paths"],
   // Graview face — the published bin answers --help before Vite is loaded, so the loadability policy can run it from a bare tarball
   ["packages/graview-face/bin/serve.js", "Lazy-loads vite only once the arguments say the face is being served — `--help` answers without it, which is what lets the published-package loadability check run the bin from an extracted tarball with no dependencies installed"],
+  // Desktop pages — the invented project of `pnpm dev`, which a built site must not hold
+  ["packages/app/src/main.tsx", "Loads the test fixture under `import.meta.env.DEV` only, so Vite drops both the branch and the fixture from the built site; a static import would ship it"],
 ]);
 
 describe("architecture policy: dynamic import audit", () => {
@@ -2786,10 +2788,12 @@ describe("architecture policy: shell-string and DEP0190 spawn guard", () => {
 /**
  * Graview is a peer tool to n-dx, never a dependency of it: `@n-dx/graview`
  * emits two JSON files and spawns the `graview` binary, so installing
- * `@n-dx/core` pulls no `@graview/*` package and no React. The one package
- * allowed to depend on Graview is the product face, `@n-dx/graview-face`,
- * which nothing else depends on; the adapter may hold `@graview/core` as a
- * devDependency, to compile its declaration in its tests.
+ * `@n-dx/core` pulls no `@graview/*` package and no React. Two packages may
+ * depend on Graview: the product face, `@n-dx/graview-face`, which nothing
+ * else depends on, and the desktop pages, `@n-dx/app`, which are private and
+ * reach an install only as the static files `@n-dx/web` copies when it builds
+ * (its devDependency on them is that build order). The adapter may hold
+ * `@graview/core` as a devDependency, to compile its declaration in its tests.
  * `packages/graview/AGENTS.md` promises this test.
  */
 describe("architecture policy: Graview stays a peer tool", () => {
@@ -2800,14 +2804,16 @@ describe("architecture policy: Graview stays a peer tool", () => {
     .filter((file) => existsSync(file))
     .map((file) => ({ file: relative(ROOT, file), pkg: JSON.parse(readFileSync(file, "utf-8")) }));
 
-  it("sees the two graview packages", () => {
+  const BUILT_ON_GRAVIEW = ["@n-dx/graview-face", "@n-dx/app"];
+
+  it("sees the graview packages", () => {
     const names = manifests.map((m) => m.pkg.name);
     expect(names).toContain("@n-dx/graview");
-    expect(names).toContain("@n-dx/graview-face");
+    for (const name of BUILT_ON_GRAVIEW) expect(names).toContain(name);
   });
 
   for (const { file, pkg } of manifests) {
-    if (pkg.name === "@n-dx/graview-face") continue;
+    if (BUILT_ON_GRAVIEW.includes(pkg.name)) continue;
     it(`${file} has no runtime dependency on graview or @graview/*`, () => {
       const runtime = { ...(pkg.dependencies ?? {}), ...(pkg.peerDependencies ?? {}), ...(pkg.optionalDependencies ?? {}) };
       expect(Object.keys(runtime).filter(isGraview)).toEqual([]);
@@ -2823,6 +2829,18 @@ describe("architecture policy: Graview stays a peer tool", () => {
     for (const { file, pkg } of manifests) {
       const all = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}), ...(pkg.peerDependencies ?? {}), ...(pkg.optionalDependencies ?? {}) };
       expect(Object.keys(all), file).not.toContain("@n-dx/graview-face");
+    }
+  });
+
+  it("the desktop pages are private, and only web's build knows them", () => {
+    const pages = manifests.find((m) => m.pkg.name === "@n-dx/app").pkg;
+    expect(pages.private).toBe(true);
+    const own = Object.keys({ ...pages.dependencies, ...pages.devDependencies }).filter((name) => name.startsWith("@n-dx/"));
+    expect(own, "the pages learn everything from the server's answer").toEqual([]);
+    for (const { file, pkg } of manifests) {
+      const runtime = { ...(pkg.dependencies ?? {}), ...(pkg.peerDependencies ?? {}), ...(pkg.optionalDependencies ?? {}) };
+      expect(Object.keys(runtime), file).not.toContain("@n-dx/app");
+      if (pkg.name !== "@n-dx/web") expect(Object.keys(pkg.devDependencies ?? {}), file).not.toContain("@n-dx/app");
     }
   });
 });

@@ -1,0 +1,88 @@
+.nx-home { gap: 1.3rem; }
+.nx-ask {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  gap: .9rem;
+  padding: 2rem 0 .8rem;
+  text-align: center;
+}
+/* the two brand colors, as a glow behind the question */
+.nx-ask::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -1.4rem 0 -1rem;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 60% at 38% 45%, color-mix(in oklab, var(--works) 18%, transparent), transparent 70%),
+    radial-gradient(36% 55% at 64% 55%, color-mix(in oklab, var(--press) 12%, transparent), transparent 70%);
+}
+.nx-ask h1 { font-size: 2.1rem; }
+.nx-ask form {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: min(46rem, 100%);
+  padding: .5rem .5rem .5rem 1.2rem;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid color-mix(in oklab, var(--dim) 60%, var(--edge));
+}
+/* The whole box is the field, so the box shows where the keyboard is and the input inside it does not. */
+.nx-ask form:has(input:focus-visible) {
+  border-color: var(--press);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--press) 30%, transparent);
+}
+.nx .nx-ask input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.6rem;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 1.0625rem/1.4 var(--graview-font-body);
+}
+.nx-ask input::placeholder { color: var(--dim); opacity: 1; }
+.nx .nx-ask .nx-btn { min-height: 2.6rem; padding: 0 1.4rem; border-radius: 11px; }
+
+.nx-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.nx-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; min-width: 0; }
+.nx-col > header { display: flex; align-items: center; gap: .8rem; }
+.nx-col > header h2 { font-size: 1.125rem; display: flex; align-items: baseline; gap: .5rem; }
+.nx-col > header em { font-style: normal; font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
+.nx-col > header p { color: var(--dim); font-size: .8125rem; }
+.nx-col .cards { display: grid; gap: .6rem; }
+.nx-col > footer { padding-inline: .2rem; }
+
+.nx-card, .nx-build {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
+  padding: .85rem .95rem;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.nx-card > p { color: var(--dim); font-size: .8125rem; overflow-wrap: anywhere; }
+.nx-card > div, .nx-build > div:not(.nx-bar) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.nx-card.hot {
+  border-color: color-mix(in oklab, var(--press) 55%, var(--edge));
+  background: color-mix(in oklab, var(--press) 7%, var(--panel));
+}
+.nx-build > div > span { display: flex; flex-wrap: wrap; gap: .35rem; font-size: .8125rem; }
+.nx-build > div > .nx-dim { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+.nx-build.paused { border-color: color-mix(in oklab, var(--stop) 40%, var(--edge)); }
+.nx-build h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@container main (max-width: 46rem) {
+  .nx-board { grid-template-columns: minmax(0, 1fr); }
+}

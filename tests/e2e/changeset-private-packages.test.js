@@ -66,8 +66,8 @@ describe("changesets versions private packages", () => {
     expect(config.privatePackages).toEqual({ version: true, tag: false });
   });
 
-  it("keeps @n-dx/desktop outside the fixed group", () => {
-    expect(config.fixed.flat()).not.toContain("@n-dx/desktop");
+  it.each(["@n-dx/desktop", "@n-dx/app"])("keeps %s outside the fixed group", (name) => {
+    expect(config.fixed.flat()).not.toContain(name);
   });
 
   it("consumes a private-only changeset and bumps the package with the repository's setting", () => {

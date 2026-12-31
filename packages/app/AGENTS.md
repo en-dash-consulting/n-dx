@@ -1,0 +1,63 @@
+## @n-dx/app: the simplified desktop pages
+
+A Vite, React and Graview app. It is private and never published: its build is
+static files that `@n-dx/web` copies into `dist/app/` and serves at `/app/`,
+through the hub at `/p/<id>/app/`, and for another copy of a project at
+`…/w/<key>/app/`. Installing n-dx therefore pulls neither React nor
+`@graview/*`. Web's devDependency on this package is only what builds it first.
+
+- **It imports no `@n-dx/*` package.** What it knows about a project arrives as
+  data. `src/contract.ts` is an exact copy of the server's
+  `packages/web/src/shared/app-contract.ts`; change both in one commit and say
+  so (`tests/unit/app-contract-parity.test.js`).
+- **Records go server answer → store → `src/ui/model.ts` → page.** No page
+  reads the store itself. A sentence said on two pages is in `src/ui/words.ts`.
+- **An act writes down what the person decided** (`src/domain/acts.ts`), one for
+  each in the contract that changes a record. It never invents the steps,
+  reviews or saves of a build: those come only from the server.
+- **`src/source/fixture.ts` is for `pnpm dev` and the tests.** `main.tsx` loads
+  it in a branch Vite drops from a build; `tests/built-site.test.ts` reads the
+  built files to be sure.
+- **No absolute address.** Vite's `base` is `./`, the server points the page's
+  links up to where it is mounted, and `src/base.ts` reads the router's base
+  from the address. Router pieces come from `@graview/pages`; never add
+  `react-router`.
+- **`src/ui/drop-in/` is Jeremy's file as he wrote it.** A newer one replaces it
+  whole, with the one line marked "n-dx".
+
+## Rules for every page
+
+1. **Never say something the records don't show.** A field nobody can fill is
+   left out and the page does without it: no sample names, no guessed
+   percentages. What could not be read is in the answer's `gaps`, and the page
+   says so. An empty list never reads as good news when it could not be read.
+2. **"A test checks this" needs a recorded passing test for that line.** Every
+   other line is the person's to check.
+3. **Usage is a share of the plan, never dollars.** When the share is not known,
+   say nothing about it.
+4. **n-dx does not publish.** Never say customers can or cannot see a change.
+   Say where it is: only on this computer, or on the project's shared copy.
+5. **Nothing is lost.** Undo adds a commit that takes the change out. When it
+   can't be done cleanly, it is refused and the folder is as it was.
+6. **Every refusal has a way on**, in plain words, with no command in it.
+7. **A button for an act that is not in `can` is not drawn.**
+8. Plain American English, sentence case, no em dashes. Never "zone", "epic",
+   "change record", "PRD", "worktree", "hench", "rex" or "sourcevision" in what
+   a person reads (`tests/window.test.tsx`).
+9. Styles only through Graview's theme tokens; dark by default, light works.
+   Text contrast AA in both, sizes in rem, reduced motion respected, everything
+   reachable with the keyboard, one `main` and one `h1` on a page.
+10. Quick review's words: "Quick review"; "Reviewing. Three fresh reviewers read
+    the change." (the real number); "Fixing what they found"; "Testing the fix";
+    "Checking the fix"; outcomes "fixed", "left for later", "not worth fixing";
+    "The fix was undone. The change itself is as it was."; "Kept, but nobody
+    checked the fix." Never show how many reviewers agreed as a sign of truth.
+
+## Code
+
+No line over 140 characters, no file over about 400 lines, one component per
+idea, comments that say why. Tests are named for the claim they hold.
+
+Left out on purpose, for now: sending work to a teammate, first-time setup,
+cleaning up this computer, changing the AI in the middle of a build, publishing.
+Their acts are not in the contract and their buttons are not drawn.

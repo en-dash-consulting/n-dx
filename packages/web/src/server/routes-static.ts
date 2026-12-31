@@ -7,6 +7,7 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ServerContext } from "./types.js";
+import { handleAppPagesRoute } from "./routes-app-pages.js";
 import { isKnownViewPath, buildValidViews, resolveViewAliasRoute } from "../shared/view-routing.js";
 import { OAUTH_CALLBACK_PATH, injectSessionScript } from "../shared/index.js";
 
@@ -171,6 +172,9 @@ export function handleStaticRoute(
   // known path into a 404. `/?ndx_nonce=…` is the URL `ndx start` prints; the
   // page's session script exchanges the nonce and drops it from the address.
   const [pathOnly, queryString] = url.split("?");
+
+  // The desktop app's pages, before the aliases and the SPA catch-all.
+  if (handleAppPagesRoute(req, res)) return true;
 
   // Root: dashboard if initialized, landing page otherwise
   if (pathOnly === "/" || pathOnly === "/index.html") {
