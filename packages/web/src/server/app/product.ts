@@ -41,6 +41,7 @@ export function composeProduct(plan: Plan): Composed {
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
   const building = nodesBeingBuilt(plan);
+  const built = nodesBuilt(plan);
   let parts = 0;
   let abilities = 0;
 
@@ -51,7 +52,7 @@ export function composeProduct(plan: Plan): Composed {
       nodes.push({ id: node.id, kind: "part", label: clip(node.title, 60), ...(one ? { one } : {}), order: parts++ });
     } else if (node.type === "capability") {
       // One that was met still works while a change edits it.
-      const state = node.metAt ? "works" : building.has(node) ? "building" : "planned";
+      const state = node.metAt || built.has(node) ? "works" : building.has(node) ? "building" : "planned";
       nodes.push({ id: node.id, kind: "ability", label: clip(node.title, 120), state, order: abilities++ });
       const part = areaOf(plan, node);
       if (part) edges.push({ kind: "ability-of", from: node.id, to: part.id });
@@ -72,12 +73,12 @@ function comingAbilities(plan: Plan, firstOrder: number): Composed {
   const edges: AppEdge[] = [];
   for (const { node: change } of plan.index.entries) {
     if (!isOpenChange(change)) continue;
-    const state = isUnderWay(change) ? "building" : "planned";
+    const state = isBuilt(change) ? "works" : isUnderWay(change) ? "building" : "planned";
     for (const { target, title, under } of addedAbilities(change)) {
       if (plan.index.resolve(target)) continue;
       const known = nodes.get(target);
       if (known) {
-        if (state === "building") known.state = state;
+        if (state === "works" || (state === "building" && known.state === "planned")) known.state = state;
         continue;
       }
       const label = clip(title ?? change.title, 120);
@@ -97,6 +98,24 @@ export function addedAbilities(change: RuleNode): Array<{ target: string; title?
 /** Work on the change has begun: being placed is not enough to say it is being built. */
 function isUnderWay(change: RuleNode): boolean {
   return change.status === "in_progress" || (change.children ?? []).some((c) => c.type === "task" && c.status === "in_progress");
+}
+
+/** The work is finished, though an open change is not applied yet: its request is sent as kept. */
+function isBuilt(change: RuleNode): boolean {
+  return change.status === "completed";
+}
+
+/** What a finished change not applied yet has built. A node it removes was not built by it. */
+function nodesBuilt(plan: Plan): Set<RuleNode> {
+  const out = new Set<RuleNode>();
+  for (const { node } of plan.index.entries) {
+    if (!isOpenChange(node) || !isBuilt(node)) continue;
+    for (const { target, delta } of (node as ChangeNode).amends ?? []) {
+      const amended = delta === "removed" ? undefined : plan.index.resolve(target);
+      if (amended) out.add(amended);
+    }
+  }
+  return out;
 }
 
 function nodesBeingBuilt(plan: Plan): Set<RuleNode> {

@@ -103,7 +103,7 @@ function inQueueOrder(plan: Plan, open: RuleNode[]): RuleNode[] {
  */
 function finishLine(node: RuleNode): string[] {
   const own = Array.isArray(node.acceptanceCriteria) ? node.acceptanceCriteria.flatMap((line) => textOf(line) ?? []) : [];
-  return own.length > 0 ? own : (node.children ?? []).filter((c) => c.type === "change" || isStep(c)).flatMap(finishLine);
+  return own.length > 0 ? own : (node.children ?? []).filter((c) => (c.type === "change" && !isCalledOff(c)) || isStep(c)).flatMap(finishLine);
 }
 
 /** Who asked for it is not recorded, so `source` is left out. */
@@ -161,9 +161,13 @@ function requestOf(plan: Plan, node: RuleNode | undefined): RuleNode | undefined
   return current;
 }
 
+function isCalledOff(node: RuleNode): boolean {
+  return node.status === "deleted" || node.status === "cancelled";
+}
+
 /** A task that is done or still to do; one that was called off is not a step. */
 function isStep(node: RuleNode): boolean {
-  return node.type === "task" && node.status !== "deleted" && node.status !== "cancelled";
+  return node.type === "task" && !isCalledOff(node);
 }
 
 function stepNode(step: RuleNode, order: number): AppNode {
