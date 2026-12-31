@@ -68,6 +68,18 @@ describe("taking from the queue", () => {
     expect((await readRunQueue(dir)).map((i) => i.taskId)).toEqual(["a", "b"]);
   });
 
+  it("rethrows an error that stops the run, trying nothing further and leaving the queue alone", async () => {
+    await writeRunQueue(dir, [item("done"), item("refused"), item("go")]);
+    const refusal = new Error("the run is refused");
+    const tried: string[] = [];
+    await expect(takeFromRunQueue(dir, async (id) => {
+      tried.push(id);
+      throw id === "refused" ? refusal : new Error("completed");
+    }, { final: () => true, stop: (err) => err === refusal })).rejects.toBe(refusal);
+    expect(tried).toEqual(["done", "refused"]);
+    expect((await readRunQueue(dir)).map((i) => i.taskId)).toEqual(["done", "refused", "go"]);
+  });
+
   it("changes nothing on a dry run", async () => {
     await writeRunQueue(dir, [item("done"), item("go")]);
     const result = await takeFromRunQueue(dir, async (id) => {

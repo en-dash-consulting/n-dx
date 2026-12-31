@@ -148,7 +148,7 @@ describe("review repairs in a nested project", () => {
   it("commits a deletion already staged, which is only in HEAD", async () => {
     git("rm", "-q", "apps/example/old.ts");
     const specs = await repairPathspecs(project, ["apps/example/old.ts"]);
-    expect(specs).toEqual({ add: [], commit: [":(top,literal)apps/example/old.ts"] });
+    expect(specs).toEqual({ add: [], tracked: [], commit: [":(top,literal)apps/example/old.ts"] });
 
     const sha = await commitReviewRepairs(project, {
       paths: ["apps/example/old.ts"],

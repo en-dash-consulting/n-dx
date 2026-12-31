@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changedIndexPaths, copyDirtyFiles, hashFiles, readIndex, restoreFiles, restoreIndex } from "../../src/agent/analysis/file-copies.js";
 import { collectQuickFixDiff, writeQuickUndonePatch } from "../../src/agent/analysis/quick-review.js";
-import { diffDirtyState, snapshotDirtyState } from "../../src/agent/analysis/review-repairs.js";
+import { diffDirtyState, readHead, readIgnored, snapshotDirtyState } from "../../src/agent/analysis/review-repairs.js";
 
 const BINARY = Buffer.from([0, 255, 1, 254, 0x80, 0x0a, 0x0d]);
 
@@ -57,6 +57,33 @@ describe("file copies and restore", () => {
 
   afterEach(() => {
     rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  it("throws instead of reading a tree git cannot report as clean", async () => {
+    const snapshot = await snapshotDirtyState(repo);
+    writeFileSync(at(".git/index"), "not an index");
+    await expect(snapshotDirtyState(repo)).rejects.toThrow(/^git status /);
+    rmSync(at(".git"), { recursive: true });
+    await expect(copyDirtyFiles(repo, snapshot)).rejects.toThrow();
+  });
+
+  it("tells a branch with no commit from one whose commit cannot be read", async () => {
+    expect(await readHead(repo)).toBe(git("rev-parse", "HEAD").trim());
+    git("checkout", "-q", "--orphan", "fresh");
+    expect(await readHead(repo)).toBeUndefined();
+    expect((await copyDirtyFiles(repo, await snapshotDirtyState(repo))).head).toBeUndefined();
+    writeFileSync(at(".git/refs/heads/fresh"), "garbage\n");
+    await expect(readHead(repo)).rejects.toThrow(/HEAD/);
+  });
+
+  it("knows an ignored file and an ignored folder's contents, not a folder that only holds ignored files", async () => {
+    writeFileSync(at(".gitignore"), "*.log\nbuild/\n");
+    for (const folder of ["build", "logs", "empty"]) mkdirSync(at(folder));
+    writeFileSync(at("build/x"), "");
+    writeFileSync(at("logs/a.log"), "");
+    const ignored = await readIgnored(repo);
+    expect(["build/x", "build/later", "logs/a.log"].filter((path) => !ignored(path))).toEqual([]);
+    expect(["logs/new.ts", "empty/new.ts", "src/work.ts", "staged.ts"].filter(ignored)).toEqual([]);
   });
 
   it("puts back every file a session touched, dirty or clean, created or deleted, and leaves the index alone", async () => {

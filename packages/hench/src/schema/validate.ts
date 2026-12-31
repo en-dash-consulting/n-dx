@@ -533,6 +533,7 @@ export const RunRecordSchema = z.object({
       usable: z.number().optional(),
       failures: z.array(z.string()).optional(),
       omittedFiles: z.array(z.string()).optional(),
+      preRunFiles: z.array(z.string()).optional(),
       notRun: z.string().optional(),
       findings: z.array(z.object({}).passthrough()).optional(),
       reviewersByFile: z.record(z.string(), z.number()).optional(),
@@ -542,14 +543,15 @@ export const RunRecordSchema = z.object({
       spend: z.object({}).passthrough().optional(),
       costUsd: z.number().optional(),
       reportPath: z.string().optional(),
-      // The fix session. The commit paths read changedFiles, so it is typed;
-      // the rest rides along.
+      // The fix session. The commit paths read changedFiles and held, so they
+      // are typed; the rest rides along.
       fix: z
         .object({
           vendor: z.string().optional(),
           model: z.string().optional(),
           changedFiles: z.array(z.string()).optional(),
           commit: z.string().optional(),
+          held: z.object({ reason: z.string(), files: z.array(z.string()) }).optional(),
         })
         .passthrough()
         .optional(),

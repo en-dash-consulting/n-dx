@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
@@ -30,19 +30,26 @@ describe("cliLoop — quick review", () => {
   let henchDir: string;
   let rexDir: string;
   let cli: ScriptedClaudeCli;
+  /** How many of the next working-tree snapshots git fails. */
+  let failSnapshots: number;
 
   beforeEach(async () => {
     vi.resetModules();
     // The run's environment starts from this process's.
     vi.stubEnv("DISABLE_PROMPT_CACHING", undefined);
     vi.stubEnv("FORCE_PROMPT_CACHING_5M", undefined);
+    failSnapshots = 0;
     ({ projectDir, henchDir, rexDir } = await setupScriptedProject("hench-quick-review-"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
     cli = createScriptedClaudeCli(actual.spawn);
-    vi.doMock("node:child_process", () => ({ ...actual, spawn: cli.spawn }));
+    const spawn: ScriptedClaudeCli["spawn"] = (command, args = [], opts) => {
+      const snapshot = args[0] === "status" && args.includes("--no-renames") && !args.includes("--ignored=matching");
+      return cli.spawn(command, snapshot && failSnapshots-- > 0 ? ["status", "--no-such-flag"] : args, opts);
+    };
+    vi.doMock("node:child_process", () => ({ ...actual, spawn }));
   });
 
   afterEach(async () => {
@@ -146,6 +153,42 @@ describe("cliLoop — quick review", () => {
     // Which reviewer drew the unreadable reply depends on which prompt reached
     // the scripted CLI first: the calls run at the same time.
     expect(run.quickReview!.failures).toEqual([expect.stringMatching(/^reviewer [123]: the reply held no usable report/)]);
+  });
+
+  it("names the operator's files from before the run, both names of a rename, without their contents", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
+    writeFileSync(join(projectDir, "old.ts"), "export const kept = 1;\nexport const moved = 2;\n", "utf-8");
+    git("add", "mine.ts", "old.ts");
+    git("commit", "-m", "chore: operator files");
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    git("mv", "old.ts", "new.ts");
+    // The run rewrites the renamed file, so git no longer pairs its two names.
+    cli.script((...args) => {
+      writeFileSync(join(projectDir, "new.ts"), "rewritten by the run, nothing in common\n", "utf-8");
+      return workWritesNewFile(...args);
+    }, reviewerSays('{"findings":[]}'));
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    const message = cli.invocations[1]!.stdin;
+    expect(message).toContain("+export const feature = 'quick';");
+    expect(message).not.toMatch(/OPERATOR EDIT|export const moved|rewritten by the run/);
+    expect(run.quickReview!.preRunFiles).toEqual(["mine.ts", "new.ts", "old.ts"]);
+  });
+
+  it("shows no file the run added when it moved one of the operator's from before the run", async () => {
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    cli.script((...args) => {
+      renameSync(join(projectDir, "mine.ts"), join(projectDir, "moved.ts"));
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.preRunFiles).toEqual(["feature.ts", "moved.ts", "tests/feature.test.ts"]);
+    expect(run.quickReview!.notRun).toMatch(/^every changed file may hold changes from before the run/);
   });
 
   it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {
@@ -310,6 +353,70 @@ describe("cliLoop — quick review", () => {
       return breaks();
     };
 
+    const setAutoCommit = async (): Promise<void> => {
+      await saveConfig(henchDir, { ...(await loadConfig(henchDir)), autoCommit: true });
+      execFileSync("git", ["commit", "-qam", "test: autoCommit"], { cwd: projectDir, stdio: "ignore" });
+    };
+    const workCommitsIt: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), WORK, "utf-8");
+      execFileSync("git", ["add", "feature.ts"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "feat: the feature"], { cwd: projectDir, stdio: "ignore" });
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Committed.")] };
+    };
+    /** The fix also leaves a repository of its own, which no restore can put back, on any platform and as root. */
+    const withNestedRepo = (turn: ScriptedTurn): ScriptedTurn => (call) => {
+      execFileSync("git", ["init", "-q", join(projectDir, "nested")], { stdio: "ignore" });
+      writeFileSync(join(projectDir, "nested", "a.txt"), "a\n", "utf-8");
+      return turn(call);
+    };
+    /** The run failed over a fix still in the tree, where feature.ts is `fixed`, and nothing of it is staged or committed. */
+    const expectHeld = async (
+      run: Awaited<ReturnType<typeof runLoop>>["run"], fixed: string, reason: RegExp,
+    ): Promise<void> => {
+      const fix = run.quickReview!.fix!;
+      expect(fix.undone).toBeUndefined();
+      expect([...fix.held!.files].sort()).toEqual(["feature.ts", "nested/"]);
+      expect(run.status).toBe("failed");
+      expect(run.error).toMatch(/^The quick review fix could not be undone \(nested\/ is a repository of its own/);
+      expect(run.error).toMatch(reason);
+      for (const named of [...fix.held!.files, fix.undonePatch!, "run the task again"]) expect(run.error).toContain(named);
+      expect(run.diagnosis?.summary).toMatch(/^A failed quick review fix is still in the tree: /);
+      expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${fixed}`);
+
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(fixed);
+      expect(git("diff", "--cached", "--name-only")).toBe("");
+      expect(git("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(fixed.trim());
+      expect(fix.commit).toBeUndefined();
+
+      const { createStore } = await import("@n-dx/rex/dist/store/index.js");
+      expect((await createStore("file", rexDir).getItem("task-1"))!.status).toBe("pending");
+    };
+
+    it.each([true, false])("ends failed, with no review pass and no test gate, when the undo fails (autoCommit %s)", async (autoCommit) => {
+      writeFileSync(join(projectDir, "gate.js"), 'require("node:fs").appendFileSync(".git/gate-runs", "x");\n', "utf-8");
+      await saveConfig(henchDir, { ...(await loadConfig(henchDir)), fullTestCommand: "node gate.js" });
+      execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "test: a gate"], { cwd: projectDir, stdio: "ignore" });
+      if (autoCommit) await setAutoCommit();
+      const mustFix = reviewerSays(JSON.stringify({ findings: [{ title: "feature lost its export", location: "feature.ts",
+        severity: "high", verdict: "must-fix", scenario: "import { feature } -> undefined" }], summary: "s" }));
+      const fixes = (n: number) =>
+        fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": `const feature = ${n};\n` });
+      cli.script(
+        autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS),
+        withNestedRepo(fixes(1)), mustFix, fixes(2), mustFix,
+      );
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
+
+      expect(cli.invocations).toHaveLength(6);
+      expect(run.review).toBeUndefined();
+      expect(run.testGate).toBeUndefined();
+      expect(readdirSync(join(projectDir, ".git"))).not.toContain("gate-runs");
+      await expectHeld(run, "const feature = 2;\n", /the check of the fix and its repair found 1 must-fix/);
+    });
+
     it("resumes the fix session once with the failing output, then puts back every file the fix touched", async () => {
       cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), removesOld, fixSession([{ n: 1, action: "fixed", reason: "again" }]));
 
@@ -344,6 +451,189 @@ describe("cliLoop — quick review", () => {
       expect(formatRunQuickReviewStatus(run.quickReview, run.id).join("\n")).toContain(fix.undonePatch!);
     });
 
+    describe("telling the fix's files from everything else", () => {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      const read = (path: string) => readFileSync(join(projectDir, path), "utf-8");
+      const GOOD = "export const feature = 1;\n";
+      const fixed = [{ n: 1, action: "fixed", reason: "r" }];
+      const checked = reviewerSays('{"findings":[],"summary":"checked"}');
+      /** A branch beside the current one, holding theirs.ts and its own extra.ts. */
+      const otherBranch = (): { home: string; heads: () => string[]; before: string[] } => {
+        const home = git("branch", "--show-current").trim();
+        git("checkout", "-qb", "other");
+        writeFileSync(join(projectDir, "theirs.ts"), "theirs\n", "utf-8");
+        writeFileSync(join(projectDir, "extra.ts"), "their extra\n", "utf-8");
+        git("add", "theirs.ts", "extra.ts");
+        git("commit", "-qm", "chore: theirs");
+        git("checkout", "-q", home);
+        const heads = () => [git("rev-parse", home), git("rev-parse", "other")];
+        return { home, heads, before: heads() };
+      };
+
+      describe("when the fix takes an ignore rule out", () => {
+        let rules: string;
+        beforeEach(() => {
+          let present = "";
+          try { present = read(".gitignore"); } catch { /* the fixture has none */ }
+          rules = `${present}*.log\nkept/\n.run-logs/\n`;
+          writeFileSync(join(projectDir, ".gitignore"), rules, "utf-8");
+          git("add", ".gitignore");
+          git("commit", "-qm", "test: ignore rules");
+          for (const folder of ["kept", "logs"]) mkdirSync(join(projectDir, folder));
+          for (const path of ["local.log", "logs/old.log", "kept/data.txt"]) writeFileSync(join(projectDir, path), "mine\n", "utf-8");
+        });
+        const fixUnignores: ScriptedTurn = (call) => {
+          writeFileSync(join(projectDir, "logs", "new.ts"), "new\n", "utf-8");
+          return fixSession(fixed, { "feature.ts": GOOD, ".gitignore": "# nothing\n" })(call);
+        };
+        const expectUntouched = (): void => {
+          for (const path of ["local.log", "logs/old.log", "kept/data.txt"]) {
+            expect(read(path)).toBe("mine\n");
+            expect(git("log", "--all", "--format=%H", "--", path)).toBe("");
+          }
+          expect(read(".gitignore")).toBe(rules);
+        };
+
+        it.each([true, false])("keeps a fix whose repair puts it back, without the files it had shown (autoCommit %s)", async (autoCommit) => {
+          if (autoCommit) await setAutoCommit();
+          const putsBack: ScriptedTurn = (call) => fixSession(fixed, { ".gitignore": rules })(call);
+          cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), fixUnignores, putsBack, checked);
+
+          const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+          expect(cli.invocations[3]!.stdin).toContain("3 file(s): kept/data.txt, local.log, logs/old.log");
+          expect(cli.invocations[4]!.stdin).not.toContain("local.log");
+          expect([run.status, run.error]).toEqual(["completed", undefined]);
+          expect([...run.quickReview!.fix!.changedFiles].sort()).toEqual([".gitignore", "feature.ts", "logs/new.ts"]);
+          expect(git("show", "HEAD:feature.ts")).toBe(GOOD);
+          // New in a folder that held only ignored files: the fix's own.
+          expect(git("show", "HEAD:logs/new.ts")).toBe("new\n");
+          expectUntouched();
+        });
+
+        it("undoes a fix whose repair leaves it out, and keeps the files", async () => {
+          cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), fixUnignores, fixSession(fixed));
+
+          const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+          expect([run.status, run.error]).toEqual(["completed", undefined]);
+          expect(run.quickReview!.fix!.undone).toMatch(/git ignored these files before the fix/);
+          expect(readFileSync(run.quickReview!.fix!.undonePatch!, "utf-8")).not.toContain("local.log");
+          expect(git("show", "HEAD:feature.ts")).toBe(WORK);
+          expect(readdirSync(join(projectDir, "logs"))).toEqual(["old.log"]);
+          expectUntouched();
+        });
+      });
+
+      it("starts no fix session when the first snapshot fails, even if the next would work", async () => {
+        cli.script(workLeavesItUncommitted, (call) => {
+          failSnapshots = 1;
+          return reviewerSays(FINDINGS)(call);
+        });
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(cli.invocations).toHaveLength(2);
+        expect(run.quickReview!.fix!.notStarted).toMatch(/^could not copy the working tree before the fix: git status /);
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(git("show", "HEAD:feature.ts")).toBe(WORK);
+      });
+
+      it.each([1, 2])("reads the tree again after the session, and holds the fix when that fails too (%i failed)", async (failed) => {
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), (call) => {
+          failSnapshots = failed;
+          return fixSession(fixed, { "feature.ts": GOOD })(call);
+        }, checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        const fix = run.quickReview!.fix!;
+        if (failed === 1) {
+          expect(run.status).toBe("completed");
+          expect(fix.changedFiles).toEqual(["feature.ts"]);
+          return;
+        }
+        expect(run.status).toBe("failed");
+        expect(run.error).toContain("Files: not known");
+        expect(fix.held!.reason).toMatch(/cannot be told \(git status /);
+        expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+        expect(read("feature.ts")).toBe(GOOD);
+        expect(git("log", "--all", "--format=%H", "--", "feature.ts")).toBe("");
+      });
+
+      it("holds the fix and restores nothing when the checkout moves to another branch while it runs", async () => {
+        const { heads, before } = otherBranch();
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), (call) => {
+          git("checkout", "-q", "other");
+          return fixSession(fixed, { "feature.ts": "BROKEN\n" })(call);
+        }, fixSession(fixed));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(cli.invocations).toHaveLength(3);
+        expect(run.status).toBe("failed");
+        const fix = run.quickReview!.fix!;
+        expect(fix.held!.reason).toMatch(/but HEAD is now on "other"/);
+        expect([fix.changedFiles, fix.held!.files]).toEqual([[], []]);
+        expect([read("theirs.ts"), read("extra.ts"), read("feature.ts")]).toEqual(["theirs\n", "their extra\n", "BROKEN\n"]);
+        expect(heads()).toEqual(before);
+      });
+
+      it("restores nothing when the checkout moved between the fix and the undo", async () => {
+        const { heads, before } = otherBranch();
+        // The wider gate moves the checkout and then rejects the fix.
+        writeFileSync(join(projectDir, ".git", "gate.cjs"),
+          'require("node:fs").rmSync("extra.ts");\n' +
+          'require("node:child_process").execFileSync("git", ["checkout", "-q", "other"]);\nprocess.exit(1);\n', "utf-8");
+        await saveConfig(henchDir, { ...(await loadConfig(henchDir)), fullTestCommand: "node .git/gate.cjs" });
+        git("update-index", "--assume-unchanged", ".hench/config.json");
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD, "extra.ts": "new\n" }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(run.status).toBe("failed");
+        expect(run.quickReview!.fix!.held!.reason).toMatch(/but HEAD is now on "other"/);
+        expect(run.quickReview!.fix!.undonePatch).toBeUndefined();
+        expect([read("theirs.ts"), read("extra.ts"), read("feature.ts")]).toEqual(["theirs\n", "their extra\n", GOOD]);
+        expect(heads()).toEqual(before);
+      });
+
+      it("holds a Claude fix when somebody else commits while it runs", async () => {
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), (call) => {
+          writeFileSync(join(projectDir, "theirs.ts"), "theirs\n", "utf-8");
+          git("add", "theirs.ts");
+          git("commit", "-qm", "chore: theirs");
+          return fixSession(fixed, { "feature.ts": "BROKEN\n" })(call);
+        }, fixSession(fixed));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(run.status).toBe("failed");
+        expect(run.quickReview!.fix!.held!.reason).toMatch(/HEAD moved from .* and the fix session cannot commit/);
+        expect(read("theirs.ts")).toBe("theirs\n");
+        expect(git("log", "-1", "--format=%s")).toBe("chore: theirs\n");
+      });
+
+      it("leaves a review's repairs unknown, and the review usable, when its snapshot fails", async () => {
+        const reviews: ScriptedTurn = (call) => {
+          const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: false, summary: "s", findings: [] }), "utf-8");
+          failSnapshots = 1;
+          return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")] };
+        };
+        cli.script(workLeavesItUncommitted, reviews);
+
+        const { run } = await runLoop({ reviewPass: true });
+
+        expect(failSnapshots).toBeLessThan(1);
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(run.review).toMatchObject({ findingCount: 0 });
+        expect(run.review!.failed).toBeUndefined();
+        expect(run.review!.repairedFiles).toBeUndefined();
+      });
+    });
+
     it("builds a tracked file again from the restored source after an undo", async () => {
       writeFileSync(join(projectDir, "built.js"), "built from nothing\n", "utf-8");
       writeFileSync(
@@ -364,6 +654,78 @@ describe("cliLoop — quick review", () => {
       expect(run.quickReview!.fix!.undone).toBeDefined();
       expect(readFileSync(join(projectDir, "built.js"), "utf-8")).toBe(`// built\n${WORK}`);
       expect(execFileSync("git", ["show", "HEAD:built.js"], { cwd: projectDir, encoding: "utf-8" })).toBe(`// built\n${WORK}`);
+    });
+
+    describe("when validation builds a file from the fix", () => {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      const read = (path: string) => readFileSync(join(projectDir, path), "utf-8");
+      const GOOD = "export const feature = 1;\n";
+      const checked = reviewerSays('{"findings":[],"summary":"checked"}');
+      /** Validation builds `path` from feature.ts while `when` holds, and fails on BROKEN. The run commits its work. */
+      const buildsInto = async (path: string, when = "true"): Promise<void> => {
+        mkdirSync(dirname(join(projectDir, path)), { recursive: true });
+        writeFileSync(join(projectDir, "validate.js"),
+          'const fs = require("node:fs");\n' +
+            'const source = fs.readFileSync("feature.ts", "utf-8");\n' +
+            `if (${when}) fs.writeFileSync(${JSON.stringify(path)}, "// built\\n" + source);\n` +
+            'if (source.includes("BROKEN")) process.exit(1);\n', "utf-8");
+        git("add", "validate.js");
+        await setAutoCommit();
+      };
+      /** The work session commits feature.ts and what is built from it. */
+      const workCommitsBuild = (path: string): ScriptedTurn => (call) => {
+        writeFileSync(join(projectDir, path), `// built\n${WORK}`, "utf-8");
+        git("add", "-f", path);
+        return workCommitsIt(call);
+      };
+
+      it.each(["built.js", "dist/built.js"])("gives the fix a tracked file: checked, committed and complete (%s)", async (path) => {
+        // A tracked file counts even in a folder git ignores.
+        writeFileSync(join(projectDir, ".git", "info", "exclude"), "dist/\n", "utf-8");
+        await buildsInto(path);
+        cli.script(workCommitsBuild(path), reviewerSays(FINDINGS), fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": GOOD }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(cli.invocations[3]!.stdin).toContain(`+++ b/${path}`);
+        const fix = run.quickReview!.fix!;
+        expect(fix.changedFiles).toEqual(["feature.ts", path]);
+        const committed = git("show", "--name-only", "--format=", fix.commit!).trim().split("\n");
+        expect(committed.filter((name) => !name.startsWith(".rex/")).sort()).toEqual(["feature.ts", path].sort());
+        expect(git("show", `HEAD:${path}`)).toBe(`// built\n${GOOD}`);
+        expect(git("status", "--porcelain", "--", "feature.ts", path)).toBe("");
+      });
+
+      it("leaves an untracked build output out of the check and the commit", async () => {
+        await buildsInto("built.js");
+        cli.script(workCommitsIt, reviewerSays(FINDINGS), fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": GOOD }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        // Nobody's file: the uncommitted-work gate names it, as it does without a fix.
+        expect(run.status).toBe("failed");
+        expect(run.error).toMatch(/1 path\(s\) of its work are still uncommitted\.\n\s*built\.js/);
+        expect(cli.invocations[3]!.stdin).toContain("+++ b/feature.ts");
+        expect(cli.invocations[3]!.stdin).not.toContain("built.js");
+        expect(run.quickReview!.fix!.changedFiles).toEqual(["feature.ts"]);
+        expect(git("log", "--all", "--format=%H", "--", "built.js")).toBe("");
+        expect(read("built.js")).toBe(`// built\n${GOOD}`);
+      });
+
+      it("puts a tracked file back with the undo, which validation does not build again", async () => {
+        await buildsInto("built.js", 'source.includes("BROKEN")');
+        cli.script(workCommitsBuild("built.js"), reviewerSays(FINDINGS), breaks, fixSession([]));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        const fix = run.quickReview!.fix!;
+        expect(fix.undone).toBeDefined();
+        expect(readFileSync(fix.undonePatch!, "utf-8")).toContain("+++ b/built.js");
+        expect(read("built.js")).toBe(`// built\n${WORK}`);
+        expect(git("status", "--porcelain", "--", "feature.ts", "extra.ts", "built.js")).toBe("");
+      });
     });
 
     describe("when the full test gate runs after it", () => {
@@ -400,6 +762,18 @@ describe("cliLoop — quick review", () => {
         const report = JSON.parse(readFileSync(run.quickReview!.reportPath!, "utf-8"));
         expect(report.findings[0].outcome).toBe("deferred");
         expect(execFileSync("git", ["show", "HEAD:feature.ts"], { cwd: projectDir, encoding: "utf-8" })).toBe(WORK);
+      });
+
+      it.each([true, false])("commits nothing of a fix the gate rejects and the undo cannot take out (autoCommit %s)", async (autoCommit) => {
+        await gateRejects("= 1;");
+        if (autoCommit) await setAutoCommit();
+        cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), withNestedRepo(goodFix), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(gateRuns()).toBe(1);
+        expect(run.testGate).toMatchObject({ ran: true, passed: false });
+        await expectHeld(run, "export const feature = 1;\n", /the full test gate failed with the fix/);
       });
 
       it("fails the task when the gate fails again without the fix", async () => {
@@ -897,6 +1271,42 @@ describe("cliLoop — quick review", () => {
       expect(git("show", "HEAD:feature.ts")).toBe("the task's work\n");
       expect(git("ls-tree", "--name-only", "HEAD", "old.ts", "renamed.ts")).toBe("old.ts\n");
       expect(git("status", "--porcelain", "--", "feature.ts", "old.ts", "renamed.ts")).toBe("");
+    });
+
+    it.each([true, false])("undoes a fix that committed by committing the task's work again, unless it rewrote HEAD (follows %s)", async (follows) => {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      writeFileSync(join(projectDir, "validate.js"),
+        'if (require("node:fs").readFileSync("feature.ts", "utf-8").includes("BROKEN")) process.exit(1);\n', "utf-8");
+      const rexConfigPath = join(rexDir, "config.json");
+      const rexConfig = JSON.parse(readFileSync(rexConfigPath, "utf-8")) as Record<string, unknown>;
+      writeFileSync(rexConfigPath, JSON.stringify({ ...rexConfig, test: "node validate.js" }), "utf-8");
+      git("add", "-A");
+      git("commit", "-qm", "test: validation");
+      cli.script(codexWork, (call) => {
+        const turn = codexFix(true)(call);
+        writeFileSync(join(projectDir, "feature.ts"), "BROKEN\n", "utf-8");
+        git("commit", "-qam", "fix: mine", ...(follows ? [] : ["--amend"]));
+        return turn;
+      }, () => ({ lines: [
+        { type: "thread.started", thread_id: "thread-fix" },
+        { type: "turn.started" },
+        { type: "item.completed", item: { id: "item_0", type: "agent_message", text: '{"results":[]}' } },
+        { type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 1 } },
+      ] }));
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      const fix = run.quickReview!.fix!;
+      if (follows) {
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(fix.error).toMatch(/^it committed \(HEAD moved/);
+        expect(fix.undone).toBeDefined();
+        expect(git("show", "HEAD:feature.ts")).toBe("export const feature = 'quick';\n");
+      } else {
+        expect(run.status).toBe("failed");
+        expect(fix.held!.reason).toMatch(/which does not follow it/);
+        expect(git("show", "HEAD:feature.ts")).toBe("BROKEN\n");
+      }
     });
 
     it("settles none when the fix session's turn never completes, and still commits its edit", async () => {

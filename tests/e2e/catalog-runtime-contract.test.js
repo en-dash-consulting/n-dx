@@ -96,7 +96,7 @@ describe("Codex catalog, template and dashboard upgrade contract", () => {
   });
 
   it("reports the new defaults in dashboard tiers, execution and review", () => {
-    const { effective, llmConfig } = resolveEffectiveAgentConfigFrom({ ndx: { llm: { vendor: "codex" } }, hench: {} });
+    const { effective, llmConfig } = resolveEffectiveAgentConfigFrom({ ndx: { llm: { vendor: "codex" } }, hench: {}, henchOverrides: [] });
     expect(effective.model).toBe(DEFAULT_CODEX_MODEL);
     expect(Object.fromEntries(buildVendorTiers(llmConfig).codex.map(({ tier, model }) => [tier, model]))).toEqual(TIER_MODELS.codex);
     expect(buildReviewInfo(effective, llmConfig, {}).models.codex.model).toBe(REVIEW_MODELS.codex);
@@ -105,7 +105,7 @@ describe("Codex catalog, template and dashboard upgrade contract", () => {
   it("reports explicit historical dashboard pins literally", () => {
     const llm = { vendor: "codex", codex: { model: "gpt-5.5", reviewModel: "gpt-5.4" }, tiers: { codex: { heavy: "gpt-5.6-sol" } } };
     const before = JSON.stringify(llm);
-    const { effective, llmConfig } = resolveEffectiveAgentConfigFrom({ ndx: { llm }, hench: {} });
+    const { effective, llmConfig } = resolveEffectiveAgentConfigFrom({ ndx: { llm }, hench: {}, henchOverrides: [] });
     expect(effective.model).toBe("gpt-5.5");
     expect(buildVendorTiers(llmConfig).codex.find(({ tier }) => tier === "heavy").model).toBe("gpt-5.6-sol");
     expect(buildReviewInfo(effective, llmConfig, {}).models.codex.model).toBe("gpt-5.4");
