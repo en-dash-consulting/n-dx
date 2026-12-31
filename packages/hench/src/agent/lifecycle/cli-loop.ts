@@ -73,6 +73,7 @@ import { runQuickReviewStep } from "./quick-review-step.js";
 import type { QuickFixSessionResult } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
 import {
+  QUICK_FIX_PRE_RUN_WORK,
   QUICK_FIX_PROMPT,
   QUICK_FIX_TOOLS,
   collectQuickReviewDiff,
@@ -171,7 +172,6 @@ import {
   commitMsgWatcherOptions,
 } from "./shared.js";
 import type { SharedLoopOptions } from "./shared.js";
-import { claudeManagedHooks } from "./claude-managed-hooks.js";
 import { executeGateOnlyRetry, planGateOnlyRetry } from "./gate-only-retry.js";
 import type { VendorAdapter, SpawnConfig } from "./vendor-adapter.js";
 import { parseLineEvents } from "./vendor-adapter.js";
@@ -1451,6 +1451,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
      */
     function captureSessionId(rawJson: unknown): void {
       unfinishedTracker?.observe(rawJson);
+      if (adapter.endsTurn?.(rawJson)) sawCompletion = true;
       if (codexUsage && rawJson && typeof rawJson === "object") {
         const type = (rawJson as Record<string, unknown>).type;
         if (type === "thread.started" || type === "turn.started" || type === "turn.completed" || type === "turn.failed") {
@@ -1746,11 +1747,6 @@ export interface ReviewPassContext {
   /** True when `finalizeRun` will run the test gate right after the review. */
   testGateFollows: boolean;
   taskTitle: string;
-  /**
-   * Paths dirty before the run: the operator's. A self reviewer's edit to one
-   * is reported, never recorded as a repair, so no repair commit takes it.
-   */
-  baselineDirty?: readonly string[];
   /**
    * `"pair"`: `adapter`, `vendor`, `cliBinary`, `cliEnv` and `reviewModel` are
    * the other vendor's, and the reviewer starts a fresh report-only session.
@@ -2069,8 +2065,12 @@ export interface QuickFixSessionContext {
   spawnModel?: string;
   effort?: string;
   projectDir: string;
-  /** Paths dirty before the run: the operator's, never committed with the fix. */
-  baselineDirty: readonly string[];
+  /**
+   * True when the tree held changes outside the PRD before the run
+   * (`--allow-dirty`). No fix session starts then: the fix would meet the
+   * operator's changes, and nothing could tell the two apart.
+   */
+  preRunWork: boolean;
   pidHolder?: Pick<LiveSpawnProgress, "vendorPid">;
   spawnBounds?: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate">;
   configBackstop?: ConfigBackstop;
@@ -2084,8 +2084,9 @@ export interface QuickFixSessionContext {
  * run a command, and so cannot commit, whatever the operator's settings
  * grant. `codex exec` always has a shell, and its policy cannot keep Git's
  * folder read-only, so there a moved HEAD is reported. What it changed is
- * read from working-tree snapshots taken around it, so the operator's
- * pre-run dirt is told apart and left out; its answer is its final message.
+ * read from working-tree snapshots taken around it, which is why it starts
+ * only on a tree that was clean before the run; its answer is its final
+ * message.
  *
  * Never throws: whatever goes wrong is in the result, and any file the
  * session changed is still reported, so it is still handled as a fix.
@@ -2099,10 +2100,8 @@ async function runQuickFixSession(
   const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
-  // Managed settings load whatever `--setting-sources` says, hooks included.
-  if (ctx.vendor === "claude") {
-    const managed = await claudeManagedHooks();
-    if (managed) return { ...base, notStarted: `it cannot be kept from running commands: ${managed}` };
+  if (ctx.preRunWork) {
+    return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
   }
 
   let before: DirtySnapshot;
@@ -2162,9 +2161,6 @@ async function runQuickFixSession(
   } catch (err) {
     snapshotError = `could not tell which files it changed: ${(err as Error).message}`;
   }
-  const preRunDirty = new Set(ctx.baselineDirty);
-  const changedFiles = changed.filter((path) => !preRunDirty.has(path));
-  const preRunDirtyFiles = changed.filter((path) => preRunDirty.has(path));
   if (thrown !== undefined && changed.length === 0) return { ...base, notStarted: thrown };
   // An error before any sign of a session (no session id, no vendor turn, no
   // tool call, no edit) is a CLI that never got going: a startup failure, not
@@ -2208,8 +2204,7 @@ async function runQuickFixSession(
   const answer = endedCleanly ? spawned?.finalText : undefined;
   return {
     ...base,
-    changedFiles,
-    ...(preRunDirtyFiles.length > 0 ? { preRunDirtyFiles } : {}),
+    changedFiles: changed,
     ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
     ...(answer !== undefined ? { answer } : {}),
     ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
@@ -2308,12 +2303,7 @@ export async function runAdversarialReviewPass(
       startingHead: inv.startingHead,
       reportPath,
       resumed: !!resumeSessionId,
-      // Every file the fix touched, pre-run dirt included: it is edited on disk
-      // whether or not the fix's commit takes it.
-      changedAfterSession: [
-        ...(inv.run.quickReview?.fix?.changedFiles ?? []),
-        ...(inv.run.quickReview?.fix?.preRunDirtyFiles ?? []),
-      ],
+      changedAfterSession: inv.run.quickReview?.fix?.changedFiles ?? [],
       autonomous: ctx.autonomous,
       testGateFollows: ctx.testGateFollows,
       prdTreeDir,
@@ -2523,17 +2513,6 @@ export async function runAdversarialReviewPass(
     repairedFiles = undefined;
     if (unresolved.unrepairedMustFix.length > 0 && !interim) {
       info("Pair review reports only; the must-fix findings above are captured or queued, not repaired.");
-    }
-  } else if (repairedFiles && ctx.baselineDirty?.length) {
-    // The operator's files stay out of every commit the run makes.
-    const preRunDirty = new Set(ctx.baselineDirty);
-    const operators = repairedFiles.filter((path) => preRunDirty.has(path));
-    if (operators.length > 0) {
-      info(
-        `⚠ The reviewer edited ${operators.length} file(s) that were already changed before the run: ` +
-          `${operators.join(", ")}. They are left uncommitted.`,
-      );
-      repairedFiles = repairedFiles.filter((path) => !preRunDirty.has(path));
     }
   }
 
@@ -3014,16 +2993,7 @@ async function processErrorResult(ctx: ErrorContext): Promise<ErrorAction> {
 // ── Main CLI loop ─────────────────────────────────────────────────────────
 
 export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
-  const { store, projectDir, henchDir, dryRun } = opts;
-  let config = opts.config;
-  // The executor's own commit cannot keep an operator's pre-run edit out of a
-  // file it also changes, so with pre-run work in the tree hench commits:
-  // the executor stages and leaves a message, and the commit prompt holds the
-  // pre-run paths out of the task's commit.
-  if (config.autoCommit === true && !dryRun && await hasPreRunWorkOutsidePrd(projectDir)) {
-    info("The tree already holds changes from before this run: hench commits the task's work itself, leaving them out.");
-    config = { ...config, autoCommit: false };
-  }
+  const { config, store, projectDir, henchDir, dryRun } = opts;
 
   // Merge CLI flag with config file, giving precedence to CLI flags
   const autonomous = opts.autonomous === true || config.autonomous === true;
@@ -3304,13 +3274,15 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
-  if (reviewPassContext) reviewPassContext.baselineDirty = baselineDirty;
 
   // Quick review: fresh reviewers of the executor's own vendor, on the review
   // model, each one model call with no tools. Bounded like every other
   // session of the run: its interrupt and time limit reach each call, and the
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
+  // Taken before the executor runs: changes already in the tree keep the fix
+  // session from starting (see QuickFixSessionContext.preRunWork).
+  const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
   const quickReview = quickReviewOpts
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
@@ -3330,7 +3302,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           spawnModel: opts.spawnModel,
           effort: executionEffort,
           projectDir,
-          baselineDirty,
+          preRunWork,
           pidHolder: liveProgress,
           spawnBounds,
           configBackstop: opts.configBackstop,
@@ -3459,7 +3431,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // run's pre-run commit gate offers the leftovers as a checkpoint. Set a
   // positive timeout to restore the timer, knowing it commits unverified.
   const commitWatcher: CommitMsgWatcher = startCommitMsgWatcher(
-    commitMsgWatcherOptions(run, taskId, config, projectDir, baselineDirty),
+    commitMsgWatcherOptions(run, taskId, config, projectDir),
   );
 
   // Prompt section diagnostics — captured on first attempt, stored on run record.

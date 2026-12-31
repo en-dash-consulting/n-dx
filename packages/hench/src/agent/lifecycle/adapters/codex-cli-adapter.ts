@@ -131,6 +131,11 @@ export const codexCliAdapter: VendorAdapter = {
     return codexSessionDriver.extractSessionId(rawJson);
   },
 
+  /** `codex exec` ends a turn with `turn.completed`, never a completion event. */
+  endsTurn(rawJson: unknown): boolean {
+    return !!rawJson && typeof rawJson === "object" && (rawJson as Record<string, unknown>).type === "turn.completed";
+  },
+
   /**
    * Never reports a background wait. `codex exec` has no known tool that
    * hands work to the background and notifies later, and a shell command

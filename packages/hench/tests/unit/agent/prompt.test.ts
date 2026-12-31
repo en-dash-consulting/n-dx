@@ -341,12 +341,6 @@ describe("buildSystemPrompt — bare git instruction", () => {
     expect(prompt).toContain("Run `git add` and `git commit` as a bare command");
   });
 
-  it("has the agent commit only the paths it names when autoCommit is on, never the whole index", () => {
-    const config = { ...DEFAULT_HENCH_CONFIG(), autoCommit: true };
-    const prompt = buildSystemPrompt(project, config);
-    expect(prompt).toContain("`git commit -m <message> -- <path...>`, naming the same paths");
-  });
-
   it("names only git add when autoCommit is off, and keeps the staging contract", () => {
     const config = { ...DEFAULT_HENCH_CONFIG(), autoCommit: false };
     const prompt = buildSystemPrompt(project, config);

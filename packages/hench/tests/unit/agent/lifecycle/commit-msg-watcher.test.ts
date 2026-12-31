@@ -128,34 +128,6 @@ describe("startCommitMsgWatcher — timeout handler branches", () => {
     expect(existsSync(msgPath)).toBe(false);
   });
 
-  it("defers the commit while a file staged before the run is in the index, both sides of a rename included", async () => {
-    await setupGitRepo(projectDir);
-    await writeFile(join(projectDir, "notes.md"), "notes\n", "utf-8");
-    await execAsync("git add notes.md && git commit -qm notes", { cwd: projectDir });
-    // The operator's staged rename, then the agent's staged work.
-    await execAsync("git mv notes.md archive.md", { cwd: projectDir });
-    await writeFile(join(projectDir, "src.ts"), "export const x = 2;\n", "utf-8");
-    await execAsync("git add src.ts", { cwd: projectDir });
-
-    const { startCommitMsgWatcher } = await import(
-      "../../../../src/agent/lifecycle/commit-msg-watcher.js"
-    );
-    const msgPath = join(projectDir, ".hench-commit-msg.txt");
-    await writeFile(msgPath, "feat: update x to 2", "utf-8");
-
-    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-    const logged = (): string => consoleLog.mock.calls.flat().join("\n");
-    const watcher = startCommitMsgWatcher({ projectDir, timeoutMs: 100, heldPaths: ["archive.md", "notes.md"] });
-
-    await waitFor(() => logged().includes("Auto-commit deferred"));
-    watcher.cancel();
-
-    expect(logged()).toMatch(/Auto-commit deferred: files staged before the run are in the index \((archive\.md, notes\.md|notes\.md, archive\.md)\)/);
-    expect(watcher.didAutoCommit()).toBe(false);
-    expect(await getHeadSubject(projectDir)).toBe("notes");
-    expect(existsSync(msgPath)).toBe(true);
-  });
-
   it("rejected commit: claims no auto-commit and keeps the staged work and message file", async () => {
     await setupGitRepo(projectDir);
 

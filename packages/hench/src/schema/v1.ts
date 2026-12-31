@@ -1739,20 +1739,20 @@ export interface RunQuickFixRecord {
   model: string;
   /** Findings it was given, by `q` id, in the order it numbered them 1, 2, …. */
   findings: string[];
-  /** Set when the session could not start; every finding stays deferred. */
+  /**
+   * Set when no session started, including on a tree that held changes
+   * outside the PRD before the run; every finding stays deferred.
+   */
   notStarted?: string;
   /** Set when the session started but ended in an error, or its answer could not be read. */
   error?: string;
   /**
    * Repo-relative files the session changed, from working-tree snapshots taken
-   * around it. hench's and rex's own records are left out, and so are files
-   * that were dirty before the run (see {@link preRunDirtyFiles}). The fix is
+   * around it; hench's and rex's own records are left out. The fix is
    * committed with the task's work, or on its own with run-scoped trailers
    * when the executor had already committed.
    */
   changedFiles: string[];
-  /** Files dirty before the run that the session also changed. Never committed with the fix. */
-  preRunDirtyFiles?: string[];
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
   commit?: string;
   /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */

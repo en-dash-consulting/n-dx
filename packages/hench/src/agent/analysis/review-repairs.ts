@@ -75,27 +75,6 @@ export async function snapshotDirtyState(
   return snapshot;
 }
 
-/**
- * Hash the given repository-relative paths as {@link snapshotDirtyState}
- * would, a path missing from the working tree (a rename's source, say)
- * included as absent rather than left out.
- */
-export async function hashRepoPaths(
-  projectDir: string,
-  paths: readonly string[],
-  timeout = GIT_TIMEOUT,
-): Promise<DirtySnapshot> {
-  const [top, fileMode] = await Promise.all([
-    execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout }),
-    execStdout("git", ["config", "--bool", "core.fileMode"], { cwd: projectDir, timeout }).catch(() => ""),
-  ]);
-  const root = top.trim() || projectDir;
-  const trackMode = fileMode.trim() !== "false";
-  const hashes: DirtySnapshot = new Map();
-  for (const path of paths) hashes.set(path, await hashEntry(join(root, path), trackMode));
-  return hashes;
-}
-
 /** A repository-relative path as a pathspec git reads from the root, as itself, from any cwd. */
 export function repoPathspec(path: string): string {
   return `:(top,literal)${path}`;
@@ -141,36 +120,6 @@ export async function repairPathspecs(
   return { add, commit };
 }
 
-/**
- * Refuse repair pathspecs that reach past the repairs themselves.
- *
- * A pathspec matches what lies beneath it too: a repair that replaced a
- * directory with a file or a symlink would take, on `git add` or a pathspec
- * commit, every tracked entry under that directory (as a deletion) and every
- * change already staged there, the operator's included. Checked before
- * anything is staged, so a refusal leaves the index as it was.
- */
-export async function refuseRepairSweep(
-  projectDir: string,
-  paths: readonly string[],
-  specs: readonly string[],
-  action: "commit" | "stage",
-  timeout = GIT_TIMEOUT,
-): Promise<void> {
-  if (specs.length === 0) return;
-  const requested = new Set(paths);
-  const [indexed, staged] = await Promise.all([
-    execCheckedGit(projectDir, ["ls-files", "--full-name", "-z", "--", ...specs], timeout),
-    execCheckedGit(projectDir, ["diff", "--cached", "--name-only", "--no-renames", "-z", "--", ...specs], timeout),
-  ]);
-  const swept = [...new Set([...indexed.stdout.split("\0"), ...staged.stdout.split("\0")])]
-    .filter((path) => path && !requested.has(path));
-  if (swept.length > 0) {
-    throw new Error(
-      `refusing to ${action} review repairs — their paths would also take these paths beneath them: ${swept.join(", ")}`,
-    );
-  }
-}
 
 /**
  * A working-tree entry as git stores it: a symlink by its target text, never
@@ -263,10 +212,6 @@ export async function commitReviewRepairs(
   // from the wrong place, and a removed untracked file matches nothing.
   const specs = await repairPathspecs(projectDir, paths, timeout);
   if (specs.commit.length === 0) return undefined;
-  // A pathspec matches what lies beneath it too: a repair that replaced a
-  // directory with a file or a symlink would sweep in whatever was already
-  // staged under that directory, the operator's included. Refused, naming them.
-  await refuseRepairSweep(projectDir, paths, specs.commit, "commit", timeout);
   if (specs.add.length > 0) await execGitMutation(projectDir, ["add", "-A", "--", ...specs.add], timeout);
   const stagedPaths = await execCheckedGit(
     projectDir,

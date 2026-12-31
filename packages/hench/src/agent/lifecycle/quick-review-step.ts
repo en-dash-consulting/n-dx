@@ -56,10 +56,8 @@ export interface QuickFixSessionResult {
   error?: string;
   /** The session's answer: its final message, whole. */
   answer?: string;
-  /** Files the session changed, outside hench's records and pre-run dirt. */
+  /** Files the session changed, outside hench's records. */
   changedFiles: string[];
-  /** Pre-run dirty files it changed too: reported, never committed with the fix. */
-  preRunDirtyFiles?: string[];
   /** Tokens the session spent, already charged to the run by the caller. */
   tokenUsage?: TokenUsage;
   /** Turns those tokens were spent over. */
@@ -272,7 +270,6 @@ async function runFix(
     model: result.model,
     findings: given.map((f) => f.id),
     changedFiles: result.changedFiles,
-    ...(result.preRunDirtyFiles?.length ? { preRunDirtyFiles: result.preRunDirtyFiles } : {}),
   };
   // On the run before anything else is awaited, so the spend gate prices it.
   record.fix = fix;

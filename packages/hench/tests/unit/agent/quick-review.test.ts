@@ -172,14 +172,13 @@ describe("formatRunQuickReviewStatus", () => {
       spend: { turns: 3, input: 300, output: 30, cacheCreationInput: 0, cacheReadInput: 0 },
       costUsd: 0.5,
       fix: {
-        vendor: "claude", model: "fx", findings: ["q1"], changedFiles: ["src/a.ts"], preRunDirtyFiles: ["notes.md"],
+        vendor: "claude", model: "fx", findings: ["q1"], changedFiles: ["src/a.ts"],
         spend: { turns: 4, input: 1000, output: 100, cacheCreationInput: 0, cacheReadInput: 0 },
       },
     }, "run-9");
     expect(lines).toEqual([
       "Quick review: 1 finding(s) from 3 of 3 reviewer(s) (m) — 1 fixed, 0 deferred, 0 dropped",
       "        Fix session (claude, fx) changed 1 file(s): src/a.ts",
-      "        ⚠ The fix session also changed file(s) that were dirty before the run, which are not committed with the fix: notes.md",
       "        Cost: $0.50, 3 call(s), 300 in / 30 out tokens, fix 4 turn(s), 1000 in / 100 out tokens",
     ]);
   });

@@ -425,6 +425,14 @@ You can read, search and edit files in the current folder. You cannot run comman
 When done, answer with one JSON object and nothing else:
 {"results":[{"n":<finding number>,"action":"fixed"|"skipped","reason":"<one sentence>"}]}`;
 
+/**
+ * Why no fix session starts on a tree that held changes outside the PRD
+ * before the run (`--allow-dirty`): its edits are read from snapshots of the
+ * tree, and they could land in the operator's own changed files.
+ */
+export const QUICK_FIX_PRE_RUN_WORK =
+  "the tree held changes from before the run (--allow-dirty), and the fix must not mix with them";
+
 /** The fix session's tools, as in the trials: it reads, searches and edits, and runs nothing. */
 export const QUICK_FIX_TOOLS: readonly string[] = ["Read", "Edit", "Grep", "Glob"];
 
@@ -602,12 +610,6 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
       : `Fix session (${who}) changed no file.`,
   ];
   if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
-  if (fix.preRunDirtyFiles?.length) {
-    lines.push(
-      `⚠ The fix session also changed file(s) that were dirty before the run, which are not committed with the fix: ` +
-        fix.preRunDirtyFiles.join(", "),
-    );
-  }
   return lines;
 }
 

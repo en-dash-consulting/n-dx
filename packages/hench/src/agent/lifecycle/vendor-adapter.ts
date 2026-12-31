@@ -307,6 +307,16 @@ export interface VendorAdapter {
   extractSessionId?(rawJson: unknown): string | undefined;
 
   /**
+   * True for a raw line that ends the session's turn when the parser yields
+   * no completion event for it: `codex exec --json` ends with
+   * `{"type":"turn.completed",…}`, which carries usage and no text. Its last
+   * assistant message is then the session's final reply.
+   *
+   * Optional: an adapter whose parser emits a `completion` event omits it.
+   */
+  endsTurn?(rawJson: unknown): boolean;
+
+  /**
    * Recognise a tool call that hands work to the background, or return
    * `undefined` for one that does not.
    *
