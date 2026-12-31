@@ -401,6 +401,87 @@ export function stripAuthenticode(image) {
   return out;
 }
 
+const LC_SEGMENT_64 = 0x19;
+const LC_CODE_SIGNATURE = 0x1d;
+/** Read only by debuggers and profilers; ld can leave each out (-no_function_starts and the like). */
+const LC_FUNCTION_STARTS = 0x26;
+const LC_DATA_IN_CODE = 0x29;
+const LC_SOURCE_VERSION = 0x2a;
+const DISPENSABLE_COMMANDS = new Set([LC_FUNCTION_STARTS, LC_DATA_IN_CODE, LC_SOURCE_VERSION]);
+/** postject's LC_SEGMENT_64 with its one section (72 + 80). */
+const PAYLOAD_SEGMENT_SIZE = 152;
+/** codesign's LC_CODE_SIGNATURE, added when the image has none. */
+const CODE_SIGNATURE_SIZE = 16;
+
+/**
+ * A thin 64-bit Mach-O image with room in its header for the payload's load
+ * command and, when it has none, codesign's LC_CODE_SIGNATURE. With too little,
+ * LIEF moves the sections but not __thread_bss (dyld refuses the program), or
+ * codesign writes over the first section (SIGBUS at run time); nodejs/node#68460.
+ * An image with room comes back unchanged. One without loses LC_FUNCTION_STARTS,
+ * LC_DATA_IN_CODE and LC_SOURCE_VERSION; every other command keeps its bytes
+ * and order, and nothing from the first section on moves.
+ * @param {Buffer} image
+ * @param {string} [nodeVersion]  For the error when that is still not enough.
+ * @returns {Buffer}
+ */
+export function makeMachoHeaderRoom(image, nodeVersion = process.version) {
+  if (image.length < 32) throw new Error("not a Mach-O image (shorter than its header)");
+  const magic = image.readUInt32LE(0);
+  if (magic === 0xbebafeca || magic === 0xcafebabe) throw new Error("a universal Mach-O image is not supported; expected a thin 64-bit one");
+  if (magic !== 0xfeedfacf) throw new Error(`not a 64-bit little-endian Mach-O image (magic 0x${magic.toString(16)})`);
+  const ncmds = image.readUInt32LE(16);
+  const sizeofcmds = image.readUInt32LE(20);
+  const end = 32 + sizeofcmds;
+  if (end > image.length) throw new Error("the Mach-O load commands run past the end of the file");
+
+  const commands = [];
+  let firstSection = Infinity;
+  for (let i = 0, at = 32; i < ncmds; i += 1) {
+    if (at + 8 > end) throw new Error("the Mach-O load commands run past their declared size");
+    const cmd = image.readUInt32LE(at);
+    const size = image.readUInt32LE(at + 4);
+    if (size < 8 || at + size > end) throw new Error(`Mach-O load command ${i} runs past the load commands`);
+    if (cmd === LC_SEGMENT_64) {
+      const nsects = size >= 72 ? image.readUInt32LE(at + 64) : 0;
+      if (72 + nsects * 80 > size) throw new Error(`Mach-O segment command ${i} is shorter than its sections`);
+      for (let s = 0; s < nsects; s += 1) {
+        const offset = image.readUInt32LE(at + 72 + s * 80 + 48);
+        if (offset !== 0) firstSection = Math.min(firstSection, offset);
+      }
+    }
+    commands.push({ cmd, start: at, size });
+    at += size;
+  }
+  if (firstSection === Infinity) throw new Error("the Mach-O image has no section with file content");
+  if (firstSection < end) throw new Error("a Mach-O section starts inside the load commands");
+
+  const needed = PAYLOAD_SEGMENT_SIZE + (commands.some((c) => c.cmd === LC_CODE_SIGNATURE) ? 0 : CODE_SIGNATURE_SIZE);
+  if (firstSection - end >= needed) return image;
+
+  const kept = commands.filter((c) => !DISPENSABLE_COMMANDS.has(c.cmd));
+  const keptSize = kept.reduce((n, c) => n + c.size, 0);
+  const free = firstSection - (32 + keptSize);
+  if (free < needed) {
+    throw new Error(
+      `Node ${nodeVersion}'s Mac binary has ${free} bytes free in its Mach-O header, even without its debugging load commands; ` +
+        `the n-dx payload needs ${needed}. Build with another Node version (https://github.com/nodejs/node/issues/68460).`,
+    );
+  }
+  const out = Buffer.from(image);
+  out.fill(0, 32, end);
+  let at = 32;
+  for (const c of kept) at += image.copy(out, at, c.start, c.start + c.size);
+  out.writeUInt32LE(kept.length, 16);
+  out.writeUInt32LE(keptSize, 20);
+  return out;
+}
+
+/** The Node image `target` gets the payload injected into: Mac images go through makeMachoHeaderRoom. */
+export function imageForInjection(target, image) {
+  return target.startsWith("darwin") ? makeMachoHeaderRoom(image) : image;
+}
+
 /** `app` builds n-dx Desktop's sealed copy into `dist-exe/<target>/app/`, after the plain one. */
 async function buildTarget(target, blob, { app = false } = {}) {
   const { inject } = (await import("postject")).default;
@@ -415,6 +496,10 @@ async function buildTarget(target, blob, { app = false } = {}) {
 
   const signHere = isMac && process.platform === "darwin";
   if (signHere) run("codesign", ["--remove-signature", outFile]);
+  // After the signature goes, so its LC_CODE_SIGNATURE no longer counts as room.
+  const image = readFileSync(outFile);
+  const ready = imageForInjection(target, image);
+  if (ready !== image) writeFileSync(outFile, ready);
   await inject(outFile, "NODE_SEA_BLOB", blob, {
     sentinelFuse: SEA_FUSE,
     ...(isMac ? { machoSegmentName: "NODE_SEA" } : {}),

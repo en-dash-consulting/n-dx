@@ -1,9 +1,11 @@
 # Standalone executables: `ndx` / `ndx.exe` with Node.js built in.
 #
 # scripts/build-exe.mjs packs a production install of @n-dx/core into a Node
-# Single Executable Application. Each target builds on its own native runner:
-# a macOS binary has to be signed on macOS, and building natively means the
-# smoke test runs the binary that ships.
+# Single Executable Application. Each target builds on a runner of its own OS,
+# since a macOS binary has to be signed on macOS. Every target but darwin-arm64
+# builds natively, so its smoke test runs the binary that ships. darwin-arm64
+# builds on the Intel Mac runner, which checks its architecture and signature
+# but cannot start it.
 #
 # Triggers:
 #  - workflow_dispatch: build every target; with `release-tag` (for example
@@ -56,7 +58,9 @@ jobs:
         include:
           - { target: linux-x64, runner: ubuntu-24.04 }
           - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: darwin-arm64, runner: macos-15 }
+          # Apple silicon runners are scarce, and one cancelled build leaves a
+          # release with no downloads. An Intel Mac cannot start this build.
+          - { target: darwin-arm64, runner: macos-15-intel }
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: win-x64, runner: windows-2025 }
           - { target: win-arm64, runner: windows-11-arm }
@@ -92,6 +96,7 @@ jobs:
         run: node scripts/build-exe.mjs --target="$TARGET"
 
       - name: Smoke test
+        if: matrix.target != 'darwin-arm64'
         shell: bash
         env:
           NDX_EXE_CACHE: ${{ runner.temp }}/ndx-exe-cache
@@ -113,7 +118,7 @@ jobs:
       # Run it in a pseudo-terminal with no node anywhere on PATH. Windows has
       # no `script`; its interactive path was checked by hand.
       - name: Smoke test init in a terminal without Node
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.target != 'darwin-arm64'
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -135,6 +140,18 @@ jobs:
             exit 1
           fi
           echo "ndx init ran in a terminal with no node on PATH"
+
+      # The Intel runner cannot start an arm64 program, so check what it can:
+      # both copies hold arm64 only and carry a valid signature.
+      - name: Check the Apple silicon build's architecture and signature
+        if: matrix.target == 'darwin-arm64'
+        run: |
+          set -euo pipefail
+          for exe in dist-exe/darwin-arm64/ndx dist-exe/darwin-arm64/app/ndx; do
+            archs=$(lipo -archs "$exe")
+            [ "$archs" = arm64 ] || { echo "::error::$exe holds '$archs', expected arm64 only"; exit 1; }
+            codesign --verify --strict "$exe"
+          done
 
       - name: Archive
         shell: bash
