@@ -79,7 +79,7 @@ const CARRY_ON: Offer = { act: "carry-on", said: "Carry on", busy: "Starting…"
  */
 export function againLine(shop: Shop, r: Req): string {
   if (!shop.can("carry-on")) return "";
-  if (setsAside(r)) return "It can carry on once this is set aside.";
+  if (setsAside(r)) return "It can carry on once what it had done is set aside.";
   if (!actsFor(r).includes("carry-on")) return "";
   return `“Carry on” starts ${r.steps.length ? "the unfinished step" : "it"} again from the beginning.`;
 }

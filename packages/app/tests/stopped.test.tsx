@@ -19,7 +19,7 @@ const LEFT = {
   troubleWhy: "app.log keeps changing, so it could not be set aside.",
 };
 const WORDS = "The build was stopped. What it had done is still in the folder. app.log keeps changing, so it could not be set aside.";
-const ONCE = "It can carry on once this is set aside.";
+const ONCE = "It can carry on once what it had done is set aside.";
 /** Trying again can work, or it can't. */
 const again = changed("tides", { ...LEFT, stillInFolder: true }, GOING), stuck = changed("tides", LEFT, GOING);
 const REFUSED = "The build is stopped. What it had done is still in the folder, because app.log keeps changing.";

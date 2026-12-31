@@ -36,6 +36,9 @@ describe("a question that changed while it was answered", () => {
     expect(drawn.store.graph.getNode("sharing")).toMatchObject({ question: NEW });
     expect(drawn.store.graph.getNode("sharing")).not.toHaveProperty("answer");
     expect(main().querySelector('[role="alert"]')!.textContent).toBe(`${CHANGED}See the question`);
+    // The record only shows which question is open now, not that anybody answered the old one.
+    expect(main().textContent).toContain("Another question is open now. What you typed here may not be saved.");
+    expect(main().textContent).not.toContain("This was answered");
     expect(fields()).toEqual([[NEW, ""], [OLD, "After a month"]]);
     await pressKey("See the question");
     expect(document.activeElement).toBe(main().querySelector("textarea"));

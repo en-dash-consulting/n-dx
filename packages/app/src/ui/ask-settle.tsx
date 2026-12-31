@@ -132,6 +132,8 @@ function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean, le
   if (!r && shop.missing("plan")) return "This can't be saved while the plan can't be read. It is kept here.";
   if (!r) return `The request isn't in the list anymore. ${left}`;
   if (has) {
+    // The record shows that this one isn't open anymore, and not what became of it.
+    if (needs === "answer" && r.question) return `Another question is open now.${left ? " What you typed here may not be saved." : ""}`;
     const what = { answer: "This was answered", finish: "Somebody said this", part: "It was put in a part" }[needs];
     return `${what} in the meantime. ${left}`.trim();
   }

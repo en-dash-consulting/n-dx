@@ -41,7 +41,7 @@ export interface Way {
 
 function newWay(): Way {
   let standing: Standing = { refused: {} };
-  const drawings = new Map<string, number>(), listeners =new Set<() => void>();
+  const drawings = new Map<string, number>(), listeners = new Set<() => void>();
   const set = (next: Standing) => {
     standing = next;
     listeners.forEach((tell) => tell());
@@ -96,7 +96,9 @@ export const building = (id: string) => `building:${id}`;
 /** Why the build of a request that was just saved didn't start. It waits there until it was read on the request's page. */
 export function waitsOn(send: Following["send"], id: string, refusal: Refusal): void {
   const way = wayFor(send, building(id));
-  way.set({ ...way.get(), refused: { ...way.get().refused, "build-now": { about: JSON.stringify({ id }), refusal } } });
+  // Why it isn't built can be that other files aren't saved yet, which reads as if this were not.
+  const why = { ...refusal, said: `What you asked for is saved, but it isn't being built yet. ${refusal.said}` };
+  way.set({ ...way.get(), refused: { ...way.get().refused, "build-now": { about: JSON.stringify({ id }), refusal: why } } });
 }
 /**
  * A build that starts or stops is an answer to why it didn't start before, wherever it was pressed. One that was stopped

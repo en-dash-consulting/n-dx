@@ -50,7 +50,8 @@ describe("a request that was saved and isn't being built", () => {
     await build();
     expect(main().querySelector(".nx-trail [aria-current]")!.textContent).toBe(heading());
     expect(heading()).toBe(made()[0]!["label"]);
-    expect(alert()!.querySelector("p")!.textContent).toBe(WHY);
+    // "Not saved yet" in the reason is about other files, so it says first that this is saved.
+    expect(alert()!.querySelector("p")!.textContent).toBe(`What you asked for is saved, but it isn't being built yet. ${WHY}`);
     expect([...alert()!.querySelectorAll("button")].map(named)).toEqual(["Build anyway", "Try again"]);
     expect(drawn.buttons()).not.toContain("Build now");
     expect(await notSaved()).toBe(false);
