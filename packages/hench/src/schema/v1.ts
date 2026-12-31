@@ -1794,6 +1794,12 @@ export interface RunQuickFixRecord {
   undonePatch?: string;
   /** Why validation failed when it ran again after the undo. Absent when it passed. */
   undoneValidation?: string;
+  /**
+   * Set when the fix must not be used and is still in the tree, whole or in
+   * part: why, and every file it touched. The run commits none of them and
+   * does not complete its task. Read it through `heldQuickFix`.
+   */
+  held?: { reason: string; files: string[] };
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
   commit?: string;
   /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */

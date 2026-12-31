@@ -12,7 +12,7 @@ import type {
   QuickReviewReply,
   QuickReviewStepDeps,
 } from "../../../../src/agent/lifecycle/quick-review-step.js";
-import { formatRunQuickReviewStatus } from "../../../../src/agent/analysis/quick-review.js";
+import { formatRunQuickReviewStatus, heldQuickFix } from "../../../../src/agent/analysis/quick-review.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
 import type { RunRecord } from "../../../../src/schema/index.js";
 
@@ -540,7 +540,7 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(record.fix?.changedFiles).toEqual(["src/a.ts"]);
   });
 
-  it("undoes at once when the session cannot be resumed, and says so when the undo fails", async () => {
+  it("undoes at once when the session cannot be resumed, and holds the fix when the undo fails", async () => {
     const undone = await runQuickReviewStep(deps({
       ...one,
       validate: async () => failed("Tests failed"),
@@ -549,18 +549,32 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(undone.record.fix?.undone).toBe("validation failed after the fix: Tests failed");
     expect(undone.record.fix?.repair).toBeUndefined();
 
+    const unstage = vi.fn(async () => {});
     const stuck = await runQuickReviewStep(deps({
       ...one,
       validate: async () => { throw new Error("slot lost"); },
       fix: async () => ({
         vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        unstage, savePatch: async () => "/p/undone.patch",
         undo: async () => { throw new Error("EACCES"); },
       }),
     }));
     expect(stuck.record.fix?.undone).toBeUndefined();
-    expect(stuck.record.fix?.error).toMatch(/validation could not run: slot lost, and the fix could not be undone: EACCES$/);
+    expect(stuck.record.fix).toMatchObject({
+      undonePatch: "/p/undone.patch",
+      held: {
+        reason: "could not be undone (EACCES): validation failed after the fix: validation could not run: slot lost",
+        files: ["src/a.ts"],
+      },
+    });
+    expect(unstage).toHaveBeenCalledTimes(1);
+    expect(heldQuickFix({ quickReview: stuck.record })?.held.files).toEqual(["src/a.ts"]);
+    expect(heldQuickFix({ quickReview: undone.record })).toBeUndefined();
+    const status = formatRunQuickReviewStatus(stuck.record).join("\n");
+    expect(status).toContain("so the task is not completed: it could not be undone (EACCES)");
+    expect(status).toContain("Its changes are saved at /p/undone.patch");
     expect(stuck.record.findings[0]).toMatchObject({ outcome: "deferred" });
-    expect(stuck.record.findings[0]!.reason).toMatch(/^the fix failed and could not be undone: /);
+    expect(stuck.record.findings[0]!.reason).toMatch(/^the fix failed and could not be undone \(EACCES\): /);
     expect(stuck.standing).toBeUndefined();
   });
 
@@ -589,7 +603,7 @@ describe("runQuickReviewStep: testing the fix", () => {
     }
   });
 
-  it("saves the diff before the undo writes anything, and undoes all the same when it cannot", async () => {
+  it("saves the diff before the undo writes anything, and holds the fix instead of undoing it when it cannot", async () => {
     const order: string[] = [];
     const run = (savePatch: () => Promise<string | undefined>) => runQuickReviewStep(deps({
       ...one,
@@ -605,8 +619,13 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(formatRunQuickReviewStatus(saved.record).join("\n")).toContain("saved at /p/.hench/reviews/run-1-quick-undone.patch");
 
     const lost = await run(async () => { throw new Error("ENOSPC"); });
-    expect(lost.record.fix?.undone).toBeDefined();
+    expect(order).toEqual(["save", "undo"]);
+    expect(lost.record.fix?.undone).toBeUndefined();
     expect(lost.record.fix?.undonePatch).toBeUndefined();
+    expect(lost.record.fix?.held).toEqual({
+      reason: "was not undone, because its changes could not be saved first (ENOSPC): validation failed after the fix: Tests failed",
+      files: ["src/a.ts"],
+    });
   });
 
   it("hands back a fix that stands, and undoing it later defers its findings and rewrites the report without saving the run", async () => {
@@ -783,6 +802,7 @@ describe("runQuickReviewStep: checking the fix", () => {
       [{ check: async () => { throw new Error("claude exited with code 1"); } }, {}, /^claude exited with code 1$/],
       [{ check: async () => ({ text: "looks good" }), saveReply: async (source) => `/p/${source}.txt` }, {},
         /held no usable report.*; the reply is saved at \/p\/check-1\.txt$/],
+      [{ check: async () => ({ text: '{"findings":["must fix"]}' }) }, {}, /an entry of findings was malformed/],
       // The first reviewers may start; the limit is reached before the check.
       [{ preflight: async () => (++calls > 1 ? "Run cost limit reached" : undefined) }, {}, /^Run cost limit reached$/],
       [{}, { diff: async () => { throw new Error("sub is a submodule"); } }, /^could not collect the fix's diff: sub is/],

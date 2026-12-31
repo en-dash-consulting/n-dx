@@ -59,6 +59,7 @@ import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/g
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs, repairPathspecs } from "../analysis/review-repairs.js";
+import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
 import {
   formatMissingReviewRefusal,
   formatUnresolvedMustFixRefusal,
@@ -2073,7 +2074,7 @@ export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRe
   const review = run.review;
   const reviewRepairs = reviewPassRepairs(run).length > 0;
   const fix = run.quickReview?.fix;
-  const quickFix = (fix?.changedFiles.length ?? 0) > 0;
+  const quickFix = quickFixFiles(run).length > 0;
   const source = quickFix && reviewRepairs
     ? { subject: "apply quick review fixes and adversarial-review repairs", provenance: "quick review fix and review-pass repairs" }
     : quickFix
@@ -2116,16 +2117,23 @@ function reviewPassRepairs(run: RunRecord): string[] {
   return review && review.failed === undefined ? review.repairedFiles ?? [] : [];
 }
 
+/** The quick review fix's files this run may commit: none of a held fix. */
+function quickFixFiles(run: RunRecord): string[] {
+  return heldQuickFix(run) ? [] : run.quickReview?.fix?.changedFiles ?? [];
+}
+
 /**
  * Every file a step after the work session changed and this run must still
  * commit: the review pass's repairs and the quick review fix's changes. They
  * share every path to the commit: staged into the task's commit on the
  * commit-prompt path, committed on their own with run-scoped trailers when the
  * executor had already committed, and discounted by the uncommitted-work gate
- * only where one of those follows.
+ * only where one of those follows. A held fix's files are left out, whoever
+ * else changed them.
  */
 export function runRepairFiles(run: RunRecord): string[] {
-  return [...new Set([...reviewPassRepairs(run), ...(run.quickReview?.fix?.changedFiles ?? [])])];
+  const held = heldQuickFix(run)?.held.files ?? [];
+  return [...new Set([...reviewPassRepairs(run), ...quickFixFiles(run)])].filter((path) => !held.includes(path));
 }
 
 /**
@@ -4000,6 +4008,23 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   };
   await refreshChangedFiles();
 
+  // A quick review fix that failed and is still in the tree. Same machinery as
+  // the review refusals below: withdraw the claim, keep the tree. Asked before
+  // the gates, whose result could not be used, and again when the failed test
+  // gate could not undo the fix.
+  const refuseHeldQuickFix = async (): Promise<void> => {
+    const fix = heldQuickFix(run);
+    if (!fix) return;
+    const refusal = formatHeldQuickFixRefusal(fix);
+    run.status = "failed";
+    run.error = run.error ? `${run.error}\n${refusal}` : refusal;
+    info(`\n${refusal}`);
+    if (opts.store) {
+      await withdrawCompletionClaim(opts.store, run, run.error, projectDir, opts.baselineDirty);
+    }
+  };
+  await refuseHeldQuickFix();
+
   // PHP projects: lint the changed PHP files and validate composer.json
   // before the test gate. A failure fails the run, so the task is not marked
   // done. Independent of --skip-test-gate: these checks take seconds.
@@ -4212,6 +4237,10 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
               });
               continue;
             }
+            // Not undone: no answer at the prompt could complete the task.
+            await refuseHeldQuickFix();
+            testGateFailed = true;
+            break;
           }
 
           // Prompt for action
@@ -4653,9 +4682,11 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // for the missing-review refusal: the work passed its own validation and the
   // only thing that failed was the reviewer's spawn. Nor after a kept v2
   // completion (keepAppliedCompletion): reverting its PRD writes would unapply
-  // the change the error just told the operator to commit.
+  // the change the error just told the operator to commit. Nor with a held
+  // quick review fix: the person needs the tree as it is.
   if (
     !uncommittedWorkRefused &&
+    !heldQuickFix(run) &&
     !reviewGateRefused &&
     opts.rollbackOnFailure !== false &&
     FAILED_RUN_STATUSES.has(run.status) &&

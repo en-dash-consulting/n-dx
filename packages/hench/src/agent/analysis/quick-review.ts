@@ -28,7 +28,14 @@ import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
-import type { RunQuickCheckRecord, RunQuickReviewFinding, RunQuickReviewRecord, RunReviewSpend } from "../../schema/index.js";
+import type {
+  RunQuickCheckRecord,
+  RunQuickFixRecord,
+  RunQuickReviewFinding,
+  RunQuickReviewRecord,
+  RunRecord,
+  RunReviewSpend,
+} from "../../schema/index.js";
 import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
 import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
@@ -888,6 +895,29 @@ function outcomeCounts(record: RunQuickReviewRecord): string {
   return `${fixed} fixed, ${deferred} deferred, ${dropped} dropped`;
 }
 
+/** A fix that must not be used and is still in the tree. */
+type HeldQuickFix = RunQuickFixRecord & Required<Pick<RunQuickFixRecord, "held">>;
+
+/**
+ * The run's quick review fix when it is held. The run then commits none of
+ * its files and does not complete its task.
+ */
+export function heldQuickFix(run: Pick<RunRecord, "quickReview">): HeldQuickFix | undefined {
+  const fix = run.quickReview?.fix;
+  return fix?.held ? { ...fix, held: fix.held } : undefined;
+}
+
+/** `run.error` for a held fix: why, which files, where the patch is, and what to do. */
+export function formatHeldQuickFixRefusal(fix: HeldQuickFix): string {
+  const reason = fix.held.reason.replace(/\s+/g, " ");
+  return [
+    `The quick review fix ${reason.length > 300 ? `${reason.slice(0, 300)}…` : reason}`,
+    `Files: ${fix.held.files.join(", ")}`,
+    ...(fix.undonePatch ? [`Its changes are saved at ${fix.undonePatch}`] : []),
+    "Look at the files, put them back or keep them, commit, then run the task again.",
+  ].join("\n");
+}
+
 /** What the fix session did, in a line or two; empty when there was none. */
 function formatQuickFix(record: RunQuickReviewRecord): string[] {
   const fix = record.fix;
@@ -911,7 +941,8 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
   }
   for (const check of fix.checks ?? []) lines.push(...formatQuickCheck(check));
   if (fix.undone) lines.push(`⚠ Fix undone, its findings deferred: ${fix.undone}`);
-  if (fix.undonePatch) lines.push(`What the undo took out is saved at ${fix.undonePatch}`);
+  if (fix.held) lines.push(`⚠ Fix left in the tree and not committed, so the task is not completed: it ${fix.held.reason}`);
+  if (fix.undonePatch) lines.push(`${fix.held ? "Its changes are" : "What the undo took out is"} saved at ${fix.undonePatch}`);
   if (fix.undoneValidation) lines.push(`⚠ Validation failed after the undo: ${fix.undoneValidation}`);
   if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
   return lines;

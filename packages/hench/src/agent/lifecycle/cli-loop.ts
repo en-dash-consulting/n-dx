@@ -80,6 +80,7 @@ import {
   QUICK_FIX_TOOLS,
   collectQuickFixDiff,
   collectQuickReviewDiff,
+  heldQuickFix,
   pathsOnDisk,
   writeQuickReviewReply,
   writeQuickReviewReport,
@@ -2162,6 +2163,11 @@ async function runQuickFixSession(
     // committed again so the broken fix does not stay in HEAD.
     return captureStartingHead(ctx.projectDir) !== copies.head ? paths : [];
   };
+  // Once the session committed, the index matches its commit: the entries from
+  // before it would stage the reverse.
+  const unstage = async (): Promise<void> => {
+    if (captureStartingHead(ctx.projectDir) === copies.head) await restoreIndex(copies, index, [...staged]);
+  };
   const sessionId = first.sessionId;
   let resumed = false;
   const resume = sessionId
@@ -2177,7 +2183,7 @@ async function runQuickFixSession(
     : undefined;
   const contents = () => hashFiles(copies.root, [...touched]);
   const savePatch = () => writeQuickUndonePatch(ctx.henchDir, run.id, copies, [...touched]);
-  return { ...first.result, diff, contents, savePatch, undo, ...(resume ? { resume } : {}) };
+  return { ...first.result, diff, contents, savePatch, undo, unstage, ...(resume ? { resume } : {}) };
 }
 
 /**
@@ -2860,17 +2866,20 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         finalizeReadyParent,
       });
 
-    // Quick review first: fresh reviewers read the validated diff. It never
-    // fails the task; what it found is recorded on the run.
+    // Quick review first: fresh reviewers read the validated diff. What it
+    // found is recorded on the run and fails no task, unless its fix is held.
     const quickFix = await ctx.quickReview?.(run, revalidate);
     // Files that cannot be read count as changed: an undo would be a guess.
     const quickFixContents = () => quickFix?.contents().catch(() => undefined);
     const beforeReview = await quickFixContents();
+    // finalizeRun refuses the completion then. A review could not be used, and
+    // a rejected diff would be rolled back, which a person needs to recover.
+    const fixHeld = heldQuickFix(run) !== undefined;
 
     // Adversarial review pass — runs BEFORE the diff gate and before the
     // commit prompt, so any must-fix repairs it makes are part of what the
     // human approves and part of the commit the run produces.
-    if (ctx.reviewPass) {
+    if (ctx.reviewPass && !fixHeld) {
       await runReview(ctx.reviewPass, {
         run,
         taskId,
@@ -2888,7 +2897,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
     }
 
     // Diff-approval gate
-    if (ctx.approveDiff) {
+    if (ctx.approveDiff && !fixHeld) {
       const reviewGate = await runReviewGate(projectDir, store, taskId, run, {
         rollbackOnFailure: ctx.rollbackOnFailure,
         yes: ctx.yes,

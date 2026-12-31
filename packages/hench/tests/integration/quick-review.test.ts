@@ -333,6 +333,70 @@ describe("cliLoop — quick review", () => {
       return breaks();
     };
 
+    const setAutoCommit = async (): Promise<void> => {
+      await saveConfig(henchDir, { ...(await loadConfig(henchDir)), autoCommit: true });
+      execFileSync("git", ["commit", "-qam", "test: autoCommit"], { cwd: projectDir, stdio: "ignore" });
+    };
+    const workCommitsIt: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), WORK, "utf-8");
+      execFileSync("git", ["add", "feature.ts"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "feat: the feature"], { cwd: projectDir, stdio: "ignore" });
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Committed.")] };
+    };
+    /** The fix also leaves a repository of its own, which no restore can put back, on any platform and as root. */
+    const withNestedRepo = (turn: ScriptedTurn): ScriptedTurn => (call) => {
+      execFileSync("git", ["init", "-q", join(projectDir, "nested")], { stdio: "ignore" });
+      writeFileSync(join(projectDir, "nested", "a.txt"), "a\n", "utf-8");
+      return turn(call);
+    };
+    /** The run failed over a fix still in the tree, where feature.ts is `fixed`, and nothing of it is staged or committed. */
+    const expectHeld = async (
+      run: Awaited<ReturnType<typeof runLoop>>["run"], fixed: string, reason: RegExp,
+    ): Promise<void> => {
+      const fix = run.quickReview!.fix!;
+      expect(fix.undone).toBeUndefined();
+      expect([...fix.held!.files].sort()).toEqual(["feature.ts", "nested/"]);
+      expect(run.status).toBe("failed");
+      expect(run.error).toMatch(/^The quick review fix could not be undone \(nested\/ is a repository of its own/);
+      expect(run.error).toMatch(reason);
+      for (const named of [...fix.held!.files, fix.undonePatch!, "run the task again"]) expect(run.error).toContain(named);
+      expect(run.diagnosis?.summary).toMatch(/^A failed quick review fix is still in the tree: /);
+      expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${fixed}`);
+
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(fixed);
+      expect(git("diff", "--cached", "--name-only")).toBe("");
+      expect(git("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(fixed.trim());
+      expect(fix.commit).toBeUndefined();
+
+      const { createStore } = await import("@n-dx/rex/dist/store/index.js");
+      expect((await createStore("file", rexDir).getItem("task-1"))!.status).toBe("pending");
+    };
+
+    it.each([true, false])("ends failed, with no review pass and no test gate, when the undo fails (autoCommit %s)", async (autoCommit) => {
+      writeFileSync(join(projectDir, "gate.js"), 'require("node:fs").appendFileSync(".git/gate-runs", "x");\n', "utf-8");
+      await saveConfig(henchDir, { ...(await loadConfig(henchDir)), fullTestCommand: "node gate.js" });
+      execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "test: a gate"], { cwd: projectDir, stdio: "ignore" });
+      if (autoCommit) await setAutoCommit();
+      const mustFix = reviewerSays(JSON.stringify({ findings: [{ title: "feature lost its export", location: "feature.ts",
+        severity: "high", verdict: "must-fix", scenario: "import { feature } -> undefined" }], summary: "s" }));
+      const fixes = (n: number) =>
+        fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": `const feature = ${n};\n` });
+      cli.script(
+        autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS),
+        withNestedRepo(fixes(1)), mustFix, fixes(2), mustFix,
+      );
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
+
+      expect(cli.invocations).toHaveLength(6);
+      expect(run.review).toBeUndefined();
+      expect(run.testGate).toBeUndefined();
+      expect(readdirSync(join(projectDir, ".git"))).not.toContain("gate-runs");
+      await expectHeld(run, "const feature = 2;\n", /the check of the fix and its repair found 1 must-fix/);
+    });
+
     it("resumes the fix session once with the failing output, then puts back every file the fix touched", async () => {
       cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), removesOld, fixSession([{ n: 1, action: "fixed", reason: "again" }]));
 
@@ -423,6 +487,18 @@ describe("cliLoop — quick review", () => {
         const report = JSON.parse(readFileSync(run.quickReview!.reportPath!, "utf-8"));
         expect(report.findings[0].outcome).toBe("deferred");
         expect(execFileSync("git", ["show", "HEAD:feature.ts"], { cwd: projectDir, encoding: "utf-8" })).toBe(WORK);
+      });
+
+      it.each([true, false])("commits nothing of a fix the gate rejects and the undo cannot take out (autoCommit %s)", async (autoCommit) => {
+        await gateRejects("= 1;");
+        if (autoCommit) await setAutoCommit();
+        cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), withNestedRepo(goodFix), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(gateRuns()).toBe(1);
+        expect(run.testGate).toMatchObject({ ran: true, passed: false });
+        await expectHeld(run, "export const feature = 1;\n", /the full test gate failed with the fix/);
       });
 
       it("fails the task when the gate fails again without the fix", async () => {

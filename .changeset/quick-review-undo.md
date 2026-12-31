@@ -8,4 +8,6 @@ A failure is sent once to the fix session, resumed with the same tools, with the
 
 When the full test gate fails with a fix in the tree, the fix is undone the same way and the gate runs once more: if it passes, the task completes. A fix whose files a later review pass changed is left in place.
 
+If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed. None of the fix's files are committed or left staged, the task goes back to pending, and the error names the reason, the files and any saved patch. No review pass or test gate runs after that, and a loop stops instead of committing the files, even with fail-forward on.
+
 After a repair for a failed validation the findings are settled again from the session's new answer, so one whose fix was taken back out does not end as fixed.

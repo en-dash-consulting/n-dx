@@ -14,13 +14,15 @@
  * and defers the findings it had fixed. So a step starts at most the
  * reviewers, two fix sessions and two checks. A fix that stands can still be
  * undone later, when the full test gate fails with it ({@link StandingQuickFix}).
+ * A fix that cannot be undone is held (`fix.held`).
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
  * `pair-review-rounds.ts`, so the step is testable without a CLI.
  *
  * A broken quick review never fails a task: whatever goes wrong is recorded on
- * `run.quickReview` and printed, and the task goes on.
+ * `run.quickReview` and printed, and the task goes on. The one exception is a
+ * held fix, with which `finalizeRun` refuses to complete the task.
  *
  * @module hench/agent/lifecycle/quick-review-step
  */
@@ -95,6 +97,8 @@ export interface QuickFixSessionResult {
    * still have to be committed (HEAD moved under the session); otherwise none.
    */
   undo?: () => Promise<string[]>;
+  /** Take what this session and its resume staged back out of the index, leaving the files as they are. */
+  unstage?: () => Promise<void>;
 }
 
 export interface QuickReviewStepDeps {
@@ -174,7 +178,7 @@ export interface QuickReviewStepResult {
 export interface StandingQuickFix {
   /** A hash of its files' contents, to tell whether a later step changed one. */
   contents: () => Promise<string>;
-  /** Undo it as the step would, recording `why`. Resolves to whether it is undone. */
+  /** Undo it as the step would, recording `why`. Resolves to whether it is undone; if not, it is held. */
   undo: (why: string) => Promise<boolean>;
 }
 
@@ -593,8 +597,7 @@ async function checkFix(
   if (reply.tokenUsage) step.chargeCall(reply.tokenUsage);
   const read = readQuickReviewReply(reply.text);
   if (!read) {
-    return notRun("the reply held no usable report (expected one JSON object with a findings array)" +
-      await keepReply(deps, `check-${number}`, reply.text));
+    return notRun(describeUnusableReply(reply.text) + await keepReply(deps, `check-${number}`, reply.text));
   }
 
   const found = numberQuickFindings(read.map((f) => ({
@@ -614,45 +617,56 @@ async function checkFix(
  * findings it had fixed are deferred; one it skipped with a reason stays
  * dropped. What the check said about the fix goes with it. Validation then
  * runs once more, so a file it built from the fix is built again without it.
+ * A fix that cannot be put back, or saved first, is held instead.
  */
 async function undoFix(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, why: string): Promise<void> {
-  let undoFailed: string | undefined;
-  if (!session.undo) {
-    undoFailed = "its files were not copied";
-  } else {
-    try {
-      const saved = await session.savePatch?.();
-      if (saved) fix.undonePatch = saved;
-    } catch (err) {
-      warn(`Could not save the quick review fix before undoing it: ${(err as Error).message}`);
-    }
-    try {
-      fix.changedFiles = await session.undo();
-    } catch (err) {
-      undoFailed = (err as Error).message;
-    }
-  }
-  if (undoFailed) {
-    fix.error = [fix.error, `${why}, and the fix could not be undone: ${undoFailed}`].filter(Boolean).join("; ");
-  } else {
-    fix.undone = why;
-  }
+  const undoFailed = await putBack(fix, session);
+  if (undoFailed) await holdFix(fix, session, `${undoFailed}: ${why}`);
+  else fix.undone = why;
   for (const f of step.record.findings) {
     if (f.check !== undefined && !undoFailed) {
       f.outcome = "dropped";
       f.reason = "it was about the fix, which was undone";
     } else if (f.outcome === "fixed") {
       f.outcome = "deferred";
-      f.reason = undoFailed ? `the fix failed and could not be undone: ${why}` : `the fix was undone: ${why}`;
+      f.reason = undoFailed ? `the fix failed and ${undoFailed}: ${why}` : `the fix was undone: ${why}`;
     }
   }
-  warn(undoFailed ? `Quick review fix failed and could not be undone: ${undoFailed}` : `Quick review fix undone: ${why}`);
+  warn(undoFailed ? `Quick review fix failed and ${undoFailed}` : `Quick review fix undone: ${why}`);
   if (undoFailed || !step.deps.validate) return;
   await step.enter("testing");
   const failure = await validationFailure(step.deps.validate);
   if (failure === undefined) return;
   fix.undoneValidation = clip(failure);
   warn(`Validation failed after the quick review fix was undone: ${failure}`);
+}
+
+/** Save the fix's changes, then put its files back. Returns why that was not done, or undefined. */
+async function putBack(fix: RunQuickFixRecord, session: QuickFixSessionResult): Promise<string | undefined> {
+  if (!session.undo) return "could not be undone (its files were not copied)";
+  try {
+    const saved = await session.savePatch?.();
+    if (saved) fix.undonePatch = saved;
+  } catch (err) {
+    // Undoing it now would lose its changes.
+    return `was not undone, because its changes could not be saved first (${(err as Error).message})`;
+  }
+  try {
+    fix.changedFiles = await session.undo();
+  } catch (err) {
+    return `could not be undone (${(err as Error).message})`;
+  }
+  return undefined;
+}
+
+/** Hold the fix: its files stay as they are for a person to look at, with nothing of it staged. */
+async function holdFix(fix: RunQuickFixRecord, session: QuickFixSessionResult, reason: string): Promise<void> {
+  fix.held = { reason, files: [...fix.changedFiles] };
+  try {
+    await session.unstage?.();
+  } catch (err) {
+    warn(`Could not unstage the quick review fix: ${(err as Error).message}`);
+  }
 }
 
 /** Keep a recorded reason short; the whole output was printed and given to the repair. */
