@@ -119,6 +119,15 @@ describe("About", () => {
     expect(text()).not.toMatch(/Who uses it|Where it runs|careful|Written by/);
   });
 
+  it("says that the code can't be read where that is so, and not when only something beside it is missing", async () => {
+    const gaps: AppState["gaps"] = [{ about: "code", said: "The release checklist is not known." }];
+    await open({ ...fixture, gaps });
+    expect(text()).not.toContain("The release checklist is not known.");
+    await drawn.close();
+    await open({ ...fixture, gaps, nodes: fixture.nodes.filter((n) => n.kind !== "code" && n.kind !== "finding"), edges: [] });
+    expect(text()).toContain("The release checklist is not known.");
+  });
+
   it("shortens what a part is for between two words", async () => {
     await open(changed("logbook", { one: "Every walk anybody took is written down here ".repeat(20) }));
     expect(main().querySelector(".nx-parts span")!.textContent).toBe(

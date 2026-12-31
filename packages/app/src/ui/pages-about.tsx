@@ -96,7 +96,8 @@ function Lately({ shop }: { shop: Shop }) {
 
 /** Only where the code was read: without that there is nothing to say about it, good or bad. */
 function Careful({ shop }: { shop: Shop }) {
-  const open = shop.findings.filter((f) => f["state"] === "open"), missing = shop.missing("code");
+  // A gap beside groups of code is about something else, such as the release checklist, and is said on Project health.
+  const open = shop.findings.filter((f) => f["state"] === "open"), missing = shop.missing("code") && !shop.code.length;
   if (!missing && !shop.code.length && !open.length) return null;
   return (
     <Panel title="Where to be careful">
