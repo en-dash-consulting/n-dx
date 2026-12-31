@@ -4,20 +4,19 @@ import { Board } from "./board.js";
 import { Button, Go } from "./kit.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { needs } from "./needs.js";
+import { Unread } from "./unread.js";
 import { sentence } from "./words.js";
 
-/** What Home is about. What else could not be read is said where it would be: the sidebar, or a page of its own. */
-const HERE = ["plan", "runs"];
-
-/** What to ask for, what is waiting for the person, and the work in three columns. */
+/**
+ * What to ask for, what is waiting for the person, and the work in three columns.
+ * It is about the plan and the builds. What else could not be read is said where it would be: the sidebar, or a page of its own.
+ */
 export function Home({ context }: { context: Ctx }) {
   const shop = useShop(context), waiting = needs(shop), first = waiting[0];
-  /** One reason can be behind both, and is said once. */
-  const unread = [...new Set(shop.gaps.filter((gap) => HERE.includes(gap.about)).map((gap) => gap.said))];
   return (
     <div className="nx-page nx-home">
       <Ask shop={shop} />
-      {unread.map((said) => <p key={said} className="nx-strip" role="note">{said}</p>)}
+      <Unread shop={shop} about={["plan", "runs"]} />
       {first ? (
         <section className={`nx-strip ${first.tone}`} aria-label="Needs you">
           <span className="nx-eyebrow">Needs you{waiting.length > 1 ? ` · ${waiting.length}` : ""}</span>

@@ -1,6 +1,7 @@
 import { Link } from "@graview/pages";
-import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
+import type { MouseEvent, ReactNode, Ref, RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
+import { useDrops, useHeld, usePlace } from "./held.js";
 import { Bar, Button, Chip, More } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
 import { StageIcon, type Stage } from "./stage-icon.js";
@@ -75,22 +76,11 @@ function readyLine({ pending }: Shop): string {
 }
 
 function Ideas({ shop }: { shop: Shop }) {
-  /** Requests as they were when their button was pressed, while the act is on its way and until its refusal is dismissed. */
-  const [held, setHeld] = useState<ReadonlyMap<string, { r: Req; why: Hold }>>(new Map());
-  const hold = (r: Req, why: Hold | undefined) => setHeld((was) => {
-    const now = new Map(was);
-    if (why) now.set(r.id, { r, why });
-    else now.delete(r.id);
-    return now;
-  });
+  const [held, hold] = useHeld();
   const first = inOrder(shop).slice(0, 3);
   const moved = [...held.values()].map((h) => h.r).filter((h) => !first.some((r) => r.id === h.id && r.rank));
   /** The heading takes the keyboard from a card that went away with it. Another card's button would build that one on a second press. */
-  const heading = useRef<HTMLHeadingElement>(null), dropped = useRef(false);
-  useLayoutEffect(() => {
-    if (dropped.current) heading.current?.focus();
-    dropped.current = false;
-  });
+  const { place: heading, dropped } = usePlace<HTMLHeadingElement>();
   return (
     <Column
       kind="ideas" name="Ideas" said={readyLine(shop)} count={shop.pending.length} heading={heading}
@@ -166,11 +156,7 @@ interface IdeaProps {
   dropped: RefObject<boolean>;
 }
 function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
-  const card = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const drawn = card.current;
-    return () => { if (drawn?.contains(document.activeElement)) dropped.current = true; };
-  }, [dropped]);
+  const card = useDrops(dropped);
   const dismiss = (e: MouseEvent<HTMLElement>) => {
     e.currentTarget.closest("article")?.nextElementSibling?.querySelector<HTMLElement>("h3 a")?.focus();
     hold(r, undefined);

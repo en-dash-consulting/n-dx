@@ -2,9 +2,8 @@ import { Link, useParams } from "@graview/pages";
 import { useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Icon } from "./icon.js";
-import { Chip, Facts, Go, Page, Panel } from "./kit.js";
+import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
-import { session, useSession } from "./session.js";
 import { ago, count, figure, sentence, STANDING, whereItIs } from "./words.js";
 
 /*
@@ -84,19 +83,6 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
   if (r.standing === "trying" || r.standing === "kept") return <Go to={pathOf(r)}>See the result</Go>;
   if (shop.inFlight.includes(r)) return <Go to={pathOf(r)}>Watch it</Go>;
   return r.standing === "out" ? <ActButton act="bring-back" args={{ id: r.id }} busy="Putting it back…">Put it back</ActButton> : null;
-}
-
-/** A few of a long list, from the one at `from`, and all of it on a press. */
-function useFew<T>(id: string, all: T[], most: number, from = 0) {
-  const open = !!useSession().showing[id], start = open ? 0 : Math.max(0, Math.min(from, all.length - most));
-  return {
-    few: open ? all : all.slice(start, start + most), start,
-    more: all.length > most ? (
-      <button type="button" className="nx-more" aria-expanded={open} onClick={() => session.show(id)}>
-        {open ? "Show fewer" : `Show all ${figure(all.length)}`}<Icon name={open ? "fold" : "down"} size={13} />
-      </button>
-    ) : null,
-  };
 }
 
 function FinishLines({ r }: { r: Req }) {

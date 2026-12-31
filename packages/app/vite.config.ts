@@ -1,4 +1,28 @@
-import { defineConfig } from "vite";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { defineConfig, type Plugin } from "vite";
+
+/**
+ * Answers `pnpm dev` with a saved answer of a real server when NDX_APP_STATE
+ * names its file, from the folder the command was typed in
+ * (tests/fake/dev.ts asks). Such a file is somebody's own project: it is only
+ * read, and never by a build.
+ */
+const namedState: Plugin = {
+  name: "named-state",
+  apply: "serve",
+  configureServer(server) {
+    server.middlewares.use("/named-state", (_, res) => {
+      const { NDX_APP_STATE: file, INIT_CWD: from = process.cwd() } = process.env;
+      const say = (status: number, said = "") => {
+        res.statusCode = status;
+        res.end(said);
+      };
+      if (!file) return say(204);
+      readFile(resolve(from, file), "utf-8").then((state) => say(200, state), (why: Error) => say(500, `NDX_APP_STATE: ${why.message}`));
+    });
+  },
+};
 
 /** Which chunk a module belongs to, from its path alone: rollup ids use forward slashes on every platform. */
 function chunkOf(id: string): string | undefined {
@@ -21,6 +45,7 @@ export default defineConfig({
   // The project's server answers these pages under /app/, /p/<id>/app/ and /p/<id>/w/<key>/app/, so the build
   // may name no absolute address. The server points the page's own links back up to where it is mounted.
   base: "./",
+  plugins: [namedState],
   esbuild: { jsx: "automatic" },
   build: {
     outDir: "dist",

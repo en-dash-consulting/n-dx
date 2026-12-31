@@ -20,6 +20,24 @@ export function ago(iso: string, now: string): string {
   return `in ${then.toLocaleDateString("en-US", { month: "long", ...(months < 12 ? {} : { year: "numeric" }), timeZone: "UTC" })}`;
 }
 
+/** A day as it is written, with the year when that is not this one. */
+const written = (iso: string, now: string, how: Intl.DateTimeFormatOptions) => new Date(noon(iso)).toLocaleDateString(
+  "en-US", { ...how, timeZone: "UTC", ...(iso.slice(0, 4) === now.slice(0, 4) ? {} : { year: "numeric" }) },
+);
+/** "February 11" */
+export const dayOf = (iso: string, now: string) => written(iso, now, { month: "long", day: "numeric" });
+/** "Wednesday, February 11" */
+export const weekdayOf = (iso: string, now: string) => written(iso, now, { weekday: "long", month: "long", day: "numeric" });
+
+/** Monday of the week a day is in. */
+const weekStart = (iso: string) => noon(iso) - ((new Date(noon(iso)).getUTCDay() + 6) % 7) * DAY;
+/** The stretch of time a day is listed under: "This week", "Last week", "November", "November 2025". */
+export function periodOf(iso: string, now: string): string {
+  const weeks = Math.round((weekStart(now) - weekStart(iso)) / (7 * DAY));
+  if (weeks <= 0) return "This week";
+  return weeks === 1 ? "Last week" : written(iso, now, { month: "long" });
+}
+
 export const share = (n: number) => `${n > 0 && n < 0.01 ? (n * 100).toFixed(1) : Math.round(n * 100)}%`;
 /** The figure is as old as the AI's own last word on it, so one that is not from today says which day it is from. */
 export function planLine({ used, usedAt }: Week, now: string): string {
@@ -34,6 +52,17 @@ export function sentence(words: string): string {
   const said = words.trim();
   return !said || /[.!?…]["”’)]*$/.test(said) ? said : `${said}.`;
 }
+/** The sentences of a text. A period inside a word or a number, as in "1.1.0", ends none. */
+export const sentencesOf = (words: string) => words.trim().split(/(?<=[.!?]["”’)]*)\s+(?=["“‘(]?[A-Z0-9])/).filter(Boolean);
+/** As much of a line as fits in `most` characters, never cut inside a word. The whole of it is where the line leads. */
+export function brief(words: string, most = 160): string {
+  const said = words.trim();
+  if (said.length <= most) return said;
+  const cut = said.slice(0, most + 1).search(/\s+\S*$/);
+  return cut > 0 ? `${said.slice(0, cut).replace(/[\s,;:.]+$/, "")}…` : said;
+}
+/** What a kept request changed for a person, in one line, or else when it was finished. Its name is often for whoever built it. */
+export const inShort = ({ plain, done }: Pick<Req, "plain" | "done">) => brief((plain && sentencesOf(plain)[0]) || done[0] || "");
 export const list = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
 /** A stage as the pages say it. "The fix was undone" is the record's own, never guessed. */

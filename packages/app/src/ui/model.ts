@@ -37,7 +37,11 @@ export interface Req {
   /** The steps it would be built in, before it has any of its own. */
   plan?: string[];
   where?: WhereItIs;
-  part?: Rec; after?: Rec; adds: Rec[];
+  part?: Rec; adds: Rec[];
+  /** What has to be kept before it, and the first of those. */
+  waitsFor: Rec[]; after?: Rec;
+  /** Where it comes in the plan's own order. */
+  order?: number;
   /** Its place in the order things are built, from 1. */
   rank?: number;
   steps: Step[];
@@ -53,8 +57,14 @@ export interface Req {
   now: string;
 }
 
+/** One thing the product does. "trying" is one whose request is built and waits for the person. */
+export interface Does {
+  id: string; label: string; state: "works" | "building" | "planned" | "trying";
+  /** The request that adds it, when that is recorded. */
+  request?: Req;
+}
 /** A part of the product, and how many of the things it is for work today. */
-export interface Part { id: string; label: string; one?: string; works: number }
+export interface Part { id: string; label: string; one?: string; leftOut?: boolean; works: number; does: Does[]; rules: Rec[] }
 
 /** Where a request opens, wherever its name is pressed: where it is settled, or its own page when there is nothing to settle. */
 export function pathOf({ id, standing, trouble }: Pick<Req, "id" | "standing" | "trouble">): string {
@@ -120,10 +130,10 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     const steps = into(r.id, "step-of").sort(byOrder)
       .map((s) => ({ ...s, log: ((s["log"] as string[] | undefined) ?? []).map(lineOf) }) as unknown as Step);
     const runs = runsOf(r.id), ai = runs[0]?.ai ?? builder;
-    const part = out(r.id, "about")[0], after = out(r.id, "after").find((x) => x["stage"] !== "kept");
+    const part = out(r.id, "about")[0], waitsFor = out(r.id, "after").filter((x) => x["stage"] !== "kept"), after = waitsFor[0];
     const standing = standingOf(r, part, after, runs[0], ai), finished = steps.filter((s) => s.state === "done").length;
     return {
-      ...(r as unknown as Req), standing, steps, runs, adds: out(r.id, "adds"), done: finishLines(r["done"]),
+      ...(r as unknown as Req), standing, steps, runs, waitsFor, adds: out(r.id, "adds"), done: finishLines(r["done"]),
       ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}), ...(standing === "ready" ? { rank: ++rank } : {}),
       at: Math.min(finished + 1, Math.max(steps.length, 1)),
       progress: standing === "trying" || standing === "kept" ? 1 : steps.length ? finished / steps.length : 0,
@@ -132,14 +142,25 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
   });
   const standing = (...of: Standing[]) => requests.filter((r) => of.includes(r.standing));
 
+  const adding = requests.filter((r) => r.adds.length);
+  const doesOf = (part: string) => into(part, "ability-of").sort(byOrder).map((a): Does => {
+    const by = adding.filter((r) => r.adds.some((x) => x.id === a.id)), request = by.find((r) => r.standing !== "kept") ?? by[0];
+    const state = request?.standing === "trying" ? "trying" : a["state"] as Does["state"];
+    return { id: a.id, label: a.label, state, ...(request ? { request } : {}) };
+  });
+  const written = all("part").sort(byOrder).map((p): Part => {
+    const does = doesOf(p.id);
+    return { ...p, does, rules: into(p.id, "rule-of"), works: does.filter((d) => d.state === "works").length };
+  });
+
   const running = all("running").sort(byOrder), memory = running.map((r) => r["memory"] as number | undefined);
   const programs = (of: Rec[]) => of.reduce((n, r) => n + Number(r["count"]), 0);
   const plan = builder && weekOf(builder, said.now);
   return {
     project, assistants, builder, requests, running,
-    parts: all("part").filter((p) => !p["leftOut"]).sort(byOrder).map((p) => (
-      { ...p, works: into(p.id, "ability-of").filter((a) => a["state"] === "works").length } as Part
-    )),
+    parts: written.filter((p) => !p.leftOut),
+    /** With the ones somebody said the project doesn't have, which only correcting shows. */
+    written,
     /** The builder's plan this week. Undefined when nobody recorded it, and then no page mentions it. */
     plan,
     /** The whole plan is used up, so no new build may start. */
@@ -148,6 +169,7 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     inFlight: standing("building", "paused", "queued").sort(byStart),
     trying: standing("trying").sort(byStart),
     kept: standing("kept").sort((a, b) => (b.keptOn ?? "").localeCompare(a.keptOn ?? "")),
+    out: standing("out"),
     findings: all("finding"),
     code: all("code").sort(byOrder),
     machine: {

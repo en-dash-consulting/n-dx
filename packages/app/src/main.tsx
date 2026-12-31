@@ -10,6 +10,8 @@ import { wearTheme } from "./theme.js";
 import "./ui/css/frame.css";
 import "./ui/css/parts.css";
 import "./ui/css/home.css";
+import "./ui/css/product.css";
+import "./ui/css/pending.css";
 import "./ui/css/guide.css";
 import "./ui/css/drawings.css";
 import { AppWindow } from "./ui/window.js";
@@ -17,11 +19,11 @@ import { AppWindow } from "./ui/window.js";
 /**
  * Who is asked. A built site asks the project's own server, through the
  * `fetch` the session script signs. `pnpm dev` has no server and asks a fake
- * one over the invented project. `import.meta.env.DEV` is false in a build,
- * so neither of those is in it.
+ * one, over the invented project or a saved answer (tests/fake/dev.ts).
+ * `import.meta.env.DEV` is false in a build, so none of that is in it.
  */
 async function door(): Promise<typeof fetch> {
-  if (import.meta.env.DEV) return (await import("../tests/fake/server.js")).fakeServer().fetch;
+  if (import.meta.env.DEV) return (await import("../tests/fake/dev.js")).practiceServer();
   return (...asked) => window.fetch(...asked);
 }
 

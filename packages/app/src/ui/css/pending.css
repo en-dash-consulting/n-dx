@@ -1,0 +1,79 @@
+/* Pending work: what narrows it, its list and its map. Names wrap and are never cut. */
+.nx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .7rem; }
+.nx-tools select.nx-field { width: auto; max-width: min(22rem, 100%); }
+.nx-tools input.nx-field { flex: 1 1 10rem; width: auto; min-width: 0; max-width: 18rem; margin-inline-start: auto; }
+.nx-seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--lift); }
+.nx .nx-seg button { min-height: 1.65rem; padding: 0 .85rem; border-radius: 7px; color: var(--dim); font-weight: 600; font-size: .8125rem; }
+.nx .nx-seg button[aria-pressed="true"] { background: var(--ground); color: var(--ink); }
+.nx .nx-pick {
+  min-height: 1.85rem;
+  padding: .15rem .75rem;
+  border-radius: 1rem;
+  border: 1px solid var(--edge);
+  color: var(--dim);
+  font-size: .8125rem;
+}
+.nx .nx-pick:hover { color: var(--ink); }
+.nx .nx-pick[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: color-mix(in oklab, var(--press) 55%, var(--edge));
+  background: color-mix(in oklab, var(--press) 15%, var(--panel));
+}
+.nx-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+
+.nx-pending {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 12rem);
+  gap: .3rem 1rem;
+  align-items: start;
+  padding: .75rem 0;
+  border-top: 1px solid var(--edge);
+}
+.nx-pending:first-child { border-top: 0; }
+.nx-pending > em, .nx-lanes em { font-style: normal; font-weight: 600; color: var(--press); font-variant-numeric: tabular-nums; }
+.nx-pending > em { text-align: end; }
+.nx-pending .said { display: grid; gap: .2rem; min-width: 0; }
+.nx-page .nx-pending h3 { overflow-wrap: break-word; }
+.nx-pending h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nx-pending p { color: var(--dim); font-size: .8125rem; overflow-wrap: break-word; }
+.nx-pending .said p a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.nx-pending > .nx-actions { justify-content: flex-end; }
+/* Whoever has it can have a long name. */
+.nx-pending .nx-chip, .nx-lanes .nx-chip { min-width: 0; padding-block: .15rem; overflow-wrap: anywhere; }
+
+.nx-lanes { display: grid; }
+.nx-lanes section {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  padding: .8rem 0;
+  border-top: 1px solid var(--edge);
+}
+.nx-lanes section:first-child { border-top: 0; }
+.nx-lanes h2 { overflow-wrap: break-word; min-width: 0; }
+.nx-lanes ul { display: flex; flex-wrap: wrap; gap: .6rem; }
+.nx-lanes li { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.nx-lanes .then { display: inline-flex; align-items: center; color: var(--dim); font-size: .75rem; }
+.nx-lanes .tile {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: .4rem;
+  width: 13rem;
+  height: 100%;
+  padding: .7rem .8rem;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--ground);
+}
+.nx-lanes .tile:hover { border-color: var(--press); }
+.nx-lanes .tile.waiting { border-style: dashed; }
+.nx-lanes .tile b { font-size: .8125rem; font-weight: 600; overflow-wrap: break-word; min-width: 0; max-width: 100%; }
+.nx-lanes .tile em:not(:empty) { margin-inline-end: .4rem; }
+
+@container main (max-width: 46rem) {
+  .nx-pending { grid-template-columns: 2rem minmax(0, 1fr); }
+  .nx-pending > .nx-actions { grid-column: 2; justify-content: flex-start; }
+  .nx-lanes section { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+}

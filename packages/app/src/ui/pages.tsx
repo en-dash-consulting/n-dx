@@ -2,9 +2,12 @@ import { createPageRegistry, type PageComponent } from "@graview/pages";
 import { registerDefaultViews } from "@graview/primitives";
 import { createViews } from "@graview/react";
 import { schema, type AppSchema } from "../domain/schema.js";
+import { Changes } from "./changes.js";
 import { Page } from "./kit.js";
 import type { Ctx } from "./model.js";
+import { About, PartPage } from "./pages-about.js";
 import { Home } from "./pages-home.js";
+import { Pending } from "./pages-pending.js";
 import { RequestPage } from "./request-page.js";
 import { Shell } from "./shell.js";
 
@@ -21,10 +24,6 @@ const LATER: Record<string, string> = {
   "/building": "Builds",
   "/building/:id": "Building now",
   "/result/:id": "Result",
-  "/about/changes": "What changed",
-  "/about": "About this project",
-  "/about/:part": "A part of the product",
-  "/pending": "Pending work",
   "/health": "Project health",
   "/usage": "Usage this week",
   "/computer": "This computer",
@@ -40,6 +39,10 @@ export function pages() {
     .surface("shell", Shell as never, { without: ["bar", "places", "undo"] })
     .surface("home", page(Home))
     .register("request", "record", page(RequestPage))
+    .route("/about/changes", page(Changes))
+    .route("/about", page(About))
+    .route("/about/:part", page(PartPage))
+    .route("/pending", page(Pending))
     .section(["part", "ability", "rule"], "About this project", { path: "/about" })
     .section(["request", "step", "review", "problem", "run", "save"], "Pending work", { path: "/pending" })
     .section(["code", "finding", "check"], "Project health", { path: "/health" });

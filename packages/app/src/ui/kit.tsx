@@ -2,6 +2,7 @@ import { Link } from "@graview/pages";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 import { Icon } from "./icon.js";
 import { session, useSession } from "./session.js";
+import { figure } from "./words.js";
 
 /* The parts every page is made of. Their looks are in css/parts.css. */
 
@@ -93,6 +94,19 @@ export function Disclosure({ id, title, sub, children }: { id: string; title: Re
       {open ? <div className="nx-disclosed">{children}</div> : null}
     </section>
   );
+}
+
+/** A few of a long list, from the one at `from`, and all of it on a press. */
+export function useFew<T>(id: string, all: T[], most: number, from = 0) {
+  const open = !!useSession().showing[id], start = open ? 0 : Math.max(0, Math.min(from, all.length - most));
+  return {
+    few: open ? all : all.slice(start, start + most), start,
+    more: all.length > most ? (
+      <button type="button" className="nx-more" aria-expanded={open} onClick={() => session.show(id)}>
+        {open ? "Show fewer" : `Show all ${figure(all.length)}`}<Icon name={open ? "fold" : "down"} size={13} />
+      </button>
+    ) : null,
+  };
 }
 
 export const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
