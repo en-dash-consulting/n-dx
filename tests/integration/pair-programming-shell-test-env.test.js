@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -23,6 +23,7 @@ import {
   runCrossVendorReview,
   formatReviewBanner,
 } from "../../packages/core/pair-programming.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const { collectRepoExecutionConfig, recordRepoTrust } = await import("../../packages/llm-client/dist/public.js");
 const CLI = fileURLToPath(new URL("../../packages/core/cli.js", import.meta.url));
@@ -48,7 +49,7 @@ afterEach(() => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
-  rmSync(tmpDir, { recursive: true, force: true });
+  removeTempDirSync(tmpDir);
 });
 
 function writeProjectConfig(config) {

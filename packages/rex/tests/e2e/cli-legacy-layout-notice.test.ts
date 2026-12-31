@@ -7,13 +7,14 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { LEGACY_LAYOUT_NOTICE, LEGACY_NOTICE_ENV } from "../../src/cli/legacy-layout-notice.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(fileURLToPath(import.meta.url), "..", "..", "..", "dist", "cli", "index.js");
 
@@ -41,7 +42,7 @@ describe("rex on a v1 PRD", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   });
 
   it("works and prints the notice once, on stderr, naming ndx migrate", () => {

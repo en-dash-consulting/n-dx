@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readPRD } from "../helpers/rex-dir-test-support.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -47,7 +48,7 @@ describe("rex recommend", { timeout: 120_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("accepts only selected recommendation indices", async () => {

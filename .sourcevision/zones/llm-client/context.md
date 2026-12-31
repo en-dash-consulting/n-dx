@@ -5,73 +5,103 @@
 <zone>
 
 Zone: Llm Client (`llm-client`)
-Files: 58, Cohesion: 1.00, Coupling: 0.00
+Files: 88, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: 58 files, mostly utilities and services; entry points api-provider.ts, auth-guidance.ts, auth-token.ts; imports Tests; imported by Packages and Packages.
-Entry points: packages/llm-client/src/api-provider.ts, packages/llm-client/src/auth-guidance.ts, packages/llm-client/src/auth-token.ts, packages/llm-client/src/auth.ts, packages/llm-client/src/budget-preflight.ts, packages/llm-client/src/child-env.ts, packages/llm-client/src/claude-effort.ts, packages/llm-client/src/cli-log.ts, packages/llm-client/src/cli-provider.ts, packages/llm-client/src/codex-cli-provider.ts, packages/llm-client/src/config.ts, packages/llm-client/src/create-client.ts, packages/llm-client/src/exec.ts, packages/llm-client/src/git-remote-url.ts, packages/llm-client/src/google-api-provider.ts, packages/llm-client/src/help-format.ts, packages/llm-client/src/interrupt-forwarding.ts, packages/llm-client/src/jev-client.ts, packages/llm-client/src/json.ts, packages/llm-client/src/judgment-cache.ts, packages/llm-client/src/llm-client.ts, packages/llm-client/src/llm-config.ts, packages/llm-client/src/llm-error-classifier.ts, packages/llm-client/src/llm-types.ts, packages/llm-client/src/local-api-provider.ts, packages/llm-client/src/model-pricing.ts, packages/llm-client/src/openai-api-provider.ts, packages/llm-client/src/output.ts, packages/llm-client/src/process-tree.ts, packages/llm-client/src/progress-reporter.ts, packages/llm-client/src/project-config.ts, packages/llm-client/src/project-features.ts, packages/llm-client/src/prompt-diagnostics.ts, packages/llm-client/src/provider-interface.ts, packages/llm-client/src/provider-registry.ts, packages/llm-client/src/provider-session.ts, packages/llm-client/src/public.ts, packages/llm-client/src/rate-limit.ts, packages/llm-client/src/redact.ts, packages/llm-client/src/repo-trust.ts, packages/llm-client/src/runtime-contract.ts, packages/llm-client/src/suggest.ts, packages/llm-client/src/system-memory.ts, packages/llm-client/src/token-usage.ts, packages/llm-client/src/tool-schema.ts, packages/llm-client/src/types.ts, packages/llm-client/src/usage-dedup.ts, packages/llm-client/src/vendor-failover.ts, packages/llm-client/src/vendor-header.ts, packages/llm-client/src/vendor-model-list.ts, packages/llm-client/src/vendor-model-reset.ts, packages/llm-client/src/workspace-roots.ts
-Lines: 16883
+Entry points: packages/llm-client/src/agent-prompt.ts, packages/llm-client/src/anthropic-client-options.ts, packages/llm-client/src/api-provider.ts, packages/llm-client/src/auth-guidance.ts, packages/llm-client/src/auth-token.ts, packages/llm-client/src/auth.ts, packages/llm-client/src/budget-preflight.ts, packages/llm-client/src/child-env.ts, packages/llm-client/src/claude-effort.ts, packages/llm-client/src/cli-log.ts, packages/llm-client/src/cli-provider.ts, packages/llm-client/src/cli/credentials.ts, packages/llm-client/src/codex-cli-provider.ts, packages/llm-client/src/codex-cli-usage.ts, packages/llm-client/src/codex-effort.ts, packages/llm-client/src/codex-model-list.ts, packages/llm-client/src/codex-project-config.ts, packages/llm-client/src/codex-scratch-env.ts, packages/llm-client/src/codex-user-config.ts, packages/llm-client/src/command-path.ts, packages/llm-client/src/config.ts, packages/llm-client/src/create-client.ts, packages/llm-client/src/credential-routing.ts, packages/llm-client/src/credential-store.ts, packages/llm-client/src/exec.ts, packages/llm-client/src/git-remote-url.ts, packages/llm-client/src/google-api-provider.ts, packages/llm-client/src/help-format.ts, packages/llm-client/src/hench-local-settings.ts, packages/llm-client/src/interrupt-forwarding.ts, packages/llm-client/src/jev-client.ts, packages/llm-client/src/json.ts, packages/llm-client/src/judgment-cache.ts, packages/llm-client/src/layout.ts, packages/llm-client/src/llm-client.ts, packages/llm-client/src/llm-config.ts, packages/llm-client/src/llm-error-classifier.ts, packages/llm-client/src/llm-types.ts, packages/llm-client/src/local-api-provider.ts, packages/llm-client/src/local-chat-stream.ts, packages/llm-client/src/local-endpoint.ts, packages/llm-client/src/model-pricing.ts, packages/llm-client/src/openai-api-provider.ts, packages/llm-client/src/openai-model-metadata.ts, packages/llm-client/src/output.ts, packages/llm-client/src/parent-watch.ts, packages/llm-client/src/process-tree.ts, packages/llm-client/src/progress-reporter.ts, packages/llm-client/src/project-config.ts, packages/llm-client/src/project-features.ts, packages/llm-client/src/prompt-diagnostics.ts, packages/llm-client/src/protected-config-record.ts, packages/llm-client/src/provider-interface.ts, packages/llm-client/src/provider-registry.ts, packages/llm-client/src/provider-session.ts, packages/llm-client/src/public.ts, packages/llm-client/src/rate-limit.ts, packages/llm-client/src/redact.ts, packages/llm-client/src/repo-command-env.ts, packages/llm-client/src/repo-trust.ts, packages/llm-client/src/runtime-contract.ts, packages/llm-client/src/sandbox.ts, packages/llm-client/src/suggest.ts, packages/llm-client/src/system-memory.ts, packages/llm-client/src/token-usage.ts, packages/llm-client/src/tool-schema.ts, packages/llm-client/src/tracked-config-clamp.ts, packages/llm-client/src/types.ts, packages/llm-client/src/update-hold.ts, packages/llm-client/src/usage-dedup.ts, packages/llm-client/src/vendor-auth.ts, packages/llm-client/src/vendor-failover.ts, packages/llm-client/src/vendor-header.ts, packages/llm-client/src/vendor-model-list.ts, packages/llm-client/src/vendor-model-reset.ts, packages/llm-client/src/vendor-session-driver.ts, packages/llm-client/src/vendor-session.ts, packages/llm-client/src/workspace-roots.ts
+Lines: 30104
 
 </zone>
 
 <files>
 
-packages/llm-client/src/api-provider.ts (TypeScript, 262 lines, source)
+packages/llm-client/src/agent-prompt.ts (TypeScript, 278 lines, source)
+packages/llm-client/src/anthropic-client-options.ts (TypeScript, 32 lines, source)
+packages/llm-client/src/api-provider.ts (TypeScript, 249 lines, source)
 packages/llm-client/src/auth-guidance.ts (TypeScript, 102 lines, source)
-packages/llm-client/src/auth-token.ts (TypeScript, 89 lines, source)
-packages/llm-client/src/auth.ts (TypeScript, 230 lines, source)
-packages/llm-client/src/budget-preflight.ts (TypeScript, 94 lines, source)
-packages/llm-client/src/child-env.ts (TypeScript, 232 lines, source)
-packages/llm-client/src/claude-effort.ts (TypeScript, 165 lines, source)
+packages/llm-client/src/auth-token.ts (TypeScript, 110 lines, source)
+packages/llm-client/src/auth.ts (TypeScript, 261 lines, source)
+packages/llm-client/src/budget-preflight.ts (TypeScript, 109 lines, source)
+packages/llm-client/src/child-env.ts (TypeScript, 408 lines, source)
+packages/llm-client/src/claude-effort.ts (TypeScript, 167 lines, source)
 packages/llm-client/src/cli-brand.ts (TypeScript, 57 lines, source)
 packages/llm-client/src/cli-log.ts (TypeScript, 216 lines, source)
-packages/llm-client/src/cli-provider.ts (TypeScript, 477 lines, source)
-packages/llm-client/src/codex-cli-provider.ts (TypeScript, 469 lines, source)
-packages/llm-client/src/config.ts (TypeScript, 938 lines, source)
-packages/llm-client/src/create-client.ts (TypeScript, 90 lines, source)
-packages/llm-client/src/exec.ts (TypeScript, 1754 lines, source)
+packages/llm-client/src/cli-provider.ts (TypeScript, 438 lines, source)
+packages/llm-client/src/cli/credentials.ts (TypeScript, 320 lines, source)
+packages/llm-client/src/codex-cli-provider.ts (TypeScript, 711 lines, source)
+packages/llm-client/src/codex-cli-usage.ts (TypeScript, 63 lines, source)
+packages/llm-client/src/codex-effort.ts (TypeScript, 82 lines, source)
+packages/llm-client/src/codex-model-list.ts (TypeScript, 106 lines, source)
+packages/llm-client/src/codex-project-config.ts (TypeScript, 486 lines, source)
+packages/llm-client/src/codex-scratch-env.ts (TypeScript, 162 lines, source)
+packages/llm-client/src/codex-user-config.ts (TypeScript, 146 lines, source)
+packages/llm-client/src/command-path.ts (TypeScript, 200 lines, source)
+packages/llm-client/src/config.ts (TypeScript, 1053 lines, source)
+packages/llm-client/src/create-client.ts (TypeScript, 95 lines, source)
+packages/llm-client/src/credential-routing.ts (TypeScript, 143 lines, source)
+packages/llm-client/src/credential-store.ts (TypeScript, 1408 lines, source)
+packages/llm-client/src/exec.ts (TypeScript, 2236 lines, source)
 packages/llm-client/src/git-remote-url.ts (TypeScript, 187 lines, source)
-packages/llm-client/src/google-api-provider.ts (TypeScript, 642 lines, source)
+packages/llm-client/src/google-api-provider.ts (TypeScript, 575 lines, source)
 packages/llm-client/src/help-format.ts (TypeScript, 553 lines, source)
+packages/llm-client/src/hench-local-settings.ts (TypeScript, 99 lines, source)
+packages/llm-client/src/http-retry.ts (TypeScript, 115 lines, source)
+packages/llm-client/src/image-input.ts (TypeScript, 42 lines, source)
 packages/llm-client/src/interrupt-forwarding.ts (TypeScript, 157 lines, source)
-packages/llm-client/src/jev-client.ts (TypeScript, 407 lines, source)
-packages/llm-client/src/json.ts (TypeScript, 18 lines, source)
+packages/llm-client/src/jev-client.ts (TypeScript, 383 lines, source)
+packages/llm-client/src/jev-types.ts (TypeScript, 84 lines, source)
+packages/llm-client/src/json.ts (TypeScript, 28 lines, source)
 packages/llm-client/src/judgment-cache.ts (TypeScript, 210 lines, source)
-packages/llm-client/src/layout.ts (TypeScript, 352 lines, source)
-packages/llm-client/src/llm-client.ts (TypeScript, 121 lines, source)
-packages/llm-client/src/llm-config.ts (TypeScript, 302 lines, source)
-packages/llm-client/src/llm-error-classifier.ts (TypeScript, 550 lines, source)
-packages/llm-client/src/llm-types.ts (TypeScript, 265 lines, source)
-packages/llm-client/src/local-api-provider.ts (TypeScript, 459 lines, source)
+packages/llm-client/src/layout.ts (TypeScript, 361 lines, source)
+packages/llm-client/src/llm-client.ts (TypeScript, 113 lines, source)
+packages/llm-client/src/llm-config.ts (TypeScript, 297 lines, source)
+packages/llm-client/src/llm-error-classifier.ts (TypeScript, 680 lines, source)
+packages/llm-client/src/llm-types.ts (TypeScript, 294 lines, source)
+packages/llm-client/src/local-api-provider.ts (TypeScript, 854 lines, source)
+packages/llm-client/src/local-chat-stream.ts (TypeScript, 198 lines, source)
+packages/llm-client/src/local-endpoint.ts (TypeScript, 78 lines, source)
 packages/llm-client/src/model-pricing.ts (TypeScript, 139 lines, source)
-packages/llm-client/src/openai-api-provider.ts (TypeScript, 372 lines, source)
-packages/llm-client/src/output.ts (TypeScript, 134 lines, source)
-packages/llm-client/src/process-tree.ts (TypeScript, 655 lines, source)
-packages/llm-client/src/progress-reporter.ts (TypeScript, 123 lines, source)
+packages/llm-client/src/openai-api-provider.ts (TypeScript, 447 lines, source)
+packages/llm-client/src/openai-model-metadata.ts (TypeScript, 184 lines, source)
+packages/llm-client/src/openai-responses.ts (TypeScript, 353 lines, source)
+packages/llm-client/src/output.ts (TypeScript, 143 lines, source)
+packages/llm-client/src/parent-watch.ts (TypeScript, 158 lines, source)
+packages/llm-client/src/process-tree.ts (TypeScript, 1380 lines, source)
+packages/llm-client/src/progress-reporter.ts (TypeScript, 135 lines, source)
 packages/llm-client/src/project-config.ts (TypeScript, 155 lines, source)
 packages/llm-client/src/project-dirs.ts (TypeScript, 36 lines, source)
-packages/llm-client/src/project-features.ts (TypeScript, 90 lines, source)
+packages/llm-client/src/project-features.ts (TypeScript, 93 lines, source)
 packages/llm-client/src/prompt-diagnostics.ts (TypeScript, 150 lines, source)
-packages/llm-client/src/provider-interface.ts (TypeScript, 239 lines, source)
-packages/llm-client/src/provider-registry.ts (TypeScript, 234 lines, source)
+packages/llm-client/src/protected-config-record.ts (TypeScript, 630 lines, source)
+packages/llm-client/src/provider-interface.ts (TypeScript, 288 lines, source)
+packages/llm-client/src/provider-registry.ts (TypeScript, 235 lines, source)
 packages/llm-client/src/provider-session.ts (TypeScript, 192 lines, source)
-packages/llm-client/src/public.ts (TypeScript, 730 lines, source)
-packages/llm-client/src/rate-limit.ts (TypeScript, 142 lines, source)
-packages/llm-client/src/redact.ts (TypeScript, 333 lines, source)
-packages/llm-client/src/repo-trust.ts (TypeScript, 714 lines, source)
-packages/llm-client/src/runtime-contract.ts (TypeScript, 592 lines, source)
+packages/llm-client/src/public.ts (TypeScript, 1029 lines, source)
+packages/llm-client/src/rate-limit.ts (TypeScript, 163 lines, source)
+packages/llm-client/src/redact.ts (TypeScript, 529 lines, source)
+packages/llm-client/src/repo-command-env.ts (TypeScript, 101 lines, source)
+packages/llm-client/src/repo-trust.ts (TypeScript, 2186 lines, source)
+packages/llm-client/src/runtime-contract.ts (TypeScript, 629 lines, source)
+packages/llm-client/src/sandbox-local-setting.ts (TypeScript, 122 lines, source)
+packages/llm-client/src/sandbox.ts (TypeScript, 1128 lines, source)
 packages/llm-client/src/suggest.ts (TypeScript, 75 lines, source)
 packages/llm-client/src/suppress-deprecations.ts (TypeScript, 105 lines, source)
 packages/llm-client/src/system-memory.ts (TypeScript, 249 lines, source)
-packages/llm-client/src/token-usage.ts (TypeScript, 446 lines, source)
+packages/llm-client/src/token-usage.ts (TypeScript, 422 lines, source)
 packages/llm-client/src/tool-schema.ts (TypeScript, 345 lines, source)
-packages/llm-client/src/types.ts (TypeScript, 247 lines, source)
+packages/llm-client/src/tracked-config-clamp.ts (TypeScript, 76 lines, source)
+packages/llm-client/src/types.ts (TypeScript, 269 lines, source)
+packages/llm-client/src/update-hold.ts (TypeScript, 110 lines, source)
 packages/llm-client/src/usage-dedup.ts (TypeScript, 116 lines, source)
-packages/llm-client/src/vendor-failover.ts (TypeScript, 207 lines, source)
-packages/llm-client/src/vendor-header.ts (TypeScript, 151 lines, source)
+packages/llm-client/src/vendor-auth.ts (TypeScript, 249 lines, source)
+packages/llm-client/src/vendor-failover.ts (TypeScript, 101 lines, source)
+packages/llm-client/src/vendor-header.ts (TypeScript, 180 lines, source)
 packages/llm-client/src/vendor-model-list.ts (TypeScript, 108 lines, source)
 packages/llm-client/src/vendor-model-reset.ts (TypeScript, 176 lines, source)
+packages/llm-client/src/vendor-session-driver.ts (TypeScript, 1344 lines, source)
+packages/llm-client/src/vendor-session.ts (TypeScript, 385 lines, source)
 packages/llm-client/src/workspace-roots.ts (TypeScript, 120 lines, source)
-packages/llm-client/vitest.config.ts (TypeScript, 35 lines, config)
+packages/llm-client/vitest.config.ts (TypeScript, 48 lines, config)
 packages/rex/scripts/migrate-md-to-frontmatter.mjs (JavaScript, 75 lines, build)
 
 </files>
@@ -79,28 +109,41 @@ packages/rex/scripts/migrate-md-to-frontmatter.mjs (JavaScript, 75 lines, build)
 <imports>
 
 Internal:
+  packages/llm-client/src/agent-prompt.ts → packages/llm-client/src/layout.ts {relativeToRoot, resolveLayout}
+  packages/llm-client/src/anthropic-client-options.ts → packages/llm-client/src/config.ts {resolveApiEndpoint}
+  packages/llm-client/src/api-provider.ts → packages/llm-client/src/anthropic-client-options.ts {claudeApiClientOptions}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/claude-effort.ts {resolveClaudeApiEffort}
-  packages/llm-client/src/api-provider.ts → packages/llm-client/src/config.ts {resolveApiKey, resolveModel}
+  packages/llm-client/src/api-provider.ts → packages/llm-client/src/config.ts {resolveModel}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/llm-error-classifier.ts {classifyAuthError}
-  packages/llm-client/src/api-provider.ts → packages/llm-client/src/progress-reporter.ts {printRetryLine}
+  packages/llm-client/src/api-provider.ts → packages/llm-client/src/progress-reporter.ts {printRateLimitRetryLine}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/provider-interface.ts {LLMProvider, ProviderInfo}
-  packages/llm-client/src/api-provider.ts → packages/llm-client/src/rate-limit.ts {extractRetryAfterMs, formatRetryCountdown, shouldAutoRetry, DEFAULT_AUTO_RETRY_THRESHOLD_MS}
+  packages/llm-client/src/api-provider.ts → packages/llm-client/src/rate-limit.ts {extractRetryAfterMs, shouldAutoRetry, DEFAULT_AUTO_RETRY_THRESHOLD_MS}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/token-usage.ts {parseApiTokenUsage}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/api-provider.ts → packages/llm-client/src/types.ts {ClaudeClient, ClaudeClientOptions, CompletionRequest, CompletionResult}
+  packages/llm-client/src/api-provider.ts → packages/llm-client/src/vendor-auth.ts {requireVendorApiKey}
   packages/llm-client/src/auth-guidance.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/auth-guidance.ts → packages/llm-client/src/provider-interface.ts {LLMVendor}
   packages/llm-client/src/auth-token.ts → packages/llm-client/src/layout.ts {resolveNdxHome}
   packages/llm-client/src/auth-token.ts → packages/llm-client/src/layout.ts {ResolveNdxHomeOptions}
+  packages/llm-client/src/auth.ts → packages/llm-client/src/anthropic-client-options.ts {claudeApiClientOptions}
   packages/llm-client/src/auth.ts → packages/llm-client/src/config.ts {DEFAULT_CLAUDE_MODEL, resolveApiKey, resolveCliPath}
   packages/llm-client/src/auth.ts → packages/llm-client/src/exec.ts {exec}
+  packages/llm-client/src/auth.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/auth.ts → packages/llm-client/src/types.ts {ClaudeClientError}
-  packages/llm-client/src/auth.ts → packages/llm-client/src/types.ts {AuthMode, ClaudeClientOptions}
-  packages/llm-client/src/budget-preflight.ts → packages/llm-client/src/config.ts {MODEL_CONTEXT_WINDOWS, MODEL_COSTS}
+  packages/llm-client/src/auth.ts → packages/llm-client/src/types.ts {AuthMode, ClaudeClientOptions, VendorAuth}
+  packages/llm-client/src/auth.ts → packages/llm-client/src/vendor-auth.ts {resolveVendorAuth, resolveVendorKey}
+  packages/llm-client/src/auth.ts → packages/llm-client/src/vendor-auth.ts {VendorKeySource}
+  packages/llm-client/src/budget-preflight.ts → packages/llm-client/src/config.ts {MODEL_CONTEXT_WINDOWS}
+  packages/llm-client/src/budget-preflight.ts → packages/llm-client/src/model-pricing.ts {resolveModelPricing}
+  packages/llm-client/src/budget-preflight.ts → packages/llm-client/src/openai-model-metadata.ts {resolveOpenAIModel, resolveOpenAICost}
+  packages/llm-client/src/budget-preflight.ts → packages/llm-client/src/openai-model-metadata.ts {ModelEstimateOptions}
+  packages/llm-client/src/child-env.ts → packages/llm-client/src/codex-user-config.ts {codexUserEnvKey}
   packages/llm-client/src/child-env.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
   packages/llm-client/src/child-env.ts → packages/llm-client/src/provider-interface.ts {DEFAULT_LLM_VENDOR, LLM_VENDOR, isLLMVendor}
   packages/llm-client/src/child-env.ts → packages/llm-client/src/provider-interface.ts {LLMVendor}
+  packages/llm-client/src/child-env.ts → packages/llm-client/src/vendor-auth.ts {isKeyedVendor, missingVendorKeyError, resolveVendorKey, vendorAuthSetting}
   packages/llm-client/src/claude-effort.ts → packages/llm-client/src/output.ts {warn}
   packages/llm-client/src/cli-brand.ts → packages/llm-client/src/help-format.ts {carolinaBlue, green, red, dim}
   packages/llm-client/src/cli-brand.ts → packages/llm-client/src/output.ts {isQuiet}
@@ -108,40 +151,84 @@ Internal:
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/claude-effort.ts {resolveClaudeCliEffort}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/config.ts {resolveCliPath}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/exec.ts {diagnoseCliInvocation, diagnoseCliNotFound, spawnCli}
-  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/llm-error-classifier.ts {classifyAuthError}
-  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/progress-reporter.ts {printRetryLine}
+  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/llm-error-classifier.ts {classifyAuthError, extractJsonErrorMessage}
+  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/output.ts {isLlmDebugEnabled}
+  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/progress-reporter.ts {printRateLimitRetryLine}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/provider-interface.ts {LLMProvider, ProviderInfo}
-  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/rate-limit.ts {formatRetryCountdown}
+  packages/llm-client/src/cli-provider.ts → packages/llm-client/src/rate-limit.ts {CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/token-usage.ts {parseCliTokenUsage, parseStreamTokenUsage}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/cli-provider.ts → packages/llm-client/src/types.ts {ClaudeClient, ClaudeClientOptions, CompletionRequest, CompletionResult, TokenUsage}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/credential-store.ts {CREDENTIAL_ENV_VARS, credentialStatus, helperArgvError, interpreterHelperError, interpreterHelperPrefix, setCredential, setHelperCredential, unsetCredential}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/credential-store.ts {CredentialStatus, CredentialWriteOptions}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/jev-client.ts {probeJevKey}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/llm-config.ts {loadLLMConfig}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/vendor-auth.ts {KEYED_VENDORS, describeVendorAuth, resolveVendorAuth, vendorKeyEnv}
+  packages/llm-client/src/cli/credentials.ts → packages/llm-client/src/vendor-auth.ts {KeyedVendor, VendorAuthDecision, VendorKeySource}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/child-env.ts {resolveVendorCliEnv}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/codex-cli-usage.ts {CodexCliUsage}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/codex-effort.ts {codexEffortFlags, resolveCodexCliEffort}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/codex-scratch-env.ts {assertCodexScratchEnvironment}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/config.ts {NEWEST_MODELS}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/exec.ts {diagnoseCliInvocation, diagnoseCliNotFound, spawnCli}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/llm-error-classifier.ts {classifyLLMError}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/llm-types.ts {CodexConfig}
-  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/progress-reporter.ts {printRetryLine}
-  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/rate-limit.ts {formatRetryCountdown}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/output.ts {isLlmDebugEnabled}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/progress-reporter.ts {printRateLimitRetryLine}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/rate-limit.ts {CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/runtime-contract.ts {DEFAULT_EXECUTION_POLICY}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/runtime-contract.ts {ExecutionPolicy, SandboxMode, ApprovalPolicy}
-  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/types.ts {ClaudeClientError}
+  packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/types.ts {CLI_ERROR_CODES, ClaudeClientError}
   packages/llm-client/src/codex-cli-provider.ts → packages/llm-client/src/types.ts {ClaudeClient, CompletionRequest, CompletionResult}
+  packages/llm-client/src/codex-cli-usage.ts → packages/llm-client/src/types.ts {CompletionResult, TokenUsage}
+  packages/llm-client/src/codex-effort.ts → packages/llm-client/src/codex-model-list.ts {listCodexModels}
+  packages/llm-client/src/codex-effort.ts → packages/llm-client/src/codex-model-list.ts {CodexModelListOptions}
+  packages/llm-client/src/codex-effort.ts → packages/llm-client/src/output.ts {warn}
+  packages/llm-client/src/codex-model-list.ts → packages/llm-client/src/exec.ts {spawnCli}
+  packages/llm-client/src/codex-model-list.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree}
+  packages/llm-client/src/codex-model-list.ts → packages/llm-client/src/vendor-model-list.ts {VendorModelListing}
+  packages/llm-client/src/codex-scratch-env.ts → packages/llm-client/src/exec.ts {diagnoseCliInvocation, diagnoseCliNotFound, spawnCli}
+  packages/llm-client/src/codex-scratch-env.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree}
+  packages/llm-client/src/codex-scratch-env.ts → packages/llm-client/src/types.ts {ClaudeClientError}
+  packages/llm-client/src/config.ts → packages/llm-client/src/credential-routing.ts {trustedLocalConfig, trustedProjectConfig}
+  packages/llm-client/src/config.ts → packages/llm-client/src/credential-store.ts {resolveCredential, TYPESAFE_API_KEY_ENV, TYPESAFE_CREDENTIAL}
+  packages/llm-client/src/config.ts → packages/llm-client/src/credential-store.ts {CredentialStoreOptions}
   packages/llm-client/src/config.ts → packages/llm-client/src/layout.ts {resolveLayout}
   packages/llm-client/src/config.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR, DEFAULT_LLM_VENDOR}
   packages/llm-client/src/config.ts → packages/llm-client/src/llm-types.ts {LLMVendor, LLMConfig, TaskWeight, TaskTier}
-  packages/llm-client/src/config.ts → packages/llm-client/src/project-config.ts {deepMerge}
+  packages/llm-client/src/config.ts → packages/llm-client/src/openai-model-metadata.ts {OPENAI_MODEL_COSTS, OPENAI_CONTEXT_WINDOWS}
+  packages/llm-client/src/config.ts → packages/llm-client/src/output.ts {warn}
+  packages/llm-client/src/config.ts → packages/llm-client/src/project-config.ts {deepMerge, loadJSONFile}
+  packages/llm-client/src/config.ts → packages/llm-client/src/repo-trust.ts {isRepoRestricted, isLocalConfigTracked}
+  packages/llm-client/src/config.ts → packages/llm-client/src/repo-trust.ts {RepoTrustStoreOptions}
+  packages/llm-client/src/config.ts → packages/llm-client/src/tracked-config-clamp.ts {stripTrackedExecutionConfig}
   packages/llm-client/src/config.ts → packages/llm-client/src/types.ts {ClaudeConfig}
+  packages/llm-client/src/config.ts → packages/llm-client/src/vendor-auth.ts {resolveVendorKey}
   packages/llm-client/src/create-client.ts → packages/llm-client/src/api-provider.ts {createApiClient}
   packages/llm-client/src/create-client.ts → packages/llm-client/src/api-provider.ts {ApiProviderOptions}
   packages/llm-client/src/create-client.ts → packages/llm-client/src/cli-provider.ts {createCliClient}
   packages/llm-client/src/create-client.ts → packages/llm-client/src/cli-provider.ts {CliProviderOptions}
-  packages/llm-client/src/create-client.ts → packages/llm-client/src/config.ts {resolveApiKey}
+  packages/llm-client/src/create-client.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/create-client.ts → packages/llm-client/src/provider-interface.ts {LLMProvider}
-  packages/llm-client/src/create-client.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/create-client.ts → packages/llm-client/src/types.ts {AuthMode, ClaudeClient, ClaudeClientOptions}
+  packages/llm-client/src/create-client.ts → packages/llm-client/src/vendor-auth.ts {resolveVendorAuth}
+  packages/llm-client/src/credential-routing.ts → packages/llm-client/src/output.ts {warn}
+  packages/llm-client/src/credential-routing.ts → packages/llm-client/src/repo-trust.ts {CREDENTIAL_ROUTING_FIELDS, ROUTING_VENDOR_AUTH, VENDOR_AUTH_FIELDS, VENDOR_CLI_PATH_FIELDS, assessRepoExecutionConfig, collectRepoExecutionConfig, credentialRoutingIn, isLocalConfigTracked, isRestrictedState, readRepoTrustRecord, repoTrustState, vendorCliPathsIn}
+  packages/llm-client/src/credential-routing.ts → packages/llm-client/src/repo-trust.ts {RepoTrustStoreOptions}
+  packages/llm-client/src/credential-store.ts → packages/llm-client/src/exec.ts {execFileSyncCli, execFileSyncNoShell}
+  packages/llm-client/src/credential-store.ts → packages/llm-client/src/json.ts {isRecord}
+  packages/llm-client/src/credential-store.ts → packages/llm-client/src/layout.ts {resolveNdxHome}
+  packages/llm-client/src/credential-store.ts → packages/llm-client/src/layout.ts {ResolveNdxHomeOptions}
   packages/llm-client/src/exec.ts → packages/llm-client/src/cli-log.ts {logCliInvocation}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/command-path.ts {isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath}
   packages/llm-client/src/exec.ts → packages/llm-client/src/interrupt-forwarding.ts {forwardsInterrupts, processInterruptForwarder}
-  packages/llm-client/src/exec.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree, treeKillSpawnOptions}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/parent-watch.ts {PARENT_PID_ENV}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/process-tree.ts {parentWatchSpawnOptions, terminateProcessTree, treeKillSpawnOptions}
+  packages/llm-client/src/exec.ts → packages/llm-client/src/process-tree.ts {TreeKillResult}
+  packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/config.ts {resolveApiEndpoint}
+  packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/http-retry.ts {postJsonWithRetries, throwHttpStatusError}
   packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/llm-error-classifier.ts {classifyAuthError}
   packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/llm-types.ts {GoogleConfig}
   packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
@@ -149,27 +236,34 @@ Internal:
   packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/tool-schema.ts {GeminiFunctionDeclaration}
   packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/types.ts {CompletionRequest, CompletionResult, TokenUsage}
-  packages/llm-client/src/jev-client.ts → packages/llm-client/src/config.ts {TYPESAFE_API_KEY_ENV}
+  packages/llm-client/src/google-api-provider.ts → packages/llm-client/src/vendor-auth.ts {requireVendorApiKey, resolveVendorKey}
+  packages/llm-client/src/hench-local-settings.ts → packages/llm-client/src/layout.ts {resolveLayout}
+  packages/llm-client/src/hench-local-settings.ts → packages/llm-client/src/protected-config-record.ts {writeConfigUnlessHeld}
+  packages/llm-client/src/hench-local-settings.ts → packages/llm-client/src/repo-trust.ts {DEFAULT_HENCH_API_KEY_ENV}
+  packages/llm-client/src/http-retry.ts → packages/llm-client/src/types.ts {ClaudeClientError}
+  packages/llm-client/src/image-input.ts → packages/llm-client/src/provider-interface.ts {LLMVendor}
+  packages/llm-client/src/jev-client.ts → packages/llm-client/src/credential-store.ts {credentialFingerprint, resolveCredential, TYPESAFE_API_KEY_ENV, TYPESAFE_CREDENTIAL}
+  packages/llm-client/src/jev-client.ts → packages/llm-client/src/jev-types.ts {JsonValue, ChoiceQuestion, NoulQuestion, ScoreQuestion, JevQuestion, ChoiceAnswer, NoulAnswer, ScoreAnswer, JevAnswer}
+  packages/llm-client/src/jev-client.ts → packages/llm-client/src/json.ts {asRecord}
   packages/llm-client/src/jev-client.ts → packages/llm-client/src/judgment-cache.ts {isJudgmentCacheConfigured, lookupJudgments, storeJudgments}
   packages/llm-client/src/jev-client.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/jev-client.ts → packages/llm-client/src/types.ts {TokenUsage}
-  packages/llm-client/src/judgment-cache.ts → packages/llm-client/src/jev-client.ts {JevAnswer, JevQuestion, JsonValue}
+  packages/llm-client/src/judgment-cache.ts → packages/llm-client/src/jev-types.ts {JevAnswer, JevQuestion, JsonValue}
   packages/llm-client/src/layout.ts → packages/llm-client/src/project-dirs.ts {PROJECT_DIRS}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/codex-cli-provider.ts {createCodexCliClient}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/create-client.ts {createClient, detectAuthMode}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/create-client.ts {CreateClientOptions}
-  packages/llm-client/src/llm-client.ts → packages/llm-client/src/google-api-provider.ts {createGoogleApiProvider, resolveGoogleApiKey}
+  packages/llm-client/src/llm-client.ts → packages/llm-client/src/google-api-provider.ts {createGoogleApiProvider}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/llm-types.ts {DEFAULT_LLM_VENDOR, LLM_VENDOR}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/llm-types.ts {LLMVendor, LLMConfig}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/local-api-provider.ts {createLocalApiProvider}
-  packages/llm-client/src/llm-client.ts → packages/llm-client/src/openai-api-provider.ts {resolveOpenAiApiKey}
   packages/llm-client/src/llm-client.ts → packages/llm-client/src/types.ts {AuthMode, ClaudeClient, ClaudeConfig}
-  packages/llm-client/src/llm-config.ts → packages/llm-client/src/config.ts {normalizeCodexModel}
-  packages/llm-client/src/llm-config.ts → packages/llm-client/src/layout.ts {resolveLayout}
+  packages/llm-client/src/llm-client.ts → packages/llm-client/src/vendor-auth.ts {resolveVendorAuth}
+  packages/llm-client/src/llm-config.ts → packages/llm-client/src/config.ts {loadMergedProjectConfig, normalizeCodexModel}
+  packages/llm-client/src/llm-config.ts → packages/llm-client/src/config.ts {LoadProjectConfigOptions}
   packages/llm-client/src/llm-config.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR, isLLMVendor}
   packages/llm-client/src/llm-config.ts → packages/llm-client/src/llm-types.ts {LLMConfig, LLMVendor, CodexConfig, GoogleConfig, LocalConfig, LocalVerifierConfig}
-  packages/llm-client/src/llm-config.ts → packages/llm-client/src/project-config.ts {deepMerge}
-  packages/llm-client/src/llm-config.ts → packages/llm-client/src/types.ts {ClaudeConfig}
+  packages/llm-client/src/llm-config.ts → packages/llm-client/src/types.ts {ClaudeConfig, VendorAuth}
   packages/llm-client/src/llm-error-classifier.ts → packages/llm-client/src/auth-guidance.ts {authFailureGuidance, authFailureMessage}
   packages/llm-client/src/llm-error-classifier.ts → packages/llm-client/src/llm-types.ts {DEFAULT_LLM_VENDOR, LLM_VENDOR}
   packages/llm-client/src/llm-error-classifier.ts → packages/llm-client/src/llm-types.ts {LLMVendor}
@@ -179,42 +273,69 @@ Internal:
   packages/llm-client/src/llm-error-classifier.ts → packages/llm-client/src/types.ts {CLIErrorCode}
   packages/llm-client/src/llm-types.ts → packages/llm-client/src/provider-interface.ts {DEFAULT_LLM_VENDOR, LLM_VENDOR, LLM_VENDORS, isLLMVendor}
   packages/llm-client/src/llm-types.ts → packages/llm-client/src/provider-interface.ts {LLMVendor}
-  packages/llm-client/src/llm-types.ts → packages/llm-client/src/types.ts {ClaudeClient, ClaudeConfig}
+  packages/llm-client/src/llm-types.ts → packages/llm-client/src/types.ts {ClaudeClient, ClaudeConfig, VendorAuth}
+  packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/http-retry.ts {RETRY_STATUS_CODES, throwHttpStatusError}
+  packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/llm-error-classifier.ts {CLASSIFY_WINDOW}
   packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/llm-types.ts {LocalConfig}
-  packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/openai-api-provider.ts {parseOpenAiTokenUsage}
+  packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/local-chat-stream.ts {assembleLocalChatStream, readSseData}
+  packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/local-endpoint.ts {DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT, describeLocalEndpointProblem}
+  packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/openai-api-provider.ts {parseOpenAiTokenUsage, readChatCompletion, readChatDeltaText}
   packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/provider-interface.ts {LLMProvider, ProviderInfo, StreamChunk}
   packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/local-api-provider.ts → packages/llm-client/src/types.ts {CompletionRequest, CompletionResult, TokenUsage}
-  packages/llm-client/src/model-pricing.ts → packages/llm-client/src/config.ts {MODEL_COSTS, resolveModel, normalizeCodexModel}
+  packages/llm-client/src/model-pricing.ts → packages/llm-client/src/config.ts {MODEL_COSTS, resolveModel}
   packages/llm-client/src/model-pricing.ts → packages/llm-client/src/config.ts {ModelCost}
+  packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/codex-effort.ts {resolveOpenAiEffort, usesOpenAiCompletionTokenLimit}
+  packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/config.ts {NEWEST_MODELS, resolveApiEndpoint}
+  packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/http-retry.ts {throwHttpStatusError}
   packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/llm-types.ts {CodexConfig}
+  packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/openai-responses.ts {createOpenAiTurns, responseError, supportsOpenAiTurns}
   packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
   packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/provider-interface.ts {LLMProvider, ProviderInfo, StreamChunk}
+  packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/rate-limit.ts {parseRetryAfterHeader, DEFAULT_AUTO_RETRY_THRESHOLD_MS}
   packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/types.ts {ClaudeClientError}
   packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/types.ts {CompletionRequest, CompletionResult, TokenUsage}
+  packages/llm-client/src/openai-api-provider.ts → packages/llm-client/src/vendor-auth.ts {requireVendorApiKey, resolveVendorKey}
+  packages/llm-client/src/openai-model-metadata.ts → packages/llm-client/src/config.ts {ModelCost}
+  packages/llm-client/src/openai-responses.ts → packages/llm-client/src/codex-effort.ts {resolveOpenAiEffort}
+  packages/llm-client/src/openai-responses.ts → packages/llm-client/src/provider-interface.ts {ProviderMessage, ProviderToolCall, ProviderTurnRequest, ProviderTurnResult, ProviderTurnEvent}
+  packages/llm-client/src/openai-responses.ts → packages/llm-client/src/rate-limit.ts {parseRetryAfterHeader, DEFAULT_AUTO_RETRY_THRESHOLD_MS}
+  packages/llm-client/src/openai-responses.ts → packages/llm-client/src/tool-schema.ts {toOpenAiToolDef}
+  packages/llm-client/src/openai-responses.ts → packages/llm-client/src/types.ts {AuthFailureError, ClaudeClientError}
+  packages/llm-client/src/openai-responses.ts → packages/llm-client/src/types.ts {CompletionResult}
+  packages/llm-client/src/parent-watch.ts → packages/llm-client/src/process-tree.ts {terminateOwnTree}
+  packages/llm-client/src/progress-reporter.ts → packages/llm-client/src/rate-limit.ts {formatRetryCountdown}
   packages/llm-client/src/project-config.ts → packages/llm-client/src/layout.ts {projectRootOf, relativeToRoot, resolveLayout}
   packages/llm-client/src/project-features.ts → packages/llm-client/src/layout.ts {resolveLayout}
   packages/llm-client/src/prompt-diagnostics.ts → packages/llm-client/src/budget-preflight.ts {budgetPreflight}
   packages/llm-client/src/prompt-diagnostics.ts → packages/llm-client/src/runtime-contract.ts {PromptEnvelope}
+  packages/llm-client/src/protected-config-record.ts → packages/llm-client/src/credential-store.ts {acquireFileLock}
+  packages/llm-client/src/protected-config-record.ts → packages/llm-client/src/layout.ts {resolveLayout, resolveNdxHome}
+  packages/llm-client/src/protected-config-record.ts → packages/llm-client/src/repo-trust.ts {projectKey}
+  packages/llm-client/src/provider-interface.ts → packages/llm-client/src/tool-schema.ts {ToolDefinition}
   packages/llm-client/src/provider-interface.ts → packages/llm-client/src/types.ts {CompletionRequest, CompletionResult, TokenUsage}
   packages/llm-client/src/provider-registry.ts → packages/llm-client/src/codex-cli-provider.ts {createCodexCliClient}
   packages/llm-client/src/provider-registry.ts → packages/llm-client/src/create-client.ts {createClient}
-  packages/llm-client/src/provider-registry.ts → packages/llm-client/src/google-api-provider.ts {createGoogleApiProvider, resolveGoogleApiKey}
+  packages/llm-client/src/provider-registry.ts → packages/llm-client/src/google-api-provider.ts {createGoogleApiProvider}
   packages/llm-client/src/provider-registry.ts → packages/llm-client/src/llm-types.ts {DEFAULT_LLM_VENDOR, LLM_VENDOR}
   packages/llm-client/src/provider-registry.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
   packages/llm-client/src/provider-registry.ts → packages/llm-client/src/local-api-provider.ts {createLocalApiProvider}
-  packages/llm-client/src/provider-registry.ts → packages/llm-client/src/openai-api-provider.ts {createOpenAiApiProvider, resolveOpenAiApiKey}
+  packages/llm-client/src/provider-registry.ts → packages/llm-client/src/openai-api-provider.ts {createOpenAiApiProvider}
   packages/llm-client/src/provider-registry.ts → packages/llm-client/src/provider-interface.ts {LLMProvider, ProviderInfo}
+  packages/llm-client/src/provider-registry.ts → packages/llm-client/src/vendor-auth.ts {resolveVendorAuth}
   packages/llm-client/src/provider-session.ts → packages/llm-client/src/llm-types.ts {DEFAULT_LLM_VENDOR}
   packages/llm-client/src/provider-session.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
   packages/llm-client/src/provider-session.ts → packages/llm-client/src/provider-interface.ts {LLMProvider}
   packages/llm-client/src/provider-session.ts → packages/llm-client/src/provider-registry.ts {ProviderRegistry, createDefaultRegistry}
+  packages/llm-client/src/public.ts → packages/llm-client/src/agent-prompt.ts {AGENT_PROMPT_MAX_BYTES, AGENT_PROMPT_CONFIG_KEY, resolveAgentPromptPath, readAgentPrompt, formatAgentPromptSection, agentPromptSection, writeAgentPrompt}
+  packages/llm-client/src/public.ts → packages/llm-client/src/agent-prompt.ts {AgentPrompt, AgentPromptLocation, AgentPromptSection}
+  packages/llm-client/src/public.ts → packages/llm-client/src/anthropic-client-options.ts {claudeApiClientOptions}
   packages/llm-client/src/public.ts → packages/llm-client/src/api-provider.ts {createApiClient}
   packages/llm-client/src/public.ts → packages/llm-client/src/api-provider.ts {ApiProviderOptions}
   packages/llm-client/src/public.ts → packages/llm-client/src/auth-guidance.ts {authFailureGuidance, authFailureMessage, VERIFY_CREDENTIALS_STEP}
   packages/llm-client/src/public.ts → packages/llm-client/src/auth-guidance.ts {AuthFailureGuidance}
-  packages/llm-client/src/public.ts → packages/llm-client/src/auth-token.ts {AUTH_TOKEN_FILENAME, resolveAuthTokenPath, readAuthToken, ensureAuthToken, hasAuthToken}
+  packages/llm-client/src/public.ts → packages/llm-client/src/auth-token.ts {AUTH_TOKEN_FILENAME, resolveAuthTokenPath, readAuthToken, ensureAuthToken, hasAuthToken, writeOwnerOnlyFile}
   packages/llm-client/src/public.ts → packages/llm-client/src/auth-token.ts {AuthTokenPathOptions}
   packages/llm-client/src/public.ts → packages/llm-client/src/auth.ts {detectCliAvailability, validateApiKey, detectAvailableAuth, diagnoseAuth}
   packages/llm-client/src/public.ts → packages/llm-client/src/auth.ts {AuthDetectionResult, AuthDiagnostics}
@@ -225,15 +346,27 @@ Internal:
   packages/llm-client/src/public.ts → packages/llm-client/src/claude-effort.ts {CLAUDE_EFFORT_LEVELS, EFFORT_CAPABLE_CLAUDE_MODELS, CLAUDE_DEFAULT_EFFORT, isClaudeEffort, supportsClaudeEffort, resolveClaudeApiEffort, resolveClaudeCliEffort, resetClaudeEffortWarnings}
   packages/llm-client/src/public.ts → packages/llm-client/src/claude-effort.ts {ClaudeEffort}
   packages/llm-client/src/public.ts → packages/llm-client/src/cli-brand.ts {createSpinner}
+  packages/llm-client/src/public.ts → packages/llm-client/src/cli-log.ts {CLI_LOG_FILENAME}
   packages/llm-client/src/public.ts → packages/llm-client/src/cli-provider.ts {createCliClient}
   packages/llm-client/src/public.ts → packages/llm-client/src/cli-provider.ts {CliProviderOptions}
-  packages/llm-client/src/public.ts → packages/llm-client/src/codex-cli-provider.ts {DEFAULT_CODEX_MODEL, createCodexCliClient, compileCodexPolicyFlags, mapSandboxToCodexFlag, mapApprovalToCodexFlag}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-cli-provider.ts {DEFAULT_CODEX_MODEL, createCodexCliClient, compileCodexPolicyFlags, createCodexScratch, codexShellEnvFlags, mapSandboxToCodexFlag, mapApprovalToCodexFlag}
   packages/llm-client/src/public.ts → packages/llm-client/src/codex-cli-provider.ts {CodexCliProviderOptions}
-  packages/llm-client/src/public.ts → packages/llm-client/src/config.ts {DEFAULT_CLAUDE_MODEL, loadClaudeConfig, resolveApiKey, resolveCliPath, resolveModel, resolveVendorModel, resolveReviewModel, resolveTaskModel, DEFAULT_ROUTES, resolveJudgmentRoute, routesToTier, DEFAULT_JUDGMENT_ROUTES, JUDGMENT_ROUTE_TYPESAFE, TYPESAFE_API_KEY_ENV, NEWEST_MODELS, TIER_MODELS, REVIEW_MODELS, GOOGLE_MODELS, VENDOR_CONTEXT_CHAR_LIMITS, MODEL_CONTEXT_WINDOWS, MODEL_COSTS}
-  packages/llm-client/src/public.ts → packages/llm-client/src/config.ts {TaskModelResolution, ModelSourceKey, JudgmentRoute, ModelCost}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-effort.ts {resolveCodexCliEffort}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-model-list.ts {listCodexModels}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-model-list.ts {CodexModelListOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-project-config.ts {CodexProjectConfigError, codexConfigMcpServerNames, codexProjectMcpDisableFlags, codexConfigAssignments}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-scratch-env.ts {assertCodexScratchEnvironment}
+  packages/llm-client/src/public.ts → packages/llm-client/src/codex-user-config.ts {codexUserConfigPath, codexUserModelProvider}
+  packages/llm-client/src/public.ts → packages/llm-client/src/command-path.ts {resolveCommandOnPath, isBareCommandName, disableCwdCommandSearch}
+  packages/llm-client/src/public.ts → packages/llm-client/src/command-path.ts {ResolveCommandOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/config.ts {DEFAULT_CLAUDE_MODEL, loadClaudeConfig, resolveApiKey, resolveCliPath, resolveModel, resolveVendorModel, resolveReviewModel, resolveTaskModel, DEFAULT_ROUTES, resolveJudgmentRoute, configuredJudgmentRoute, routesToTier, DEFAULT_JUDGMENT_ROUTES, JUDGMENT_ROUTE_TYPESAFE, TYPESAFE_API_KEY_ENV, NEWEST_MODELS, TIER_MODELS, RETIRED_MODELS, REVIEW_MODELS, GOOGLE_MODELS, VENDOR_CONTEXT_CHAR_LIMITS, MODEL_CONTEXT_WINDOWS, MODEL_COSTS, clampTrackedProjectConfig, resolveApiEndpoint}
+  packages/llm-client/src/public.ts → packages/llm-client/src/config.ts {TaskModelResolution, ModelSourceKey, JudgmentRoute, ModelCost, LoadProjectConfigOptions}
   packages/llm-client/src/public.ts → packages/llm-client/src/create-client.ts {createClient, detectAuthMode}
   packages/llm-client/src/public.ts → packages/llm-client/src/create-client.ts {CreateClientOptions}
-  packages/llm-client/src/public.ts → packages/llm-client/src/exec.ts {exec, execStdout, execShellCmd, hasPosixShell, resolveShellKind, getCurrentHead, getCurrentBranch, getWorktreeRoot, getGitCommonDir, listWorktrees, sanitizeBranchName, isExecutableOnPath, spawnTool, spawnManaged, killWithFallback, ProcessPool, ProcessLimitError, quoteWindowsToken, buildWindowsCliCommandLine, spawnCli, diagnoseCliInvocation, isCliNotFoundError, diagnoseCliNotFound, isPosixFreezeKillEnabled}
+  packages/llm-client/src/public.ts → packages/llm-client/src/credential-routing.ts {trustedProjectConfig, trustedLocalConfig}
+  packages/llm-client/src/public.ts → packages/llm-client/src/credential-store.ts {CREDENTIALS_FILENAME, CREDENTIAL_STORE_VERSION, CREDENTIAL_NAME_PATTERN, CREDENTIAL_ENV_VARS, TYPESAFE_CREDENTIAL, credentialStorePath, credentialFingerprint, resolveCredential, setCredential, setHelperCredential, unsetCredential, credentialStatus, jevAvailability, storedCredential, storedCredentialNames, hasStoredCredential, agentCredentialDenials}
+  packages/llm-client/src/public.ts → packages/llm-client/src/credential-store.ts {AgentCredentialDenials, CredentialSource, CredentialStatus, CredentialStatusOptions, CredentialStoreOptions, CredentialWriteOptions, JevAvailability, ResolvedCredential}
+  packages/llm-client/src/public.ts → packages/llm-client/src/exec.ts {exec, execStdout, execShellCmd, hasPosixShell, resolveShellKind, getCurrentHead, getCurrentBranch, getWorktreeRoot, getGitCommonDir, listWorktrees, sanitizeBranchName, isExecutableOnPath, spawnTool, spawnManaged, killWithFallback, terminateManagedTree, ProcessPool, ProcessLimitError, quoteWindowsToken, buildWindowsCliCommandLine, spawnCli, execFileSyncCli, execCli, diagnoseCliInvocation, isCliNotFoundError, diagnoseCliNotFound, isPosixFreezeKillEnabled}
   packages/llm-client/src/public.ts → packages/llm-client/src/exec.ts {ExecResult, ExecOptions, GitWorktree, ShellInvocation, SpawnToolOptions, SpawnToolResult, ManagedChild, SpawnCliOptions, CliInvocationDiagnosis}
   packages/llm-client/src/public.ts → packages/llm-client/src/git-remote-url.ts {parseGitRemoteUrl, remoteToWebUrl, stripRemoteCredentials}
   packages/llm-client/src/public.ts → packages/llm-client/src/git-remote-url.ts {ParsedGitRemote, RemoteHostKind}
@@ -241,8 +374,11 @@ Internal:
   packages/llm-client/src/public.ts → packages/llm-client/src/google-api-provider.ts {GoogleApiProviderOptions, GeminiContent, GeminiPart, GeminiToolBlock, GeminiGenerateResult, GeminiToolProvider, GenerateContentWithToolsArgs}
   packages/llm-client/src/public.ts → packages/llm-client/src/help-format.ts {isColorEnabled, resetColorCache, bold, dim, cyan, carolinaBlue, yellow, green, red, magenta, colorSuccess, colorError, colorPending, colorWarn, colorInfo, colorDim, colorPink, STATUS_COLORS, colorStatus, cmd, flag, sectionHeader, requiredParam, optionalParam, formatHelp, formatUsage}
   packages/llm-client/src/public.ts → packages/llm-client/src/help-format.ts {HelpOption, HelpExample, HelpDefinition, UsageSection, UsageDefinition}
-  packages/llm-client/src/public.ts → packages/llm-client/src/jev-client.ts {askJev, choice, noul, score, setJevObserver, JEV_VENDOR}
-  packages/llm-client/src/public.ts → packages/llm-client/src/jev-client.ts {AskJevOptions, ChoiceAnswer, ChoiceQuestion, JevAnswer, JevCallRecord, JevObserver, JevQuestion, JevRequest, JevResponse, JsonValue, NoulAnswer, NoulQuestion, ScoreAnswer, ScoreQuestion}
+  packages/llm-client/src/public.ts → packages/llm-client/src/hench-local-settings.ts {HENCH_LOCAL_ONLY_SETTINGS, isHenchLocalOnlySetting, writeHenchLocalSetting}
+  packages/llm-client/src/public.ts → packages/llm-client/src/hench-local-settings.ts {HenchLocalSettingWrite}
+  packages/llm-client/src/public.ts → packages/llm-client/src/image-input.ts {acceptsImageInput}
+  packages/llm-client/src/public.ts → packages/llm-client/src/jev-client.ts {askJev, probeJevKey, choice, noul, score, setJevObserver, JEV_VENDOR}
+  packages/llm-client/src/public.ts → packages/llm-client/src/jev-client.ts {AskJevOptions, ChoiceAnswer, ChoiceQuestion, JevAnswer, JevCallRecord, JevObserver, JevProbeResult, JevQuestion, JevRequest, JevResponse, JsonValue, NoulAnswer, NoulQuestion, ScoreAnswer, ScoreQuestion}
   packages/llm-client/src/public.ts → packages/llm-client/src/json.ts {toCanonicalJSON}
   packages/llm-client/src/public.ts → packages/llm-client/src/judgment-cache.ts {configureJudgmentCache}
   packages/llm-client/src/public.ts → packages/llm-client/src/layout.ts {NDX_CONTAINER_DIRNAME, NDX_HOME_DIRNAME, LEGACY_NDX_HOME_DIRNAME, NDX_HOME_ENV, LEGACY_NDX_HOME_ENV, detectLayoutMode, resolveLayout, relativeToRoot, projectRootOf, layoutStateNames, resolveNdxHome}
@@ -254,15 +390,21 @@ Internal:
   packages/llm-client/src/public.ts → packages/llm-client/src/llm-error-classifier.ts {classifyLLMError, extractProviderDetail, isAuthError, parseAuthPayload, classifyAuthError}
   packages/llm-client/src/public.ts → packages/llm-client/src/llm-error-classifier.ts {LLMErrorCategory, LLMErrorClassification, LLMErrorContext}
   packages/llm-client/src/public.ts → packages/llm-client/src/llm-types.ts {LLMVendor, CodexConfig, GoogleConfig, LocalConfig, LocalVerifierConfig, LLMConfig, LLMClient, TaskWeight, TaskTier}
-  packages/llm-client/src/public.ts → packages/llm-client/src/local-api-provider.ts {createLocalApiProvider, parseLmStudioError, resolveLocalTimeoutMs}
-  packages/llm-client/src/public.ts → packages/llm-client/src/local-api-provider.ts {LocalApiProviderOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/local-api-provider.ts {createLocalApiProvider, parseLmStudioError, resolveLocalTimeoutMs, resolveLocalRetryPolicy, isLocalNetworkError, fetchLocalWithRetry, fetchLocalCompletion, isLocalModelOutputError, DEFAULT_LOCAL_MAX_RETRIES, DEFAULT_LOCAL_MAX_FORMAT_RETRIES, DEFAULT_LOCAL_RETRY_BASE_DELAY_MS, DEFAULT_LOCAL_RETRY_MAX_DELAY_MS}
+  packages/llm-client/src/public.ts → packages/llm-client/src/local-api-provider.ts {LocalApiProviderOptions, LocalRetryPolicy, LocalFetchOptions, LocalCompletionOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/local-endpoint.ts {DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT, isPlausibleLlmHost, isValidPort, describeLocalEndpointProblem}
   packages/llm-client/src/public.ts → packages/llm-client/src/model-pricing.ts {resolveModelPricing, priceTokens, FALLBACK_MODEL_PRICING, FALLBACK_PRICING_MODEL}
   packages/llm-client/src/public.ts → packages/llm-client/src/model-pricing.ts {ModelTokenPricing, ResolvedModelPricing, BillableTokens, TokenCostBreakdown}
   packages/llm-client/src/public.ts → packages/llm-client/src/openai-api-provider.ts {createOpenAiApiProvider, resolveOpenAiApiKey, parseOpenAiTokenUsage}
   packages/llm-client/src/public.ts → packages/llm-client/src/openai-api-provider.ts {OpenAiApiProviderOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/openai-model-metadata.ts {OPENAI_MODEL_METADATA, resolveOpenAIModel, resolveOpenAICost}
+  packages/llm-client/src/public.ts → packages/llm-client/src/openai-model-metadata.ts {ModelSurface, OpenAIProcessingMode, ModelEstimateOptions, OpenAIModelMetadata}
+  packages/llm-client/src/public.ts → packages/llm-client/src/openai-responses.ts {supportsOpenAiTurns}
   packages/llm-client/src/public.ts → packages/llm-client/src/output.ts {setQuiet, isQuiet, setVerbose, isVerbose, setDebug, isDebug, info, result, warn, verbose, debug}
-  packages/llm-client/src/public.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree, treeKillSpawnOptions, treeKillCommand}
-  packages/llm-client/src/public.ts → packages/llm-client/src/process-tree.ts {TerminateTreeOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/parent-watch.ts {PARENT_PID_ENV, watchParentProcess}
+  packages/llm-client/src/public.ts → packages/llm-client/src/parent-watch.ts {WatchParentOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree, terminateTreeByPidSync, terminateOwnTree, describeIncompleteTreeKill, treeKillSpawnOptions, treeKillCommand, parentWatchSpawnOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/process-tree.ts {TerminateTreeOptions, TerminateByPidOptions, TerminateOwnTreeOptions, TreeKillResult, FailedProcessLookup}
   packages/llm-client/src/public.ts → packages/llm-client/src/progress-reporter.ts {createProgressReporter, formatRetryLine, printRetryLine, setActiveProgressReporter, getActiveProgressReporter}
   packages/llm-client/src/public.ts → packages/llm-client/src/progress-reporter.ts {ProgressReporter}
   packages/llm-client/src/public.ts → packages/llm-client/src/project-config.ts {deepMerge, loadProjectOverrides, loadProjectOverrideSources, mergeWithOverrides, PROJECT_CONFIG_FILE, LOCAL_CONFIG_FILE}
@@ -272,8 +414,10 @@ Internal:
   packages/llm-client/src/public.ts → packages/llm-client/src/project-features.ts {isProjectFeatureEnabled, isFailForwardEnabled, FAIL_FORWARD_FEATURE, FAIL_FORWARD_DEFAULT}
   packages/llm-client/src/public.ts → packages/llm-client/src/prompt-diagnostics.ts {extractPromptSectionDiagnostics, promptSectionCosts, dominantPromptSections, formatPromptSectionCosts}
   packages/llm-client/src/public.ts → packages/llm-client/src/prompt-diagnostics.ts {PromptSectionDiagnostic, PromptSectionCost}
+  packages/llm-client/src/public.ts → packages/llm-client/src/protected-config-record.ts {CONFIG_RUN_HOLD_STALE_MS, ConfigChangesMovedError, ConfigHeldError, UNRESTORED_FINGERPRINT, acceptProtectedConfig, beginOwnConfigWrite, configRunHolder, configRunsDir, describeConfigRunHold, fingerprintPath, holdConfigForRun, noteOwnConfigWrite, protectedConfigChangedSinceRun, protectedConfigChanges, protectedConfigRecordPath, recordProtectedConfig, withConfigWriteLock, writeConfigUnlessHeld, writeConfigWhenFree}
+  packages/llm-client/src/public.ts → packages/llm-client/src/protected-config-record.ts {ConfigRunHold, OwnConfigWrite, ProtectedConfigChanges}
   packages/llm-client/src/public.ts → packages/llm-client/src/provider-interface.ts {DEFAULT_LLM_VENDOR, LLM_VENDOR, LLM_VENDORS, isLLMVendor}
-  packages/llm-client/src/public.ts → packages/llm-client/src/provider-interface.ts {ProviderAuthMode, ProviderCapability, ProviderInfo, StreamChunk, LLMProvider}
+  packages/llm-client/src/public.ts → packages/llm-client/src/provider-interface.ts {ProviderToolCall, ProviderMessage, ProviderTurnRequest, ProviderTurnResult, ProviderTurnEvent, ProviderAuthMode, ProviderCapability, ProviderInfo, StreamChunk, LLMProvider}
   packages/llm-client/src/public.ts → packages/llm-client/src/provider-registry.ts {ProviderRegistry, createDefaultRegistry, defaultRegistry}
   packages/llm-client/src/public.ts → packages/llm-client/src/provider-registry.ts {ProviderFactory}
   packages/llm-client/src/public.ts → packages/llm-client/src/provider-session.ts {ProviderSession, createProviderSession}
@@ -281,21 +425,33 @@ Internal:
   packages/llm-client/src/public.ts → packages/llm-client/src/rate-limit.ts {TimeoutKind}
   packages/llm-client/src/public.ts → packages/llm-client/src/redact.ts {REDACTED_TOKEN, REDACTED_VALUE, REDACTED_KEY_BLOCK, REDACTED_PASSWORD, redactSecrets, redactSecretsDetailed, redactDeep, createLineRedactor}
   packages/llm-client/src/public.ts → packages/llm-client/src/redact.ts {RedactionResult, LineRedactor}
-  packages/llm-client/src/public.ts → packages/llm-client/src/repo-trust.ts {SECRET_PATH_PATTERNS, GIT_SUBCOMMAND_BASELINE, guardBaselineForLanguage, clampGuardToBaseline, collectRepoExecutionConfig, assessRepoExecutionConfig, collectRepoInventory, repoTrustRecordPath, readRepoTrustRecord, recordRepoTrust, clearRepoTrust, evaluateRepoTrust, formatRepoTrustReport}
-  packages/llm-client/src/public.ts → packages/llm-client/src/repo-trust.ts {GuardBaseline, RepoMcpServer, RepoExecutionConfig, RepoTrustFindingCode, RepoTrustFinding, RepoInventory, RepoTrustRecord, RepoTrustStoreOptions, RepoTrustState, RepoTrustEvaluation, RepoTrustReportOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/repo-command-env.ts {repoCommandEnv, repoEnvPolicy}
+  packages/llm-client/src/public.ts → packages/llm-client/src/repo-command-env.ts {RepoCommandEnvOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/repo-trust.ts {SECRET_PATH_PATTERNS, NDX_CONFIG_BLOCKED_PATHS, GIT_SUBCOMMAND_BASELINE, guardBaselineForLanguage, detectRepoLanguage, clampGuardToBaseline, collectRepoExecutionConfig, assessRepoExecutionConfig, collectRepoInventory, repoTrustRecordPath, readRepoTrustRecord, recordRepoTrust, clearRepoTrust, evaluateRepoTrust, isRepoRestricted, scanFrontMatterRunBlock, formatRepoTrustReport, escapeTerminalControls, isLocalConfigTracked, HENCH_OVERRIDE_FIELD_CHECKS}
+  packages/llm-client/src/public.ts → packages/llm-client/src/repo-trust.ts {LocalConfigTrackOptions, GuardBaseline, DetectedRepoLanguage, RepoMcpServer, RepoGateTestCommand, RepoExecutionConfig, RepoRunPosture, RepoLlmEndpoints, RepoAssistantFile, RepoClaudeSettings, RepoPrdRunBlock, RepoTrustFindingCode, RepoTrustFinding, RepoInventory, RepoTrustRecord, RepoTrustStoreOptions, RepoTrustState, RepoTrustEvaluation, RepoTrustReportOptions}
   packages/llm-client/src/public.ts → packages/llm-client/src/runtime-contract.ts {DEFAULT_EXECUTION_POLICY, CANONICAL_PROMPT_SECTIONS, ALL_FAILURE_CATEGORIES, createPromptEnvelope, assemblePrompt, assemblePromptText, mapErrorReasonToFailureCategory, mapRunFailureToCategory, classifyVendorError, failureCategoryLabel}
   packages/llm-client/src/public.ts → packages/llm-client/src/runtime-contract.ts {PromptSectionName, PromptSection, PromptEnvelope, SandboxMode, ApprovalPolicy, ExecutionPolicy, RuntimeEventType, RuntimeEvent, FailureCategory, TokenDiagnosticStatus, RuntimeDiagnostics}
+  packages/llm-client/src/public.ts → packages/llm-client/src/sandbox-local-setting.ts {locateSandboxSwitch, sandboxGateWaysForward, writeSandboxMode}
+  packages/llm-client/src/public.ts → packages/llm-client/src/sandbox-local-setting.ts {SandboxSwitchLocation, SandboxModeWrite}
+  packages/llm-client/src/public.ts → packages/llm-client/src/sandbox.ts {detectSandboxBackend, buildSeatbeltProfile, buildBwrapArgs, wrapInSandbox, wrapShellInSandbox, nodeToolchainRoots, resolveSandboxSetting, SANDBOX_MODE_ENV, SANDBOX_NETWORK_ENV, HOME_SECRET_DIRS, maskedProjectPathsFor, readOnlyProjectPathsFor, gitControlPathsFor, removeSandboxPlaceholders, validationSlotDirFor, VALIDATION_SLOT_DIRNAME, SANDBOX_MACH_SERVICES, SANDBOX_MACH_SERVICES_DNS, SANDBOX_MACH_SERVICES_VENDOR}
+  packages/llm-client/src/public.ts → packages/llm-client/src/sandbox.ts {SandboxPolicy, SandboxBackend, SandboxBackendName, SandboxNetwork, SandboxSpawnKind, SandboxedInvocation, OsSandboxMode, SandboxSetting, ToolNetwork, SandboxPathKind, GitControlPaths}
   packages/llm-client/src/public.ts → packages/llm-client/src/suggest.ts {editDistance, suggestCommands, formatTypoSuggestion}
   packages/llm-client/src/public.ts → packages/llm-client/src/suppress-deprecations.ts {suppressKnownDeprecations}
   packages/llm-client/src/public.ts → packages/llm-client/src/system-memory.ts {readAvailableMemory, getAvailableMemory, createAvailableMemoryReader, parseVmStatAvailableBytes, parseDarwinPressureLevel, derivePressure, MEMORY_READING_TTL_MS, MEMORY_EXEC_TIMEOUT_MS, PRESSURE_CRITICAL_USED_PERCENT, PRESSURE_WARN_USED_PERCENT}
   packages/llm-client/src/public.ts → packages/llm-client/src/system-memory.ts {AvailableMemoryReading, MemoryPressure, ExecRunner, SystemMemoryDeps, AvailableMemoryReader}
-  packages/llm-client/src/public.ts → packages/llm-client/src/token-usage.ts {parseApiTokenUsage, parseApiTokenUsageWithDiagnostic, parseCliTokenUsage, parseCliTokenUsageWithDiagnostic, parseStreamTokenUsage, parseStreamTokenUsageWithDiagnostic, mapCodexUsageToTokenUsage, emptyAggregateTokenUsage, accumulateTokenUsage}
+  packages/llm-client/src/public.ts → packages/llm-client/src/token-usage.ts {parseApiTokenUsage, parseApiTokenUsageWithDiagnostic, parseCliTokenUsage, parseCliTokenUsageWithDiagnostic, parseStreamTokenUsage, parseStreamTokenUsageWithDiagnostic, mapCodexUsageToTokenUsage, emptyAggregateTokenUsage, accumulateTokenUsage, addTokenUsage}
   packages/llm-client/src/public.ts → packages/llm-client/src/token-usage.ts {TokenParseResult, CodexTokenMapping, AggregateTokenUsage}
   packages/llm-client/src/public.ts → packages/llm-client/src/tool-schema.ts {toAnthropicToolDef, toAnthropicToolDefs, toOpenAiToolDef, toOpenAiToolDefs, toGeminiFunctionDeclaration, toGeminiFunctionDeclarations}
   packages/llm-client/src/public.ts → packages/llm-client/src/tool-schema.ts {JsonSchemaType, ToolPropertySchema, ToolInputSchema, ToolDefinition, AnthropicToolDef, OpenAiToolDef, GeminiFunctionDeclaration, GeminiSchema}
+  packages/llm-client/src/public.ts → packages/llm-client/src/tracked-config-clamp.ts {stripTrackedExecutionConfig}
+  packages/llm-client/src/public.ts → packages/llm-client/src/tracked-config-clamp.ts {TrackedConfigClamp}
   packages/llm-client/src/public.ts → packages/llm-client/src/types.ts {ClaudeClientError, CLIError, CLI_ERROR_CODES, AuthFailureError}
-  packages/llm-client/src/public.ts → packages/llm-client/src/types.ts {TokenUsage, ClaudeConfig, AuthMode, ClaudeClientOptions, CompletionRequest, CompletionResult, CLIErrorCode, ErrorReason, ClaudeClient}
+  packages/llm-client/src/public.ts → packages/llm-client/src/types.ts {TokenUsage, ClaudeConfig, AuthMode, VendorAuth, ClaudeClientOptions, CompletionRequest, CompletionResult, CLIErrorCode, ErrorReason, ClaudeClient}
+  packages/llm-client/src/public.ts → packages/llm-client/src/update-hold.ts {UPDATE_HOLD_ENV, UPDATE_HOLD_FILENAME, RUN_OUTCOME_ENV, writeUpdateHold, removeUpdateHold, readUpdateHold, writeHeldForUpdateOutcome, takeHeldForUpdateOutcome}
+  packages/llm-client/src/public.ts → packages/llm-client/src/update-hold.ts {UpdateHold}
   packages/llm-client/src/public.ts → packages/llm-client/src/usage-dedup.ts {usageMessageId, UsageMessageFilter}
+  packages/llm-client/src/public.ts → packages/llm-client/src/vendor-auth.ts {VENDOR_AUTH_VALUES, DEFAULT_VENDOR_AUTH, KEYED_VENDORS, isKeyedVendor, hasVendorCliLogin, vendorKeyEnv, vendorAuthSetting, resolveVendorKey, resolveVendorAuth, resolveVendorApiKey, requireVendorApiKey, missingVendorKeyError, cliAuthConflictError, describeVendorAuth}
+  packages/llm-client/src/public.ts → packages/llm-client/src/vendor-auth.ts {KeyedVendor, VendorKeySource, ResolvedVendorKey, VendorKeyOptions, VendorAuthDecision}
   packages/llm-client/src/public.ts → packages/llm-client/src/vendor-failover.ts {getNextFailoverAttempt}
   packages/llm-client/src/public.ts → packages/llm-client/src/vendor-failover.ts {FailoverAttemptResult}
   packages/llm-client/src/public.ts → packages/llm-client/src/vendor-header.ts {printVendorModelHeader}
@@ -304,81 +460,150 @@ Internal:
   packages/llm-client/src/public.ts → packages/llm-client/src/vendor-model-list.ts {VendorModelListing, ListableVendor, ListVendorModelsOptions}
   packages/llm-client/src/public.ts → packages/llm-client/src/vendor-model-reset.ts {isModelCompatibleWithVendor, isChatModelId, detectVendorChange, resetStaleModel, formatVendorChangeWarning}
   packages/llm-client/src/public.ts → packages/llm-client/src/vendor-model-reset.ts {VendorModelResetResult}
+  packages/llm-client/src/public.ts → packages/llm-client/src/vendor-session-driver.ts {claudeSessionDriver, codexSessionDriver, vendorSessionDriver, normalizeCodexResponse, parseMaybeJson, WINDOWS_STDIN_PROMPT_SEPARATOR}
+  packages/llm-client/src/public.ts → packages/llm-client/src/vendor-session-driver.ts {SessionResume, SessionTurnInput, SessionTurnSpawn, ClaudeTurnFlags, CodexTurnFlags, VendorSessionDriver, NormalizedCodexResponse, NormalizedCodexToolEvent, ParseLineOptions}
+  packages/llm-client/src/public.ts → packages/llm-client/src/vendor-session.ts {startVendorSession, resumeVendorSession}
+  packages/llm-client/src/public.ts → packages/llm-client/src/vendor-session.ts {VendorSession, VendorSessionOptions, ResumeVendorSessionOptions, VendorSessionState, SessionTurnResult, SessionTurnStatus}
   packages/llm-client/src/public.ts → packages/llm-client/src/workspace-roots.ts {resolveWorkspaceFromRoots}
   packages/llm-client/src/public.ts → packages/llm-client/src/workspace-roots.ts {WorkspaceRoot, ResolveWorkspaceFromRootsOptions, WorkspaceResolution}
-  packages/llm-client/src/repo-trust.ts → packages/llm-client/src/json.ts {toCanonicalJSON}
+  packages/llm-client/src/repo-command-env.ts → packages/llm-client/src/child-env.ts {compileEnvPolicy, sanitizeChildEnv}
+  packages/llm-client/src/repo-command-env.ts → packages/llm-client/src/child-env.ts {EnvPolicyConfig}
+  packages/llm-client/src/repo-command-env.ts → packages/llm-client/src/layout.ts {resolveLayout}
+  packages/llm-client/src/repo-command-env.ts → packages/llm-client/src/repo-trust.ts {assessRepoExecutionConfig, collectRepoExecutionConfig, isRestrictedState, readRepoTrustRecord, repoTrustState}
+  packages/llm-client/src/repo-command-env.ts → packages/llm-client/src/repo-trust.ts {RepoTrustStoreOptions}
+  packages/llm-client/src/repo-trust.ts → packages/llm-client/src/exec.ts {gitlinkAt, gitTracksPath, insideGitWorkTree}
+  packages/llm-client/src/repo-trust.ts → packages/llm-client/src/json.ts {isRecord, toCanonicalJSON}
   packages/llm-client/src/repo-trust.ts → packages/llm-client/src/layout.ts {NDX_CONTAINER_DIRNAME, relativeToRoot, resolveLayout, resolveNdxHome}
   packages/llm-client/src/repo-trust.ts → packages/llm-client/src/layout.ts {ResolveNdxHomeOptions}
+  packages/llm-client/src/repo-trust.ts → packages/llm-client/src/project-config.ts {deepMerge}
   packages/llm-client/src/runtime-contract.ts → packages/llm-client/src/provider-interface.ts {LLMVendor}
-  packages/llm-client/src/runtime-contract.ts → packages/llm-client/src/token-usage.ts {TokenCacheProvenance}
   packages/llm-client/src/runtime-contract.ts → packages/llm-client/src/types.ts {ClaudeClientError}
-  packages/llm-client/src/runtime-contract.ts → packages/llm-client/src/types.ts {TokenUsage, ErrorReason}
+  packages/llm-client/src/runtime-contract.ts → packages/llm-client/src/types.ts {TokenUsage}
+  packages/llm-client/src/sandbox-local-setting.ts → packages/llm-client/src/layout.ts {resolveLayout}
+  packages/llm-client/src/sandbox-local-setting.ts → packages/llm-client/src/protected-config-record.ts {writeConfigUnlessHeld}
+  packages/llm-client/src/sandbox-local-setting.ts → packages/llm-client/src/repo-trust.ts {isLocalConfigTracked}
+  packages/llm-client/src/sandbox-local-setting.ts → packages/llm-client/src/sandbox.ts {SANDBOX_MODE_ENV}
+  packages/llm-client/src/sandbox-local-setting.ts → packages/llm-client/src/sandbox.ts {OsSandboxMode}
+  packages/llm-client/src/sandbox.ts → packages/llm-client/src/auth-token.ts {AUTH_TOKEN_FILENAME}
+  packages/llm-client/src/sandbox.ts → packages/llm-client/src/exec.ts {buildShellInvocation, execFileSyncCli, execFileSyncNoShell, isExecutableOnPath}
+  packages/llm-client/src/sandbox.ts → packages/llm-client/src/layout.ts {NDX_CONTAINER_DIRNAME, detectLayoutMode, resolveLayout, resolveNdxHome}
+  packages/llm-client/src/sandbox.ts → packages/llm-client/src/repo-trust.ts {isLocalConfigTracked}
   packages/llm-client/src/system-memory.ts → packages/llm-client/src/exec.ts {execCommand}
-  packages/llm-client/src/token-usage.ts → packages/llm-client/src/runtime-contract.ts {TokenDiagnosticStatus}
+  packages/llm-client/src/token-usage.ts → packages/llm-client/src/json.ts {asRecord}
+  packages/llm-client/src/token-usage.ts → packages/llm-client/src/runtime-contract.ts {TokenCacheProvenance, TokenDiagnosticStatus}
   packages/llm-client/src/token-usage.ts → packages/llm-client/src/types.ts {TokenUsage}
+  packages/llm-client/src/tracked-config-clamp.ts → packages/llm-client/src/json.ts {asRecord}
+  packages/llm-client/src/update-hold.ts → packages/llm-client/src/auth-token.ts {writeOwnerOnlyFile}
+  packages/llm-client/src/vendor-auth.ts → packages/llm-client/src/credential-store.ts {CREDENTIAL_ENV_VARS, hasStoredCredential, resolveCredential}
+  packages/llm-client/src/vendor-auth.ts → packages/llm-client/src/credential-store.ts {CredentialStoreOptions}
+  packages/llm-client/src/vendor-auth.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR}
+  packages/llm-client/src/vendor-auth.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
+  packages/llm-client/src/vendor-auth.ts → packages/llm-client/src/types.ts {ClaudeClientError}
+  packages/llm-client/src/vendor-auth.ts → packages/llm-client/src/types.ts {AuthMode, VendorAuth}
   packages/llm-client/src/vendor-failover.ts → packages/llm-client/src/config.ts {resolveVendorModel}
   packages/llm-client/src/vendor-failover.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR}
-  packages/llm-client/src/vendor-failover.ts → packages/llm-client/src/llm-types.ts {LLMVendor, LLMConfig}
+  packages/llm-client/src/vendor-failover.ts → packages/llm-client/src/llm-types.ts {LLMVendor, LLMConfig, TaskWeight}
   packages/llm-client/src/vendor-header.ts → packages/llm-client/src/config.ts {resolveVendorModel, resolveModel}
   packages/llm-client/src/vendor-header.ts → packages/llm-client/src/help-format.ts {yellow}
   packages/llm-client/src/vendor-header.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR}
   packages/llm-client/src/vendor-header.ts → packages/llm-client/src/llm-types.ts {LLMVendor, LLMConfig, TaskWeight}
-  packages/llm-client/src/vendor-header.ts → packages/llm-client/src/output.ts {info, warn}
+  packages/llm-client/src/vendor-header.ts → packages/llm-client/src/output.ts {info}
   packages/llm-client/src/vendor-model-list.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR}
   packages/llm-client/src/vendor-model-list.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
   packages/llm-client/src/vendor-model-list.ts → packages/llm-client/src/vendor-model-reset.ts {isChatModelId, isModelCompatibleWithVendor}
   packages/llm-client/src/vendor-model-reset.ts → packages/llm-client/src/config.ts {resolveModel}
   packages/llm-client/src/vendor-model-reset.ts → packages/llm-client/src/llm-types.ts {LLM_VENDOR}
   packages/llm-client/src/vendor-model-reset.ts → packages/llm-client/src/llm-types.ts {LLMVendor}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/codex-cli-provider.ts {codexShellEnvFlags}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/codex-effort.ts {codexEffortFlags}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/codex-project-config.ts {codexProjectMcpDisableFlags, codexProjectConfigPaths}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/codex-user-config.ts {codexUserConfigPath, parseCodexConfigStrings}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/exec.ts {execFileSyncCli}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/json.ts {asRecord}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/provider-interface.ts {LLM_VENDOR}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/provider-interface.ts {LLMVendor}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/runtime-contract.ts {FailureCategory, RuntimeEvent, RuntimeEventType}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/token-usage.ts {mapCodexUsageToTokenUsage, parseStreamTokenUsageWithDiagnostic}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/token-usage.ts {TokenParseResult}
+  packages/llm-client/src/vendor-session-driver.ts → packages/llm-client/src/usage-dedup.ts {UsageMessageFilter}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/child-env.ts {resolveVendorCliEnv}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/child-env.ts {EnvPolicyConfig}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/codex-cli-provider.ts {resolveCodexCliPath}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/config.ts {resolveCliPath}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/exec.ts {diagnoseCliInvocation, diagnoseCliNotFound, spawnCli}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/exec.ts {SpawnCliOptions}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/llm-types.ts {LLMConfig}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/process-tree.ts {terminateProcessTree}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/runtime-contract.ts {RuntimeEvent}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/token-usage.ts {addTokenUsage}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/types.ts {TokenUsage}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/usage-dedup.ts {UsageMessageFilter}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/vendor-session-driver.ts {vendorSessionDriver}
+  packages/llm-client/src/vendor-session.ts → packages/llm-client/src/vendor-session-driver.ts {ClaudeTurnFlags, CodexTurnFlags, SessionResume, SessionTurnSpawn, VendorSessionDriver}
   packages/llm-client/src/workspace-roots.ts → packages/llm-client/src/exec.ts {getGitCommonDir, getWorktreeRoot}
   packages/llm-client/src/workspace-roots.ts → packages/llm-client/src/layout.ts {resolveLayout}
   packages/llm-client/src/workspace-roots.ts → packages/llm-client/src/layout.ts {Layout}
 
 Outgoing (this zone → other zones):
-  → tests-2: packages/llm-client/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/llm-client/vitest.config.ts → tests/vitest-isolation.mjs
+  → tests-2: packages/llm-client/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/llm-client/vitest.config.ts → tests/test-max-workers.mjs; packages/llm-client/vitest.config.ts → tests/vitest-coverage.mjs; packages/llm-client/vitest.config.ts → tests/vitest-isolation.mjs
 
 Incoming (other zones → this zone):
-  ← tests-hench: packages/hench/tests/fixtures/cross-vendor-runtime.ts → packages/llm-client/src/runtime-contract.ts; packages/hench/tests/fixtures/cross-vendor-runtime.ts → packages/llm-client/src/types.ts
   ← tests-hench-unit: packages/hench/tests/unit/cli/commands/run-model-resolution.test.ts → packages/llm-client/src/vendor-header.ts
-  ← tests-llm-client-integration: packages/llm-client/tests/integration/exec-shell-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-stdin-input.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/git-worktree-helpers.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/workspace-roots.test.ts → packages/llm-client/src/workspace-roots.ts
-  ← tests-llm-client-unit: packages/llm-client/tests/unit/ansi-reset-regression.test.ts → packages/llm-client/src/help-format.ts; packages/llm-client/tests/unit/api-provider.test.ts → packages/llm-client/src/api-provider.ts; packages/llm-client/tests/unit/api-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/api-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/auth-guidance.test.ts → packages/llm-client/src/auth-guidance.ts; packages/llm-client/tests/unit/auth-token.test.ts → packages/llm-client/src/auth-token.ts; packages/llm-client/tests/unit/auth.test.ts → packages/llm-client/src/auth.ts; packages/llm-client/tests/unit/auth.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/budget-preflight.test.ts → packages/llm-client/src/budget-preflight.ts; packages/llm-client/tests/unit/budget-preflight.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/child-env.test.ts → packages/llm-client/src/child-env.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/api-provider.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/claude-effort.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/claude-legacy-fields.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/claude-legacy-fields.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/cli-provider-cwd.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-provider-effort.test.ts → packages/llm-client/src/claude-effort.ts; packages/llm-client/tests/unit/cli-provider-effort.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-provider.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/cli-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/cli-spawn-routing.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-spawn-routing.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/codex-output-validation.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-output-validation.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/codex-stdin-guard.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-stdin-guard.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/codex-stdin-guard.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/config.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/config.test.ts → packages/llm-client/src/vendor-model-reset.ts; packages/llm-client/tests/unit/create-client.test.ts → packages/llm-client/src/create-client.ts; packages/llm-client/tests/unit/create-client.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/create-client.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/exec-freeze-flag.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/exec.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/git-remote-url.test.ts → packages/llm-client/src/git-remote-url.ts; packages/llm-client/tests/unit/git-remote-url.test.ts → packages/llm-client/src/git-remote-url.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/google-api-provider.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/help-format.test.ts → packages/llm-client/src/help-format.ts; packages/llm-client/tests/unit/help-format.test.ts → packages/llm-client/src/help-format.ts; packages/llm-client/tests/unit/interrupt-forwarding.test.ts → packages/llm-client/src/interrupt-forwarding.ts; packages/llm-client/tests/unit/interrupt-forwarding.test.ts → packages/llm-client/src/interrupt-forwarding.ts; packages/llm-client/tests/unit/interrupt-forwarding.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/judgment-cache.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/json.test.ts → packages/llm-client/src/json.ts; packages/llm-client/tests/unit/judgment-cache.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/judgment-cache.test.ts → packages/llm-client/src/judgment-cache.ts; packages/llm-client/tests/unit/llm-client.test.ts → packages/llm-client/src/llm-client.ts; packages/llm-client/tests/unit/llm-config.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/llm-error-classifier.test.ts → packages/llm-client/src/llm-error-classifier.ts; packages/llm-client/tests/unit/llm-error-classifier.test.ts → packages/llm-client/src/llm-error-classifier.ts; packages/llm-client/tests/unit/llm-error-classifier.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/local-provider-timeout.test.ts → packages/llm-client/src/local-api-provider.ts; packages/llm-client/tests/unit/local-provider-timeout.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/model-pricing.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/model-pricing.test.ts → packages/llm-client/src/model-pricing.ts; packages/llm-client/tests/unit/model-pricing.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/llm-client.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/output.test.ts → packages/llm-client/src/output.ts; packages/llm-client/tests/unit/process-tree.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/progress-reporter.test.ts → packages/llm-client/src/progress-reporter.ts; packages/llm-client/tests/unit/project-config.test.ts → packages/llm-client/src/project-config.ts; packages/llm-client/tests/unit/project-features.test.ts → packages/llm-client/src/project-features.ts; packages/llm-client/tests/unit/prompt-diagnostics.test.ts → packages/llm-client/src/prompt-diagnostics.ts; packages/llm-client/tests/unit/prompt-diagnostics.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/provider-env.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/provider-env.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/provider-env.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/provider-interface.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-interface.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-interface.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-session.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/public-api.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/public-api.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/public-api.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/rate-limit.test.ts → packages/llm-client/src/rate-limit.ts; packages/llm-client/tests/unit/rate-limit.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/redact.test.ts → packages/llm-client/src/redact.ts; packages/llm-client/tests/unit/repo-trust.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/review-model.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/review-model.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/runtime-contract.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/runtime-contract.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/runtime-contract.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/suggest.test.ts → packages/llm-client/src/suggest.ts; packages/llm-client/tests/unit/system-memory.test.ts → packages/llm-client/src/system-memory.ts; packages/llm-client/tests/unit/system-memory.test.ts → packages/llm-client/src/system-memory.ts; packages/llm-client/tests/unit/task-model.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/task-model.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/tier-model-coverage.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/token-usage.test.ts → packages/llm-client/src/token-usage.ts; packages/llm-client/tests/unit/tool-schema.test.ts → packages/llm-client/src/tool-schema.ts; packages/llm-client/tests/unit/tool-schema.test.ts → packages/llm-client/src/tool-schema.ts; packages/llm-client/tests/unit/types.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/usage-dedup.test.ts → packages/llm-client/src/usage-dedup.ts; packages/llm-client/tests/unit/vendor-failover.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/vendor-failover.test.ts → packages/llm-client/src/vendor-failover.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/output.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/vendor-header.ts; packages/llm-client/tests/unit/vendor-model-list.test.ts → packages/llm-client/src/vendor-model-list.ts; packages/llm-client/tests/unit/vendor-model-list.test.ts → packages/llm-client/src/vendor-model-reset.ts; packages/llm-client/tests/unit/vendor-model-reset.test.ts → packages/llm-client/src/vendor-model-reset.ts
-  ← tests-packages: packages/llm-client/tests/helpers/posix-shell.ts → packages/llm-client/src/exec.ts
-  ← tests-unit: tests/unit/cli-log.test.js → packages/llm-client/src/cli-log.ts; tests/unit/tree-kill-parity.test.js → packages/llm-client/src/process-tree.ts; tests/unit/windows-quoting-parity.test.js → packages/llm-client/src/exec.ts
+  ← tests-llm-client: packages/llm-client/tests/e2e/config-write-lock.test.ts → packages/llm-client/src/protected-config-record.ts; packages/llm-client/tests/helpers/posix-shell.ts → packages/llm-client/src/exec.ts
+  ← tests-llm-client-integration: packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/integration/codex-resume-live.test.ts → packages/llm-client/src/vendor-session-driver.ts; packages/llm-client/tests/integration/codex-shell-env-policy.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/integration/exec-exited-child-output-open-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-exited-child-output-open-windows.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-exited-leader-tree-kill.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/exec-shell-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-stdin-input.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/exec-timeout-tree-kill.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/git-worktree-helpers.test.ts → packages/llm-client/src/command-path.ts; packages/llm-client/tests/integration/git-worktree-helpers.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/process-tree-freeze-detached.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/process-tree-ps-refused.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/process-tree-taskkill-spawn-failure.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/integration/spawn-cli-path-only-windows.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/integration/spawn-cli-path-only-windows.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/vendor-session-driver.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/vendor-session.ts; packages/llm-client/tests/integration/vendor-session.test.ts → packages/llm-client/src/vendor-session.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/weight-aware-model-resolution.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/integration/workspace-roots.test.ts → packages/llm-client/src/workspace-roots.ts
+  ← tests-llm-client-unit: packages/llm-client/tests/unit/agent-prompt.test.ts → packages/llm-client/src/agent-prompt.ts; packages/llm-client/tests/unit/ansi-reset-regression.test.ts → packages/llm-client/src/help-format.ts; packages/llm-client/tests/unit/anthropic-client-options.test.ts → packages/llm-client/src/anthropic-client-options.ts; packages/llm-client/tests/unit/anthropic-client-options.test.ts → packages/llm-client/src/api-provider.ts; packages/llm-client/tests/unit/anthropic-client-options.test.ts → packages/llm-client/src/auth.ts; packages/llm-client/tests/unit/api-provider.test.ts → packages/llm-client/src/api-provider.ts; packages/llm-client/tests/unit/api-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/api-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/auth-guidance.test.ts → packages/llm-client/src/auth-guidance.ts; packages/llm-client/tests/unit/auth-token.test.ts → packages/llm-client/src/auth-token.ts; packages/llm-client/tests/unit/auth.test.ts → packages/llm-client/src/auth.ts; packages/llm-client/tests/unit/auth.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/budget-preflight.test.ts → packages/llm-client/src/budget-preflight.ts; packages/llm-client/tests/unit/budget-preflight.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/child-env.test.ts → packages/llm-client/src/child-env.ts; packages/llm-client/tests/unit/child-env.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/child-env.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/api-provider.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/claude-effort.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/claude-effort.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/claude-legacy-fields.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/claude-legacy-fields.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/claude-legacy-fields.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/cli-provider-cwd.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-provider-effort.test.ts → packages/llm-client/src/claude-effort.ts; packages/llm-client/tests/unit/cli-provider-effort.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-provider.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/cli-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/cli-spawn-routing.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/cli-spawn-routing.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/codex-cli-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/codex-cli-usage.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-cli-usage.test.ts → packages/llm-client/src/codex-cli-usage.ts; packages/llm-client/tests/unit/codex-effort.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-effort.test.ts → packages/llm-client/src/codex-effort.ts; packages/llm-client/tests/unit/codex-effort.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/codex-effort.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/codex-effort.test.ts → packages/llm-client/src/vendor-session-driver.ts; packages/llm-client/tests/unit/codex-model-list.test.ts → packages/llm-client/src/codex-effort.ts; packages/llm-client/tests/unit/codex-model-list.test.ts → packages/llm-client/src/codex-model-list.ts; packages/llm-client/tests/unit/codex-output-validation.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-output-validation.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/codex-project-config.test.ts → packages/llm-client/src/codex-project-config.ts; packages/llm-client/tests/unit/codex-scratch-cleanup.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-scratch-env.test.ts → packages/llm-client/src/codex-scratch-env.ts; packages/llm-client/tests/unit/codex-stdin-guard.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/codex-stdin-guard.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/codex-stdin-guard.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/codex-user-config.test.ts → packages/llm-client/src/codex-user-config.ts; packages/llm-client/tests/unit/command-path.test.ts → packages/llm-client/src/command-path.ts; packages/llm-client/tests/unit/config.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/config.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/config.test.ts → packages/llm-client/src/vendor-model-reset.ts; packages/llm-client/tests/unit/create-client.test.ts → packages/llm-client/src/create-client.ts; packages/llm-client/tests/unit/create-client.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/create-client.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/credential-helper.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/credential-helper.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/credential-helper.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/child-env.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/credential-routing.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/google-api-provider.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/credential-routing.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/credential-store.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/credential-store.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/credentials-cli.test.ts → packages/llm-client/src/cli/credentials.ts; packages/llm-client/tests/unit/credentials-cli.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/current-branch.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/exec-freeze-flag.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/exec-tree-kill-result.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/exec-tree-kill-result.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/exec-tree-kill-result.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/exec.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/git-remote-url.test.ts → packages/llm-client/src/git-remote-url.ts; packages/llm-client/tests/unit/git-remote-url.test.ts → packages/llm-client/src/git-remote-url.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/google-api-provider.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/google-api-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/help-format.test.ts → packages/llm-client/src/help-format.ts; packages/llm-client/tests/unit/help-format.test.ts → packages/llm-client/src/help-format.ts; packages/llm-client/tests/unit/image-input.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/interrupt-forwarding.test.ts → packages/llm-client/src/interrupt-forwarding.ts; packages/llm-client/tests/unit/interrupt-forwarding.test.ts → packages/llm-client/src/interrupt-forwarding.ts; packages/llm-client/tests/unit/interrupt-forwarding.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/judgment-cache.ts; packages/llm-client/tests/unit/jev-client.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/json.test.ts → packages/llm-client/src/json.ts; packages/llm-client/tests/unit/judgment-cache.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/judgment-cache.test.ts → packages/llm-client/src/judgment-cache.ts; packages/llm-client/tests/unit/llm-client.test.ts → packages/llm-client/src/llm-client.ts; packages/llm-client/tests/unit/llm-config.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/llm-config.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/llm-error-classifier.test.ts → packages/llm-client/src/llm-error-classifier.ts; packages/llm-client/tests/unit/llm-error-classifier.test.ts → packages/llm-client/src/llm-error-classifier.ts; packages/llm-client/tests/unit/llm-error-classifier.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/local-api-provider-endpoint.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/local-api-provider-endpoint.test.ts → packages/llm-client/src/local-api-provider.ts; packages/llm-client/tests/unit/local-api-provider-endpoint.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/local-api-provider.test.ts → packages/llm-client/src/local-api-provider.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/credential-routing.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/repo-command-env.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/local-config-tracked.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/local-endpoint.test.ts → packages/llm-client/src/local-endpoint.ts; packages/llm-client/tests/unit/local-provider-retry.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/local-provider-retry.test.ts → packages/llm-client/src/local-api-provider.ts; packages/llm-client/tests/unit/local-provider-retry.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/local-provider-retry.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/local-provider-streaming.test.ts → packages/llm-client/src/local-api-provider.ts; packages/llm-client/tests/unit/local-provider-streaming.test.ts → packages/llm-client/src/local-chat-stream.ts; packages/llm-client/tests/unit/local-provider-streaming.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/local-provider-timeout.test.ts → packages/llm-client/src/local-api-provider.ts; packages/llm-client/tests/unit/local-provider-timeout.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/model-pricing.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/model-pricing.test.ts → packages/llm-client/src/model-pricing.ts; packages/llm-client/tests/unit/model-pricing.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/network-reads-trust.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/llm-client.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/openai-api-provider.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/openai-api-usage.test.ts → packages/llm-client/src/model-pricing.ts; packages/llm-client/tests/unit/openai-api-usage.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/openai-model-metadata.test.ts → packages/llm-client/src/budget-preflight.ts; packages/llm-client/tests/unit/openai-model-metadata.test.ts → packages/llm-client/src/model-pricing.ts; packages/llm-client/tests/unit/openai-model-metadata.test.ts → packages/llm-client/src/openai-model-metadata.ts; packages/llm-client/tests/unit/openai-responses.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/openai-responses.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/openai-text-completion.test.ts → packages/llm-client/src/openai-api-provider.ts; packages/llm-client/tests/unit/output.test.ts → packages/llm-client/src/output.ts; packages/llm-client/tests/unit/parent-watch.test.ts → packages/llm-client/src/parent-watch.ts; packages/llm-client/tests/unit/parent-watch.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/process-tree.test.ts → packages/llm-client/src/process-tree.ts; packages/llm-client/tests/unit/progress-reporter.test.ts → packages/llm-client/src/progress-reporter.ts; packages/llm-client/tests/unit/project-config.test.ts → packages/llm-client/src/project-config.ts; packages/llm-client/tests/unit/project-features.test.ts → packages/llm-client/src/project-features.ts; packages/llm-client/tests/unit/prompt-diagnostics.test.ts → packages/llm-client/src/prompt-diagnostics.ts; packages/llm-client/tests/unit/prompt-diagnostics.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/protected-config-record.test.ts → packages/llm-client/src/hench-local-settings.ts; packages/llm-client/tests/unit/protected-config-record.test.ts → packages/llm-client/src/layout.ts; packages/llm-client/tests/unit/protected-config-record.test.ts → packages/llm-client/src/protected-config-record.ts; packages/llm-client/tests/unit/provider-env.test.ts → packages/llm-client/src/cli-provider.ts; packages/llm-client/tests/unit/provider-env.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/provider-env.test.ts → packages/llm-client/src/exec.ts; packages/llm-client/tests/unit/provider-interface.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-interface.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-interface.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/provider-registry-auth.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/provider-registry-auth.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/provider-registry-auth.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-registry.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-interface.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-registry.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/provider-session.ts; packages/llm-client/tests/unit/provider-session.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/public-api.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/public-api.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/public-api.test.ts → packages/llm-client/src/public.ts; packages/llm-client/tests/unit/rate-limit.test.ts → packages/llm-client/src/rate-limit.ts; packages/llm-client/tests/unit/rate-limit.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/redact.test.ts → packages/llm-client/src/redact.ts; packages/llm-client/tests/unit/repo-command-env.test.ts → packages/llm-client/src/repo-command-env.ts; packages/llm-client/tests/unit/repo-command-env.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/repo-trust-digest.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/repo-trust.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/review-model.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/review-model.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/runtime-contract.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/runtime-contract.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/runtime-contract.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/sandbox.test.ts → packages/llm-client/src/sandbox.ts; packages/llm-client/tests/unit/sandbox.test.ts → packages/llm-client/src/sandbox.ts; packages/llm-client/tests/unit/suggest.test.ts → packages/llm-client/src/suggest.ts; packages/llm-client/tests/unit/system-memory.test.ts → packages/llm-client/src/system-memory.ts; packages/llm-client/tests/unit/system-memory.test.ts → packages/llm-client/src/system-memory.ts; packages/llm-client/tests/unit/task-model.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/task-model.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/task-model.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/tier-model-coverage.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/token-usage.test.ts → packages/llm-client/src/token-usage.ts; packages/llm-client/tests/unit/tool-schema.test.ts → packages/llm-client/src/tool-schema.ts; packages/llm-client/tests/unit/tool-schema.test.ts → packages/llm-client/src/tool-schema.ts; packages/llm-client/tests/unit/tracked-config-clamp.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/tracked-config-clamp.test.ts → packages/llm-client/src/tracked-config-clamp.ts; packages/llm-client/tests/unit/types.test.ts → packages/llm-client/src/types.ts; packages/llm-client/tests/unit/typesafe-required.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/typesafe-required.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/typesafe-required.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/typesafe-required.test.ts → packages/llm-client/src/jev-client.ts; packages/llm-client/tests/unit/typesafe-required.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/typesafe-required.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/update-hold.test.ts → packages/llm-client/src/update-hold.ts; packages/llm-client/tests/unit/usage-dedup.test.ts → packages/llm-client/src/usage-dedup.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/auth.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/child-env.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/cli/credentials.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/create-client.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/credential-store.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/llm-client.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/vendor-auth.test.ts → packages/llm-client/src/vendor-auth.ts; packages/llm-client/tests/unit/vendor-cli-path-trust.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/vendor-cli-path-trust.test.ts → packages/llm-client/src/llm-config.ts; packages/llm-client/tests/unit/vendor-cli-path-trust.test.ts → packages/llm-client/src/repo-trust.ts; packages/llm-client/tests/unit/vendor-failover.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/vendor-failover.test.ts → packages/llm-client/src/vendor-failover.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/config.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/llm-types.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/output.ts; packages/llm-client/tests/unit/vendor-header.test.ts → packages/llm-client/src/vendor-header.ts; packages/llm-client/tests/unit/vendor-model-list.test.ts → packages/llm-client/src/vendor-model-list.ts; packages/llm-client/tests/unit/vendor-model-list.test.ts → packages/llm-client/src/vendor-model-reset.ts; packages/llm-client/tests/unit/vendor-model-reset.test.ts → packages/llm-client/src/vendor-model-reset.ts; packages/llm-client/tests/unit/vendor-session-driver.test.ts → packages/llm-client/src/codex-cli-provider.ts; packages/llm-client/tests/unit/vendor-session-driver.test.ts → packages/llm-client/src/runtime-contract.ts; packages/llm-client/tests/unit/vendor-session-driver.test.ts → packages/llm-client/src/usage-dedup.ts; packages/llm-client/tests/unit/vendor-session-driver.test.ts → packages/llm-client/src/vendor-session-driver.ts; packages/llm-client/tests/unit/vendor-session-driver.test.ts → packages/llm-client/src/vendor-session-driver.ts
+  ← tests-packages: packages/hench/tests/fixtures/cross-vendor-runtime.ts → packages/llm-client/src/runtime-contract.ts; packages/hench/tests/fixtures/cross-vendor-runtime.ts → packages/llm-client/src/types.ts
+  ← tests-unit: tests/unit/cli-log.test.js → packages/llm-client/src/cli-log.ts; tests/unit/cli-log.test.js → packages/llm-client/src/exec.ts; tests/unit/local-endpoint-parity.test.js → packages/llm-client/src/local-endpoint.ts; tests/unit/tree-kill-parity.test.js → packages/llm-client/src/parent-watch.ts; tests/unit/tree-kill-parity.test.js → packages/llm-client/src/process-tree.ts; tests/unit/windows-quoting-parity.test.js → packages/llm-client/src/command-path.ts; tests/unit/windows-quoting-parity.test.js → packages/llm-client/src/exec.ts
 
 </imports>
 
 <findings>
 
-[observation] [info] 52 entry points — wide API surface, consider consolidating exports
+[observation] [info] 78 entry points — wide API surface, consider consolidating exports
 [observation] [info] High cohesion (1) — files are tightly interconnected
-[anti-pattern] [warning] "packages/llm-client/src/public.ts" is production code imported only by tests (5 importer(s), all test files) — either it is dead or its real caller is missing
+[observation] [info] hench-local-settings.ts names hench inside a foundation package, so confirm it reads shared settings rather than hench-only policy, since hench sits in the execution tier above llm-client.
+[anti-pattern] [warning] "packages/llm-client/src/public.ts" is production code imported only by tests (7 importer(s), all test files) — either it is dead or its real caller is missing
+[suggestion] [info] Rename packages/llm-client/src/api-provider.ts, which imports @anthropic-ai/sdk and calls the Anthropic Messages API, to anthropic-api-provider.ts. That makes it match openai-, google- and local-api-provider.ts. Before: api-provider.ts plus anthropic-client-options.ts. After: anthropic-api-provider.ts plus anthropic-client-options.ts. Re-export the old path from public.ts so consumers keep working.
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- 52 entry points — wide API surface, consider consolidating exports
-- "packages/llm-client/src/public.ts" is production code imported only by tests (5 importer(s), all test files) — either it is dead or its real caller is missing
-- [call graph] 658 internal calls, 1 outgoing, 1648 incoming (cohesion: 1, coupling: 0)
+- 78 entry points — wide API surface, consider consolidating exports
+- High cohesion (1) — files are tightly interconnected
+- 78 entry points — wide API surface, consider consolidating exports
+- The zone spans provider adapters (api-provider.ts, openai-api-provider.ts, google-api-provider.ts, local-api-provider.ts), Codex CLI support (codex-*.ts), credentials (auth.ts, credential-store.ts, vendor-auth.ts) and budget and pricing (budget-preflight.ts, model-pricing.ts), so future work is best split along those lines.
+- provider-interface.ts and provider-registry.ts define the contract that concrete providers implement, so new providers should register there rather than being wired into callers.
+- At 88 files it is the largest zone in this batch, yet cohesion is 1 and coupling is 0, so there is no current sign of decay.
+- hench-local-settings.ts names hench inside a foundation package, so confirm it reads shared settings rather than hench-only policy, since hench sits in the execution tier above llm-client.
+- "packages/llm-client/src/public.ts" is production code imported only by tests (7 importer(s), all test files) — either it is dead or its real caller is missing
+- The Anthropic provider adapter, api-provider.ts, has no vendor prefix, while its siblings do: openai-api-provider.ts, google-api-provider.ts and local-api-provider.ts. Its companion anthropic-client-options.ts also carries the vendor name. Anthropic is the implicit default, and the file names encode that.
+- Rename packages/llm-client/src/api-provider.ts, which imports @anthropic-ai/sdk and calls the Anthropic Messages API, to anthropic-api-provider.ts. That makes it match openai-, google- and local-api-provider.ts. Before: api-provider.ts plus anthropic-client-options.ts. After: anthropic-api-provider.ts plus anthropic-client-options.ts. Re-export the old path from public.ts so consumers keep working.
+- [call graph] 1810 internal calls, 3 outgoing, 3041 incoming (cohesion: 1, coupling: 0)
 
 </insights>
 
 <sub-crossings>
 
 Cross-dependencies between sub-zones:
-  llm-client/src → llm-client/llm-client: 4
+  llm-client/llm-client → llm-client/src: 26
+  llm-client/llm-client → llm-client/src-2: 15
+  llm-client/llm-client → llm-client/src-3: 17
+  llm-client/llm-client → llm-client/src-cli: 65
+  llm-client/src → llm-client/llm-client: 1
   llm-client/src → llm-client/src-2: 2
-  llm-client/src → llm-client/src-3: 6
-  llm-client/src → llm-client/src-4: 3
-  llm-client/src-2 → llm-client/src: 3
+  llm-client/src → llm-client/src-3: 1
+  llm-client/src → llm-client/src-cli: 3
+  llm-client/src-2 → llm-client/src: 2
+  llm-client/src-2 → llm-client/src-cli: 2
   llm-client/src-3 → llm-client/llm-client: 2
-  llm-client/src-3 → llm-client/src: 11
-  llm-client/src-3 → llm-client/src-4: 1
-  llm-client/src-4 → llm-client/llm-client: 12
-  llm-client/src-4 → llm-client/src: 49
-  llm-client/src-4 → llm-client/src-2: 8
-  llm-client/src-4 → llm-client/src-3: 15
+  llm-client/src-3 → llm-client/src-2: 6
+  llm-client/src-3 → llm-client/src-cli: 23
+  llm-client/src-cli → llm-client/llm-client: 8
+  llm-client/src-cli → llm-client/src: 7
+  llm-client/src-cli → llm-client/src-2: 5
+  llm-client/src-cli → llm-client/src-3: 8
 
 </sub-crossings>
 
@@ -386,11 +611,12 @@ Cross-dependencies between sub-zones:
 
 This zone has 5 sub-zone(s):
 
-- **CLI Provider & Execution** (`llm-client/cli-provider-and`): 9 files, cohesion 0.39, coupling 0.61
-- **Client Utilities** (`llm-client/client-utilities`): 9 files, cohesion 0.24, coupling 0.76
-- **Project Configuration** (`llm-client/llm-client`): 8 files, cohesion 0.5, coupling 0.5
-- **LLM Client Core** (`llm-client/src`): 27 files, cohesion 0.73, coupling 0.27
-- **Src 2** (`llm-client/src-2`): 5 files, cohesion 0.53, coupling 0.47
+- **Llm Client** (`llm-client/llm-client`): 14 files, cohesion 0.31, coupling 0.69
+- **Src** (`llm-client/src`): 14 files, cohesion 0.64, coupling 0.36
+- **Src 2** (`llm-client/src-2`): 9 files, cohesion 0.49, coupling 0.51
+- **Src 3** (`llm-client/src-3`): 10 files, cohesion 0.42, coupling 0.58
+- **Src Cli** (`llm-client/src-cli`): 41 files, cohesion 0.73, coupling 0.27
+  - Has 4 nested sub-zone(s)
 
 Detailed sub-zone context available in `zones/{sub-zone-id}/context.md`
 

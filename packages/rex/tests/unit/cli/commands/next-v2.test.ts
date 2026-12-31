@@ -13,6 +13,7 @@ import { cmdNext } from "../../../../src/cli/commands/next.js";
 import { DEFAULT_CONFIG } from "../../../../src/schema/index.js";
 import { openClaimsStore } from "../../../../src/store/claims.js";
 import { copyV2Fixture, editText } from "../../../helpers/v2-fixture.js";
+import { RM_RETRY, removeTempDir } from "../../../../../../tests/temp-dir.mjs";
 
 const CHANGE = "c0000000-0000-4000-8000-000000000001";
 const TASK = "c0000000-0000-4000-8000-000000000002";
@@ -31,7 +32,7 @@ describe("rex next on a v2 tree", () => {
 
   afterEach(async () => {
     logSpy.mockRestore();
-    await rm(tmp, { recursive: true, force: true });
+    await removeTempDir(tmp);
   });
 
   const output = (): string => logSpy.mock.calls.map((c) => c[0] ?? "").join("\n");
@@ -52,7 +53,7 @@ describe("rex next on a v2 tree", () => {
   });
 
   it("hints at rex add with a title, never epic, on a tree with no changes", async () => {
-    await rm(join(tmp, ".rex", "changes"), { recursive: true, force: true });
+    await rm(join(tmp, ".rex", "changes"), { ...RM_RETRY, recursive: true, force: true });
     await cmdNext(tmp, {});
     expect(output()).toContain("No changes in PRD. Run: rex add --title=");
     expect(output()).not.toContain("epic");

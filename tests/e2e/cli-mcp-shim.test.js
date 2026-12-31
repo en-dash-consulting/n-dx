@@ -23,9 +23,9 @@ import {
   runResult,
   setupRexDir,
   setupSourcevisionDir,
-  waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
+import { stopSuiteHub } from "./hub-teardown.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..");
 
@@ -230,27 +230,9 @@ describe("ndx mcp (bridging to a live hub)", { timeout: 300_000 }, () => {
   }, 240_000);
 
   afterAll(async () => {
-    if (canBindPorts && hubPort) {
-      // Stop the hub and every project server it spawned.
-      const pids = [];
-      try {
-        const res = await fetch(`http://127.0.0.1:${hubPort}/api/hub/projects`);
-        const body = await res.json();
-        for (const p of body?.projects ?? []) if (typeof p.pid === "number") pids.push(p.pid);
-      } catch { /* hub already gone */ }
-      try {
-        const { readFileSync: read } = await import("node:fs");
-        const pidFile = JSON.parse(read(join(home, "hub.pid"), "utf-8"));
-        if (typeof pidFile?.pid === "number") pids.unshift(pidFile.pid);
-      } catch { /* no hub was started */ }
-      for (const pid of pids) {
-        try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ }
-        if (!(await waitForPidExit(pid, 15_000))) {
-          try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
-          await waitForPidExit(pid, 2_000);
-        }
-      }
-    }
+    // Stop the hub and its project servers, without signalling a pid Windows
+    // may have reused.
+    if (canBindPorts && hubPort) await stopSuiteHub({ home, port: hubPort });
     for (const dir of [home, root]) if (dir) await removeTmpDir(dir);
   }, 120_000);
 

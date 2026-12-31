@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const { loadVendorCliEnv } = await import("../../packages/core/config.js");
 const { recordRepoTrust } = await import("../../packages/llm-client/dist/public.js");
@@ -34,8 +35,8 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env[SECRET_NAME];
   vi.restoreAllMocks();
-  rmSync(projectDir, { recursive: true, force: true });
-  rmSync(ndxHome, { recursive: true, force: true });
+  removeTempDirSync(projectDir);
+  removeTempDirSync(ndxHome);
 });
 
 describe("loadVendorCliEnv repository trust", () => {

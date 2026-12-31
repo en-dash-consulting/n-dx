@@ -5,80 +5,274 @@
 <zone>
 
 Zone: Hench (`hench/hench`)
-Files: 19, Cohesion: 0.41, Coupling: 0.59
-Description: 19 files, primarily TypeScript
-Entry points: packages/hench/src/agent/analysis/git-changed-files.ts, packages/hench/src/agent/analysis/review.ts, packages/hench/src/agent/lifecycle/commit-msg-watcher.ts, packages/hench/src/agent/lifecycle/commit-subject.ts, packages/hench/src/agent/lifecycle/shared.ts, packages/hench/src/agent/planning/brief.ts, packages/hench/src/agent/planning/cli-identity.ts, packages/hench/src/agent/planning/context-caps.ts, packages/hench/src/cli/commands/consecutive-failures.ts, packages/hench/src/cli/commands/run.ts, packages/hench/src/cli/slug-migration-offer.ts, packages/hench/src/prd/rex-gateway.ts, packages/hench/src/process/agent-mcp-config.ts, packages/hench/src/process/claude-mcp-registration.ts, packages/hench/src/process/git-origin.ts, packages/hench/src/process/task-claims.ts, packages/hench/src/store/run-log.ts, packages/hench/src/tools/rex.ts, packages/hench/src/tools/test-command-resolver.ts
-Lines: 10155
+Files: 61, Cohesion: 0.50, Coupling: 0.50
+Description: 61 files, primarily TypeScript
+Entry points: packages/hench/src/agent/analysis/change-magnitude.ts, packages/hench/src/agent/analysis/gate-failure-reason.ts, packages/hench/src/agent/analysis/git-changed-files.ts, packages/hench/src/agent/analysis/livelock.ts, packages/hench/src/agent/analysis/plan-only-detection.ts, packages/hench/src/agent/analysis/review-repairs.ts, packages/hench/src/agent/analysis/review.ts, packages/hench/src/agent/analysis/spin.ts, packages/hench/src/agent/lifecycle/commit-msg-watcher.ts, packages/hench/src/agent/lifecycle/commit-subject.ts, packages/hench/src/agent/lifecycle/context-prune.ts, packages/hench/src/agent/lifecycle/fail-forward.ts, packages/hench/src/agent/lifecycle/gate-only-retry.ts, packages/hench/src/agent/lifecycle/heartbeat.ts, packages/hench/src/agent/lifecycle/local-endpoint-defaults.ts, packages/hench/src/agent/lifecycle/loop.ts, packages/hench/src/agent/lifecycle/plan-mode-prompt.ts, packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts, packages/hench/src/agent/lifecycle/pre-run-commit-subject.ts, packages/hench/src/agent/lifecycle/prompt-diagnostics.ts, packages/hench/src/agent/lifecycle/run-diagnosis.ts, packages/hench/src/agent/lifecycle/shared.ts, packages/hench/src/agent/lifecycle/spend-cap.ts, packages/hench/src/agent/lifecycle/task-completion-gate.ts, packages/hench/src/agent/lifecycle/task-display.ts, packages/hench/src/agent/lifecycle/token-budget.ts, packages/hench/src/agent/planning/brief.ts, packages/hench/src/agent/planning/cli-identity.ts, packages/hench/src/agent/planning/context-caps.ts, packages/hench/src/agent/planning/project-skills.ts, packages/hench/src/agent/planning/prompt.ts, packages/hench/src/agent/planning/work-selection.ts, packages/hench/src/cli/commands/consecutive-failures.ts, packages/hench/src/cli/commands/run.ts, packages/hench/src/cli/commands/task-lookup.ts, packages/hench/src/cli/commands/validate-tokens.ts, packages/hench/src/cli/slug-migration-offer.ts, packages/hench/src/guard/config-backstop.ts, packages/hench/src/prd/rex-gateway.ts, packages/hench/src/process/actor-identity.ts, packages/hench/src/process/agent-mcp-config.ts, packages/hench/src/process/claude-mcp-registration.ts, packages/hench/src/process/git-mutation.ts, packages/hench/src/process/git-origin.ts, packages/hench/src/process/task-claims.ts, packages/hench/src/quota/token-validation-hook.ts, packages/hench/src/store/config.ts, packages/hench/src/store/file-classifier.ts, packages/hench/src/store/repoint-runs.ts, packages/hench/src/store/run-events.ts, packages/hench/src/store/run-log.ts, packages/hench/src/tools/php-guards.ts, packages/hench/src/tools/rex.ts, packages/hench/src/tools/test-command-resolver.ts, packages/hench/src/types/output.ts, packages/hench/src/validation/finalize-ready.ts
+Lines: 23228
 
 </zone>
 
 <files>
 
+packages/hench/src/agent/analysis/change-magnitude.ts (TypeScript, 88 lines, source)
+packages/hench/src/agent/analysis/gate-failure-reason.ts (TypeScript, 264 lines, source)
 packages/hench/src/agent/analysis/git-changed-files.ts (TypeScript, 170 lines, source)
-packages/hench/src/agent/analysis/review.ts (TypeScript, 261 lines, source)
-packages/hench/src/agent/lifecycle/commit-msg-watcher.ts (TypeScript, 238 lines, source)
+packages/hench/src/agent/analysis/livelock.ts (TypeScript, 307 lines, source)
+packages/hench/src/agent/analysis/plan-only-detection.ts (TypeScript, 88 lines, source)
+packages/hench/src/agent/analysis/review-repairs.ts (TypeScript, 164 lines, source)
+packages/hench/src/agent/analysis/review.ts (TypeScript, 432 lines, source)
+packages/hench/src/agent/analysis/spin.ts (TypeScript, 41 lines, source)
+packages/hench/src/agent/lifecycle/commit-msg-watcher.ts (TypeScript, 269 lines, source)
 packages/hench/src/agent/lifecycle/commit-subject.ts (TypeScript, 76 lines, source)
-packages/hench/src/agent/lifecycle/shared.ts (TypeScript, 3451 lines, source)
-packages/hench/src/agent/planning/brief.ts (TypeScript, 512 lines, source)
-packages/hench/src/agent/planning/cli-identity.ts (TypeScript, 35 lines, source)
+packages/hench/src/agent/lifecycle/commit-trailers.ts (TypeScript, 63 lines, source)
+packages/hench/src/agent/lifecycle/context-prune.ts (TypeScript, 687 lines, source)
+packages/hench/src/agent/lifecycle/fail-forward.ts (TypeScript, 237 lines, source)
+packages/hench/src/agent/lifecycle/gate-only-retry.ts (TypeScript, 250 lines, source)
+packages/hench/src/agent/lifecycle/git-operation.ts (TypeScript, 52 lines, source)
+packages/hench/src/agent/lifecycle/heartbeat.ts (TypeScript, 121 lines, source)
+packages/hench/src/agent/lifecycle/local-endpoint-defaults.ts (TypeScript, 23 lines, source)
+packages/hench/src/agent/lifecycle/loop.ts (TypeScript, 2370 lines, source)
+packages/hench/src/agent/lifecycle/plan-mode-prompt.ts (TypeScript, 130 lines, source)
+packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts (TypeScript, 662 lines, source)
+packages/hench/src/agent/lifecycle/pre-run-commit-subject.ts (TypeScript, 164 lines, source)
+packages/hench/src/agent/lifecycle/prompt-diagnostics.ts (TypeScript, 51 lines, source)
+packages/hench/src/agent/lifecycle/run-diagnosis.ts (TypeScript, 152 lines, source)
+packages/hench/src/agent/lifecycle/shared.ts (TypeScript, 4707 lines, source)
+packages/hench/src/agent/lifecycle/spend-cap.ts (TypeScript, 203 lines, source)
+packages/hench/src/agent/lifecycle/task-completion-gate.ts (TypeScript, 113 lines, source)
+packages/hench/src/agent/lifecycle/task-display.ts (TypeScript, 123 lines, source)
+packages/hench/src/agent/lifecycle/token-budget.ts (TypeScript, 70 lines, source)
+packages/hench/src/agent/planning/brief.ts (TypeScript, 816 lines, source)
+packages/hench/src/agent/planning/cli-identity.ts (TypeScript, 36 lines, source)
 packages/hench/src/agent/planning/context-caps.ts (TypeScript, 99 lines, source)
-packages/hench/src/cli/commands/consecutive-failures.ts (TypeScript, 110 lines, source)
-packages/hench/src/cli/commands/run.ts (TypeScript, 2691 lines, source)
-packages/hench/src/cli/slug-migration-offer.ts (TypeScript, 487 lines, source)
-packages/hench/src/prd/rex-gateway.ts (TypeScript, 160 lines, source)
-packages/hench/src/process/agent-mcp-config.ts (TypeScript, 369 lines, source)
+packages/hench/src/agent/planning/project-skills.ts (TypeScript, 87 lines, source)
+packages/hench/src/agent/planning/prompt.ts (TypeScript, 310 lines, source)
+packages/hench/src/agent/planning/work-selection.ts (TypeScript, 244 lines, source)
+packages/hench/src/cli/commands/consecutive-failures.ts (TypeScript, 97 lines, source)
+packages/hench/src/cli/commands/run.ts (TypeScript, 3510 lines, source)
+packages/hench/src/cli/commands/task-lookup.ts (TypeScript, 79 lines, source)
+packages/hench/src/cli/commands/validate-tokens.ts (TypeScript, 224 lines, source)
+packages/hench/src/cli/slug-migration-offer.ts (TypeScript, 498 lines, source)
+packages/hench/src/guard/config-backstop.ts (TypeScript, 552 lines, source)
+packages/hench/src/prd/rex-gateway.ts (TypeScript, 269 lines, source)
+packages/hench/src/process/actor-identity.ts (TypeScript, 96 lines, source)
+packages/hench/src/process/agent-mcp-config.ts (TypeScript, 398 lines, source)
 packages/hench/src/process/claude-mcp-registration.ts (TypeScript, 173 lines, source)
+packages/hench/src/process/git-mutation.ts (TypeScript, 66 lines, source)
 packages/hench/src/process/git-origin.ts (TypeScript, 156 lines, source)
-packages/hench/src/process/task-claims.ts (TypeScript, 390 lines, source)
-packages/hench/src/store/run-log.ts (TypeScript, 86 lines, source)
-packages/hench/src/tools/rex.ts (TypeScript, 334 lines, source)
-packages/hench/src/tools/test-command-resolver.ts (TypeScript, 357 lines, source)
+packages/hench/src/process/task-claims.ts (TypeScript, 435 lines, source)
+packages/hench/src/process/update-hold.ts (TypeScript, 60 lines, source)
+packages/hench/src/quota/token-validation-hook.ts (TypeScript, 67 lines, source)
+packages/hench/src/store/append-stream.ts (TypeScript, 92 lines, source)
+packages/hench/src/store/config.ts (TypeScript, 190 lines, source)
+packages/hench/src/store/file-classifier.ts (TypeScript, 130 lines, source)
+packages/hench/src/store/repoint-runs.ts (TypeScript, 231 lines, source)
+packages/hench/src/store/run-events.ts (TypeScript, 454 lines, source)
+packages/hench/src/store/run-log.ts (TypeScript, 233 lines, source)
+packages/hench/src/tools/php-guards.ts (TypeScript, 204 lines, source)
+packages/hench/src/tools/rex.ts (TypeScript, 415 lines, source)
+packages/hench/src/tools/test-command-resolver.ts (TypeScript, 401 lines, source)
+packages/hench/src/types/output.ts (TypeScript, 412 lines, source)
+packages/hench/src/validation/finalize-ready.ts (TypeScript, 33 lines, source)
+packages/hench/vitest.config.ts (TypeScript, 84 lines, config)
 
 </files>
 
 <imports>
 
 Internal:
+  packages/hench/src/agent/analysis/review-repairs.ts → packages/hench/src/process/git-mutation.ts {execCheckedGit, execGitMutation}
+  packages/hench/src/agent/analysis/review-repairs.ts → packages/hench/src/process/git-origin.ts {checkRunGitOrigin}
+  packages/hench/src/agent/analysis/review-repairs.ts → packages/hench/src/process/git-origin.ts {RunGitOrigin}
+  packages/hench/src/agent/analysis/review.ts → packages/hench/src/prd/rex-gateway.ts {PRD_TREE_DIRNAME}
+  packages/hench/src/agent/analysis/review.ts → packages/hench/src/types/output.ts {section, subsection, info}
+  packages/hench/src/agent/lifecycle/commit-msg-watcher.ts → packages/hench/src/agent/lifecycle/commit-trailers.ts {appendTrailerBlock}
+  packages/hench/src/agent/lifecycle/commit-msg-watcher.ts → packages/hench/src/process/git-mutation.ts {execGitMutation}
   packages/hench/src/agent/lifecycle/commit-msg-watcher.ts → packages/hench/src/process/git-origin.ts {checkRunGitOrigin}
   packages/hench/src/agent/lifecycle/commit-msg-watcher.ts → packages/hench/src/process/git-origin.ts {RunGitOrigin}
+  packages/hench/src/agent/lifecycle/commit-msg-watcher.ts → packages/hench/src/types/output.ts {detail, info}
+  packages/hench/src/agent/lifecycle/context-prune.ts → packages/hench/src/types/output.ts {detail}
+  packages/hench/src/agent/lifecycle/fail-forward.ts → packages/hench/src/agent/lifecycle/git-operation.ts {operationInProgress}
+  packages/hench/src/agent/lifecycle/fail-forward.ts → packages/hench/src/agent/lifecycle/shared.ts {buildCoAuthoredByTrailerLine}
+  packages/hench/src/agent/lifecycle/fail-forward.ts → packages/hench/src/process/git-mutation.ts {execGitMutation}
+  packages/hench/src/agent/lifecycle/gate-only-retry.ts → packages/hench/src/agent/lifecycle/shared.ts {finalizeRun, recordClaimLoss}
+  packages/hench/src/agent/lifecycle/gate-only-retry.ts → packages/hench/src/agent/lifecycle/shared.ts {FinalizeRunOptions, MemoryContext}
+  packages/hench/src/agent/lifecycle/gate-only-retry.ts → packages/hench/src/process/task-claims.ts {TaskClaims}
+  packages/hench/src/agent/lifecycle/gate-only-retry.ts → packages/hench/src/types/output.ts {detail, info, subsection}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/analysis/livelock.ts {createLivelockDetector}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/analysis/livelock.ts {LivelockDetector}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/analysis/plan-only-detection.ts {detectPlanOnlyIteration, runHasCodeModifications, createExecutionReminder}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/analysis/spin.ts {updateEmptyTurnCount, DEFAULT_SPIN_THRESHOLD}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/context-prune.ts {ConversationPruner, PRUNE_BRIDGE_TEXT, anthropicPruneShape, createContextSummarizer}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/context-prune.ts {PruneOutcome, PruneShape}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/gate-only-retry.ts {executeGateOnlyRetry, planGateOnlyRetry}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/heartbeat.ts {startHeartbeat}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/heartbeat.ts {Heartbeat}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/local-endpoint-defaults.ts {DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT, DEFAULT_VERIFIER_PORT}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/shared.ts {prepareBrief, withCommitTrailers, executeDryRun, transitionToInProgress, initRunRecord, API_SESSION_DECISION, captureStartingHead, captureBaselineUntracked, captureBaselineDirectories, captureBaselineDirty, runReviewGate, finalizeRun, recordClaimLoss, handleRunFailure, handleBudgetExceeded, formatModelLabel}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/shared.ts {DirectoryBaseline, MemoryContext, SharedLoopOptions}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/spend-cap.ts {createSpendGate, priceRunUsd}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/spend-cap.ts {SpendGate}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/lifecycle/token-budget.ts {checkTokenBudget}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/agent/planning/brief.ts {formatTaskBrief}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/guard/config-backstop.ts {ConfigBackstop}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/store/run-events.ts {recordFileWork}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/tools/rex.ts {rexToolHandlers}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/types/output.ts {section, subsection, stream, detail, info, withHeartbeat}
+  packages/hench/src/agent/lifecycle/loop.ts → packages/hench/src/validation/finalize-ready.ts {isFinalizeReadyParent}
+  packages/hench/src/agent/lifecycle/plan-mode-prompt.ts → packages/hench/src/types/output.ts {info}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/analysis/change-magnitude.ts {measureChangeMagnitude}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/analysis/change-magnitude.ts {ChangeMagnitude}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/analysis/review.ts {collectReviewDiff}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/analysis/review.ts {ReviewDiff}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/lifecycle/commit-subject.ts {extractCommitSubject}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/lifecycle/pre-run-commit-subject.ts {buildPreRunCommitSubject}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/agent/lifecycle/shared.ts {askYesNoWithSuspendedSigint, buildCoAuthoredByTrailerLine, readLineWithSuspendedSigint}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/process/git-mutation.ts {execCheckedGit, execGitMutation}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/process/git-origin.ts {checkRunGitOrigin}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/process/git-origin.ts {RunGitOrigin}
+  packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts → packages/hench/src/types/output.ts {section, subsection, detail, info}
+  packages/hench/src/agent/lifecycle/pre-run-commit-subject.ts → packages/hench/src/agent/lifecycle/commit-subject.ts {COMMIT_SUBJECT_MAX_LENGTH}
+  packages/hench/src/agent/lifecycle/prompt-diagnostics.ts → packages/hench/src/types/output.ts {detail}
+  packages/hench/src/agent/lifecycle/run-diagnosis.ts → packages/hench/src/agent/analysis/gate-failure-reason.ts {gateReasonHeadline}
+  packages/hench/src/agent/lifecycle/run-diagnosis.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore}
+  packages/hench/src/agent/lifecycle/run-diagnosis.ts → packages/hench/src/store/run-events.ts {runEventsPath}
+  packages/hench/src/agent/lifecycle/run-diagnosis.ts → packages/hench/src/store/run-events.ts {RunEvent}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/gate-failure-reason.ts {buildGateFailureReason}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/git-changed-files.ts {captureCommitChanges, extractPaths, formatChanges}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/review-repairs.ts {commitReviewRepairs}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/review.ts {captureBaselineDirectories, DirectoryBaseline}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/review.ts {collectReviewDiff, promptReview, revertChanges, listUntrackedPaths}
-  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/review.ts {ReviewDiff}
-  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/commit-msg-watcher.ts {CommitMsgWatcher}
-  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/commit-subject.ts {extractCommitSubject}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/analysis/review.ts {DirectoryBaseline}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/commit-msg-watcher.ts {CommitMsgWatcher, CommitMsgWatcherOptions}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/commit-trailers.ts {appendTrailerBlock}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/git-operation.ts {operationInProgress}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/heartbeat.ts {Heartbeat}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/run-diagnosis.ts {henchWrittenFailureReasons, recordRunDiagnosis}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/run-diagnosis.ts {HenchFailureReasons}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/task-completion-gate.ts {validateTaskCompletion}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/task-display.ts {displayTaskInfo}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/task-display.ts {SelectionReason, PriorAttemptInfo}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/token-budget.ts {formatBudgetExceeded}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/lifecycle/token-budget.ts {TokenBudgetResult}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/planning/brief.ts {assembleTaskBrief, formatTaskBrief}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/planning/brief.ts {AssembleBriefOptions}
-  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/prd/rex-gateway.ts {explainSelection, collectCompletedIds, computeTimestampUpdates, findItem, findParentResets, takeSaveFileReport, PRD_TREE_DIRNAME, TREE_META_FILENAME}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/planning/project-skills.ts {PROJECT_SKILL_DIRS, resolveProjectSkills}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/agent/planning/prompt.ts {buildSystemPrompt, buildPromptEnvelope}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/guard/config-backstop.ts {formatProtectedConfigFinding}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/guard/config-backstop.ts {ConfigBackstop}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/prd/rex-gateway.ts {explainSelection, collectCompletedIds, computeTimestampUpdates, enclosingChangeIds, findItem, findParentResets, indexTree, isAppliedChange, isChangeLayerStore, loadPrdModel, takeSaveFileReport, PRD_TREE_DIRNAME, TREE_META_FILENAME}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore, SaveFileReport, SelectionExplanation}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/process/actor-identity.ts {resolveActor, resolveHost}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/process/git-mutation.ts {execGitMutation}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/process/git-origin.ts {captureRunGitOrigin, checkRunGitOrigin}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/process/git-origin.ts {RunGitOrigin}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/process/task-claims.ts {ClaimLostEvent, TaskClaims}
-  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/store/run-log.ts {persistRunLog}
-  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/tools/rex.ts {toolRexUpdateStatus, toolRexAppendLog}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/store/run-events.ts {closeActiveRunEvents, emitRunEvent, openRunEvents, setActiveRunEvents}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/store/run-events.ts {RunEventWriter}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/store/run-log.ts {ensureRunLogsIgnored, openRunLog, persistRunLog}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/store/run-log.ts {RunLogWriter}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/tools/php-guards.ts {projectRelativePaths, runPhpGuards}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/tools/php-guards.ts {RunPhpGuardsOptions}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/tools/rex.ts {toolRexUpdateStatus, toolRexAppendLog, toolRexSetFailureReason}
   packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/tools/test-command-resolver.ts {resolveTestCommand}
+  packages/hench/src/agent/lifecycle/shared.ts → packages/hench/src/types/output.ts {section, subsection, stream, detail, info, warn, formatDuration, getCapturedLines, resetCapturedLines, setCapturedLineSink}
+  packages/hench/src/agent/lifecycle/task-completion-gate.ts → packages/hench/src/store/file-classifier.ts {classifyChangedFiles, getCodeFiles}
+  packages/hench/src/agent/lifecycle/task-display.ts → packages/hench/src/prd/rex-gateway.ts {SelectionExplanation, SelectionReasonCode}
+  packages/hench/src/agent/lifecycle/task-display.ts → packages/hench/src/types/output.ts {subsection, stream, detail}
   packages/hench/src/agent/planning/brief.ts → packages/hench/src/agent/planning/cli-identity.ts {resolveProjectCliName, DEFAULT_CLI_NAME}
   packages/hench/src/agent/planning/brief.ts → packages/hench/src/agent/planning/context-caps.ts {capList, dedupeRequirements, trimDocument, MAX_BRIEF_SIBLINGS, MAX_BRIEF_REQUIREMENTS, MAX_WORKFLOW_CHARS}
-  packages/hench/src/agent/planning/brief.ts → packages/hench/src/prd/rex-gateway.ts {findNextTask, findActionableTasks, collectCompletedIds, findItem, walkTree, collectRequirements, isWorkItem}
-  packages/hench/src/agent/planning/brief.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore, PRDItem, TreeEntry}
+  packages/hench/src/agent/planning/brief.ts → packages/hench/src/agent/planning/work-selection.ts {actionableV2Entries, inboxRefusal, loadV2Tree, namedChangeEntry, nextV2Entry, readTreeAsReset, resolveV2Entry, TaskNotFoundError, V2_HAS_NO_EPICS}
+  packages/hench/src/agent/planning/brief.ts → packages/hench/src/prd/rex-gateway.ts {findNextTask, findActionableTasks, collectCompletedIds, findItem, walkTree, collectRequirements, isWorkItem, buildChangeBrief, resolveWorkById, indexTree, isChangeLayerStore, listAttachments}
+  packages/hench/src/agent/planning/brief.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore, PRDItem, TreeEntry, V2Tree}
   packages/hench/src/agent/planning/brief.ts → packages/hench/src/process/task-claims.ts {TaskClaimedElsewhereError}
   packages/hench/src/agent/planning/brief.ts → packages/hench/src/process/task-claims.ts {TaskClaims}
-  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/lifecycle/shared.ts {performPreRunCommitGateIfNeeded, commitResetDeferredChanges}
+  packages/hench/src/agent/planning/prompt.ts → packages/hench/src/agent/planning/brief.ts {buildBriefSections}
+  packages/hench/src/agent/planning/work-selection.ts → packages/hench/src/agent/planning/cli-identity.ts {DEFAULT_CLI_NAME}
+  packages/hench/src/agent/planning/work-selection.ts → packages/hench/src/prd/rex-gateway.ts {awaitsPlacement, findActionableWork, findItem, findNextWorkTask, indexTree, isChangeLayerStore, openChangeTasks, resolveWorkById}
+  packages/hench/src/agent/planning/work-selection.ts → packages/hench/src/prd/rex-gateway.ts {PRDItem, PRDStore, SelectionExplanation, TaskClaim, TreeEntry, V2Tree}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/lifecycle/fail-forward.ts {commitFailForward}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/lifecycle/local-endpoint-defaults.ts {DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/lifecycle/loop.ts {agentLoop}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/lifecycle/pre-run-commit-gate.ts {performPreRunCommitGateIfNeeded}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/lifecycle/shared.ts {commitResetDeferredChanges}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/planning/brief.ts {collectEpicTaskIds}
-  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/planning/brief.ts {getActionableTasks, collectEpicTaskIds}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/planning/brief.ts {collectEpicTasks, selectTaskEntry, TaskNotActionableError, getActionableTasks, collectEpicTaskIds}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/planning/context-caps.ts {trimDocument, MAX_CONTEXT_FILE_CHARS}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/agent/planning/work-selection.ts {actionableV2Entries, findV2Entry, loadV2Tree, nextV2Entry, TaskNotFoundError, v2RefPriority, V2_HAS_NO_EPICS}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/cli/commands/consecutive-failures.ts {ConsecutiveFailureCounter, isFailureStatus}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/cli/slug-migration-offer.ts {offerSlugMigration}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/guard/config-backstop.ts {ConfigBackstop, ConfigBackstopError, ConfigChangedSinceRunError, formatProtectedConfigFinding, recordConfigAtRunEnd, refuseConfigChangedSinceRun}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/prd/rex-gateway.ts {walkTree}
-  packages/hench/src/cli/commands/run.ts → packages/hench/src/prd/rex-gateway.ts {resolveStore, findNextTask, findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG}
-  packages/hench/src/cli/commands/run.ts → packages/hench/src/prd/rex-gateway.ts {PRDItem, PRDStore}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/prd/rex-gateway.ts {resolveStore, findNextTask, findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/prd/rex-gateway.ts {PRDItem, PRDStore, TraversalBlock}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/process/agent-mcp-config.ts {resolveLauncherCli}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/process/claude-mcp-registration.ts {findShadowingRegistrations, formatShadowingWarning}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/process/git-origin.ts {captureRunGitOrigin}
   packages/hench/src/cli/commands/run.ts → packages/hench/src/process/task-claims.ts {TaskClaims}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/process/update-hold.ts {takeUpdateHoldFile, updateHoldStop}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/store/config.ts {loadConfig, loadConfiguredHenchKeys}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/store/file-classifier.ts {classifyChangedFiles}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/store/file-classifier.ts {FileCategory}
+  packages/hench/src/cli/commands/run.ts → packages/hench/src/types/output.ts {section, detail, formatDuration}
+  packages/hench/src/cli/commands/task-lookup.ts → packages/hench/src/prd/rex-gateway.ts {resolveStore, findItem}
+  packages/hench/src/cli/commands/task-lookup.ts → packages/hench/src/store/config.ts {loadConfig}
+  packages/hench/src/cli/commands/validate-tokens.ts → packages/hench/src/types/output.ts {section, subsection, stream, detail, info}
+  packages/hench/src/cli/slug-migration-offer.ts → packages/hench/src/prd/rex-gateway.ts {PRD_TREE_DIRNAME}
   packages/hench/src/cli/slug-migration-offer.ts → packages/hench/src/process/agent-mcp-config.ts {resolveLauncherCli}
-  packages/hench/src/process/task-claims.ts → packages/hench/src/prd/rex-gateway.ts {openClaimsStore, resolveClaimHolder}
-  packages/hench/src/process/task-claims.ts → packages/hench/src/prd/rex-gateway.ts {ClaimsStore, ClaimHolder, TaskClaim, ClaimHoldReason}
-  packages/hench/src/tools/rex.ts → packages/hench/src/prd/rex-gateway.ts {computeTimestampUpdates, reconcileAutoCompletions, validateAutomatedRequirements, formatRequirementsValidation, loadAcknowledged, saveAcknowledged, acknowledgeFinding, openClaimsStore, resolveClaimHolder}
+  packages/hench/src/process/task-claims.ts → packages/hench/src/prd/rex-gateway.ts {openClaimsStore, resolveClaimHolder, enclosingChangeIds}
+  packages/hench/src/process/task-claims.ts → packages/hench/src/prd/rex-gateway.ts {ClaimsStore, ClaimHolder, TaskClaim, ClaimHoldReason, V2Tree}
+  packages/hench/src/quota/token-validation-hook.ts → packages/hench/src/types/output.ts {detail, stream}
+  packages/hench/src/store/repoint-runs.ts → packages/hench/src/prd/rex-gateway.ts {repointCommits}
+  packages/hench/src/store/repoint-runs.ts → packages/hench/src/prd/rex-gateway.ts {RecordedCommitFacts, RepointMatch, RepointMiss}
+  packages/hench/src/store/run-events.ts → packages/hench/src/store/append-stream.ts {openAppendStream}
+  packages/hench/src/store/run-log.ts → packages/hench/src/store/append-stream.ts {openAppendStream}
+  packages/hench/src/tools/rex.ts → packages/hench/src/prd/rex-gateway.ts {completeV2Work, computeTimestampUpdates, isChangeLayerStore, reconcileAutoCompletions, validateAutomatedRequirements, formatRequirementsValidation, loadAcknowledged, saveAcknowledged, acknowledgeFinding, openClaimsStore, resolveClaimHolder}
   packages/hench/src/tools/rex.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore, PRDItem, ItemStatus, ResolutionType, CommandExecutor}
+  packages/hench/src/tools/rex.ts → packages/hench/src/validation/finalize-ready.ts {isFinalizeReadyParent}
+  packages/hench/src/tools/test-command-resolver.ts → packages/hench/src/tools/php-guards.ts {detectPhpunitCommand}
+  packages/hench/src/validation/finalize-ready.ts → packages/hench/src/prd/rex-gateway.ts {allChildrenSuccessful, findItem, isChangeLayerStore}
+  packages/hench/src/validation/finalize-ready.ts → packages/hench/src/prd/rex-gateway.ts {PRDStore}
 
 </imports>
+
+<sub-crossings>
+
+Cross-dependencies between sub-zones:
+  hench/hench/agent → hench/hench/agent-analysis: 5
+  hench/hench/agent → hench/hench/lifecycle: 2
+  hench/hench/agent-analysis → hench/hench/agent: 6
+  hench/hench/agent-analysis → hench/hench/agent-lifecycle: 3
+  hench/hench/agent-analysis → hench/hench/agent-planning: 13
+  hench/hench/agent-analysis → hench/hench/cli: 3
+  hench/hench/agent-analysis → hench/hench/lifecycle: 4
+  hench/hench/agent-lifecycle → hench/hench/agent-analysis: 2
+  hench/hench/agent-lifecycle → hench/hench/agent-planning: 5
+  hench/hench/agent-lifecycle → hench/hench/cli: 1
+  hench/hench/agent-lifecycle → hench/hench/lifecycle: 3
+  hench/hench/agent-planning → hench/hench/agent-analysis: 1
+  hench/hench/cli → hench/hench/agent: 3
+  hench/hench/cli → hench/hench/agent-analysis: 1
+  hench/hench/cli → hench/hench/agent-lifecycle: 2
+  hench/hench/cli → hench/hench/agent-planning: 10
+  hench/hench/cli → hench/hench/lifecycle: 1
+  hench/hench/lifecycle → hench/hench/agent-analysis: 2
+  hench/hench/lifecycle → hench/hench/agent-planning: 2
+
+</sub-crossings>
+
+<sub-zones>
+
+This zone has 6 sub-zone(s):
+
+- **Agent** (`hench/hench/agent`): 10 files, cohesion 0.63, coupling 0.37
+- **Agent Analysis** (`hench/hench/agent-analysis`): 10 files, cohesion 0.41, coupling 0.59
+- **Agent Lifecycle** (`hench/hench/agent-lifecycle`): 9 files, cohesion 0.53, coupling 0.47
+- **Agent Planning** (`hench/hench/agent-planning`): 16 files, cohesion 0.6, coupling 0.4
+- **Cli** (`hench/hench/cli`): 9 files, cohesion 0.51, coupling 0.49
+- **Lifecycle** (`hench/hench/lifecycle`): 7 files, cohesion 0.5, coupling 0.5
+
+Detailed sub-zone context available in `zones/{sub-zone-id}/context.md`
+
+</sub-zones>

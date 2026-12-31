@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, writeFile, mkdir, rm, unlink } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -21,6 +21,7 @@ import {
   commitReviewRepairs,
 } from "../../../src/agent/analysis/review-repairs.js";
 import { openRunLog } from "../../../src/store/run-log.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 const RUN_ID = "run-1234abcd";
 const TASK_ID = "task-5678efgh";
@@ -42,7 +43,7 @@ describe("review-repairs", () => {
   });
 
   afterEach(async () => {
-    await rm(repoDir, { recursive: true, force: true });
+    await removeTempDir(repoDir);
   });
 
   describe("snapshotDirtyState / diffDirtyState", () => {

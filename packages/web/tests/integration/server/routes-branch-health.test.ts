@@ -16,6 +16,7 @@ import { exec, type ExecOptions, type ExecResult } from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleBranchHealthRoute } from "../../../src/server/routes-branch-health.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 describe("GET /api/branch-health", () => {
   let dir: string;
@@ -52,7 +53,7 @@ describe("GET /api/branch-health", () => {
 
   afterEach(async () => {
     await started.close();
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDirSync(dir);
   });
 
   it("answers local facts with no gh call, and says GitHub facts are deferred", async () => {

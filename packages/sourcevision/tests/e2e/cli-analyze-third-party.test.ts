@@ -10,10 +10,11 @@
 
 import { spawnSync } from "node:child_process";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -55,7 +56,7 @@ describe("sv analyze --fast leaves copied-in third-party code out of the map", {
     output = `${run.stdout}${run.stderr}`;
   });
 
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTempDirSync(dir));
 
   it("marks each file with its reason and logs the count", () => {
     expect(status, output).toBe(0);
@@ -117,7 +118,7 @@ describe("sv analyze --fast counts a mirrored folder once", { timeout: 120_000 }
     expect(run.status, output).toBe(0);
   });
 
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => removeTempDirSync(dir));
 
   it("marks the identical copies, logs the pair and keeps them out of zones and classifications", () => {
     const inventory = json("inventory.json");

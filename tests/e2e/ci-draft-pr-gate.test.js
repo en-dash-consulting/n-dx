@@ -7,6 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseJobs } from "../helpers/github-workflow.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 // Windows runners check the workflows out with CRLF; every match below is line-exact.
@@ -26,17 +27,11 @@ function onBlock(text) {
   return body;
 }
 
-/** Lines of a job: from `  <job>:` to the next two-space-indented key. */
+/** Lines of a job, from the shared parser. */
 function jobBlock(text, job) {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => l === `  ${job}:`);
-  expect(start, `no job ${job}`).toBeGreaterThanOrEqual(0);
-  const body = [];
-  for (const l of lines.slice(start + 1)) {
-    if (/^ {0,2}[A-Za-z_-]+:/.test(l)) break;
-    body.push(l);
-  }
-  return body;
+  const lines = parseJobs(text)[job];
+  expect(lines, `no job ${job}`).toBeDefined();
+  return lines;
 }
 
 /** Text with each folded `if: >-` block collapsed onto one line. */
@@ -46,19 +41,8 @@ function foldIfs(text) {
   );
 }
 
-/** Job ids: the two-space-indented keys under the top-level `jobs:` block. */
-function jobIds(text) {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  expect(start, "no top-level `jobs:` block").toBeGreaterThanOrEqual(0);
-  const ids = [];
-  for (const l of lines.slice(start + 1)) {
-    if (/^\S/.test(l) && !l.startsWith("#")) break;
-    const m = /^ {2}([A-Za-z_][\w-]*):\s*$/.exec(l);
-    if (m) ids.push(m[1]);
-  }
-  return ids;
-}
+/** Job ids under the top-level `jobs:` block. */
+const jobIds = (text) => Object.keys(parseJobs(text));
 
 // codeql.yml and dependency-review.yml are automatic: they skip drafts. Jobs
 // are discovered, not listed, so a job added later fails until it is gated.
@@ -171,7 +155,7 @@ describe("ci.yml manual PR CI", () => {
 
     it("does not reuse a required check name", () => {
       const name = block().find((l) => /^ {4}name:/.test(l)) ?? "";
-      for (const required of ["Build & Validate", "CLI Smoke", "Tests ("]) {
+      for (const required of ["Build & Validate", "CLI Smoke", "Tests (", "CI Gate"]) {
         expect(name).not.toContain(required);
       }
     });

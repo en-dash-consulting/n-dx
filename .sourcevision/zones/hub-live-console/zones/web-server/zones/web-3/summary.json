@@ -1,0 +1,37 @@
+{
+  "id": "viewer/web-server/web-3",
+  "name": "Web 3",
+  "description": "12 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/server/prd-io.ts",
+    "packages/web/src/server/request-security.ts",
+    "packages/web/src/server/routes-config.ts",
+    "packages/web/src/server/routes-hench-prep.ts",
+    "packages/web/src/server/routes-rex/apply.ts",
+    "packages/web/src/server/routes-rex/product.ts",
+    "packages/web/src/server/routes-search.ts",
+    "packages/web/src/server/search-index.ts",
+    "packages/web/src/server/sidecar/status-card.ts",
+    "packages/web/src/server/task-run-settings.ts",
+    "packages/web/src/server/tracker/item-links.ts",
+    "packages/web/src/server/tracker/link-card.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/server/prd-io.ts",
+    "packages/web/src/server/request-security.ts",
+    "packages/web/src/server/routes-config.ts",
+    "packages/web/src/server/routes-hench-prep.ts",
+    "packages/web/src/server/routes-rex/apply.ts",
+    "packages/web/src/server/routes-rex/product.ts",
+    "packages/web/src/server/routes-search.ts",
+    "packages/web/src/server/search-index.ts",
+    "packages/web/src/server/sidecar/status-card.ts",
+    "packages/web/src/server/task-run-settings.ts",
+    "packages/web/src/server/tracker/item-links.ts",
+    "packages/web/src/server/tracker/link-card.ts"
+  ],
+  "cohesion": 0.4,
+  "coupling": 0.6,
+  "fileCount": 12,
+  "lineCount": 4151
+}

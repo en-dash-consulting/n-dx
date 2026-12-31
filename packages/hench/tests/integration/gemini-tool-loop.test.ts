@@ -16,7 +16,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { existsSync, readFileSync } from "node:fs";
@@ -29,6 +29,7 @@ import type {
   GeminiContent,
   GeminiGenerateResult,
 } from "../../src/prd/llm-gateway.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 describe("Gemini agentic tool-use loop", () => {
   let projectDir: string;
@@ -74,7 +75,7 @@ describe("Gemini agentic tool-use loop", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   /** Build a mock GeminiToolProvider whose tool turns are scripted in order. */

@@ -22,6 +22,7 @@ import {
   takeFetchedUrls,
   workerCodexHome,
 } from "../hermetic-harness.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PROBE = join(ROOT, "tests/fixtures/hermetic/report-env.mjs");
@@ -90,8 +91,8 @@ describe("PATH allow-list", () => {
 
   afterAll(() => {
     process.env.PATH = savedPath;
-    rmSync(decoyDir, { recursive: true, force: true });
-    rmSync(ownDir, { recursive: true, force: true });
+    removeTempDirSync(decoyDir);
+    removeTempDirSync(ownDir);
   });
 
   it("does not let a spawned CLI find a decoy earlier on the ambient PATH", () => {

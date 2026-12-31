@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileEnvPolicy, sanitizeChildEnv, resolveVendorCliEnv } from "../../src/child-env.js";
 import { setCredential } from "../../src/credential-store.js";
 import type { LLMConfig } from "../../src/llm-types.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const source: NodeJS.ProcessEnv = Object.freeze({
   HOME: "/home/operator", PATH: "/bin", HTTPS_PROXY: "http://proxy", NODE_EXTRA_CA_CERTS: "/ca.pem",
@@ -27,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(processHome, { recursive: true, force: true });
+  removeTempDirSync(processHome);
 });
 
 /** Names in `source` that pass the default filter for every vendor (config dirs are paths, not credentials). */
@@ -209,7 +210,7 @@ describe("resolveVendorCliEnv", () => {
         }
       }
     } finally {
-      rmSync(ndxHome, { recursive: true, force: true });
+      removeTempDirSync(ndxHome);
     }
   });
 
@@ -347,7 +348,7 @@ describe("vendor modes", () => {
   };
   afterEach(() => {
     vi.unstubAllEnvs();
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs.splice(0)) removeTempDirSync(dir);
   });
 
   // Codex's documented Azure OpenAI provider block.

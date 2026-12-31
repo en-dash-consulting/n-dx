@@ -7,11 +7,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const LAUNCHER = fileURLToPath(new URL("../../scripts/exe/launcher.cjs", import.meta.url));
 const { sealedLoadAllowed, SEALED_REFUSAL_CODE } = createRequire(import.meta.url)(LAUNCHER);
@@ -25,7 +26,7 @@ beforeEach(() => {
   writeFileSync(join(runtime, "lib", "inside.mjs"), "export const inside = true;\n");
   writeFileSync(join(base, "outside.mjs"), "export const outside = true;\n");
 });
-afterEach(() => rmSync(base, { recursive: true, force: true }));
+afterEach(() => removeTempDirSync(base));
 
 describe("sealedLoadAllowed", () => {
   it("allows builtins and files inside the runtime only", () => {

@@ -15,6 +15,7 @@ import {
   itemIdFromTrailer,
   trailingTrailerRegion,
 } from "../../src/core/change-commits.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CHANGE = "9f1c2a3b-0000-4000-8000-0000000000c1";
 const TASK = "9f1c2a3b-0000-4000-8000-0000000000t1";
@@ -57,7 +58,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(join(repo, ".."), { recursive: true, force: true });
+  await removeTempDir(join(repo, ".."));
 });
 
 describe("itemIdFromTrailer", () => {

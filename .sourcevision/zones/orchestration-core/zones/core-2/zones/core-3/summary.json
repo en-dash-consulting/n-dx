@@ -1,0 +1,34 @@
+{
+  "id": "core/core-2/core-3",
+  "name": "Core 3",
+  "description": "11 files, primarily JavaScript",
+  "files": [
+    "packages/core/commit-trailers.js",
+    "packages/core/git-preflight.js",
+    "packages/core/gitattributes-pins.js",
+    "packages/core/layout.js",
+    "packages/core/migrate-layout.js",
+    "packages/core/refresh-artifacts.js",
+    "packages/core/refresh-validate.js",
+    "packages/core/run-summary.js",
+    "packages/core/stale-check.js",
+    "pr-check.js",
+    "scripts/build-cli-ui-gap.mjs"
+  ],
+  "entryPoints": [
+    "packages/core/commit-trailers.js",
+    "packages/core/git-preflight.js",
+    "packages/core/gitattributes-pins.js",
+    "packages/core/layout.js",
+    "packages/core/migrate-layout.js",
+    "packages/core/refresh-artifacts.js",
+    "packages/core/refresh-validate.js",
+    "packages/core/run-summary.js",
+    "packages/core/stale-check.js",
+    "scripts/build-cli-ui-gap.mjs"
+  ],
+  "cohesion": 0.54,
+  "coupling": 0.46,
+  "fileCount": 11,
+  "lineCount": 2827
+}

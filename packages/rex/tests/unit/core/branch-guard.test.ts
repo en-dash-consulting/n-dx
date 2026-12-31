@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -8,6 +8,7 @@ import {
   branchGuardRefusal,
   ALLOW_ON_BRANCH_FLAG,
 } from "../../../src/core/branch-guard.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" }).trim();
@@ -25,7 +26,7 @@ describe("checkBranchGuard", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("does not block on the default branch (main)", () => {
@@ -105,7 +106,7 @@ describe("checkBranchGuard", () => {
       expect(result.blocked).toBe(false);
       expect(result.branch).toBe("unknown");
     } finally {
-      await rm(nonGit, { recursive: true, force: true });
+      await removeTempDir(nonGit);
     }
   });
 });

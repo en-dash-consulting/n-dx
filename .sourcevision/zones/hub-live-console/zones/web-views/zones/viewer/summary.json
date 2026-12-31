@@ -1,0 +1,19 @@
+{
+  "id": "viewer/web-views/viewer",
+  "name": "Viewer",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/views/live-shared.ts",
+    "packages/web/src/viewer/views/live-task-model.ts",
+    "packages/web/src/viewer/views/live-task.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/views/live-shared.ts",
+    "packages/web/src/viewer/views/live-task-model.ts",
+    "packages/web/src/viewer/views/live-task.ts"
+  ],
+  "cohesion": 0.31,
+  "coupling": 0.69,
+  "fileCount": 3,
+  "lineCount": 761
+}
