@@ -49,6 +49,8 @@ export interface BroughtBack {
   ok: true;
   id: string;
   files: string[];
+  /** Files that stay as they are now, because somebody changed them since the step was set aside. */
+  kept: string[];
 }
 
 type Fields = Record<string, unknown>;
@@ -105,5 +107,7 @@ export function setStepAside(projectDir: string, before: string, run?: string, c
 
 /** Put what was set aside in the save point `aside` in the folder again. */
 export function bringBackStep(projectDir: string, aside: string, cli = hench()): Promise<BroughtBack | NotDone> {
-  return ask(projectDir, ["bring-back", aside], ({ id, files }) => id === aside && isNames(files), cli);
+  return ask(projectDir, ["bring-back", aside], ({ id, files, kept }) => (
+    id === aside && isNames(files) && isNames(kept)
+  ), cli);
 }

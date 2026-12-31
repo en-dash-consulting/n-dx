@@ -129,12 +129,13 @@ export type SavePoint = BeforePoint | AsidePoint;
 
 export type RefusalCode =
   | "usage" | "needs-yes" | "not-found" | "other-folder" | "no-repository" | "build-running" | "git-busy"
-  | "unreadable" | "not-saved" | "files-differ" | "repository-changed" | "in-the-way" | "changed-meanwhile"
+  | "unreadable" | "not-saved" | "files-differ" | "repository-changed" | "in-the-way" | "changed-meanwhile" | "half-done"
   | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed";
 
 /**
- * Nothing was done, or all of it was undone, unless the code is `not-undone` or
- * `not-noted` (all of it was done). The message is a sentence for people, and
+ * Nothing was done, or all of it was undone but for what somebody changed
+ * meanwhile, unless the code is `not-undone` or `not-noted` (all of it was
+ * done). The message is a sentence for people, and
  * `advice` what they can do; {@link withOutcome} puts the two together with what became of the folder.
  */
 export class SavePointRefused extends Error {
@@ -404,6 +405,18 @@ export async function readSavePoints(projectDir: string): Promise<SavePoint[]> {
 export const isOfFolder = (point: SavePoint, worktree: string, project: string): boolean =>
   point.worktree === worktree && point.project === project;
 
+/** The project folder a save point is of, absolute. */
+export const projectFolderOf = ({ folder, project = "" }: Pick<SavePoint, "folder"> & { project?: string }): string =>
+  join(folder, project).replace(/(?<=.)[/\\]$/, "");
+
+/** A step that was set aside or brought back only in part: which files are its own can't be told from the folder. */
+export const isHalfDone = (point: SavePoint): point is AsidePoint => point.kind === "aside" && (!point.finished || point.bringing === true);
+
+export const halfDone = ({ id, before }: AsidePoint): SavePointRefused => new SavePointRefused(
+  "half-done", `Another step, in the save point ${id}, was set aside or brought back only in part`, [], undefined,
+  `Bring that step back, or set it aside again by the save point ${before}. Then try again.`,
+);
+
 /** The save point `id`, made for this project folder. */
 export async function findSavePoint(projectDir: string, id: string): Promise<SavePoint> {
   const point = (await readSavePoints(projectDir)).find((candidate) => candidate.id === id);
@@ -412,7 +425,7 @@ export async function findSavePoint(projectDir: string, id: string): Promise<Sav
     // One without a project folder is from an n-dx that did not say which.
     throw new SavePointRefused("other-folder", point.project === undefined
       ? "This save point does not say which project folder it is of, so nothing was changed."
-      : `This save point is of another folder: ${join(point.folder, point.project)}. Nothing was changed.`);
+      : `This save point is of another folder: ${projectFolderOf(point)}. Nothing was changed.`);
   }
   return point;
 }
@@ -429,6 +442,10 @@ async function keepNewest(projectDir: string): Promise<void> {
 export async function makeSavePoint(projectDir: string, request: string): Promise<BeforePoint> {
   return aloneInFolder(projectDir, async () => {
     const points = savePointsDir(projectDir);
+    const [worktree, project] = [await worktreeOf(projectDir), await repoRelativePrefix(projectDir)];
+    const half = (await readSavePoints(projectDir)).filter((point) => isOfFolder(point, worktree, project)).find(isHalfDone);
+    // Its half would count as the person's, and the next step could not be told from it.
+    if (half) throw withOutcome(halfDone(half), ", so no save point was made.");
     await clearUnfinishedIn(points);
     const id = randomUUID();
     const point = await createIn(points, id, async (dir): Promise<BeforePoint> => {
@@ -436,7 +453,7 @@ export async function makeSavePoint(projectDir: string, request: string): Promis
       const { entries, facts } = await readFolder(projectDir, dir);
       const files = await writeCopies(projectDir, dir, entries);
       if ((getCurrentHead(projectDir) ?? undefined) !== origin.head) throw new Error("the project moved to another commit meanwhile");
-      return { ...origin, id, kind: "before", project: await repoRelativePrefix(projectDir), request, files, ...facts };
+      return { ...origin, id, kind: "before", project, request, files, ...facts };
     });
     await keepNewest(projectDir);
     return point;

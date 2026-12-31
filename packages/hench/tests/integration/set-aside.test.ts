@@ -69,7 +69,7 @@ async function goesAsideAndComesBack(step: () => void, files: string[]): Promise
     expect(lstatSync(join(r.savePointsDir(), answer.aside, "files", file.path)).isFile()).toBe(true);
   }
 
-  expect(await points(["bring-back", answer.aside])).toEqual({ ok: true, id: answer.aside, files: [...files].sort() });
+  expect(await points(["bring-back", answer.aside])).toEqual({ ok: true, id: answer.aside, files: [...files].sort(), kept: [] });
 
   expect(asSeen(r.snapshot())).toEqual(asSeen(stopped));
   expect(r.savedIds()).toContain(answer.aside);

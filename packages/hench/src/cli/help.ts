@@ -457,10 +457,10 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       "\n" +
       "Setting aside and bringing back do all of it or nothing: when a file is in\n" +
       "the way, or one of your own is not as it was, it is named and everything\n" +
-      "stays or is put back. Both work only in the project folder the save point\n" +
-      "is of. All but list are refused while\n" +
-      "a build runs in this folder. A refusal exits with 1; with --format=json it\n" +
-      "is an answer with ok, code, said and files.",
+      "stays or is put back. A file somebody changes meanwhile stays as they\n" +
+      "have it. Both work only in the project folder the save point is of. All\n" +
+      "but list are refused while a build runs in this folder. A refusal exits\n" +
+      "with 1; with --format=json it is an answer with ok, code, said and files.",
     options: [
       { flag: "--for=<request-id>", description: "save: the request it is for; list: only those of this request" },
       { flag: "--run=<run-id>", description: "set-aside: the stopped run, to say which files its record does not name" },

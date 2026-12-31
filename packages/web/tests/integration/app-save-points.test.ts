@@ -34,7 +34,7 @@ describe("30. with hench", () => {
     expect(aside).toEqual({ ok: true, aside: expect.any(String), files, unnamed: files });
     expect(asSeen(r.snapshot())).toEqual(asSeen(before));
     if (!aside.ok) return;
-    expect(await bringBackStep(r.dir, aside.aside!)).toEqual({ ok: true, id: aside.aside, files });
+    expect(await bringBackStep(r.dir, aside.aside!)).toEqual({ ok: true, id: aside.aside, files, kept: [] });
     expect(asSeen(r.snapshot())).toEqual(asSeen(stopped));
     expect(await setStepAside(r.dir, saved.id)).toMatchObject({ ok: true, files });
   });

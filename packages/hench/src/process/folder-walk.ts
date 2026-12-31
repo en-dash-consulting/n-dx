@@ -20,7 +20,7 @@ import { asRefusal, reasonOf, SavePointRefused, withOutcome, type FileState } fr
 import { copyIndex, withScratchIndex } from "./scratch-index.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import { fold, hashRecorded, hashUnsaved, readList } from "./unsaved-files.js";
-import { bareEntry, besideName, putEntries, putLeaf, readNow } from "./unsaved-put-back.js";
+import { bareEntry, besideName, putEntries, putLeaf, readNow, WAITING } from "./unsaved-put-back.js";
 
 export interface WalkOptions {
   /** Called before each file is looked at for the last time. For tests: to change one just then, or to stop there. */
@@ -107,6 +107,19 @@ export async function movesStillAt(place: Place, moves: readonly Move[], orFrom:
   const now = await statesNow(place, moves);
   const isAt = (is: FileState, state: FileState): boolean => sameFile(is, state) && sameIndex(is, state);
   return moves.filter(({ path, from, to }) => isAt(now.get(path)!, to) || (orFrom && isAt(now.get(path)!, from)));
+}
+
+/**
+ * Whether a file is in the state it comes from; with `again` also in the one it
+ * goes to, its content and its index entry each on its own.
+ */
+const isKnown = (is: FileState, { from, to }: Move, again: boolean): boolean => (sameFile(is, from) || (again && sameFile(is, to)))
+  && (sameIndex(is, from) || (again && sameIndex(is, to)));
+
+/** Those of `moves` a walk that was stopped can have left as they are now. The others somebody changed since. */
+export async function movesHalfDone(place: Place, moves: readonly Move[]): Promise<Move[]> {
+  const now = await statesNow(place, moves);
+  return moves.filter((move) => isKnown(now.get(move.path)!, move, true));
 }
 
 /** Those of `states` that are not on the disk as they say. One that cannot be read is among them. */
@@ -255,12 +268,15 @@ export interface FolderState {
 interface Making {
   place: Place;
   made: MadeFolders;
-  /** Id of the save point. */
+  /** The save point's folder, and its id. */
+  dir: string;
   id: string;
   beforeReplace?: WalkOptions["beforeReplace"];
 }
 
-async function makeMove({ place, made, id, beforeReplace }: Making, move: Move, fromState: FolderState, toState: FolderState): Promise<void> {
+async function makeMove(
+  { place, made, dir, id, beforeReplace }: Making, move: Move, fromState: FolderState, toState: FolderState,
+): Promise<void> {
   const { path, from, to, sources } = move;
   const at = join(place.root, path);
   // Reading a large file takes seconds, in which somebody can write to a part that was read already.
@@ -282,7 +298,7 @@ async function makeMove({ place, made, id, beforeReplace }: Making, move: Move, 
       await removeEmptyTree(at);
     }
     await made.above(path, toState.folderModes);
-    await putLeaf(join(sources.to, path), at, to.mode, check, id);
+    await putLeaf(join(sources.to, path), at, to.mode, { waiting: join(dir, WAITING), check, id });
   } catch (err) {
     if (to.file !== ABSENT) await removeEmptyAbove(place, path, new Set(fromState.empty));
     if (err instanceof SavePointRefused) throw err;
@@ -360,20 +376,20 @@ export interface Walk {
   look: (env: NodeJS.ProcessEnv) => Promise<void>;
   /** Called after undoing: put back what is gone that no move is about, and give what could not be. */
   mend?: () => Promise<LostFile[]>;
+  /** What to do when all was undone but for files somebody changed after they had moved. */
+  onward: string;
 }
 
 export const UNTOUCHED = ", so nothing was changed.";
 
 export async function walk(
-  { place, dir, id, moves, from, to, git, again, besides, refuse, begin, look, mend }: Walk,
+  { place, dir, id, moves, from, to, git, again, besides, refuse, begin, look, mend, onward }: Walk,
   { beforeFile, beforeReplace, beforeIndex }: WalkOptions,
 ): Promise<void> {
   let differ: Move[];
   try {
     const now = await statesNow(place, moves);
-    const isKnown = (is: FileState, move: Move): boolean => (sameFile(is, move.from) || (again && sameFile(is, move.to)))
-      && (sameIndex(is, move.from) || (again && sameIndex(is, move.to)));
-    const unknown = moves.filter((move) => !isKnown(now.get(move.path)!, move)).map(({ path }) => path);
+    const unknown = moves.filter((move) => !isKnown(now.get(move.path)!, move, again)).map(({ path }) => path);
     if (unknown.length > 0) throw refuse(unknown);
     // One that moved before an earlier walk was stopped stands where it goes, and is not in its own way.
     differ = moves.filter((move) => !sameFile(now.get(move.path)!, move.to));
@@ -387,7 +403,7 @@ export async function walk(
   const isRemoval = (move: Move): boolean => move.to.file === ABSENT;
   const isPresent = (move: Move): boolean => !isRemoval(move);
   const made = new MadeFolders(place.root);
-  const making: Making = { place, made, id };
+  const making: Making = { place, made, dir, id };
   const done: Move[] = [];
   try {
     for (const move of [...differ.filter(isRemoval), ...differ.filter(isPresent)]) {
@@ -412,11 +428,24 @@ export async function walk(
     const lost = await mend?.() ?? [];
     const stuck = [...off, ...lost.map(({ path }) => path)];
     if (stuck.length === 0) throw withOutcome(err, `, so everything was put back as it was.${besides}`);
+    const reason = reasonOf(asRefusal(err));
+    // Neither what the walk made of them nor what they were: somebody has written to them since.
+    const isOff = new Set(off);
+    const theirs = await findOff(place, done.filter((move) => isOff.has(move.path)).map((move) => move.to));
+    if (theirs.length === stuck.length) {
+      throw new SavePointRefused(
+        "changed-meanwhile",
+        `${reason}. The files named here were changed after n-dx had moved them, and stay as they are now. Everything else was put back `
+          + `as it was.${besides} What n-dx had moved is in the save point ${id}. ${onward}`,
+        stuck, err,
+      );
+    }
     const notHeld = lost.filter(({ isHeld }) => !isHeld).map(({ path }) => path);
     throw new SavePointRefused(
       "not-undone",
-      `${reasonOf(asRefusal(err))}. Some files could not be put back as they were. n-dx still has a copy of each in its save points`
-        + `${notHeld.length > 0 ? `, except of ${notHeld.join(", ")}` : ""}.`,
+      `${reason}. Some files could not be put back as they were. n-dx still has a copy of each in its save points`
+        + `${notHeld.length > 0 ? `, except of ${notHeld.join(", ")}` : ""}.`
+        + `${theirs.length > 0 ? ` Somebody changed these meanwhile, and they stay as they are now: ${theirs.join(", ")}.` : ""}`,
       stuck, err,
     );
   }

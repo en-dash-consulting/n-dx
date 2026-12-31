@@ -119,7 +119,7 @@ describe("the rule: it worked only when every file of the person's was looked at
     const { id } = await save();
     doStep(r);
     const refusal = await refusalOf(setAside(r.dir, id, { beforeIndex: () => r.put("app.txt", "edited meanwhile\n") }));
-    expect(refusal).toMatchObject({ code: "not-undone", files: ["app.txt"] });
+    expect(refusal).toMatchObject({ code: "changed-meanwhile", files: ["app.txt"] });
     expect(refusal.message).not.toMatch(/everything|as it was[^.]/);
     expect(r.read("app.txt")).toBe("edited meanwhile\n");
     expect(r.read("made/new.txt")).toBe("the step's\n");

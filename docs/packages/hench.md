@@ -335,17 +335,28 @@ file of the step's the line ends git writes there.
   the middle of a merge or the like, or a build runs, nothing is changed.
 - Before it says that it worked, each of your unsaved files is looked at on the
   disk once more: name, content, kind, permission bits and what is staged. When
-  one is not as it was, or something was edited or committed meanwhile, all is
-  put back and the file is named. Your version is still in the save point.
+  one is not as it was, it is named and all is put back. Your version is still
+  in the save point. The same when something was edited, staged or committed
+  meanwhile. A file somebody changed after it had moved stays as they have it,
+  and is named; the version that was moved is in the save point the refusal
+  names.
 - When the step only staged your files, as `git add -A` does, what you had staged
   is staged again. Bringing back stages them as the step did.
+- What was staged of a file of yours before the step does not come back once the
+  file was committed.
+- Files the step wrote and made git ignore, such as `node_modules/`, are named,
+  not copied, and nothing is changed: move or delete them first.
 - A save point is of one project folder. In another one of the same repository it
   is refused with `other-folder`.
-- The same when the step made git ignore files it wrote, such as `node_modules/`:
-  they are named, not copied, so move or delete them first.
-- Bringing back needs each file as setting aside left it.
-- After a crash halfway, the same command or the opposite one finishes it. Asked
-  again when it is done, either gives the same answer.
+- Bringing back needs each file of the step's as setting aside left it. A file of
+  yours that the step only staged, and that you changed or staged since, stays
+  as you have it and is named under `kept`.
+- After a crash halfway, the same command or the opposite one finishes it, and
+  until then no new save point is made (`half-done`). When files changed since
+  the crash, only bringing back works: files that are neither as the step left
+  them nor as before it stay as they are, under `kept`.
+- Asked again when it is done, either gives the same answer. What you changed
+  after a step was set aside is not taken for the step's.
 - The newest 20 save points from before a build are kept. What was set aside is
   never deleted by itself, and neither is the save point from before it.
 

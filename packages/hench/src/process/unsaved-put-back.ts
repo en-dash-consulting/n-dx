@@ -145,31 +145,53 @@ async function moveUnread(root: string, replaced: string, path: string): Promise
   await rename(join(root, path), to);
 }
 
+/** Name in a save point or copy of the file that is about to be put in place. */
+export const WAITING = ".waiting";
+
 /**
  * What {@link putLeaf} calls a file beside `absPath` before it takes its place.
  * `id` is one of ours, so nobody else's file has the name.
  */
 export const besideName = (absPath: string, id: string): string => join(dirname(absPath), `.ndx-${id}`);
 
-/** Put one file or link in place, whole: a reader sees the old one or the new one. `check` can still throw right before that. */
+export interface PutOptions {
+  /**
+   * Where the file is made before it takes its place: a path inside git's own
+   * folder, so that no `git add -A` meanwhile finds it. On another disk than
+   * the project it is made beside its place after all.
+   */
+  waiting?: string;
+  /** Can still throw right before it takes its place. */
+  check?: () => Promise<void>;
+  id?: string;
+}
+
+/** Put one file or link in place, whole: a reader sees the old one or the new one. */
 export async function putLeaf(
-  from: string, to: string, mode: number | null, check?: () => Promise<void>, id: string = randomUUID(),
+  from: string, to: string, mode: number | null, { waiting, check, id = randomUUID() }: PutOptions = {},
 ): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
-  const beside = besideName(to, id);
-  try {
-    const entry = await lstat(from);
-    if (entry.isSymbolicLink()) await symlink(await readlink(from, { encoding: "buffer" }), beside);
-    else {
-      await copyFile(from, beside, constants.COPYFILE_FICLONE);
-      await chmod(beside, mode ?? entry.mode & 0o7777);
+  const putBy = async (made: string): Promise<void> => {
+    try {
+      await rm(made, REMOVAL);
+      const entry = await lstat(from);
+      if (entry.isSymbolicLink()) await symlink(await readlink(from, { encoding: "buffer" }), made);
+      else {
+        await copyFile(from, made, constants.COPYFILE_FICLONE);
+        await chmod(made, mode ?? entry.mode & 0o7777);
+      }
+      await check?.();
+      await rename(made, to);
+    } catch (err) {
+      await rm(made, REMOVAL);
+      throw err;
     }
-    await check?.();
-    await rename(beside, to);
-  } catch (err) {
-    await rm(beside, REMOVAL);
-    throw err;
-  }
+  };
+  if (waiting === undefined) return putBy(besideName(to, id));
+  await putBy(waiting).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "EXDEV") throw err;
+    return putBy(besideName(to, id));
+  });
 }
 
 /** Run a git command that runs none of the repository's hooks. */
@@ -265,7 +287,7 @@ async function putFile(dir: string, root: string, replaced: string, file: Copied
     if (stands && !(await goesByOtherCase(root, file.path)) && (!stands.isDirectory() || await listInnerFiles(to))) await rm(to, REMOVAL);
   } else {
     if (stands?.isDirectory()) await moveAside(root, replaced, file.path);
-    await putLeaf(join(dir, "files", file.path), to, file.mode);
+    await putLeaf(join(dir, "files", file.path), to, file.mode, { waiting: join(dir, WAITING) });
   }
 }
 

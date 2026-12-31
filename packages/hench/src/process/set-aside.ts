@@ -26,14 +26,14 @@ import { matchesProjectPath } from "../store/artifacts.js";
 import { stateDirNameUnder } from "../store/paths.js";
 import { warn } from "../types/output.js";
 import {
-  changedMeanwhile, clearBeside, findOff, gitBusy, MadeFolders, modeOf, movesStillAt, placeOf, readGitState, refuseInTheWay, turned,
-  UNTOUCHED, walk, type LostFile, type Place, type WalkOptions,
+  changedMeanwhile, clearBeside, findOff, gitBusy, MadeFolders, modeOf, movesHalfDone, movesStillAt, placeOf, readGitState,
+  refuseInTheWay, turned, UNTOUCHED, walk, type LostFile, type Place, type WalkOptions,
 } from "./folder-walk.js";
 import { operationName } from "./git-operation.js";
 import { readSpelling, sharedNames } from "./path-spelling.js";
 import {
-  aloneInFolder, asRefusal, findSavePoint, ignoredIn, isOfFolder, readFolder, readSavePoints, reasonOf, SavePointRefused, savePointsDir,
-  withOutcome, type AsidePoint, type BeforePoint, type FileState, type FolderNow,
+  aloneInFolder, asRefusal, findSavePoint, halfDone, ignoredIn, isHalfDone, isOfFolder, readFolder, readSavePoints, reasonOf,
+  SavePointRefused, savePointsDir, withOutcome, type AsidePoint, type BeforePoint, type FileState, type FolderNow,
 } from "./save-points.js";
 import { clearScratchLeftovers, realIndexPath } from "./scratch-index.js";
 import { findDamaged, movesOf, saveStep, wasThere, type StepFiles, type StoppedRun } from "./step-copy.js";
@@ -43,13 +43,17 @@ import {
   fold, hashFile, hashRecorded, hashUnsaved, readCommitEntries, recordUnsavedEntries, type RecordedEntry,
 } from "./unsaved-files.js";
 import { wasIgnored } from "./unsaved-ignored.js";
-import { putLeaf, readHead, sameEntry } from "./unsaved-put-back.js";
+import { bareEntry, putLeaf, readHead, sameEntry, WAITING } from "./unsaved-put-back.js";
 
 /** What the build records in the plan is not the step's to take back. */
 const PLAN_DIRS = (["legacy", "ndx"] as const).map((mode) => `${stateDirNameUnder("rex", mode)}/`);
 
 /** Said beside every refusal when it is so. */
 const UNFINISHED = " An earlier try was stopped before it had finished, and that is still so.";
+
+/** What makes room for a file of the step's where somebody has changed it. */
+const SETTLE = "The step can come back once they are as setting it aside left them: keep a copy of your changes elsewhere and undo them, "
+  + "then try again.";
 
 export interface SetAsideOptions extends WalkOptions {
   run?: StoppedRun;
@@ -161,6 +165,9 @@ async function findStepFiles(
     if (!(await isAsRecorded(file))) differ.push(path);
     else if (!sameEntry(file, is, committed)) {
       old ??= await readCommitEntries(root, before.head);
+      // Committed since, whole and as it is here: what was staged of it before is settled by that.
+      const isCommitted = !entry && old.get(path) !== committed.get(path) && bareEntry(is.index) === bareEntry(committed.get(path) ?? "");
+      if (isCommitted && flag === file.flag) continue;
       // One that was committed since has another past to go back to than the save point knows.
       if (entry?.unstaged || flag !== file.flag || old.get(path) !== committed.get(path)) differ.push(path);
       else restage.push(entry ?? { path, file: file.file, ...is, staged: false, unstaged: false });
@@ -230,10 +237,17 @@ async function lookAgain(
       undefined, "Move or delete them, then try again.",
     );
   }
-  throw new SavePointRefused("files-differ", "With the step taken out these files would not be as they were before it", more);
+  throw new SavePointRefused(
+    "files-differ",
+    "With the step taken out git would show these files as changed, and before the step it did not. Somebody may have changed them just "
+      + "now, or the step changed how git reads them", more, undefined, "Try again. If it says the same, look at these files first.",
+  );
 }
 
-/** Put those of `files`, the person's, that are gone in the folder again, from the save point in `dir`, and name those that could not be. */
+/**
+ * Put those of `files`, the person's, that are gone in the folder again, from
+ * the save point in `dir`, and name those that could not be.
+ */
 async function mendTheirs(
   { root, trackMode }: Place, files: ReadonlyArray<Pick<FileState, "path" | "file" | "mode">>, dir: string,
   folderModes: Record<string, number>,
@@ -249,7 +263,8 @@ async function mendTheirs(
       isHeld = await hashFile(held, trackMode) === file;
       if (!isHeld) throw new Error("the save point does not hold it as it was");
       await made.above(path, folderModes);
-      await putLeaf(held, at, mode, async () => { if (!(await isGone())) throw changedMeanwhile([path]); });
+      const check = async (): Promise<void> => { if (!(await isGone())) throw changedMeanwhile([path]); };
+      await putLeaf(held, at, mode, { waiting: join(dir, WAITING), check });
     } catch (err) {
       warn(`n-dx could not put ${path} back: ${reasonOf(err)}`);
       lost.push({ path, isHeld });
@@ -304,17 +319,15 @@ export async function setAside(projectDir: string, id: string, options: SetAside
     const ofFolder = (await readSavePoints(projectDir))
       .filter((point): point is AsidePoint => point.kind === "aside" && isOfFolder(point, before.worktree, before.project));
     // One that was being brought back is half in the folder too, and goes out by the same save point.
-    const half = ofFolder.filter(({ finished, bringing }) => !finished || bringing);
+    const half = ofFolder.filter(isHalfDone);
     // By another save point its half would be taken for this step's.
     const other = half.find((point) => point.before !== id);
-    if (other) {
-      throw withOutcome(new SavePointRefused(
-        "changed-meanwhile", `Another step, in the save point ${other.id}, was set aside or brought back only in part`, [], undefined,
-        `Bring that step back, or set it aside again by the save point ${other.before}. Then try again.`,
-      ), UNTOUCHED);
-    }
-    const asides = ofFolder.filter((point) => point.before === id);
+    if (other) throw withOutcome(halfDone(other), UNTOUCHED);
     const stopped = half.at(-1);
+    // Asked again, perhaps because the answer was lost. What changed in the folder since is not the step's.
+    const isOut = ({ undone, brought }: AsidePoint): boolean => !undone && !brought;
+    const out = stopped ? undefined : ofFolder.filter((point) => point.before === id && isOut(point)).at(-1);
+    if (out) return out;
     if (stopped) await clearBeside(place.root, stopped.left.map(({ path }) => path), stopped.id);
     const besides = stopped ? UNFINISHED : "";
 
@@ -342,14 +355,16 @@ export async function setAside(projectDir: string, id: string, options: SetAside
       }
       return { committed, step, aside: stopped ?? await saveStep(place, before, now, step, committed, options.run) };
     });
-    // Asked again, perhaps because the answer was lost.
-    if (!found) return asides.filter(({ undone, brought }) => !undone && !brought).at(-1) ?? null;
+    if (!found) return null;
 
     const { committed, step, aside } = found;
     const dir = dirIn(points, aside.id);
     const known = new Set([...aside.left, ...aside.restaged].map(({ path }) => path));
     const since = [...step.steps, ...step.restage].map(({ path }) => path).filter((path) => !known.has(path));
-    const refuse = (paths: readonly string[]): SavePointRefused => changedMeanwhile([...paths, ...since]);
+    const refuse = (paths: readonly string[]): SavePointRefused => (stopped ? new SavePointRefused(
+      "changed-meanwhile", "These files changed after an earlier try was stopped halfway", [...paths, ...since], undefined,
+      "Bring the step back, then set it aside again. Your changes to these files stay, and are set aside with it then.",
+    ) : changedMeanwhile(paths));
     try {
       await untouched(besides, () => refuseDamaged(dir, aside));
       const { steps, restaged } = movesOf(dir, aside, committed);
@@ -360,6 +375,8 @@ export async function setAside(projectDir: string, id: string, options: SetAside
         begin: async () => { if (since.length > 0) throw refuse([]); },
         look: (env) => lookAgain(place, before, aside, committed, env),
         mend: () => mendTheirs(place, theirsIn(place, before), dirIn(points, id), before.folderModes),
+        onward: stopped ? "Bring the step back, then set it aside again."
+          : "Try again to set the step aside. The changes to these files are then set aside with it.",
       }, options);
     } catch (err) {
       // When all of it is undone the next try starts afresh. A killed one that is refused can still be finished.
@@ -396,13 +413,20 @@ async function holdTheirs(place: Place, moving: ReadonlySet<string>): Promise<{ 
   return { theirs: files, look };
 }
 
+export interface BroughtBack extends AsidePoint {
+  /** Files that stay as they are now, because somebody changed them since. */
+  kept: string[];
+}
+
 /**
  * Put what was set aside in the folder again, unsaved, as it was. Throws a
  * {@link SavePointRefused} with everything as it was when one of the files is
- * no longer as setting aside left it. A file of the person's that the step only
- * staged, and that they changed or staged since, stays as they have it.
+ * no longer as setting aside left it. Two kinds stay as they are and are named
+ * in `kept`: a file of the person's that the step only staged, and that they
+ * changed or staged since; and, after a try that was stopped halfway, a file
+ * that is in neither state any more. The step can always be made whole that way.
  */
-export async function bringBack(projectDir: string, id: string, options: WalkOptions = {}): Promise<AsidePoint> {
+export async function bringBack(projectDir: string, id: string, options: WalkOptions = {}): Promise<BroughtBack> {
   const aside = await findSavePoint(projectDir, id);
   if (aside.kind !== "aside") {
     throw new SavePointRefused("not-found", "This save point is from before a build. Only a step that was set aside can be brought back.");
@@ -416,11 +440,17 @@ export async function bringBack(projectDir: string, id: string, options: WalkOpt
     const besides = isHalf ? UNFINISHED : "";
     // Set aside only in part, put back at once, or brought back before: the files may be here already.
     const again = isHalf || aside.undone === true || aside.brought === true;
-    const { steps, restaged } = await untouched(besides, async () => movesOf(dir, aside, await readHead(place.root)));
+    const { steps, restaged, kept } = await untouched(besides, async () => {
+      const all = movesOf(dir, aside, await readHead(place.root));
+      const known = isHalf ? await movesHalfDone(place, all.steps) : all.steps;
+      const still = [...known, ...await movesStillAt(place, all.restaged, true)];
+      const changed = [...all.steps, ...all.restaged].filter((move) => !still.includes(move));
+      return { ...all, steps: known, kept: changed.map(({ path }) => path) };
+    });
     // Asked again, perhaps because the answer was lost. What is staged counts too.
     const isBack = async (): Promise<boolean> => (await movesStillAt(place, steps.map(turned), false)).length === steps.length
       && (await movesStillAt(place, restaged, false)).length === 0;
-    if (aside.brought && !isHalf && !aside.undone && await untouched(besides, isBack)) return aside;
+    if (aside.brought && !isHalf && !aside.undone && await untouched(besides, isBack)) return { ...aside, kept };
 
     if (again) await clearBeside(place.root, aside.left.map(({ path }) => path), id);
     const { moves, theirs, look } = await untouched(besides, async () => {
@@ -434,10 +464,13 @@ export async function bringBack(projectDir: string, id: string, options: WalkOpt
         place, dir, id, moves, git, again, besides, look,
         from: { empty: aside.emptyBefore, folderModes: aside.foldersBefore },
         to: { empty: aside.emptyFolders, folderModes: aside.folderModes },
-        refuse: (paths) => new SavePointRefused("files-differ", "These files changed since the step was set aside", paths),
+        refuse: (paths) => new SavePointRefused(
+          "files-differ", "These files changed since the step was set aside", paths, undefined, SETTLE,
+        ),
         begin: () => writeList(dir, { ...aside, bringing: true }),
         // The aside holds the whole folder, the person's files too.
         mend: () => mendTheirs(place, theirs, dir, aside.foldersBefore),
+        onward: isHalf ? "Try again to bring the rest back." : SETTLE,
       }, options);
     } catch (err) {
       if (!isHalf && asRefusal(err).code !== "not-undone") {
@@ -447,6 +480,7 @@ export async function bringBack(projectDir: string, id: string, options: WalkOpt
       }
       throw err;
     }
-    return note(dir, { ...rest, finished: true, brought: true, ...(aside.finished ? {} : { undone: true }) }, "The step was brought back");
+    const done: AsidePoint = { ...rest, finished: true, brought: true, ...(aside.finished ? {} : { undone: true }) };
+    return { ...await note(dir, done, "The step was brought back"), kept };
   });
 }
