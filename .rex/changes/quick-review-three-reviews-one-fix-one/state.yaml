@@ -4,10 +4,14 @@ items:
     lastModified: "2026-12-31T00:25:57.569Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T04:41:24.210Z"
-    activeIntervals: [{"start":"2026-12-31T04:41:24.210Z"}]
-    lastModified: "2026-12-31T04:41:24.883Z"
+    completedAt: "2026-12-31T04:58:38.490Z"
+    endedAt: "2026-12-31T04:58:38.490Z"
+    activeIntervals: [{"end":"2026-12-31T04:58:38.490Z","start":"2026-12-31T04:41:24.210Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One fresh tool-free reviewer checks the fix's own diff after validation passes. Its must-fix findings share the step's one repair, then the fix is undone; should-fix findings are deferred. The current stage is saved on the run."
+    lastModified: "2026-12-31T04:58:38.490Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"
