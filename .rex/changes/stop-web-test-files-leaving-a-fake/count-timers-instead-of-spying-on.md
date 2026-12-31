@@ -1,0 +1,25 @@
+---
+id: "4cf80569-6321-49b3-83f1-46ea9c57dce9"
+type: "task"
+title: "Count timers instead of spying on setInterval, and check it is real at the start of each web test file"
+slug: "count-timers-instead-of-spying-on"
+shortTitle: "Fix the fake timer leak and guard against it"
+summary: "Two dashboard tests stop leaving a broken timer behind, and every dashboard test file now checks for one before it starts. A stuck test that blocked unrelated pull requests stops coming back."
+description: "Cause (reproduced 31 Dec 2026). `tick-timer.test.ts:139` calls `vi.spyOn(globalThis, \"setInterval\")` while fake timers are on. The in-test `mockRestore()` and `useRealTimers()` work, but Vitest 5.1.2 then calls `vi.restoreAllMocks()` when the file ends, which restores that spy a second time and puts the fake `setInterval` back. The `web:shared` project runs with `isolate: false`, so later files in the same worker inherit it. Fake timers switched on and off by a later file do not repair it.\n\nWork:\n1. `packages/web/tests/unit/viewer/tick-timer.test.ts`: in \"shares a single setInterval across multiple subscribers\", compare `vi.getTimerCount()` before and after instead of spying. A trial of this passed 3 of 3 forced orders and still failed when a second interval was added.\n2. `packages/web/tests/unit/viewer/use-live-tick.test.ts`: it spies on `setInterval` and `clearInterval` in `beforeEach` under fake timers. Count timers instead, keeping what each test proves: no timer when inactive, exactly one when active, and none left after it stops.\n3. A web Vitest setup file (beside the others in `packages/web/tests/setup/`, listed in `packages/web/vitest.config.ts`) that fails the file at its start if the global `setInterval` is not the real one. It must run at the start: an `afterAll` check runs before Vitest's own `restoreAllMocks()` and misses this leak. It must work in both node and jsdom files. If it can name the file that ran before, it should.\n\n`batched-tick-dispatcher.test.ts` has the same pattern but runs isolated, so it cannot leak; leave it unless the check flags it.\n\nTo force the order in one worker: a temporary Vitest config that wraps `vitest.config.ts` with a custom `test.sequence.sequencer`, run with `NDX_TEST_MAX_WORKERS=1` and `--project web:shared`. Do not commit it. The hub test needs a current `packages/web/dist` build and loopback ports."
+acceptanceCriteria:
+  - "tick-timer.test.ts and use-live-tick.test.ts no longer spy on setInterval or clearInterval, and count timers instead"
+  - "The tick-timer test still fails if a second interval is started, and the use-live-tick tests still fail if a timer starts while inactive or is left running"
+  - "tick-timer.test.ts followed by hub-update-restart.test.ts in one worker passes; the same order fails without the fix"
+  - "Every web test file checks at its start that the global setInterval is the real one, in node and jsdom files, and fails with a message naming the problem if it is not"
+  - "With the spy put back in tick-timer.test.ts, the next file in that worker fails on the new check; an automated test covers a leaked setInterval being caught"
+  - "The whole web test suite passes with the check on"
+  - "tests/e2e/cli-dev.test.js and tests/integration/scheduler-startup.test.js pass"
+  - "No test is skipped, weakened or deleted, no timeout is raised, and no file under any src/ directory changes"
+  - "pnpm exec changeset status --since=origin/main exits 0 once committed"
+priority: "high"
+tags:
+  - "web"
+  - "flaky-test"
+  - "ci"
+source: "ndx-capture"
+---
