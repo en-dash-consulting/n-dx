@@ -130,7 +130,8 @@ async function hashEntry(absPath: string, trackMode: boolean): Promise<string> {
   try {
     const entry = await lstat(absPath);
     if (entry.isSymbolicLink()) {
-      return `link:${createHash("sha256").update(await readlink(absPath)).digest("hex")}`;
+      // The target's bytes, as git stores them: decoded, distinct invalid UTF-8 would collide.
+      return `link:${createHash("sha256").update(await readlink(absPath, { encoding: "buffer" })).digest("hex")}`;
     }
     const hash = createHash("sha256").update(await readFile(absPath)).digest("hex");
     return trackMode && (entry.mode & 0o100) !== 0 ? `${hash}+x` : hash;
@@ -210,6 +211,20 @@ export async function commitReviewRepairs(
   // from the wrong place, and a removed untracked file matches nothing.
   const specs = await repairPathspecs(projectDir, paths, timeout);
   if (specs.commit.length === 0) return undefined;
+  // A pathspec matches what lies beneath it too: a repair that replaced a
+  // directory with a file or a symlink would sweep in whatever was already
+  // staged under that directory, the operator's included. Refused, naming them.
+  const requested = new Set(paths);
+  const swept = (await execCheckedGit(
+    projectDir,
+    ["diff", "--cached", "--name-only", "--no-renames", "-z", "--", ...specs.commit],
+    timeout,
+  )).stdout.split("\0").filter((path) => path && !requested.has(path));
+  if (swept.length > 0) {
+    throw new Error(
+      `refusing to commit review repairs — their paths also take changes staged under them: ${swept.join(", ")}`,
+    );
+  }
   if (specs.add.length > 0) await execGitMutation(projectDir, ["add", "-A", "--", ...specs.add], timeout);
   const stagedPaths = await execCheckedGit(
     projectDir,

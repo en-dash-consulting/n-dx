@@ -177,4 +177,37 @@ describe("tree-meta sidecar — commit paths", () => {
     expect(committed).toContain("src.ts");
     expect(committed).toContain(`.rex/${TREE_META_FILENAME}`);
   });
+
+  it("leaves a pre-run edit to an unrelated PRD file out of the commit prompt's commit, as it was", async () => {
+    const otherPath = join(projectDir, ".rex", PRD_TREE_DIRNAME, "other-slug", "index.md");
+    await mkdir(join(projectDir, ".rex", PRD_TREE_DIRNAME, "other-slug"), { recursive: true });
+    await writeFile(otherPath, "# Other task\nstatus: pending\n", "utf-8");
+    await execAsync("git add . && git commit -qm other", { cwd: projectDir });
+    // Before the run: the operator edits another change, and the task's own
+    // file is already dirty too (as the in_progress write leaves it).
+    await writeFile(otherPath, "# Other task, the operator's edit\nstatus: pending\n", "utf-8");
+    await writeFile(taskIndexPath, "# Test task, pre-run note\nstatus: in_progress\n", "utf-8");
+    const { captureBaselineDirty, finalizeRun } = await import("../../src/agent/lifecycle/shared.js");
+    const baselineDirty = await captureBaselineDirty(projectDir);
+
+    await writeFile(join(projectDir, "src.ts"), "export const a = 1;\n", "utf-8");
+    await execAsync("git add src.ts", { cwd: projectDir });
+    await writeFile(join(projectDir, PENDING_COMMIT_FILE), "feat: the work\n", "utf-8");
+
+    // A real run records where it started, so the completion joins its commit.
+    const run = { ...buildCompletedRun(), startHead: (await execAsync("git rev-parse HEAD", { cwd: projectDir })).stdout.trim() };
+    await (finalizeRun as Function)({
+      run, henchDir, projectDir, autoCommit: false, skipFullTestGate: true,
+      autonomous: true, yes: true, store: buildStore(), baselineDirty,
+    });
+
+    expect(run.status).toBe("completed");
+    const committed = await filesInHeadCommit();
+    expect(committed).toContain("src.ts");
+    // The completion's own write commits; the operator's unrelated edit does not.
+    expect(committed).toContain(`.rex/${PRD_TREE_DIRNAME}/task-slug-abc/index.md`);
+    expect(committed).not.toContain(`.rex/${PRD_TREE_DIRNAME}/other-slug/index.md`);
+    const { stdout } = await execAsync(`git status --porcelain -- .rex/${PRD_TREE_DIRNAME}/other-slug`, { cwd: projectDir });
+    expect(stdout).toBe(` M .rex/${PRD_TREE_DIRNAME}/other-slug/index.md\n`);
+  });
 });

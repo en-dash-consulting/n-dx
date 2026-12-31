@@ -160,12 +160,13 @@ export interface VendorSpawnOptions {
    */
   readonly maxTurns?: number;
   /**
-   * The only built-in tools the session has, and no MCP server: the quick
-   * review's fix session, which reads and edits and never runs a command.
-   * A tool left out does not exist, so no allow rule, the operator's own
-   * Claude settings included, can grant it.
+   * The only built-in tools the session has, no MCP server and no settings
+   * file: the quick review's fix session, which reads and edits and never
+   * runs a command. A tool left out does not exist, so no allow rule can
+   * grant it, and with no settings loaded no hook runs one either.
    *
-   * Only honored by the Claude CLI adapter (`--tools`, `--strict-mcp-config`).
+   * Only honored by the Claude CLI adapter (`--tools`, `--strict-mcp-config`,
+   * `--setting-sources` empty).
    * `codex exec` always has its shell; there the caller checks HEAD instead.
    */
   readonly onlyTools?: readonly string[];

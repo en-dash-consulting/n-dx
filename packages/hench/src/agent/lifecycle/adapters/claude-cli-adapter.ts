@@ -192,9 +192,10 @@ export interface ClaudeCliInput {
   /** Tool rules denied outright (`--disallowed-tools`); see {@link buildDisallowedTools}. */
   disallowedTools?: string[];
   /**
-   * The only built-in tools the session has (`--tools`), and no MCP server
-   * (`--strict-mcp-config` with no config file). Absent: every built-in, and
-   * the servers {@link mcpConfigPath} names.
+   * The only built-in tools the session has (`--tools`), no MCP server
+   * (`--strict-mcp-config` with no config file) and no settings file, so no
+   * hook (`--setting-sources` empty). Absent: every built-in, the servers
+   * {@link mcpConfigPath} names, and the operator's settings.
    */
   onlyTools?: readonly string[];
   modelOverride?: string;
@@ -276,6 +277,9 @@ export function buildClaudeCliArgs(
         allowedTools: input.allowedTools,
         disallowedTools: input.disallowedTools,
         tools: input.onlyTools,
+        // No settings file loads, so none of their hooks runs a command after
+        // an edit: the restricted session runs nothing at all.
+        ...(input.onlyTools ? { settingSources: [] } : {}),
         effort: input.effort,
         permissionMode: input.permissionMode,
         mcpConfigPath: input.onlyTools ? undefined : input.mcpConfigPath,

@@ -2170,6 +2170,9 @@ async function runQuickFixSession(
     if (spawned.aborted) errors.push(`it was stopped: ${spawned.aborted.reason}`);
     else if (spawned.timedOut) errors.push(`it ran past the session time limit (${spawned.timedOut.timeoutMs} ms)`);
     else if (spawned.error) errors.push(spawned.error);
+    else if (spawned.backgroundWait) {
+      errors.push(`it ended before its turn finished (${spawned.backgroundWait.tool}: ${spawned.backgroundWait.detail})`);
+    }
   }
   if (snapshotError) errors.push(snapshotError);
   // Only a shell can commit: on Codex, which always has one.
@@ -2179,10 +2182,11 @@ async function runQuickFixSession(
   }
 
   // The answer is the session's final reply, kept whole. A session that
-  // failed has none: what it last said may be a draft, so nothing is settled
-  // from it and the findings stay deferred while its edits are still handled.
+  // failed, or whose turn never finished, has none: what it last said may be
+  // a draft, so nothing is settled from it and the findings stay deferred
+  // while its edits are still handled.
   const endedCleanly = spawned !== undefined && thrown === undefined &&
-    !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly;
+    !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly && !spawned.backgroundWait;
   const answer = endedCleanly ? spawned?.finalText : undefined;
   return {
     ...base,
@@ -3428,7 +3432,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // run's pre-run commit gate offers the leftovers as a checkpoint. Set a
   // positive timeout to restore the timer, knowing it commits unverified.
   const commitWatcher: CommitMsgWatcher = startCommitMsgWatcher(
-    commitMsgWatcherOptions(run, taskId, config, projectDir),
+    commitMsgWatcherOptions(run, taskId, config, projectDir, baselineDirty),
   );
 
   // Prompt section diagnostics — captured on first attempt, stored on run record.

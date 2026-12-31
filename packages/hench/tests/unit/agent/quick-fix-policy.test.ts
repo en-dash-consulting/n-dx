@@ -35,6 +35,8 @@ describe("the quick review fix session on Claude", () => {
     expect(after(args, "--tools")).toBe("Read,Edit,Grep,Glob");
     expect(args).toContain("--strict-mcp-config");
     expect(args).not.toContain("--mcp-config");
+    // No settings file loads, so none of the operator's hooks runs a command.
+    expect(after(args, "--setting-sources")).toBe("");
     // The run's shell grants are not carried over.
     expect(args).not.toContain("Bash(npm:*)");
     expect(args).not.toContain("Bash(git commit:*)");
@@ -43,6 +45,7 @@ describe("the quick review fix session on Claude", () => {
   it("leaves a work session's tools and servers as they were", () => {
     const { args } = claudeCliAdapter.buildSpawnConfig(envelope, policy, { mcpConfigPath: "/run/mcp.json" });
     expect(args).not.toContain("--tools");
+    expect(args).not.toContain("--setting-sources");
     expect(after(args, "--mcp-config")).toBe("/run/mcp.json");
     expect(args).toContain("Bash(git commit:*)");
   });

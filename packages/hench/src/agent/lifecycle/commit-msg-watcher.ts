@@ -23,7 +23,7 @@
 import { watch as fsWatch, type FSWatcher } from "node:fs";
 import { readFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execGitMutation } from "../../process/git-mutation.js";
+import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { detail, info } from "../../types/output.js";
 import { appendTrailerBlock } from "./commit-trailers.js";
@@ -69,6 +69,13 @@ export interface CommitMsgWatcherOptions {
    * message is committed as written.
    */
   trailers?: readonly string[];
+  /**
+   * Paths dirty before the run (repository-relative, both sides of a rename):
+   * the operator's. `git commit -F` takes the whole index, so when one of them
+   * is staged the timer leaves the commit to the normal path, which commits
+   * only the run's staged paths.
+   */
+  heldPaths?: readonly string[];
   /** Test seam — defaults to the real git-backed check. */
   checkOrigin?: (dir: string, origin: RunGitOrigin | undefined) => string | undefined;
 }
@@ -163,6 +170,27 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
           `The staged changes and ${PENDING_COMMIT_FILE} were left untouched.`,
       );
       return;
+    }
+
+    if (opts.heldPaths && opts.heldPaths.length > 0) {
+      const held = new Set(opts.heldPaths);
+      let operators: string[];
+      try {
+        const { stdout } = await execCheckedGit(
+          projectDir, ["diff", "--cached", "--name-only", "--no-renames", "-z"], 30_000,
+        );
+        operators = stdout.split("\0").filter((path) => held.has(path));
+      } catch (err) {
+        info(`⚠ Auto-commit deferred: could not list the staged files (${(err as Error).message}).`);
+        return;
+      }
+      if (operators.length > 0) {
+        info(
+          `⚠ Auto-commit deferred: files staged before the run are in the index (${operators.join(", ")}). ` +
+            `The staged changes and ${PENDING_COMMIT_FILE} were left for the normal commit path.`,
+        );
+        return;
+      }
     }
 
     // Checked, not `execStdout`: that helper resolves with whatever landed on

@@ -203,6 +203,8 @@ describe("cliLoop — quick review", () => {
     expect(fixCall.args[fixCall.args.indexOf("--tools") + 1]).toBe("Read,Edit,Grep,Glob");
     expect(fixCall.args).toContain("--strict-mcp-config");
     expect(fixCall.args).not.toContain("--mcp-config");
+    // No settings load, so no hook of the operator's runs a command after an edit.
+    expect(fixCall.args[fixCall.args.indexOf("--setting-sources") + 1]).toBe("");
     // The executor keeps its own tools.
     expect(cli.invocations[0]!.args).not.toContain("--tools");
     expect([...fixCall.args, fixCall.stdin].join("\n")).toContain("You are the engineer who wrote this change.");
@@ -377,6 +379,30 @@ describe("cliLoop — quick review", () => {
 
     expect(quick.findings[0]).toMatchObject({ outcome: "deferred" });
     expect(quick.findings[0]!.reason).toMatch(/^the fix session's answer could not be read/);
+    expect(quick.fix!.changedFiles).toEqual(["feature.ts"]);
+    expect(quick.fix!.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("settles nothing from a draft when the fix session's turn never finished, and still commits its edit", async () => {
+    const endsMidTurn: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 1;\n", "utf-8");
+      const draft = '{"results":[{"n":1,"action":"fixed","reason":"added the guard"}]}';
+      return {
+        lines: [
+          initLine(FIX_SESSION),
+          textLine(FIX_SESSION, draft),
+          toolUseLine(FIX_SESSION, "ScheduleWakeup", { reason: "wait for the check" }),
+          resultLine(FIX_SESSION, draft),
+        ],
+      };
+    };
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS), endsMidTurn);
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+    const quick = run.quickReview!;
+
+    expect(quick.findings[0]).toMatchObject({ outcome: "deferred" });
+    expect(quick.findings[0]!.reason).toMatch(/^the fix session's answer could not be read: .*before its turn finished/);
     expect(quick.fix!.changedFiles).toEqual(["feature.ts"]);
     expect(quick.fix!.commit).toMatch(/^[0-9a-f]{40}$/);
   });

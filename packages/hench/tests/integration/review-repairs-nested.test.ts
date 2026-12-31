@@ -134,6 +134,35 @@ describe("review repairs in a nested project", () => {
     expect(git("status", "--porcelain")).toBe("");
   });
 
+  // A symlink's target is bytes; Windows cannot hold these targets.
+  it.skipIf(process.platform === "win32")("tells apart symlink targets that are distinct invalid UTF-8", async () => {
+    const link = join(project, "current");
+    symlinkSync(Buffer.from([0xff]), link);
+    const before = await snapshotDirtyState(project);
+    rmSync(link);
+    symlinkSync(Buffer.from([0xfe]), link);
+    expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual(["apps/example/current"]);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a repair whose path would sweep in a deletion staged beneath it", async () => {
+    mkdirSync(join(project, "assets"));
+    writeFileSync(join(project, "assets", "operator.txt"), "operator\n", "utf-8");
+    git("add", "-A");
+    git("commit", "-qm", "assets");
+    // The operator stages the deletion; a repair then puts a symlink where the directory was.
+    git("rm", "-q", "apps/example/assets/operator.txt");
+    symlinkSync("generated/output", join(project, "assets"));
+
+    await expect(commitReviewRepairs(project, {
+      paths: ["apps/example/assets"],
+      runId: "run-1",
+      taskId: "task-1",
+      trailer: "Co-Authored-By: t <t@example.com>",
+    })).rejects.toThrow(/take changes staged under them: apps\/example\/assets\/operator\.txt/);
+    expect(git("log", "-1", "--format=%s").trim()).toBe("assets");
+    expect(git("diff", "--cached", "--name-status")).toBe("D\tapps/example/assets/operator.txt\n");
+  });
+
   it("commits a deletion already staged, which is only in HEAD", async () => {
     git("rm", "-q", "apps/example/old.ts");
     const specs = await repairPathspecs(project, ["apps/example/old.ts"]);
