@@ -311,6 +311,28 @@ describeNeedsPosixShell("validation commands inside the host slot", () => {
     expect(result.queueMs).toBeGreaterThanOrEqual(2_900);
   });
 
+  it("says the gate started once: after the wait, before its command, and not for the re-run", async () => {
+    await holdSlotFor(300);
+    const seen: string[] = [];
+    const ran = join(projectDir, "ran");
+    const command = `node -e "require('fs').writeFileSync('ran', ''); console.log('test-gate: failed-suites=root'); process.exit(1)"`;
+    const result = await runTestGate({
+      projectDir, filesChanged: ["src/a.ts"], testCommand: command, rerunTemplate: `${probe} {suites}`,
+      validationSlot: slot({ onWait: () => { seen.push("waiting"); } }),
+      onStart: (cmd) => { seen.push(cmd, `held ${slotHeld()}`, `ran ${existsSync(ran)}`); },
+    });
+    expect(result.rerun?.passed).toBe(true);
+    // The re-run may wait too, so only the first wait's place is fixed.
+    expect(seen[0]).toBe("waiting");
+    expect(seen.filter((s) => s !== "waiting")).toEqual([command, "held true", "ran false"]);
+  });
+
+  it("does not say the gate started when no file changed", async () => {
+    let started = false;
+    await runTestGate({ projectDir, filesChanged: [], testCommand: probe, onStart: () => { started = true; } });
+    expect(started).toBe(false);
+  });
+
   it("reports the holder while waiting", async () => {
     await holdSlotFor(300);
     const waits: string[] = [];
@@ -327,10 +349,13 @@ describeNeedsPosixShell("validation commands inside the host slot", () => {
     try {
       const controller = new AbortController();
       setTimeout(() => controller.abort(new Error("interrupted")), 100);
+      let started = false;
       const result = await runTestGate({
         projectDir, filesChanged: ["src/a.ts"], testCommand: `node -e "require('fs').writeFileSync('ran', '')"`,
         validationSlot: slot({ signal: controller.signal }),
+        onStart: () => { started = true; },
       });
+      expect(started).toBe(false);
       expect(result.ran).toBe(false);
       expect(result.error).toMatch(/validation slot.*interrupted/);
       expect(result.queueMs).toBeGreaterThanOrEqual(50);

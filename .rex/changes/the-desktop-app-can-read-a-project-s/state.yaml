@@ -21,11 +21,25 @@ items:
     lastModified: "2026-12-31T09:04:58.771Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b135d705-d843-4590-bc78-04f18b910200":
+    status: "completed"
+    startedAt: "2026-12-31T09:58:56.841Z"
+    completedAt: "2026-12-31T09:58:56.841Z"
+    endedAt: "2026-12-31T09:58:56.841Z"
+    activeIntervals: [{"end":"2026-12-31T09:58:56.841Z","start":"2026-12-31T09:58:56.841Z"}]
+    appliedAt: "2026-12-31T09:58:56.841Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T05:53:58.322Z"
-    lastModified: "2026-12-31T07:22:25.504Z"
+    lastModified: "2026-12-31T09:58:56.841Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c54cf999-ed98-4b5c-a062-87410e8c321f":
-    lastModified: "2026-12-31T07:22:25.504Z"
+    status: "completed"
+    startedAt: "2026-12-31T09:53:49.972Z"
+    completedAt: "2026-12-31T09:58:56.841Z"
+    endedAt: "2026-12-31T09:58:56.841Z"
+    activeIntervals: [{"end":"2026-12-31T09:58:56.841Z","start":"2026-12-31T09:53:49.972Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "hench writes gate_started before each test gate attempt's command; the app state answer reads it as \"testing\"."
+    lastModified: "2026-12-31T09:58:56.841Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dedcc14e-1397-437f-bf02-6783927efe37":
     status: "completed"
