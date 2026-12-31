@@ -207,6 +207,47 @@ describe("runQuickReviewStep", () => {
     expect(prompts[0]).toMatch(/left out because the diff is too long[\s\S]*- src\/huge\.ts/);
   });
 
+  it("names the files from before the run in the prompt and on the run", async () => {
+    const prompts: string[] = [];
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1,
+      collect: async () => ({ ...SCOPE, preRunFiles: ["src/mine.ts"] }),
+      review: async (prompt) => { prompts.push(prompt); return reply([]); },
+    }));
+    expect(record.preRunFiles).toEqual(["src/mine.ts"]);
+    expect(prompts[0]).toMatch(/already held changes before the run[\s\S]*- src\/mine\.ts/);
+  });
+
+  it.each([
+    [[], "every changed file already held changes before the run, and quick reviewers are shown no contents of such files"],
+    [["a.test.ts"], "every changed file is a test file or already held changes before the run, and quick reviewers are shown no contents of such files"],
+  ])("does not run when only files from before the run changed (test files: %j)", async (testFiles, reason) => {
+    const review = vi.fn();
+    const { record } = await runQuickReviewStep(deps({
+      review,
+      collect: async () => ({ ...SCOPE, diff: "", files: [], testFiles, preRunFiles: ["src/mine.ts"] }),
+    }));
+    expect(review).not.toHaveBeenCalled();
+    expect(record.notRun).toBe(reason);
+    expect(record.preRunFiles).toEqual(["src/mine.ts"]);
+  });
+
+  it("counts a reply with a malformed finding as a failed reviewer and saves it", async () => {
+    const saveReply = vi.fn(async () => "/p/reply.txt");
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 2,
+      review: async (_prompt, reviewer) =>
+        (reviewer === 1 ? { text: '{"findings":["must fix incorrect result"]}' } : reply([])),
+      saveReply,
+    }));
+    expect(record.usable).toBe(1);
+    expect(record.findings).toEqual([]);
+    expect(saveReply).toHaveBeenCalledWith(1, '{"findings":["must fix incorrect result"]}');
+    expect(record.failures).toEqual([
+      expect.stringMatching(/^reviewer 1: .*an entry of findings was malformed.*; the reply is saved at \/p\/reply\.txt$/),
+    ]);
+  });
+
   it("records a diff that could not be collected as the step not running", async () => {
     const review = vi.fn();
     const { record } = await runQuickReviewStep(deps({

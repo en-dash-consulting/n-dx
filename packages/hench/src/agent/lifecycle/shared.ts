@@ -41,6 +41,7 @@ import {
   excludeHenchRuntimeArtifacts,
   matchesProjectPath,
   parsePorcelainPath,
+  porcelainSourcePath,
   repoRelativePrefix,
 } from "../../store/artifacts.js";
 import { saveRun } from "../../store/runs.js";
@@ -943,6 +944,19 @@ export async function captureBaselineUntracked(projectDir: string): Promise<stri
 export async function captureBaselineDirty(projectDir: string): Promise<string[]> {
   const lines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(projectDir), projectDir);
   return lines.map(parsePorcelainPath);
+}
+
+/**
+ * The old names of renames made BEFORE the agent runs. {@link captureBaselineDirty}
+ * holds only the new name, which is what staging needs: a file the run puts
+ * back at the old name is the run's. Whoever must not show the operator's work
+ * needs both. A copy leaves its source unchanged, so it is not listed.
+ */
+export async function captureBaselineRenameSources(projectDir: string): Promise<string[]> {
+  return (await listDirtyPaths(projectDir)).flatMap((line) => {
+    const source = line.slice(0, 2).includes("R") ? porcelainSourcePath(line) : undefined;
+    return source === undefined ? [] : [source];
+  });
 }
 
 /** What {@link stageRunWork} did, for the caller to report or fail on. */

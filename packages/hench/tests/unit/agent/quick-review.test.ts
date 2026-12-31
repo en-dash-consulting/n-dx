@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   assembleQuickReviewDiff,
+  describeUnusableReply,
   extractReplyJson,
   formatRunQuickReviewStatus,
   pairDiffWithNames,
@@ -106,6 +107,25 @@ describe("extractReplyJson / readQuickReviewReply", () => {
     expect(readQuickReviewReply('{"summary":"no findings array"}', 1)).toBeNull();
   });
 
+  it.each([
+    ["a string", '["must fix incorrect result"]'],
+    ["one good and one bad entry", '[{"title":"T","scenario":"s"},"must fix"]'],
+    ["an empty object", "[{}]"],
+    ["blank text", '[{"title":" ","scenario":""}]'],
+    ["null", "[null]"],
+    ["a list", '[["T"]]'],
+  ])("refuses a reply whose findings hold %s, and says why", (_label, findings) => {
+    const text = `{"findings":${findings},"summary":"x"}`;
+    expect(readQuickReviewReply(text, 1)).toBeNull();
+    expect(describeUnusableReply(text)).toMatch(/an entry of findings was malformed/);
+  });
+
+  it("reads an empty findings array as a clean review, and an entry with only a scenario as a finding", () => {
+    expect(readQuickReviewReply('{"findings":[],"summary":"x"}', 1)).toEqual([]);
+    expect(readQuickReviewReply('{"findings":[{"scenario":"s"}]}', 1)).toEqual([expect.objectContaining({ scenario: "s" })]);
+    expect(describeUnusableReply("no JSON")).toMatch(/expected one JSON object with a findings array/);
+  });
+
   it("drops what the reviewer judged not worth fixing, and never carries an action", () => {
     const [f] = readQuickReviewReply(
       '{"findings":[{"title":"T","severity":"low","verdict":"not-worth-fixing","scenario":"s"}],"summary":"x"}', 1,
@@ -126,6 +146,14 @@ describe("formatRunQuickReviewStatus", () => {
     expect(formatRunQuickReviewStatus({ ...base, usable: 0, notRun: "none of the 3 reviewer(s) returned a usable report" }))
       .toEqual(["Quick review: ⚠ DID NOT RUN — none of the 3 reviewer(s) returned a usable report"]);
   });
+
+  it.each([["that ran", {}], ["that did not run", { notRun: "every changed file already held changes" }]])(
+    "names the files from before the run in a step %s", (_label, extra) => {
+      const lines = formatRunQuickReviewStatus({ ...base, ...extra, preRunFiles: ["src/mine.ts", "b.ts"] });
+      expect(lines).toContain(
+        "        2 file(s) left out of the diff, which already held changes before the run: src/mine.ts, b.ts",
+      );
+    });
 
   it("counts outcomes and says findings are reported only", () => {
     const lines = formatRunQuickReviewStatus({

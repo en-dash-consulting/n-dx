@@ -1740,6 +1740,11 @@ export interface RunQuickReviewRecord {
   failures?: string[];
   /** Changed files left out of the reviewers' diff because it was too long. */
   omittedFiles?: string[];
+  /**
+   * Changed files whose contents the reviewers were not shown, because they
+   * already held changes before the run.
+   */
+  preRunFiles?: string[];
   /** Set when no quick review ran at all: no reviewer started, or none reported. */
   notRun?: string;
   findings: RunQuickReviewFinding[];

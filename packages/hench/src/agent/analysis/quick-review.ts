@@ -5,7 +5,9 @@
  * history, so everything it judges has to be in its prompt: the trial prompt
  * below, the task brief and the diff. New files the run has not committed are
  * added to the diff with their contents, because a reviewer with no tools
- * cannot open them. Changed test files are named, not shown, as in the trials.
+ * cannot open them. A symlink is shown as its own text, never its target.
+ * Changed test files are named, not shown, as in the trials; so are files that
+ * already held changes when the run started, which are not the run's to show.
  * An over-long diff is cut between files, and the files left out are named.
  *
  * The sequencing (starting the reviewers together, settling what they found)
@@ -14,7 +16,9 @@
  * @module hench/agent/analysis/quick-review
  */
 
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import type { Stats } from "node:fs";
+import { lstat, mkdir, open, readFile, readlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
@@ -66,6 +70,8 @@ export interface QuickReviewDiffEntry {
   text?: string;
   /** Git listed the file, but its diff could not be told apart from the others'. */
   unread?: boolean;
+  /** The file already held changes when the run started: named, never shown. */
+  preRun?: boolean;
 }
 
 /** What the reviewers are shown of the change. */
@@ -80,6 +86,8 @@ export interface QuickReviewDiff {
   omittedFiles: string[];
   /** Files git listed as changed whose diff could not be read. */
   unreadFiles?: string[];
+  /** Files that already held changes before the run, named and left out. */
+  preRunFiles?: string[];
 }
 
 /**
@@ -97,8 +105,13 @@ export function assembleQuickReviewDiff(
   const testFiles: string[] = [];
   const omittedFiles: string[] = [];
   const unreadFiles: string[] = [];
+  const preRunFiles: string[] = [];
   let used = 0;
   for (const entry of sorted) {
+    if (entry.preRun) {
+      preRunFiles.push(entry.path);
+      continue;
+    }
     if (entry.test) {
       testFiles.push(entry.path);
       continue;
@@ -116,7 +129,11 @@ export function assembleQuickReviewDiff(
     files.push(entry.path);
     used += text.length;
   }
-  return { diff: parts.join(""), files, testFiles, omittedFiles, ...(unreadFiles.length > 0 ? { unreadFiles } : {}) };
+  return {
+    diff: parts.join(""), files, testFiles, omittedFiles,
+    ...(unreadFiles.length > 0 ? { unreadFiles } : {}),
+    ...(preRunFiles.length > 0 ? { preRunFiles } : {}),
+  };
 }
 
 /**
@@ -157,7 +174,7 @@ export function splitGitDiff(diff: string): string[] {
 }
 
 /**
- * Give each file's diff text its name. `git diff --name-only -z` and the
+ * Give each file's diff text its name. `git diff --name-status -z` and the
  * patch list the same files in the same order when run with the same options,
  * so they pair by position. When the counts differ, no text can be trusted to
  * belong to a name: every file is marked unread rather than shown under the
@@ -170,6 +187,25 @@ export function pairDiffWithNames(texts: readonly string[], names: readonly stri
     if (test) return { path, test };
     return paired ? { path, test, text: texts[index] } : { path, test, unread: true };
   });
+}
+
+/**
+ * Read `git diff --name-status -z`: a status, then one path, or two (source,
+ * target) for a rename or copy. `path` is the name the patch is listed under.
+ */
+export function parseNameStatus(output: string): Array<{ path: string; from?: string }> {
+  const fields = output.split("\0");
+  const files: Array<{ path: string; from?: string }> = [];
+  for (let i = 0; i + 1 < fields.length;) {
+    if (/^[RC]/.test(fields[i]!)) {
+      files.push({ from: fields[i + 1]!, path: fields[i + 2]! });
+      i += 3;
+    } else {
+      files.push({ path: fields[i + 1]! });
+      i += 2;
+    }
+  }
+  return files;
 }
 
 /** A new file shown as a diff against nothing, so it reads like the rest. */
@@ -187,18 +223,39 @@ function newFileDiff(path: string, content: string): string {
   ].join("\n");
 }
 
+/** A new symlink as git shows one: the link's own text, never its target's. */
+function newLinkDiff(path: string, target: string): string {
+  return [
+    `diff --git a/${path} b/${path}`,
+    "new file mode 120000 (symbolic link, not committed yet)",
+    "--- /dev/null",
+    `+++ b/${path}`,
+    "@@ -0,0 +1 @@",
+    `+${target}`,
+    "\\ No newline at end of file",
+    "",
+  ].join("\n");
+}
+
 export interface CollectQuickReviewDiffOptions {
   /** hench's and rex's own records: never the change under review. */
   bookkeepingPaths: readonly string[];
   /** Untracked files from before the run: the operator's, not the change. */
   baselineUntracked?: readonly string[];
+  /**
+   * Every path that held changes before the run, both names of a rename.
+   * Their contents are left out even when the run changed them too: the two
+   * cannot be told apart.
+   */
+  baselineDirty?: readonly string[];
   limit?: number;
 }
 
 /**
  * Collect the change against `base` (the commit the run started at, else
  * `HEAD`): tracked files from `git diff`, and the run's untracked files with
- * their contents.
+ * their contents. Files that held changes before the run are named when git
+ * tracks them and left out in silence when they were untracked.
  *
  * @throws when git fails, so the caller can name why the reviewers saw nothing.
  */
@@ -220,19 +277,35 @@ export async function collectQuickReviewDiff(
   const exclude = opts.bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
   const diffArgs = (...extra: string[]) =>
     ["-c", "core.quotePath=false", "diff", ...QUICK_REVIEW_GIT_DIFF_ARGS, ...extra, base ?? "HEAD", "--", ".", ...exclude];
-  const [top, repoPrefix, diff, names, untracked] = await Promise.all([
+  const [top, repoPrefix, diff, nameStatus, untracked] = await Promise.all([
     git(["rev-parse", "--show-toplevel"]),
     repoRelativePrefix(projectDir),
     git(diffArgs()),
-    git(diffArgs("--name-only", "-z")),
+    git(diffArgs("--name-status", "-z")),
     listUntrackedPaths(projectDir, GIT_TIMEOUT_MS),
   ]);
   const root = top.trim();
   const baseline = new Set(opts.baselineUntracked ?? []);
+  // A nested repository is `dir/` while untracked and `dir` once added.
+  const bare = (path: string): string => path.replace(/\/$/, "");
+  const preRun = new Set([...(opts.baselineDirty ?? []), ...baseline].map(bare));
 
-  const entries = pairDiffWithNames(splitGitDiff(diff), names.split("\0").filter(Boolean));
+  const changed = parseNameStatus(nameStatus);
+  const entries = pairDiffWithNames(splitGitDiff(diff), changed.map((file) => file.path)).map((entry, index) => {
+    // A file the run moved carries its earlier edits to the new name.
+    const { path, from } = changed[index]!;
+    return preRun.has(path) || (from !== undefined && preRun.has(from))
+      ? { path, test: entry.test, preRun: true }
+      : entry;
+  });
+  const listed = new Set(changed.map((file) => file.path));
   for (const path of untracked) {
     if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix)) continue;
+    if (preRun.has(bare(path))) {
+      // Tracked before the run, untracked now (`git rm --cached`).
+      if (!listed.has(path)) entries.push({ path, test: isTestFilePath(path), preRun: true });
+      continue;
+    }
     if (isTestFilePath(path)) {
       entries.push({ path, test: true });
       continue;
@@ -242,13 +315,43 @@ export async function collectQuickReviewDiff(
   return assembleQuickReviewDiff(entries, limit);
 }
 
-/** The diff for one untracked file, or undefined when it is too large to show. */
-async function untrackedFileDiff(abs: string, path: string, limit: number): Promise<string | undefined> {
+/**
+ * How an untracked file is opened: never through a link, and never waiting for
+ * a writer, in case a link or a pipe takes its place after it was checked.
+ * Windows has neither flag.
+ */
+const UNTRACKED_OPEN_FLAGS =
+  constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+/**
+ * The diff for one untracked entry, or undefined when it is too large to show.
+ * Only a regular file is ever read.
+ *
+ * @param check - test seam: what the path is, before it is opened.
+ */
+export async function untrackedFileDiff(
+  abs: string,
+  path: string,
+  limit: number,
+  check: (abs: string) => Promise<Stats> = lstat,
+): Promise<string | undefined> {
+  const leftOut = (kind: string): string =>
+    `diff --git a/${path} b/${path}\nnew ${kind} (not committed yet), contents left out\n`;
+  if (path.endsWith("/")) return leftOut("nested git repository");
   try {
-    if ((await stat(abs)).size > limit) return undefined;
-    const bytes = await readFile(abs);
-    if (bytes.includes(0)) return `diff --git a/${path} b/${path}\nnew binary file (not committed yet), contents left out\n`;
-    return newFileDiff(path, bytes.toString("utf-8"));
+    const entry = await check(abs);
+    if (entry.isSymbolicLink()) return newLinkDiff(path, await readlink(abs));
+    if (!entry.isFile()) return leftOut("special file");
+    const handle = await open(abs, UNTRACKED_OPEN_FLAGS);
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile()) return leftOut("special file");
+      if (opened.size > limit) return undefined;
+      const bytes = await handle.readFile();
+      return bytes.includes(0) ? leftOut("binary file") : newFileDiff(path, bytes.toString("utf-8"));
+    } finally {
+      await handle.close();
+    }
   } catch (err) {
     return `diff --git a/${path} b/${path}\nnew file (not committed yet), could not be read: ${(err as Error).message}\n`;
   }
@@ -296,6 +399,13 @@ export function buildQuickReviewMessage(input: QuickReviewMessageInput): string 
       ...scope.unreadFiles.map((p) => `- ${p}`),
     );
   }
+  if (scope.preRunFiles?.length) {
+    parts.push(
+      "",
+      "Changed files that already held changes before the run, so their contents are left out (you cannot see them; do not guess at their contents):",
+      ...scope.preRunFiles.map((p) => `- ${p}`),
+    );
+  }
   parts.push("", scope.diff.trim() || "(no changes to show)");
   return `${parts.join("\n")}\n`;
 }
@@ -340,12 +450,31 @@ export type UnnumberedQuickFinding = Omit<RunQuickReviewFinding, "id">;
  */
 export function readQuickReviewReply(text: string, reviewer: number): UnnumberedQuickFinding[] | null {
   const json = extractReplyJson(text);
+  // parseReviewReport skips entries that are not objects, which here would
+  // turn a finding hench cannot read into a clean review.
+  if (json !== null && hasMalformedFinding(json)) return null;
   const report = json === null ? null : parseReviewReport(json);
   if (!report) return null;
   return report.findings.map((f) => settleQuickFinding(f, reviewer));
 }
 
-function settleQuickFinding(f: ReviewFinding, reviewer: number): UnnumberedQuickFinding {
+/** True when a `findings` entry is not an object with a title or a scenario. */
+function hasMalformedFinding(json: string): boolean {
+  const { findings } = JSON.parse(json) as { findings?: unknown };
+  const hasText = (value: unknown): boolean => typeof value === "string" && value.trim() !== "";
+  return Array.isArray(findings) && findings.some((entry: { title?: unknown; scenario?: unknown } | null) =>
+    !hasText(entry?.title) && !hasText(entry?.scenario));
+}
+
+/** Why {@link readQuickReviewReply} refused a reply, for the failure line. */
+export function describeUnusableReply(text: string): string {
+  const json = extractReplyJson(text);
+  return json !== null && hasMalformedFinding(json)
+    ? "the reply held no usable report (an entry of findings was malformed: each needs a title or a scenario)"
+    : "the reply held no usable report (expected one JSON object with a findings array)";
+}
+
+function settleQuickFinding(f:ReviewFinding, reviewer: number): UnnumberedQuickFinding {
   const report = f.verdict === "must-fix" || f.verdict === "should-fix";
   return {
     reviewer,
@@ -467,6 +596,10 @@ function countOutcomes(record: RunQuickReviewRecord): { deferred: number; droppe
   return { deferred, dropped: record.findings.length - deferred };
 }
 
+function formatPreRunFiles(files: readonly string[]): string {
+  return `${files.length} file(s) left out of the diff, which already held changes before the run: ${files.join(", ")}`;
+}
+
 /**
  * The lines printed when the step ends: every finding, then what went wrong.
  * No truncation: a review that hides part of its result is what it exists
@@ -480,6 +613,7 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
         record.omittedFiles.join(", "),
     );
   }
+  if (record.preRunFiles?.length) lines.push(`⚠ ${formatPreRunFiles(record.preRunFiles)}`);
   if (record.notRun) {
     lines.push(`⚠ Quick review did not run: ${record.notRun}.`);
     for (const failure of record.failures ?? []) lines.push(`  ${failure}`);
@@ -511,8 +645,9 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
 export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefined, runId?: string): string[] {
   if (!record) return [];
   const cost = formatQuickReviewCost(record);
+  const preRun = record.preRunFiles?.length ? [`        ${formatPreRunFiles(record.preRunFiles)}`] : [];
   if (record.notRun) {
-    return [`Quick review: ⚠ DID NOT RUN — ${record.notRun}`, ...(cost ? [`        ${cost}`] : [])];
+    return [`Quick review: ⚠ DID NOT RUN — ${record.notRun}`, ...(cost ? [`        ${cost}`] : []), ...preRun];
   }
   const { deferred, dropped } = countOutcomes(record);
   const lines = [
@@ -523,6 +658,7 @@ export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefi
   if (record.omittedFiles?.length) {
     lines.push(`        ${record.omittedFiles.length} file(s) left out of the diff: ${record.omittedFiles.join(", ")}`);
   }
+  lines.push(...preRun);
   if (deferred > 0) {
     lines.push(`        Deferred findings: hench review pending ${runId ?? "<run-id>"}`);
   }

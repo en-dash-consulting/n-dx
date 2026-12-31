@@ -155,6 +155,7 @@ import {
   captureBaselineDirectories,
   type DirectoryBaseline,
   captureBaselineDirty,
+  captureBaselineRenameSources,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -3033,6 +3034,9 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // session of the run: its interrupt and time limit reach each call, and the
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
+  const quickReviewBaseline = quickReviewOpts
+    ? { baselineUntracked, baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)] }
+    : undefined;
   const quickReview = quickReviewOpts
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
@@ -3053,7 +3057,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
               return (await spendGate?.())?.message;
             },
-            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
+            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...quickReviewBaseline }),
             review: (prompt) => reviewer!(prompt),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
             price: (spend) => priceRunUsd({ tokenUsage: spend, model }),

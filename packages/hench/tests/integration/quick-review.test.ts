@@ -117,6 +117,28 @@ describe("cliLoop — quick review", () => {
     expect(run.quickReview!.failures).toEqual([expect.stringMatching(/^reviewer [123]: the reply held no usable report/)]);
   });
 
+  it("names the operator's files from before the run, both names of a rename, without their contents", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
+    writeFileSync(join(projectDir, "old.ts"), "export const kept = 1;\nexport const moved = 2;\n", "utf-8");
+    git("add", "mine.ts", "old.ts");
+    git("commit", "-m", "chore: operator files");
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    git("mv", "old.ts", "new.ts");
+    // The run rewrites the renamed file, so git no longer pairs its two names.
+    cli.script((...args) => {
+      writeFileSync(join(projectDir, "new.ts"), "rewritten by the run, nothing in common\n", "utf-8");
+      return workWritesNewFile(...args);
+    }, reviewerSays('{"findings":[]}'));
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    const message = cli.invocations[1]!.stdin;
+    expect(message).toContain("+export const feature = 'quick';");
+    expect(message).not.toMatch(/OPERATOR EDIT|export const moved|rewritten by the run/);
+    expect(run.quickReview!.preRunFiles).toEqual(["mine.ts", "new.ts", "old.ts"]);
+  });
+
   it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {
     cli.script(workWritesNewFile, reviewerSays(FINDINGS), reviewerSays(FINDINGS));
 

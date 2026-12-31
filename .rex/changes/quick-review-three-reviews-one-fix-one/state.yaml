@@ -13,7 +13,14 @@ items:
     lastModified: "2026-12-31T01:25:55.774Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "612a8b31-6bb2-4f19-91c8-58bb3ff1d3ef":
-    lastModified: "2026-12-31T21:19:16.618Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:20:28.770Z"
+    completedAt: "2026-12-31T21:28:31.160Z"
+    endedAt: "2026-12-31T21:28:31.160Z"
+    activeIntervals: [{"end":"2026-12-31T21:28:31.160Z","start":"2026-12-31T21:20:28.770Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Symlinks shown as link text, files dirty before the run named and never shown, malformed findings count as a failed reviewer."
+    lastModified: "2026-12-31T21:28:31.160Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "707637a9-d6fa-4077-a1d1-9c23d3581518":
     lastModified: "2026-12-31T21:19:21.240Z"

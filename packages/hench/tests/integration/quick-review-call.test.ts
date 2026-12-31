@@ -7,10 +7,22 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QUICK_REVIEW_PROMPT, collectQuickReviewDiff, writeQuickReviewReply } from "../../src/agent/analysis/quick-review.js";
+import {
+  QUICK_REVIEW_PROMPT,
+  buildQuickReviewMessage,
+  collectQuickReviewDiff,
+  untrackedFileDiff,
+  writeQuickReviewReply,
+} from "../../src/agent/analysis/quick-review.js";
+import {
+  captureBaselineDirty,
+  captureBaselineRenameSources,
+  captureBaselineUntracked,
+} from "../../src/agent/lifecycle/shared.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
 
@@ -155,6 +167,153 @@ describe("collectQuickReviewDiff", () => {
     expect(scope.diff).not.toContain(".hench");
     expect(scope.diff).not.toContain(".rex");
     expect(scope.diff).not.toContain("outside.ts");
+  });
+});
+
+describe("what the reviewers must not see", () => {
+  let dir: string;
+  let repo: string;
+  let base: string;
+  const PRIVATE = "PRIVATE CONTENTS";
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hench-quick-private-"));
+    repo = join(dir, "repo");
+    mkdirSync(repo);
+    git(repo, "init", "-q");
+    git(repo, "config", "user.email", "t@example.com");
+    git(repo, "config", "user.name", "T");
+    git(repo, "config", "commit.gpgsign", "false");
+    writeFileSync(join(repo, ".gitignore"), "local.log\n");
+    for (const name of ["staged.ts", "unstaged.ts", "task.ts", "old.ts"]) {
+      writeFileSync(join(repo, name), `export const file = "${name}";\nexport const second = 2;\nexport const third = 3;\n`);
+    }
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "base");
+    base = git(repo, "rev-parse", "HEAD").trim();
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  /** Snapshot what is dirty now, as cli-loop does before the agent starts. */
+  const snapshot = async () => ({
+    baselineUntracked: await captureBaselineUntracked(repo),
+    baselineDirty: [...await captureBaselineDirty(repo), ...await captureBaselineRenameSources(repo)],
+  });
+
+  async function collect(baseline: Partial<Awaited<ReturnType<typeof snapshot>>> = {}) {
+    const scope = await collectQuickReviewDiff(repo, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...baseline });
+    return { scope, message: buildQuickReviewMessage({ taskTitle: "T", taskBrief: "b", base, scope }) };
+  }
+
+  // Creating a symlink on Windows needs a privilege CI accounts may lack.
+  it.skipIf(process.platform === "win32")("shows a new symlink as its own text, never its target's contents", async () => {
+    writeFileSync(join(repo, "local.log"), PRIVATE);
+    writeFileSync(join(dir, "outside.txt"), PRIVATE);
+    mkdirSync(join(dir, "folder"));
+    writeFileSync(join(dir, "folder", "inner.txt"), PRIVATE);
+    symlinkSync("local.log", join(repo, "to-ignored"));
+    symlinkSync("../outside.txt", join(repo, "to-outside"));
+    symlinkSync("../folder", join(repo, "to-folder"));
+    symlinkSync("nowhere", join(repo, "to-nothing"));
+
+    const { scope, message } = await collect();
+
+    expect(message).not.toContain(PRIVATE);
+    expect(scope.files).toEqual(["to-folder", "to-ignored", "to-nothing", "to-outside"]);
+    expect(scope.diff).toContain([
+      "diff --git a/to-ignored b/to-ignored",
+      "new file mode 120000 (symbolic link, not committed yet)",
+      "--- /dev/null",
+      "+++ b/to-ignored",
+      "@@ -0,0 +1 @@",
+      "+local.log",
+      "\\ No newline at end of file",
+      "",
+    ].join("\n"));
+    for (const target of ["../outside.txt", "../folder", "nowhere"]) expect(scope.diff).toContain(`\n+${target}\n`);
+  });
+
+  it.skipIf(process.platform === "win32")("does not follow a link, or wait on a pipe, put in a file's place after the check", async () => {
+    writeFileSync(join(dir, "outside.txt"), PRIVATE);
+    symlinkSync("../outside.txt", join(repo, "swapped"));
+    execFileSync("mkfifo", [join(repo, "pipe")]);
+    const looksRegular = () => lstat(join(repo, "task.ts"));
+
+    const link = await untrackedFileDiff(join(repo, "swapped"), "swapped", 1000, looksRegular);
+    expect(link).toMatch(/could not be read: ELOOP/);
+    expect(link).not.toContain(PRIVATE);
+    expect(await untrackedFileDiff(join(repo, "pipe"), "pipe", 1000, looksRegular)).toMatch(/new special file .*contents left out/);
+  });
+
+  it.skipIf(process.platform === "win32")("names a pipe without opening it", async () => {
+    execFileSync("mkfifo", [join(repo, "pipe")]);
+    expect(await untrackedFileDiff(join(repo, "pipe"), "pipe", 1000)).toMatch(/new special file .*contents left out/);
+    // Git does not list one, so it holds nothing up either.
+    expect((await collect()).scope.files).toEqual([]);
+  });
+
+  it("names a nested repository without reading it", async () => {
+    mkdirSync(join(repo, "nested"));
+    git(join(repo, "nested"), "init", "-q");
+    writeFileSync(join(repo, "nested", "file.txt"), PRIVATE);
+
+    const { scope, message } = await collect();
+
+    expect(scope.files).toEqual(["nested/"]);
+    expect(message).toContain("new nested git repository (not committed yet), contents left out");
+    expect(message).not.toContain(PRIVATE);
+  });
+
+  it("names tracked files edited before the run, staged or not and also when the task edits them, beside the task's own", async () => {
+    writeFileSync(join(repo, "staged.ts"), `${PRIVATE} staged\n`);
+    git(repo, "add", "staged.ts");
+    writeFileSync(join(repo, "unstaged.ts"), `${PRIVATE} unstaged\n`);
+    writeFileSync(join(repo, "notes.txt"), PRIVATE);
+    writeFileSync(join(repo, "later.txt"), PRIVATE);
+    const baseline = await snapshot();
+
+    writeFileSync(join(repo, "unstaged.ts"), `${PRIVATE} unstaged\nthe task's line\n`);
+    writeFileSync(join(repo, "task.ts"), "export const task = 'done';\n");
+    git(repo, "add", "later.txt");
+
+    const { scope, message } = await collect(baseline);
+
+    expect(scope.files).toEqual(["task.ts"]);
+    expect(message).toContain("+export const task = 'done';");
+    expect(message).not.toContain(PRIVATE);
+    expect(message).not.toContain("the task's line");
+    expect(message).not.toContain("notes.txt");
+    // Untracked before the run, but git lists it once the task adds it.
+    expect(scope.preRunFiles).toEqual(["later.txt", "staged.ts", "unstaged.ts"]);
+  });
+
+  it("covers both names of a file renamed before the run, and a file the task moves after it was edited", async () => {
+    git(repo, "mv", "old.ts", "new.ts");
+    writeFileSync(join(repo, "staged.ts"), `export const file = "staged.ts";\nexport const second = 2;\nexport const third = 3;\n// ${PRIVATE}\n`);
+    const baseline = await snapshot();
+    expect(baseline.baselineDirty).toEqual(expect.arrayContaining(["old.ts", "new.ts"]));
+
+    writeFileSync(join(repo, "new.ts"), "nothing in common any more\n");
+    writeFileSync(join(repo, "old.ts"), "put back by the task\n");
+    git(repo, "mv", "staged.ts", "moved.ts");
+
+    const { scope, message } = await collect(baseline);
+
+    expect(scope.files).toEqual([]);
+    expect(scope.preRunFiles).toEqual(["moved.ts", "new.ts", "old.ts"]);
+    expect(message).not.toMatch(/PRIVATE|nothing in common|put back|export const/);
+  });
+
+  it("names a file edited before the run that the task stops tracking", async () => {
+    writeFileSync(join(repo, "unstaged.ts"), PRIVATE);
+    const baseline = await snapshot();
+    git(repo, "rm", "-q", "--cached", "unstaged.ts");
+
+    const { scope, message } = await collect(baseline);
+
+    expect(scope.preRunFiles).toEqual(["unstaged.ts"]);
+    expect(message).not.toContain(PRIVATE);
   });
 });
 
