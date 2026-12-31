@@ -8,17 +8,21 @@
 
 import type { RunRecord } from "../../schema/index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
+import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../../process/unsaved-files.js";
 import {
-  committedUnsavedFiles, listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError,
-} from "../../process/unsaved-files.js";
-import { objectsCommittedSince, sameAsIgnored, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
+  committedUnsavedFiles, objectsCommittedElsewhere, objectsCommittedSince,
+} from "../../process/unsaved-history.js";
+import { sameAsIgnored, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
 import {
-  formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint,
+  formatCommittedElsewhere, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint,
 } from "../../process/unsaved-messages.js";
 import { readTreeFacts } from "../../process/tree-files.js";
 import { keepUnsavedStart } from "../../process/unsaved-start.js";
 import { detail, info } from "../../types/output.js";
 import { findUncommittedWork } from "./uncommitted-work-gate.js";
+
+const inCommit = (commit: string, path: string, original: string): string =>
+  `${path} in commit ${commit.slice(0, 8)}${path === original ? "" : ` (it holds the same as ${original})`}`;
 
 export interface KeepUnsavedChecksOptions {
   run: RunRecord;
@@ -79,10 +83,31 @@ export class KeepUnsavedChecks {
     return stashedSinceStart(this.opts.projectDir);
   }
 
+  /** Commits that are not this run's: one that was on another branch at the start can be merged. */
+  private get before(): string[] {
+    const { run, projectDir } = this.opts;
+    return [...run.startHead ? [run.startHead] : [], ...keepUnsavedStart(projectDir)?.history.tips ?? []];
+  }
+
   /** The recorded files a commit of this run holds. The agent can commit for itself, so the commits are read. */
   async committed(): Promise<string[]> {
     const { run, projectDir } = this.opts;
-    return (await this.read(() => committedUnsavedFiles(projectDir, run.startHead, run.unsavedBefore ?? []))) ?? [];
+    return (await this.read(() => committedUnsavedFiles(projectDir, this.before, run.unsavedBefore ?? []))) ?? [];
+  }
+
+  /** Fail the run when another branch or a tag got a commit that holds what the person had unsaved, or git ignored. */
+  private async refuseElsewhere(): Promise<void> {
+    const { projectDir } = this.opts;
+    const start = keepUnsavedStart(projectDir);
+    if (!start || start.theirs.size + start.ignored.held.size === 0) return;
+    const found = new Set<string>();
+    for (const { commit, path, object } of (await this.read(() => objectsCommittedElsewhere(projectDir, start.history))) ?? []) {
+      const original = start.theirs.get(object) ?? start.ignored.held.get(object);
+      if (original !== undefined) found.add(inCommit(commit, path, original));
+    }
+    const untold = [...found].filter((name) => !start.toldElsewhere.has(name));
+    for (const name of untold) start.toldElsewhere.add(name);
+    if (untold.length > 0) await this.fail(formatCommittedElsewhere(untold));
   }
 
   /**
@@ -106,6 +131,7 @@ export class KeepUnsavedChecks {
     if (found.length > 0 || committed.length > 0) {
       await this.fail(formatIgnoredFilesRefusal(found.filter((path) => !committed.includes(path)), committed));
     }
+    await this.refuseElsewhere();
   }
 
   /**
@@ -119,11 +145,11 @@ export class KeepUnsavedChecks {
     if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
     const found = new Set<string>();
-    for (const { commit, path, object } of (await this.read(() => objectsCommittedSince(projectDir, run.startHead))) ?? []) {
-      if (isTheirs(path)) continue;
+    for (const { commit, path, object } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
+      if (object === "" || isTheirs(path)) continue;
       const original = ignored.held.get(object);
       if (wasIgnored(ignored, path)) found.add(path);
-      else if (original !== undefined) found.add(`${path} in commit ${commit.slice(0, 8)} (it holds the same as ${original})`);
+      else if (original !== undefined) found.add(inCommit(commit, path, original));
     }
     const untold = [...found].filter((name) => !this.toldIgnored.has(name));
     for (const name of untold) this.toldIgnored.add(name);
@@ -148,6 +174,7 @@ export class KeepUnsavedChecks {
     }
     const ignored = await this.committedIgnored();
     if (ignored.length > 0) await this.fail(formatIgnoredFilesRefusal([], ignored));
+    await this.refuseElsewhere();
   }
 
   /** At the end: what the run staged and did not commit is unstaged, and ignored files it wrote are named. */

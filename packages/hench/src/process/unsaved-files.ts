@@ -54,11 +54,13 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 }
 
 /** Run a git command that prints NUL-separated records, and split them. */
-export async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
+export async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string[]> {
   let result;
   try {
     // Git's own words are read below, so not translated.
-    result = await execCheckedGit(cwd, args, GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C" }, { maxBuffer: LIST_BUFFER });
+    result = await execCheckedGit(cwd, args, GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C" }, {
+      maxBuffer: LIST_BUFFER, ...(input === undefined ? {} : { input }),
+    });
   } catch (err) {
     throw new UnsavedFilesUncheckedError(err);
   }
@@ -350,7 +352,7 @@ export async function changedUnsavedFiles(
   entries?: readonly DirtyEntry[],
 ): Promise<string[]> {
   if (recorded.length === 0) return [];
-  const now = new Map<string, IndexEntry>((entries ?? await listDirtyEntries(projectDir)).map((entry) => [entry.path, { index: entry.index }]));
+  const now = new Map((entries ?? await listDirtyEntries(projectDir)).map(({ path, index }): [string, IndexEntry] => [path, { index }]));
   const { root, trackMode } = await readTreeFacts(projectDir, GIT_TIMEOUT);
   // Git says nothing of a file it was told not to look at, so its entry is read.
   const marked = recorded.some((file) => file.flag) ? await readIndexEntries(root) : undefined;
@@ -364,37 +366,19 @@ export async function changedUnsavedFiles(
   return changed;
 }
 
-/** Repository-relative paths any commit since `startHead` contains, even one a later commit took out again. */
-export async function pathsCommittedSince(projectDir: string, startHead: string | undefined): Promise<string[]> {
-  const head = getCurrentHead(projectDir);
-  if (!head || head === startHead) return [];
-  return [...new Set(await readList(
-    projectDir,
-    ["log", "--format=", "--name-only", "-z", "--no-renames", startHead ? `${startHead}..HEAD` : "HEAD"],
-  ))];
-}
-
-/** Recorded paths a commit since `startHead` contains. */
-export async function committedUnsavedFiles(
-  projectDir: string,
-  startHead: string | undefined,
-  recorded: ReadonlyArray<Pick<UnsavedFile, "path">>,
-): Promise<string[]> {
-  if (recorded.length === 0) return [];
-  const committed = new Set(await pathsCommittedSince(projectDir, startHead));
-  return recorded.map((f) => f.path).filter((path) => committed.has(path));
-}
+/** `git diff` of the whole repository, whatever the person's settings say about the folder it runs in. */
+const WHOLE_DIFF = ["-c", "diff.relative=false", "diff"];
 
 /** Staged repository-relative paths, less the recorded ones. */
 export async function stagedPathsExcept(projectDir: string, recorded: readonly RecordedPath[]): Promise<string[]> {
   const isTheirs = recordedPaths(recorded);
-  return (await readList(projectDir, ["diff", "--cached", "--name-only", "-z", "--no-renames"]))
+  return (await readList(projectDir, [...WHOLE_DIFF, "--cached", "--name-only", "-z", "--no-renames"]))
     .filter((path) => !isTheirs(path));
 }
 
 /** Paths HEAD holds otherwise than `from`, a commit or a tree. */
 export function pathsChangedFrom(projectDir: string, from: string): Promise<string[]> {
-  return readList(projectDir, ["diff", "--name-only", "-z", "--no-renames", from, "HEAD"]);
+  return readList(projectDir, [...WHOLE_DIFF, "--name-only", "-z", "--no-renames", from, "HEAD"]);
 }
 
 /**
@@ -410,8 +394,7 @@ export async function dirtyPathsExcept(
   const prefix = await repoRelativePrefix(projectDir);
   const isTheirs = recordedPaths(recorded);
   const patterns = projectPaths.flatMap((path) => [path, `${path.replace(/\/$/, "")}/`]);
-  const own = (await listDirtyEntries(projectDir))
-    .map((entry) => entry.path)
+  const own = (await listDirtyEntries(projectDir)).map((entry) => entry.path)
     .filter((path) => !isTheirs(path) && matchesProjectPath(path, patterns, prefix));
   return { paths: own.map((path) => path.slice(prefix.length)), ...(await repairPathspecs(projectDir, own)) };
 }

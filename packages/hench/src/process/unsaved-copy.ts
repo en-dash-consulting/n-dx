@@ -139,7 +139,9 @@ async function saveObject(gitDir: string, dir: string, id: string): Promise<void
   // `cat-file` would come back as text. This writes a file in the directory it runs in.
   const { stdout } = await execCheckedGit(into, ["unpack-file", id], GIT_TIMEOUT, { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: into });
   await rename(join(into, stdout.trim()), join(into, id));
-  const again = await execCheckedGit(into, ["hash-object", "--no-filters", "--", id], GIT_TIMEOUT, { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: into });
+  const again = await execCheckedGit(into, ["hash-object", "--no-filters", "--", id], GIT_TIMEOUT, {
+    ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: into,
+  });
   if (again.stdout.trim() !== id) throw new Error("the copy of its staged version is not the same");
 }
 

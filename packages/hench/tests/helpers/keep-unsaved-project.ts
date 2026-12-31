@@ -39,6 +39,8 @@ export class KeepUnsavedProject {
 
   git = (...args: string[]): string =>
     execFileSync("git", args, { cwd: this.projectDir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] });
+  gitWith = (env: NodeJS.ProcessEnv, ...args: string[]): string =>
+    execFileSync("git", args, { cwd: this.projectDir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], env });
   put = (path: string, text: string): void => {
     mkdirSync(dirname(join(this.projectDir, path)), { recursive: true });
     writeFileSync(join(this.projectDir, path), text, "utf-8");
@@ -62,6 +64,13 @@ export class KeepUnsavedProject {
     this.put("keep.txt", "the person's staged edit\n");
     this.git("add", "keep.txt");
     this.put("notes.txt", "the person's notes\n");
+  }
+
+  /** The project is this folder of the repository from here on. */
+  moveInto(folder: string): void {
+    this.projectDir = join(this.projectDir, folder);
+    this.henchDir = join(this.projectDir, ".hench");
+    this.rexDir = join(this.projectDir, ".rex");
   }
 
   /** The git directory of this worktree. */

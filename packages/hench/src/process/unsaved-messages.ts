@@ -80,7 +80,8 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
   if (committed.length > 0) {
     parts.push(
       "⚠ Git ignored these before the build, and they were committed while it was running:\n" +
-        `${list(committed)}\nThe commit was left as it is. Look at it before you share it: such a file can hold a password. Taking the file out in a later commit leaves it in the history.`,
+        `${list(committed)}\nThe commit was left as it is. Look at it before you share it: such a file can hold a password. ` +
+        "Taking the file out in a later commit leaves it in the history.",
     );
   }
   if (uncommitted.length > 0) {
@@ -90,6 +91,12 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
     );
   }
   return parts.join("\n");
+}
+
+/** What a commit on another branch or a tag holds that was the person's alone before. */
+export function formatCommittedElsewhere(names: readonly string[]): string {
+  return "⚠ These were unsaved before the build, or ignored by git, and they were committed on another branch while it was running:\n" +
+    `${list(names)}\nThe commit was left as it is. Look at it before you share that branch: a push takes them along.`;
 }
 
 const MAX_IGNORED_NAMED = 10;

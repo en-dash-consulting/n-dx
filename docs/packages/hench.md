@@ -266,7 +266,12 @@ passwords.
 - A file git ignored before the run is never committed, moved or copied to
   another name included: the run fails and names it. When the agent committed
   one itself, the run fails and names the commit, also when a later commit took
-  it out again. Content the project had committed already does not count.
+  it out again. Content the project had committed already does not count, and
+  neither does content of under four characters, or `true`, `false` or `null`.
+- Commits on other branches, tags and refs made during the run are read too, by
+  what they hold: one that holds what a file held that was unsaved or ignored
+  fails the run, which names it. A deletion, a link or a changed mode there is
+  not recognized. Commits from before the run never count, merged or not.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
