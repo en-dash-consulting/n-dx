@@ -124,8 +124,19 @@ Mac (`codesign --sign - ndx`) before it can run on Apple silicon.
 The **Standalone executables** workflow (`.github/workflows/standalone-exe.yml`)
 builds every target and smoke-tests each binary on its own native runner,
 except the Apple silicon build. That one is made on an Intel Mac, which checks
-its architecture and signature but cannot start it. Run it by hand with a `release-tag` to attach the archives and a `SHA256SUMS.txt`
-to that GitHub release.
+its architecture and signature but cannot start it. Run the workflow by hand
+with a `release-tag` to attach the archives and a `SHA256SUMS.txt` to that
+GitHub release.
+
+No CI job starts the Apple silicon file, so start it by hand after every
+release. As soon as the archives are attached, on an Apple silicon Mac:
+
+1. Download `ndx-<version>-darwin-arm64.tar.gz` and `SHA256SUMS.txt` from the
+   release, and check the archive as shown under [Signing](#signing).
+2. Unpack it, clear the quarantine flag as shown there, and run
+   `./ndx --version`. It should print the release's version.
+3. If it does not, remove the archive from the release:
+   `gh release delete-asset <release-tag> ndx-<version>-darwin-arm64.tar.gz`.
 
 ### How one file runs many programs
 
