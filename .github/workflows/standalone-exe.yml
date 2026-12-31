@@ -122,7 +122,7 @@ jobs:
           proj="$RUNNER_TEMP/init-tty"
           mkdir -p "$proj" "$RUNNER_TEMP/init-home"
           if PATH=/usr/bin:/bin command -v node >/dev/null; then echo "::error::node is on /usr/bin:/bin, so this would not test the standalone"; exit 1; fi
-          cmd="'$exe' init --provider=claude --model=claude-sonnet-5-5 --no-git --no-commit '$proj'"
+          cmd="'$exe' init --provider=claude --model=claude-sonnet-5-6 --no-git --no-commit '$proj'"
           run_env=(env -i HOME="$HOME" TERM=xterm-256color PATH=/usr/bin:/bin NDX_HOME="$RUNNER_TEMP/init-home" NDX_EXE_CACHE="$RUNNER_TEMP/ndx-exe-cache")
           if [ "$(uname)" = Darwin ]; then
             "${run_env[@]}" script -q /dev/null sh -c "$cmd" > "$RUNNER_TEMP/init-tty.log" 2>&1 || status=$?
