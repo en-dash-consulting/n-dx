@@ -17,7 +17,9 @@ On re-init, if the vendor and model are already configured the LLM prompts are s
 
 | Vendor | Model ID | Label | Default |
 |--------|----------|-------|---------|
-| `claude` | `claude-sonnet-5-5` | Claude Sonnet 5.5 | yes |
+| `claude` | `claude-sonnet-5-6` | Claude Sonnet 5.6 | yes |
+| `claude` | `claude-opus-5-6` | Claude Opus 5.6 | |
+| `claude` | `claude-sonnet-5-5` | Claude Sonnet 5.5 | |
 | `claude` | `claude-opus-5-5` | Claude Opus 5.5 | |
 | `claude` | `claude-fable-5-2` | Claude Fable 5.2 | |
 | `claude` | `claude-fable-5-1` | Claude Fable 5.1 | |
@@ -67,13 +69,13 @@ Examples:
 
 ```sh
 # Fully non-interactive init (CI / scripting)
-ndx init --provider=claude --model=claude-sonnet-5-5 .
+ndx init --provider=claude --model=claude-sonnet-5-6 .
 
 # Configure both vendors in a single call
-ndx init --provider=claude --claude-model=claude-sonnet-5-5 --codex-model=gpt-6.2-sol .
+ndx init --provider=claude --claude-model=claude-sonnet-5-6 --codex-model=gpt-6.2-sol .
 
 # A lone vendor-specific flag implies the provider
-ndx init --claude-model=claude-opus-5-5 .   # implies --provider=claude
+ndx init --claude-model=claude-opus-5-6 .   # implies --provider=claude
 ```
 
 **Flag rules:**
@@ -99,7 +101,7 @@ Example `.n-dx.json` after init:
   "llm": {
     "vendor": "claude",
     "claude": {
-      "model": "claude-sonnet-5-5"
+      "model": "claude-sonnet-5-6"
     }
   }
 }
@@ -173,13 +175,26 @@ safely. Context compaction still rejects truncated summaries.
 claude login
 ndx config llm.claude.cli_path /path/to/claude .
 
-# Pin a model (default: claude-sonnet-5-5)
-ndx config llm.claude.model claude-opus-5-5 .
+# Pin a model (default: claude-sonnet-5-6)
+ndx config llm.claude.model claude-opus-5-6 .
 
 # API mode, optional: see "API keys and auth modes" below
 ndx config credentials.claude
 ndx config llm.claude.auth api .
 ```
+
+Claude's tiers default to `claude-haiku-5-5` (light), `claude-sonnet-5-6` (standard) and `claude-opus-5-6` (heavy), and the review model defaults to `claude-opus-5-6`. A model you configured yourself is never changed.
+
+::: warning Opus 5.6 needs 30-day data retention
+Anthropic requires 30-day data retention for `claude-opus-5-6`. An organization with zero data retention pins `claude-opus-5-5` for the heavy tier and the reviewer:
+
+```sh
+ndx config llm.tiers.claude.heavy claude-opus-5-5 .
+ndx config llm.reviewModel claude-opus-5-5 .
+```
+
+A `llm.claude.reviewModel` or `llm.claude.model` set to `claude-opus-5-6`, or the `opus` alias, needs the same change.
+:::
 
 ::: warning Where keys are stored
 API keys live in the per-user credential store, never in `.n-dx.json` and never on a command line. `*.cli_path` values are written to `.n-dx.local.json`, which `ndx init` gitignores — never to the shared `.n-dx.json`. Every reader merges the local file over the shared one, so nothing else changes. A key an older version left in `.n-dx.local.json` moves with `ndx config credentials --import .`. One in `.n-dx.json` makes `ndx config` warn on every run and `ndx ci` fail when that file is git-tracked; store it with `ndx config credentials.<vendor>`, delete it from the file, and rotate it if it was ever committed.
@@ -205,7 +220,7 @@ OpenAI Chat Completions sends a supported rule as `reasoning_effort` in both blo
 { "llm": { "effort": { "prd.*": "low", "agent.execute": "xhigh" } } }
 ```
 
-With no matching rule, `claude-opus-5-5` gets `high` (Opus 5's API default; Opus 5.5's own is `medium`) and every other model gets the API default. A model that does not accept effort, such as `claude-haiku-4-5`, never receives it, and an unknown value is never sent; both print a warning. Claude Code CLI sends a validated explicit rule as `--effort`, without applying the API default.
+With no matching rule, `claude-opus-5-6` and `claude-opus-5-5` get `high` (Opus 5's API default; theirs is `medium`) and every other model gets the API default, so `claude-sonnet-5-6` runs at `medium`. A model that does not accept effort, such as `claude-haiku-4-5`, never receives it, and an unknown value is never sent; both print a warning. Claude Code CLI sends a validated explicit rule as `--effort`, without applying the API default.
 
 ## API keys and auth modes
 
