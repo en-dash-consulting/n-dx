@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Agreed } from "./agreed.js";
 import { Decide, Title } from "./ask-parts.js";
-import { againLine, outcomeOf, setsAside } from "./build.js";
+import { againLine, besideOwn, outcomeOf, setsAside } from "./build.js";
 import { Chip, Disclosure, Facts, Go, Page, Panel, Tick, useFew } from "./kit.js";
 import { useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useWhenDone } from "./on-its-way.js";
+import { OwnFiles } from "./own-files.js";
 import { ProductMap } from "./product-map.js";
 import { changedIn, checksOf, fixLeft, fixTrouble, headOf, leftIn, viewOf, type View } from "./result.js";
 import { useToldOf } from "./stopped.js";
@@ -77,7 +78,8 @@ function One({ shop, r, gone }: { shop: Shop; r: Req; gone: boolean }) {
     >
       {gone ? <p className="nx-strip" role="status">This request isn't in the list anymore. This is what was here last.</p> : null}
       <Unread shop={shop} about={["runs"]} />
-      {view === "trying" && r.trouble && !gone ? <Trouble shop={shop} r={r} /> : null}
+      {view === "trying" && r.trouble && !gone ? <Trouble shop={shop} r={besideOwn(r)} /> : null}
+      <OwnFiles shop={shop} r={r} gone={gone} />
       {just ? <Landed shop={shop} r={r} /> : null}
       <Body shop={shop} r={r} view={view} gone={gone} had={had.current} />
       {gone ? null : <Decision shop={shop} r={r} view={view} just={just} onKeep={setKept} />}

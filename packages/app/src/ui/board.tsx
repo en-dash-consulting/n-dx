@@ -1,17 +1,19 @@
 import { Link } from "@graview/pages";
 import type { MouseEvent, ReactNode, Ref, RefObject } from "react";
-import { ActButton, type Hold } from "./act-button.js";
+import type { Hold } from "./act-button.js";
 import { useDrops, useHeld, usePlace } from "./held.js";
 import { Bar, Button, Chip, More } from "./kit.js";
 import { isWrong, pathOf, type Req, type Shop } from "./model.js";
+import { BuildIt } from "./pending-row.js";
 import { StageIcon, type Stage } from "./stage-icon.js";
 import { ago, count, figure, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
 /*
  * THE WORK IN THREE COLUMNS. A card shows a name, one line about it and what
  * it is, and is never taller than about 160 px: css/home.css cuts the name
- * and the line, and a screen reader still has all of both. The name is the
- * link, and it covers the card.
+ * and the line, and a screen reader still has all of both. Only a refusal or
+ * the note of a button makes it taller. The name is the link, and it covers
+ * the card.
  */
 export function Board({ shop }: { shop: Shop }) {
   const under = [...shop.inFlight, ...shop.trying], older = shop.more("request");
@@ -169,12 +171,8 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
   const chip = r.trouble ? <Chip tone="stop">build failed</Chip> : r.size ? <Chip>{count(r.size, "step")}</Chip> : null;
   return (
     <Card ref={card} r={r} said={said} chip={chip}>
-      <ActButton
-        small act="build-now" args={{ id: r.id }} name={`Build it: ${r.label}`} busy="Starting…" disabled={shop.stopped}
-        onHold={(why) => hold(r, why)}
-      >
-        Build it
-      </ActButton>
+      {/* With a note, as with a refusal, the card is taller than the others: what is said there has to be read. */}
+      <BuildIt shop={shop} r={r} onHold={(why) => hold(r, why)} />
       {dismissible ? <Button small look="quiet" aria-label={`Dismiss ${r.label}`} onClick={dismiss}>Dismiss</Button> : null}
     </Card>
   );

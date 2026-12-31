@@ -36,9 +36,22 @@ const BUSY: ActReply = {
 /** The question about sharing, with nothing agreed on and no part. */
 const unsettled = (server: FakeServer) => server.change({ edges: fixture.edges.filter((e) => e.from !== "sharing") });
 
+const having = (id: string, fields: Record<string, unknown>) =>
+  ({ nodes: fixture.nodes.map((n) => (n.id === id ? { ...n, ...fields } : n)) });
 /** Changes the request that is ready to try. */
-const distance = (fields: Record<string, unknown>) => (server: FakeServer) =>
-  server.change({ nodes: fixture.nodes.map((n) => (n.id === "distance" ? { ...n, ...fields } : n)) });
+const distance = (fields: Record<string, unknown>) => (server: FakeServer) => server.change(having("distance", fields));
+const FAILED = { stage: "ready", trouble: "Some tests do not pass with this change." };
+/** A build changed files of the person's own. More of them than are shown at once, and one with a long name. */
+export const ownFiles = (id: string, fields: Record<string, unknown> = {}) => (server: FakeServer) => server.change({
+  ...having(id, {
+    filesKept: [
+      "notes.txt", "a-drawing-of-the-whole-coast-with-every-harbor-and-lighthouse-on-it.png",
+      "walk-1.gpx", "walk-2.gpx", "walk-3.gpx", "walk-4.gpx",
+    ],
+    troubleWhy: "The build changed 6 files of yours that weren't saved yet.", ...fields,
+  }),
+  can: [...fixture.can, "files-back", "files-fine"],
+});
 /** A build that was stopped, and what it had done could not be set aside yet. */
 export const LEFT = {
   stage: "out", outWas: "building", trouble: "What it had done is still in the folder.",
@@ -103,6 +116,19 @@ export const PAGES: Opened[] = [
     name: "Stopped, and nothing can set its work aside", route: "/building/:id", path: "/building/distance",
     given: distance({ ...LEFT, stillInFolder: undefined }),
   },
+  {
+    name: "Failed, with files of the person's own", route: "/building/:id", path: "/building/distance",
+    given: ownFiles("distance", FAILED),
+  },
+  { name: "Ready to try, with files of the person's own", route: "/result/:id", path: "/result/distance", given: ownFiles("distance") },
+  { name: "A request with files of the person's own", route: "/requests/:id", path: "/requests/distance", given: ownFiles("distance") },
+  { name: "Going on, with files of the person's own", route: "/building/:id", path: "/building/photos", given: ownFiles("photos") },
+  ...([
+    ["Its build", "/building/:id", "/building/distance"], ["Its request", "/requests/:id", "/requests/distance"],
+    ["Pending work", "/pending", "/pending"], ["Home", "/", "/"],
+  ] as const).map(([name, route, path]): Opened => (
+    { name: `Failed, with its work still in the folder. ${name}`, route, path, given: distance({ ...FAILED, stillInFolder: true }) }
+  )),
   { name: "Project health", route: "/health", path: "/health" },
   { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
   { name: "Usage", route: "/usage", path: "/usage" },

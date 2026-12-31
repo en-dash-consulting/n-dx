@@ -44,7 +44,11 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   the way back until it is answered.
 - **A stopped build can leave its work in the folder** (`isLeft`): `stoppedLine` in
   `build.ts` says so everywhere, "Set it aside" is in `stopped.tsx`, and nothing calls
-  it set aside.
+  it set aside. One that failed can too: `setsAside` is true of both, and only the flag
+  goes, so the corner says nothing.
+- **The person's own files that a build changed** (`filesKept`) are in `own-files.tsx`.
+  `troubleWhy` without `trouble` is about them alone: nothing is wrong then. A page with
+  that panel says the rest from `besideOwn(r)`, so why is said once.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.

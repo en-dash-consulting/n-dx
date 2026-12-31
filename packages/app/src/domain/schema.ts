@@ -121,14 +121,16 @@ export const request = defineNode("request", {
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
     /**
-     * Its build was stopped, and trying once more to set aside what that had done can work. Not there when it can't:
-     * its `trouble` alone says then that the work is still in the folder.
+     * Its build was stopped or failed, and what that had done is still in the folder and can be set aside. Not there when
+     * it can't: the `trouble` of one that was stopped says then that the work is still in the folder.
      */
     stillInFolder: z.boolean().optional(),
     /** It went wrong so many times in a row that it won't be started again on its own. */
     stuck: z.boolean().optional(),
     /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */
     elsewhere: z.boolean().optional(),
+    /** The person's own files that a build changed. A copy of them as they were is kept until `files-back` or `files-fine`. */
+    filesKept: z.array(z.string()).optional(),
   }),
   edges: {
     about: { to: ["part"], cardinality: "one", description: "the part it changes", inverse: "requests about this part" },

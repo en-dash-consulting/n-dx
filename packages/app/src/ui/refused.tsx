@@ -19,8 +19,6 @@ import { tookOut } from "./session.js";
 const SAVES: AppActName[] = ["save", "ask-tweak"];
 /** The acts that set something aside, which is said in the corner. */
 const TAKES_OUT: AppActName[] = ["stop-build", "put-back"];
-/** The acts after which it is no longer true that a build didn't start. */
-const BUILDS: AppActName[] = ["build-now", "carry-on", "stop-build"];
 
 /** Why a page should keep a button drawn: its act is on its way, or the server refused it and that has to be read. */
 export type Hold = "sending" | "refused";
@@ -85,7 +83,7 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
         waitsOn(send, unbuilt, { ...reply, ways: reply.ways.filter((w) => "open" in w || w.act !== act) });
       }
       const done: Done = { act, args: sent, ...(reply.ok ? reply : { id: unbuilt!, unbuilt: true as const }) };
-      if (BUILDS.includes(act)) letGoOf(send, String(sent["id"]), act);
+      letGoOf(send, String(sent["id"]), act);
       // The page that is open goes on first, and what was sent is let go of behind it.
       way.done.forEach((tell) => tell(done));
       onDone?.(done);

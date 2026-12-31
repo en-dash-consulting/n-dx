@@ -54,8 +54,10 @@ export interface Req {
   said?: string;
   /** What it was when it was set aside. */
   outWas?: "building" | "trying" | "kept";
-  /** What its stopped build had done can still be set aside. */
+  /** What its build had done before it was stopped or failed can still be set aside. */
   stillInFolder?: boolean;
+  /** The person's own files that a build changed. `troubleWhy` is about them then, and also when there is no `trouble`. */
+  filesKept?: string[];
   /** What will be different, in a sentence or two. */
   plain?: string;
   /** The steps it would be built in, before it has any of its own. */

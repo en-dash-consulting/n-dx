@@ -62,7 +62,17 @@ export function whyOf(r: Req, unread = false): string {
   }
 }
 
-const troubleOf = (r: Req) => [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
+/** Whether there is something to say about the person's own files, which own-files.tsx does. */
+export const saysOwn = (r: Req) => !!r.filesKept?.length || (!!r.troubleWhy && !r.trouble);
+/** The request as the rest of a page with that panel speaks of it: without the words that are said there. */
+export function besideOwn(r: Req): Req {
+  if (!saysOwn(r)) return r;
+  const { troubleWhy: _, ...rest } = r;
+  return rest;
+}
+
+/** What is wrong and why, as sentences. */
+export const troubleOf = (r: Req) => [r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
 /** A step that was finished stays in the project. */
 const asideOf = (r: Req) => (r.steps.some((s) => s.state === "done")
   ? "The finished steps are saved, and what the unfinished one did is set aside." : "What it did is set aside, not thrown away.");
@@ -75,9 +85,12 @@ export interface Offer { act: Extract<AppActName, "stop-build" | "carry-on" | "b
 const CARRY_ON: Offer = { act: "carry-on", said: "Carry on", busy: "Starting…" };
 /**
  * What Carry on does, said beside the button: the finished steps are saved, and nothing of the unfinished one is used again.
- * Nothing where there is no button.
+ * Of one that failed, what comes before it can be built again. Nothing where there is no button.
  */
 export function againLine(shop: Shop, r: Req): string {
+  if (hasFailed(r)) {
+    return setsAside(r) && canStart(r) && shop.can("build-now") ? "It can be built again once what it had done is set aside." : "";
+  }
   if (!shop.can("carry-on")) return "";
   if (setsAside(r)) return "It can carry on once what it had done is set aside.";
   if (!actsFor(r).includes("carry-on")) return "";
@@ -85,8 +98,10 @@ export function againLine(shop: Shop, r: Req): string {
 }
 /** The acts that start a build, in the order they are drawn. The one that stops it is in stopped.tsx. */
 export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", busy: "Starting…" }];
-/** Whether what its stopped build had done can be set aside now, which comes before it can carry on. */
-export const setsAside = (r: Req) => isLeft(r) && !!r.stillInFolder && !r.elsewhere;
+/** Its last build failed, and it is back in line. */
+const hasFailed = (r: Req) => howOf(r) === "failed" || howOf(r) === "stuck";
+/** Whether what its build had done can be set aside now, which comes before it can carry on or be built again. */
+export const setsAside = (r: Req) => (isLeft(r) || hasFailed(r)) && !!r.stillInFolder && !r.elsewhere;
 /** Only a request nothing else holds up can be built, whatever its last build came to. */
 const canStart = (r: Req) => r.standing === "ready" || r.standing === "shape" || r.standing === "sort";
 
@@ -95,7 +110,7 @@ export function actsFor(r: Req): Offer["act"][] {
   switch (howOf(r)) {
     case "going": case "queued": case "quiet": return ["stop-build"];
     case "paused": return ["carry-on", "stop-build"];
-    case "failed": case "stuck": return canStart(r) ? ["build-now"] : [];
+    case "failed": case "stuck": return setsAside(r) ? ["stop-build"] : canStart(r) ? ["build-now"] : [];
     case "idle": return r.standing === "ready" ? ["build-now"] : [];
     case "out": return setsAside(r) ? ["stop-build"] : r.outWas === "building" && !r.elsewhere ? ["carry-on"] : [];
     default: return [];

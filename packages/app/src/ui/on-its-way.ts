@@ -90,7 +90,10 @@ export function useStanding(entry: string): Standing {
 }
 export const useSending = (entry: string): Sending | undefined => useStanding(entry).sending;
 
-/** The entry of everything that starts, stops or sets aside the build of a request. Each of its acts has a slot of its own name. */
+/**
+ * The entry of everything that starts, stops or sets aside the build of a request, or settles what it did to the person's own
+ * files. Each of its acts has a slot of its own name.
+ */
 export const building = (id: string) => `building:${id}`;
 
 /** Why the build of a request that was just saved didn't start. It waits there until it was read on the request's page. */
@@ -100,13 +103,22 @@ export function waitsOn(send: Following["send"], id: string, refusal: Refusal): 
   const why = { ...refusal, said: `What you asked for is saved, but it isn't being built yet. ${refusal.said}` };
   way.set({ ...way.get(), refused: { ...way.get().refused, "build-now": { about: JSON.stringify({ id }), refusal: why } } });
 }
+/** The slot of "Build it" in a list. It is not the one of the request's page, where what `waitsOn` says waits to be read. */
+export const LISTED = "listed build-now";
+const STARTS = ["build-now", LISTED], FILES = ["files-back", "files-fine"];
 /**
- * A build that starts or stops is an answer to why it didn't start before, wherever it was pressed. One that was stopped
- * is an answer to why it couldn't be, on its page and in the corner.
+ * The refusals that are no longer so once an act was done, wherever it was pressed. A build that starts or stops is an answer
+ * to why it didn't start before. One that was stopped is an answer to why it couldn't be, on its page and in the corner.
+ * The person's own files are settled by either of the two acts.
  */
+const OVER: Partial<Record<AppActName, string[]>> = {
+  "build-now": STARTS, "carry-on": STARTS, "stop-build": [...STARTS, "stop-build", "corner stop-build"],
+  "files-back": FILES, "files-fine": FILES,
+};
 export function letGoOf(send: Following["send"], id: string, act: AppActName): void {
-  const way = wayFor(send, building(id)), { refused } = way.get();
-  const over = ["build-now", ...(act === "stop-build" ? ["stop-build", "corner stop-build"] : [])].filter((slot) => refused[slot]);
+  const slots = OVER[act];
+  if (!slots) return;
+  const way = wayFor(send, building(id)), { refused } = way.get(), over = slots.filter((slot) => refused[slot]);
   if (over.length) way.set({ ...way.get(), refused: { ...refused, ...Object.fromEntries(over.map((slot) => [slot, undefined])) } });
 }
 

@@ -15,16 +15,21 @@ async function done<Name extends AppActName>(state: AppState, name: Name, args: 
 }
 const recordOf = (state: AppState, id: string) => state.nodes.find((n) => n.id === id);
 
-/** The acts that change no record: they start or read something, or are about files no record names yet. */
-type Elsewhere = "read" | "try-it" | "stop-trying" | "files-back" | "files-fine";
+/** The acts that change no record: they start or read something. */
+type Elsewhere = "read" | "try-it" | "stop-trying";
 type LocalAct = Exclude<AppActName, Elsewhere>;
 
 const draft = {
   label: "Mark a favorite", plain: "A walk can be a favorite.", done: ["A star shows on it"], plan: ["Add the star"], part: "logbook",
 };
 
-/** One use of every act, typed by the contract, and what has to be done first for it to make sense. */
-const USES: { [K in LocalAct]: { args: AppActs[K]; first?: [LocalAct, AppActs[LocalAct]][] } } = {
+/** The fixture with some fields of one request changed. */
+const having = (id: string, fields: Record<string, unknown>): AppState =>
+  ({ ...fixture, nodes: fixture.nodes.map((n) => (n.id === id ? { ...n, ...fields } : n)) });
+const WHY = "The build changed a file of yours.", OWN = { filesKept: ["notes.txt"], troubleWhy: WHY };
+
+/** One use of every act, typed by the contract, and what has to be done first, or be so, for it to make sense. */
+const USES: { [K in LocalAct]: { args: AppActs[K]; first?: [LocalAct, AppActs[LocalAct]][]; given?: AppState } } = {
   save: { args: { said: "let me star a walk", draft, build: true } },
   agree: {
     args: {
@@ -36,6 +41,8 @@ const USES: { [K in LocalAct]: { args: AppActs[K]; first?: [LocalAct, AppActs[Lo
   "build-now": { args: { id: "search", without: ["no-tests"] } },
   "stop-build": { args: { id: "photos" } },
   "carry-on": { args: { id: "photos" }, first: [["stop-build", { id: "photos" }]] },
+  "files-back": { args: { id: "distance" }, given: having("distance", OWN) },
+  "files-fine": { args: { id: "distance" }, given: having("distance", OWN) },
   tick: { args: { id: "distance", line: 0, seen: true } },
   keep: { args: { id: "distance" } },
   "put-back": { args: { id: "weather" } },
@@ -54,8 +61,8 @@ describe("the acts", () => {
     expect(acts.map((a) => a.name).sort()).toEqual(Object.keys(USES).sort());
   });
 
-  it.each(Object.entries(USES))("%s works with the contract's arguments", async (name, { args, first = [] }) => {
-    let was = fixture;
+  it.each(Object.entries(USES))("%s works with the contract's arguments", async (name, { args, first = [], given = fixture }) => {
+    let was = given;
     for (const [before, its] of first) was = await done(was, before, its as never);
     const after = await done(was, name as LocalAct, args as never);
     expect([after.nodes, after.edges]).not.toEqual([was.nodes, was.edges]);
@@ -63,6 +70,33 @@ describe("the acts", () => {
 
   it("say why not when they are refused", async () => {
     expect(await actOn(fixture, "keep", { id: "search" })).toBe("Only a finished result can be kept.");
+  });
+
+  const fieldsOf = (state: AppState, id: string, fields: string[]) => fields.map((field) => recordOf(state, id)?.[field]);
+
+  it.each(["files-back", "files-fine"] as const)("%s lets go of the files, and of why unless more went wrong", async (name) => {
+    const fields = ["filesKept", "troubleWhy", "trouble"], trouble = "Some tests do not pass.";
+    const alone = await done(having("distance", OWN), name, { id: "distance" });
+    expect(fieldsOf(alone, "distance", fields)).toEqual([undefined, undefined, undefined]);
+    const both = await done(having("search", { ...OWN, trouble }), name, { id: "search" });
+    expect(fieldsOf(both, "search", fields)).toEqual([undefined, WHY, trouble]);
+  });
+
+  it.each(["files-back", "files-fine"] as const)("refuse %s while it is being built, and when there are no such files", async (name) => {
+    expect(await actOn(having("photos", OWN), name, { id: "photos" })).toBe("You can settle this when the build has ended.");
+    expect(await actOn(fixture, name, { id: "distance" })).toMatch(/no copy/);
+  });
+
+  it("set aside what a failed build left, and leave the request in line with why it failed", async () => {
+    const was = having("search", { trouble: "Some tests do not pass.", stillInFolder: true });
+    const after = await done(was, "stop-build", { id: "search" }), order = recordOf(was, "search")?.["order"];
+    expect(recordOf(after, "search")).toMatchObject({ stage: "ready", trouble: "Some tests do not pass.", order });
+    expect(fieldsOf(after, "search", ["stillInFolder", "outWas"])).toEqual([undefined, undefined]);
+    expect(await actOn(fixture, "stop-build", { id: "search" })).toBe("It is not being built.");
+  });
+
+  it("keep why the person's own files wait when the build is stopped", async () => {
+    expect(recordOf(await done(having("photos", OWN), "stop-build", { id: "photos" }), "photos")).toMatchObject(OWN);
   });
 
   it("keep a result on the server's day, not this computer's", async () => {

@@ -8,9 +8,8 @@ import { schema } from "./schema.js";
  *
  * One for each in the contract's AppActs that changes a record, under the same
  * name and with the same arguments. `read`, `try-it` and `stop-trying` change
- * none, so they are not here. Nor are `files-back` and `files-fine`, until a
- * request's record says which files a build changed. An act writes down what
- * the person decided and nothing about what a build then does.
+ * none, so they are not here. An act writes down what the person decided and
+ * nothing about what a build then does.
  */
 
 const { defineMutation } = bindSchema(schema);
@@ -53,6 +52,9 @@ const mustBe = (ctx: Doing, id: string, stages: readonly string[], why: string) 
   if (!stages.includes(stage)) throw new ActRefusal(why);
   return stage;
 };
+
+/** What went wrong with its last build is over. Why stays while the person's own files wait, since it is about them. */
+const over = (was: Rec | undefined) => ({ trouble: undefined, ...(was?.["filesKept"] ? {} : { troubleWhy: undefined }) });
 
 /* ------------------------------------------------------------- asking */
 
@@ -148,7 +150,7 @@ const buildNow = defineMutation("build-now", {
   title: "Build now",
   description: "Start building a request.",
   subject: onRequest,
-  writes: ["stage"],
+  writes: ["stage", "trouble", "troubleWhy"],
   sets: { stage: "building" },
   input: oneRequest.extend({ without: z.array(z.enum(["unsaved-work", "no-tests"])).optional() }),
   describe: (args, graph) => `Build ${quoted(graph, args.id)}`,
@@ -156,7 +158,7 @@ const buildNow = defineMutation("build-now", {
     mustBe(ctx, id, ["idea", "ready"], "Only something that is waiting can be built.");
     const first = [...graphOf(ctx.graph).out(id, "after")].find((r) => r["stage"] !== "kept");
     if (first) throw new ActRefusal(`It builds on ${quoted(ctx.graph, first.id)}, so that has to be kept first.`);
-    ctx.patchNode(id, { stage: "building" });
+    ctx.patchNode(id, { stage: "building", ...over(nodeOf(ctx, id)) });
     abilities(ctx, id, "building");
   },
 });
@@ -169,11 +171,14 @@ const stopBuild = defineMutation("stop-build", {
   input: oneRequest,
   describe: (args, graph) => `Stop ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
-    const stage = mustBe(ctx, id, ["building", "out"], "It is not being built."), was = nodeOf(ctx, id);
+    const was = nodeOf(ctx, id), waits = was?.["stage"] === "ready" || was?.["stage"] === "idea";
+    // One that failed is back in line and stays there. Only what it left in the folder is set aside.
+    if (waits && was["stillInFolder"]) return ctx.patchNode(id, { stillInFolder: undefined });
+    const stage = mustBe(ctx, id, ["building", "out"], "It is not being built.");
     if (stage === "out" && was?.["outWas"] !== "building") throw new ActRefusal("It is not being built.");
     // One that is stopped already only has what is still in the folder set aside.
     if (stage === "out" && !was?.["stillInFolder"]) return;
-    ctx.patchNode(id, { stage: "out", outWas: "building", trouble: undefined, troubleWhy: undefined, stillInFolder: undefined });
+    ctx.patchNode(id, { stage: "out", outWas: "building", ...over(was), stillInFolder: undefined });
     abilities(ctx, id, "planned");
   },
 });
@@ -189,9 +194,37 @@ const carryOn = defineMutation("carry-on", {
   apply(ctx, { id }) {
     const stage = mustBe(ctx, id, ["building", "out"], "It was not being built.");
     if (stage === "out" && nodeOf(ctx, id)?.["outWas"] !== "building") throw new ActRefusal("It was already built. You can put it back.");
-    ctx.patchNode(id, { stage: "building", outWas: undefined, trouble: undefined, troubleWhy: undefined });
+    ctx.patchNode(id, { stage: "building", outWas: undefined, ...over(nodeOf(ctx, id)) });
     abilities(ctx, id, "building");
   },
+});
+
+/** Settles what a build did to the person's own files. Why it went wrong stays when something else did too. */
+const settleFiles = (ctx: Doing, id: string) => {
+  mustBe(ctx, id, ["idea", "ready", "trying", "kept", "out"], "You can settle this when the build has ended.");
+  const was = nodeOf(ctx, id);
+  if (!was?.["filesKept"]) throw new ActRefusal("n-dx has no copy of files of yours from this build anymore.");
+  ctx.patchNode(id, { filesKept: undefined, ...(was["trouble"] ? {} : { troubleWhy: undefined }) });
+};
+
+const filesBack = defineMutation("files-back", {
+  title: "Put your own files back",
+  description: "Put your own files that a build changed back as they were.",
+  subject: onRequest,
+  writes: ["filesKept", "troubleWhy"],
+  input: oneRequest,
+  describe: (args, graph) => `Put back your own files that ${quoted(graph, args.id)} changed`,
+  apply: (ctx, { id }) => settleFiles(ctx, id),
+});
+
+const filesFine = defineMutation("files-fine", {
+  title: "Your own files are fine",
+  description: "Leave your own files as the build changed them, and let go of the copy.",
+  subject: onRequest,
+  writes: ["filesKept", "troubleWhy"],
+  input: oneRequest,
+  describe: (args, graph) => `Leave your own files as ${quoted(graph, args.id)} changed them`,
+  apply: (ctx, { id }) => settleFiles(ctx, id),
 });
 
 /* ------------------------------------------------------- the decision */
@@ -362,6 +395,6 @@ const addPart = defineMutation("add-part", {
 });
 
 export const acts = [
-  save, agree, sortInto, buildSooner, buildNow, stopBuild, carryOn, tick, keep, putBack, bringBack, askTweak,
-  fixFinding, markFine, limitWeek, correctProject, correctPart, addPart,
+  save, agree, sortInto, buildSooner, buildNow, stopBuild, carryOn, filesBack, filesFine, tick, keep, putBack, bringBack,
+  askTweak, fixFinding, markFine, limitWeek, correctProject, correctPart, addPart,
 ];

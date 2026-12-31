@@ -1,5 +1,5 @@
 import type { AppGap } from "../contract.js";
-import { stoppedLine } from "./build.js";
+import { stoppedLine, troubleOf } from "./build.js";
 import { isLeft, isWrong, pathOf, type Part, type Req, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import { ago, count, countText, healthLine, list, machineLine, noAiLine, planLine, sentence, whereItIs, whereOf } from "./words.js";
@@ -72,8 +72,11 @@ function aboutRequest(r: Req, shop: Shop): Reply {
       if (r.elsewhere) return say(`The build of ${name} was started on another computer.`, sentence(r.troubleWhy ?? ""));
       if (r.trouble) return say(`There is no word from the build of ${name}.`, sentence(r.trouble), sentence(r.troubleWhy ?? ""));
       return say(`${name} is being built: ${whereOf(r)}.`, sentence(r.now));
-    case "trying": return say(`${name} is built and waiting for you to try it.`, sentence(r.trouble ?? ""));
-    case "kept": return say(`${name} was kept${r.keptOn ? ` ${ago(r.keptOn, shop.now)}` : ""}.`, whereItIs(r));
+    case "trying": return say(`${name} is built and waiting for you to try it.`, troubleOf(r));
+    case "kept": {
+      const when = r.keptOn ? ` ${ago(r.keptOn, shop.now)}` : "";
+      return say(`${name} was kept${when}.`, whereItIs(r), sentence(r.troubleWhy ?? ""));
+    }
     case "out": return say(isLeft(r) ? `${name}: ${stoppedLine(r)}` : `${name} is set aside, as it was.`);
   }
 }
