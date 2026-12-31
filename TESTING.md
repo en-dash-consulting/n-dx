@@ -301,6 +301,28 @@ Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`
 - **`macos` stands alone.** It is never part of `all`, `packages` or `affected`, and cannot be combined with other labels. `--list` prints the files.
 - **Before a release**, start the full macOS run by hand: `gh workflow run macos-full.yml --ref <branch>`. It runs every suite group `ci.yml` runs, on `macos-latest`.
 
+### Required CI check
+
+`CI Gate` (job `ci-gate` in `ci.yml`) succeeds only if `build` and every leg of `test` succeeded. A failed, cancelled or skipped leg fails it. A new test group is therefore covered with no ruleset edit. It leaves out `Tests (macOS)` (#1257: one lost Mac runner would block a merge) and `CLI Smoke Parity`, which needs the macOS job. On a run started by a label other than `ci:run`, every job is skipped and no check named `CI Gate` is reported. `tests/e2e/ci-gate.test.js` fails when a job is neither in the gate's `needs` nor excluded with a reason, when a step of a needed job sets `continue-on-error` without being listed there with a reason, and when any workflow uses the name `CI Gate` outside that job.
+
+main's ruleset requires check names by string. Only a maintainer changes it, in this order:
+
+1. Merge the change that adds `CI Gate`. Requiring it before it is on main would block every PR.
+2. Watch `CI Gate` succeed on a push to main.
+3. In one ruleset edit, add `CI Gate` and remove these ten names:
+   - `Build & Validate`
+   - `CLI Smoke (Windows)`
+   - `Tests (Linux, root+llm-client)`, `Tests (Windows, root+llm-client)`
+   - `Tests (Linux, rex+sourcevision)`, `Tests (Windows, rex+sourcevision)`
+   - `Tests (Linux, hench)`, `Tests (Windows, hench)`
+   - `Tests (Linux, web)`, `Tests (Windows, web)`
+
+   Also remove `Tests (Linux, root+lang)` and `Tests (Windows, root+lang)`, which are present only if they were added before the switch.
+
+   The switch also makes legs block merges that do not today: the five `Linux, Node 26` legs and both `root+lang` legs, because CI Gate needs every leg of `test`.
+
+Open PRs need no special care, because the ruleset already makes them take main before merging. After the switch, renaming a job's check name needs no ruleset edit, except for `CI Gate` itself.
+
 ### Root-drift membership
 
 **Admission rule.** A root test belongs in `root-drift` when it reads a package source — or two packages' definitions of one thing — and fails on a *mismatch*. A root test that drives a package through its public API and asserts *behaviour* does not: those regressions are the package suite's job, and running them all here would be running `root`.

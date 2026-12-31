@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "03e5b1a9-7964-4213-a430-26aa3e872509":
+    status: "completed"
+    startedAt: "2026-12-31T00:52:18.420Z"
+    completedAt: "2026-12-31T00:56:07.815Z"
+    endedAt: "2026-12-31T00:56:07.815Z"
+    activeIntervals: [{"end":"2026-12-31T00:56:07.815Z","start":"2026-12-31T00:52:18.420Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Shared readKey in tests/helpers/github-workflow.js; jobKeys checks every job-level key; unreadable job/step keys throw naming the line; ci-gate tests plant quoted continue-on-error on the test step and test job."
+    lastModified: "2026-12-31T00:56:07.815Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "db534de8-c4e5-4141-bd87-5d22bfe9b42d":
+    status: "completed"
+    startedAt: "2026-12-31T00:56:07.815Z"
+    completedAt: "2026-12-31T00:56:07.815Z"
+    endedAt: "2026-12-31T00:56:07.815Z"
+    activeIntervals: [{"end":"2026-12-31T00:56:07.815Z","start":"2026-12-31T00:56:07.815Z"}]
+    appliedAt: "2026-12-31T00:56:07.815Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T00:51:50.995Z"
+    lastModified: "2026-12-31T00:56:07.815Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
