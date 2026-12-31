@@ -21,6 +21,7 @@ import type {
   VendorSpawnOptions,
   BackgroundWaitSignal,
 } from "../vendor-adapter.js";
+import { parseOptions } from "../vendor-adapter.js";
 import type {
   PromptEnvelope,
   ExecutionPolicy,
@@ -157,26 +158,6 @@ export function buildDisallowedTools(options: DisallowedToolsOptions = {}): stri
 }
 
 /**
- * Git subcommands that stage, commit, or move HEAD or the index.
- *
- * @internal Exported for testing.
- */
-export const GIT_WRITE_SUBCOMMANDS: readonly string[] = [
-  "add", "stage", "commit", "rm", "mv", "reset", "restore", "checkout", "switch",
-  "stash", "merge", "rebase", "cherry-pick", "revert", "am", "apply", "pull",
-  "update-index", "update-ref", "commit-tree", "read-tree", "write-tree", "notes", "tag",
-];
-
-/**
- * `--disallowed-tools` rules for {@link GIT_WRITE_SUBCOMMANDS}. A deny rule
- * outranks every allow rule, the operator's Claude settings included. Like the
- * credential rules above, they match the literal command: an option before the
- * subcommand (`git -C . commit`) or a granted interpreter gets past them, and
- * hench's HEAD check is what catches a commit that does.
- */
-const GIT_WRITE_DENIALS: readonly string[] = GIT_WRITE_SUBCOMMANDS.map((sub) => `Bash(git ${sub}:*)`);
-
-/**
  * `prefix`, then, for a `security <subcommand> …` prefix, the same prefix with
  * each shorter word `security` also runs that subcommand for.
  */
@@ -210,6 +191,12 @@ export interface ClaudeCliInput {
   allowedTools: string[];
   /** Tool rules denied outright (`--disallowed-tools`); see {@link buildDisallowedTools}. */
   disallowedTools?: string[];
+  /**
+   * The only built-in tools the session has (`--tools`), and no MCP server
+   * (`--strict-mcp-config` with no config file). Absent: every built-in, and
+   * the servers {@link mcpConfigPath} names.
+   */
+  onlyTools?: readonly string[];
   modelOverride?: string;
   /**
    * Effort level for the spawned session (`--effort <level>`).
@@ -288,15 +275,17 @@ export function buildClaudeCliArgs(
       claude: {
         allowedTools: input.allowedTools,
         disallowedTools: input.disallowedTools,
+        tools: input.onlyTools,
         effort: input.effort,
         permissionMode: input.permissionMode,
-        mcpConfigPath: input.mcpConfigPath,
+        mcpConfigPath: input.onlyTools ? undefined : input.mcpConfigPath,
         maxTurns: input.maxTurns,
       },
     },
     platform,
   );
-  return { args, stdinContent: stdin };
+  // With no config file, strict means no MCP server at all.
+  return { args: input.onlyTools ? [...args, "--strict-mcp-config"] : args, stdinContent: stdin };
 }
 
 // ── Background waits ─────────────────────────────────────────────────────
@@ -352,13 +341,17 @@ export const claudeCliAdapter: VendorAdapter = {
     opts: VendorSpawnOptions,
   ): SpawnConfig {
     const { systemPrompt, taskPrompt } = assemblePrompt(envelope);
-    const allowedTools = buildAllowedTools(policy.allowedCommands, policy.allowedGitSubcommands);
+    // A session limited to a few tools is granted exactly those.
+    const allowedTools = opts.onlyTools
+      ? [...opts.onlyTools]
+      : buildAllowedTools(policy.allowedCommands, policy.allowedGitSubcommands);
 
     const { args, stdinContent } = buildClaudeCliArgs({
       systemPrompt,
       promptText: taskPrompt,
       allowedTools,
-      disallowedTools: [...buildDisallowedTools(), ...(opts.denyGitWrites ? GIT_WRITE_DENIALS : [])],
+      disallowedTools: buildDisallowedTools(),
+      onlyTools: opts.onlyTools,
       modelOverride: opts.model,
       effort: opts.effort,
       permissionMode: opts.permissionMode,
@@ -377,13 +370,13 @@ export const claudeCliAdapter: VendorAdapter = {
     };
   },
 
-  parseEvent(line: string, turn: number): RuntimeEvent | null {
-    return claudeSessionDriver.parseLine(line, turn);
+  parseEvent(line: string, turn: number, metadata?: Record<string, unknown>): RuntimeEvent | null {
+    return claudeSessionDriver.parseLine(line, turn, parseOptions(metadata));
   },
 
   /** A `user` line answers several tool calls: one tool_result per block. */
-  parseEvents(line: string, turn: number): RuntimeEvent[] {
-    return claudeSessionDriver.parseLineEvents(line, turn);
+  parseEvents(line: string, turn: number, metadata?: Record<string, unknown>): RuntimeEvent[] {
+    return claudeSessionDriver.parseLineEvents(line, turn, parseOptions(metadata));
   },
 
   /**

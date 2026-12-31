@@ -12,8 +12,8 @@
  * find exactly what the reviewer changed — never pre-existing user dirt —
  * and commit precisely those paths with run-scoped trailers.
  *
- * The snapshot hashes file *content*, plus the executable bit git records,
- * rather than trusting `git status`
+ * The snapshot hashes file *content* (a symlink's target text), plus the
+ * executable bit git records, rather than trusting `git status`
  * alone: a file that was already dirty before the reviewer ran and stayed
  * byte-identical must not be attributed to the review.
  *
@@ -21,7 +21,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
@@ -70,21 +70,9 @@ export async function snapshotDirtyState(
 
   const snapshot: DirtySnapshot = new Map();
   for (const path of paths) {
-    const abs = join(root, path);
-    const hash = await hashFile(abs);
-    // Git records the executable bit, so a mode-only edit to an already-dirty
-    // file is a change (with core.fileMode off, git does not see it).
-    snapshot.set(path, trackMode && hash !== ABSENT && (await isExecutable(abs)) ? `${hash}+x` : hash);
+    snapshot.set(path, await hashEntry(join(root, path), trackMode));
   }
   return snapshot;
-}
-
-async function isExecutable(absPath: string): Promise<boolean> {
-  try {
-    return ((await stat(absPath)).mode & 0o111) !== 0;
-  } catch {
-    return false;
-  }
 }
 
 /** A repository-relative path as a pathspec git reads from the root, as itself, from any cwd. */
@@ -114,7 +102,7 @@ export async function repairPathspecs(
   const commit: string[] = [];
   for (const path of paths) {
     const spec = repoPathspec(path);
-    if ((await hashFile(join(root, path))) !== ABSENT) {
+    if ((await hashEntry(join(root, path), false)) !== ABSENT) {
       add.push(spec);
       commit.push(spec);
       continue;
@@ -132,9 +120,20 @@ export async function repairPathspecs(
   return { add, commit };
 }
 
-async function hashFile(absPath: string): Promise<string> {
+/**
+ * A working-tree entry as git stores it: a symlink by its target text, never
+ * followed (so a link whose target does not exist is still there), and a file
+ * by its bytes, plus `+x` when `trackMode` is set and the owner's execute bit,
+ * the one git records, is on.
+ */
+async function hashEntry(absPath: string, trackMode: boolean): Promise<string> {
   try {
-    return createHash("sha256").update(await readFile(absPath)).digest("hex");
+    const entry = await lstat(absPath);
+    if (entry.isSymbolicLink()) {
+      return `link:${createHash("sha256").update(await readlink(absPath)).digest("hex")}`;
+    }
+    const hash = createHash("sha256").update(await readFile(absPath)).digest("hex");
+    return trackMode && (entry.mode & 0o100) !== 0 ? `${hash}+x` : hash;
   } catch {
     return ABSENT;
   }

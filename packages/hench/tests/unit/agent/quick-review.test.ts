@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   assembleQuickReviewDiff,
   buildQuickFixMessage,
-  buildQuickFixSystemPrompt,
+  QUICK_FIX_PROMPT,
   extractReplyJson,
   formatRunQuickReviewStatus,
   pairDiffWithNames,
@@ -215,15 +215,12 @@ describe("the fix session's prompt, message and answer", () => {
     outcome: "deferred", reason: "no fix session settled it", ...extra,
   });
 
-  it("keeps the trial prompt, lets the session run checks, forbids commits and names the answer file", () => {
-    const prompt = buildQuickFixSystemPrompt("/p/.hench/reviews/r-quick-fix.json");
+  it("is the trial prompt, unchanged", () => {
+    const prompt = QUICK_FIX_PROMPT;
     expect(prompt).toMatch(/^You are the engineer who wrote this change\. Reviewers sent you findings\. Fix the ones that are right\./);
     expect(prompt).toContain("When two findings describe the same problem, fix it once.");
-    expect(prompt).toContain("run the scoped checks for the files you touch");
-    expect(prompt).not.toContain("You cannot run commands");
-    expect(prompt).toContain("Do not commit");
-    expect(prompt).toContain("to /p/.hench/reviews/r-quick-fix.json");
-    expect(prompt).toContain('{"results":[{"n":<finding number>,"action":"fixed"|"skipped","reason":"<one sentence>"}]}');
+    expect(prompt).toContain("You can read, search and edit files in the current folder. You cannot run commands.");
+    expect(prompt).toMatch(/When done, answer with one JSON object and nothing else:\n\{"results":\[\{"n":<finding number>,"action":"fixed"\|"skipped","reason":"<one sentence>"\}\]\}$/);
   });
 
   it("numbers the findings from 1 and sends nothing else", () => {

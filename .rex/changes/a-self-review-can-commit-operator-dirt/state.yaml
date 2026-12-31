@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "76d1038b-47ce-4161-ab5c-aa34810974dc":
+    status: "completed"
+    startedAt: "2026-12-31T03:42:03.950Z"
+    completedAt: "2026-12-31T03:42:03.950Z"
+    endedAt: "2026-12-31T03:42:03.950Z"
+    activeIntervals: [{"end":"2026-12-31T03:42:03.950Z","start":"2026-12-31T03:42:03.950Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in task 6040dd18: a self reviewer's edits to pre-run dirty files are reported and left out of repairedFiles."
+    appliedAt: "2026-12-31T03:42:03.950Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T03:26:07.037Z"
-    lastModified: "2026-12-31T03:26:08.451Z"
+    lastModified: "2026-12-31T03:42:03.950Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

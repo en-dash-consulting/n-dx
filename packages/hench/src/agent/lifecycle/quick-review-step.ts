@@ -54,10 +54,8 @@ export interface QuickFixSessionResult {
   notStarted?: string;
   /** Set when the session started but ended in an error. Its changes still count. */
   error?: string;
-  /** The session's answer: the file it wrote, else its final message. */
+  /** The session's answer: its final message, whole. */
   answer?: string;
-  /** Where the answer was read from, when it was the file. */
-  answerPath?: string;
   /** Files the session changed, outside hench's records and pre-run dirt. */
   changedFiles: string[];
   /** Pre-run dirty files it changed too: reported, never committed with the fix. */
@@ -275,7 +273,6 @@ async function runFix(
     findings: given.map((f) => f.id),
     changedFiles: result.changedFiles,
     ...(result.preRunDirtyFiles?.length ? { preRunDirtyFiles: result.preRunDirtyFiles } : {}),
-    ...(result.answerPath ? { answerPath: result.answerPath } : {}),
   };
   // On the run before anything else is awaited, so the spend gate prices it.
   record.fix = fix;

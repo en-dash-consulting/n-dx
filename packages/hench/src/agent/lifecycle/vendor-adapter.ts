@@ -160,15 +160,15 @@ export interface VendorSpawnOptions {
    */
   readonly maxTurns?: number;
   /**
-   * Deny the git commands that stage, commit or otherwise rewrite the index or
-   * HEAD, whatever else grants them — the quick review's fix session, whose
-   * edits hench commits itself.
+   * The only built-in tools the session has, and no MCP server: the quick
+   * review's fix session, which reads and edits and never runs a command.
+   * A tool left out does not exist, so no allow rule, the operator's own
+   * Claude settings included, can grant it.
    *
-   * Only honored by the Claude CLI adapter, as `--disallowed-tools` rules, which
-   * outrank any allow rule the operator's own Claude settings carry. The Codex
-   * CLI has no command deny (see `codexGuardLimitations`).
+   * Only honored by the Claude CLI adapter (`--tools`, `--strict-mcp-config`).
+   * `codex exec` always has its shell; there the caller checks HEAD instead.
    */
-  readonly denyGitWrites?: boolean;
+  readonly onlyTools?: readonly string[];
 }
 
 // ── VendorAdapter ────────────────────────────────────────────────────────
@@ -264,7 +264,8 @@ export interface VendorAdapter {
    *
    * @param line - A single line from the CLI process output
    * @param turn - Current turn number (1-based, monotonically increasing)
-   * @param metadata - Additional context for parsing (e.g. model name, vendor config)
+   * @param metadata - Additional context for parsing. `textLimit` (a number,
+   *   `Infinity` for none) is how much of a message's text an event keeps.
    * @returns A normalized RuntimeEvent, or `null` if the line is not an event
    */
   parseEvent(
@@ -340,9 +341,19 @@ export interface VendorAdapter {
   classifyError(err: unknown): FailureCategory;
 }
 
+/** The driver's parse options a {@link VendorAdapter.parseEvent} metadata object carries. */
+export function parseOptions(metadata: Record<string, unknown> | undefined): { textLimit?: number } {
+  return typeof metadata?.textLimit === "number" ? { textLimit: metadata.textLimit } : {};
+}
+
 /** Every event one output line carries: {@link VendorAdapter.parseEvents}, else {@link VendorAdapter.parseEvent}. */
-export function parseLineEvents(adapter: VendorAdapter, line: string, turn: number): RuntimeEvent[] {
-  if (adapter.parseEvents) return adapter.parseEvents(line, turn, {});
-  const event = adapter.parseEvent(line, turn, {});
+export function parseLineEvents(
+  adapter: VendorAdapter,
+  line: string,
+  turn: number,
+  metadata: Record<string, unknown> = {},
+): RuntimeEvent[] {
+  if (adapter.parseEvents) return adapter.parseEvents(line, turn, metadata);
+  const event = adapter.parseEvent(line, turn, metadata);
   return event ? [event] : [];
 }

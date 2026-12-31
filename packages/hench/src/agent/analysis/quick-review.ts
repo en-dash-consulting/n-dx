@@ -413,22 +413,20 @@ export function countQuickReviewers(findings: readonly UnnumberedQuickFinding[])
 
 /**
  * The fix session's system prompt: the trials' fixer prompt (2026-12-29 to
- * 2026-12-30), with two changes for `ndx work`. The trial fixer could not run
- * commands; this one may run the scoped checks for the files it touches, and
- * is told not to commit. And its answer goes to a file as well as its final
- * message, because hench keeps only the first 500 characters of a session's
- * last message, and a long list of results runs past that.
+ * 2026-12-30), unchanged. As there, the session has no shell: hench runs the
+ * validation after it, and commits what it changed.
  */
-export function buildQuickFixSystemPrompt(answerPath: string): string {
-  return `You are the engineer who wrote this change. Reviewers sent you findings. Fix the ones that are right.
+export const QUICK_FIX_PROMPT = `You are the engineer who wrote this change. Reviewers sent you findings. Fix the ones that are right.
 
 For each finding, first read the code it names and decide whether the problem is real. Skip a finding that is wrong or that describes intended behaviour, and say why. For a real one, make the smallest correct fix, in the style of the surrounding code. Fix the cause, not the symptom. Do not refactor, rename or tidy anything else. When two findings describe the same problem, fix it once.
 
-You can read, search and edit files in the current folder, and run the scoped checks for the files you touch. Do not commit, stage or revert anything, and do not change the task's status. Do not add new test files; change an existing test only when a correct fix makes its expectation wrong. Never leave the code in a state that would not compile.
+You can read, search and edit files in the current folder. You cannot run commands. Do not add new test files; change an existing test only when a correct fix makes its expectation wrong. Never leave the code in a state that would not compile.
 
-When done, write one JSON object and nothing else to ${answerPath}, and answer with the same object and nothing else:
+When done, answer with one JSON object and nothing else:
 {"results":[{"n":<finding number>,"action":"fixed"|"skipped","reason":"<one sentence>"}]}`;
-}
+
+/** The fix session's tools, as in the trials: it reads, searches and edits, and runs nothing. */
+export const QUICK_FIX_TOOLS: readonly string[] = ["Read", "Edit", "Grep", "Glob"];
 
 /**
  * The fix session's message: only the findings, numbered from 1 in the order
@@ -443,11 +441,6 @@ export function buildQuickFixMessage(findings: readonly RunQuickReviewFinding[])
     ...(f.expected ? [`   Expected: ${f.expected}`] : []),
   ].join("\n"));
   return `${parts.join("\n\n")}\n`;
-}
-
-/** `.hench/reviews/<run-id>-quick-fix.json`: the fix session's answer. */
-export function quickFixAnswerPath(henchDir: string, runId: string): string {
-  return join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick-fix.json`);
 }
 
 /** One result from the fix session's answer. */

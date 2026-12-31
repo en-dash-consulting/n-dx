@@ -9,7 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -58,15 +58,18 @@ describe("review repairs in a nested project", () => {
     expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual(["apps/example/src/feature.ts"]);
   });
 
-  it("sees a mode-only edit to an already-dirty file, unless core.fileMode is off", async () => {
+  // Windows has no execute bit for chmod to set, and git there runs with core.fileMode off.
+  it.skipIf(process.platform === "win32")("sees a mode-only edit to an already-dirty file, unless core.fileMode is off", async () => {
     const script = join(project, "check.sh");
     writeFileSync(script, "#!/bin/sh\necho old\n", "utf-8");
     git("add", "-A");
     git("commit", "-qm", "script");
     writeFileSync(script, "#!/bin/sh\necho new\n", "utf-8");
 
+    // Only the owner's bit is the one git records: group execute alone is still 100644.
+    chmodSync(script, 0o654);
     const before = await snapshotDirtyState(project);
-    chmodSync(script, 0o755);
+    chmodSync(script, 0o754);
     expect(diffDirtyState(before, await snapshotDirtyState(project))).toEqual(["apps/example/check.sh"]);
 
     git("config", "core.fileMode", "false");
@@ -112,6 +115,23 @@ describe("review repairs in a nested project", () => {
       trailer: "Co-Authored-By: t <t@example.com>",
     });
     expect(git("show", "--name-only", "--format=", sha!).trim()).toBe("apps/example/src/feature.ts");
+  });
+
+  // Creating a symlink on Windows needs a privilege CI runners may lack.
+  it.skipIf(process.platform === "win32")("sees and commits a new symlink whose target does not exist", async () => {
+    const before = await snapshotDirtyState(project);
+    symlinkSync("generated/output", join(project, "current"));
+    const changed = diffDirtyState(before, await snapshotDirtyState(project));
+    expect(changed).toEqual(["apps/example/current"]);
+
+    const sha = await commitReviewRepairs(project, {
+      paths: changed,
+      runId: "run-1",
+      taskId: "task-1",
+      trailer: "Co-Authored-By: t <t@example.com>",
+    });
+    expect(git("show", "--name-only", "--format=", sha!).trim()).toBe("apps/example/current");
+    expect(git("status", "--porcelain")).toBe("");
   });
 
   it("commits a deletion already staged, which is only in HEAD", async () => {

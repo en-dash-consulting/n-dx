@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "a31966f8-fcf2-459c-846d-77c74b2128da":
+    status: "completed"
+    startedAt: "2026-12-31T03:42:13.797Z"
+    completedAt: "2026-12-31T03:42:13.797Z"
+    endedAt: "2026-12-31T03:42:13.797Z"
+    activeIntervals: [{"end":"2026-12-31T03:42:13.797Z","start":"2026-12-31T03:42:13.797Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in task 6040dd18: the snapshot compares the owner execute bit (mode & 0o100), the one git records."
+    appliedAt: "2026-12-31T03:42:13.797Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T03:26:01.354Z"
-    lastModified: "2026-12-31T03:26:02.768Z"
+    lastModified: "2026-12-31T03:42:13.797Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

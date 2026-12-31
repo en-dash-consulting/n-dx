@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "d44ec0c8-1308-4d18-9915-922efd91e4d2":
+    status: "completed"
+    startedAt: "2026-12-31T03:42:17.072Z"
+    completedAt: "2026-12-31T03:42:17.072Z"
+    endedAt: "2026-12-31T03:42:17.072Z"
+    activeIntervals: [{"end":"2026-12-31T03:42:17.072Z","start":"2026-12-31T03:42:17.072Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in task 6040dd18: run.quickReview.fix.commit follows the completion amend, as review.repairCommit does."
+    appliedAt: "2026-12-31T03:42:17.072Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T03:26:12.785Z"
-    lastModified: "2026-12-31T03:26:14.184Z"
+    lastModified: "2026-12-31T03:42:17.072Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

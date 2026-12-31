@@ -73,9 +73,9 @@ import { runQuickReviewStep } from "./quick-review-step.js";
 import type { QuickFixSessionResult } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
 import {
-  buildQuickFixSystemPrompt,
+  QUICK_FIX_PROMPT,
+  QUICK_FIX_TOOLS,
   collectQuickReviewDiff,
-  quickFixAnswerPath,
   writeQuickReviewReply,
   writeQuickReviewReport,
 } from "../analysis/quick-review.js";
@@ -139,7 +139,6 @@ import { reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
 import { resolveAgentCliEffort } from "./agent-effort.js";
 import { BOOKKEEPING_PATHS } from "../../store/paths.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
-import { effectiveGitSubcommands } from "./git-subcommands.js";
 import {
   createCodexScratch,
   assertCodexScratchEnvironment,
@@ -274,6 +273,11 @@ export interface SpawnResult {
    * that output (a wrapper's diagnostic, say), not a model reply.
    */
   plainOutputOnly?: boolean;
+  /**
+   * With {@link SpawnWithAdapterOptions.keepFinalText}: the session's final
+   * reply in full (its completion result, else its last assistant message).
+   */
+  finalText?: string;
   /**
    * Set when the spawn was terminated early because the agent emitted an
    * `ExitPlanMode` tool_use. The outer cliLoop reads this signal, surfaces
@@ -873,6 +877,12 @@ export interface SpawnWithAdapterOptions {
    */
   spendGate?: SpendGate;
   /**
+   * Keep the session's last message whole, in {@link SpawnResult.finalText}.
+   * The summary is cut at {@link MAX_SUMMARY_LENGTH}, which a session whose
+   * answer is a document (the quick review fix's results) runs past.
+   */
+  keepFinalText?: boolean;
+  /**
    * The run's snapshot of n-dx's own config files, put back once the CLI
    * exits. Neither `codex exec` nor an allowed shell command can be denied a
    * path, so this is what keeps their writes from reaching the next spawn,
@@ -1124,6 +1134,9 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
     // RuntimeEvent doesn't carry num_turns or cost_usd.
     let completionTurns: number | undefined;
     let completionCostUsd: number | undefined;
+    // The last reply, for `keepFinalText`.
+    let finalCompletionText: string | undefined;
+    let finalAssistantText: string | undefined;
 
     const vendorLabel = formatModelLabel(
       tokenMetadata.model,
@@ -1407,6 +1420,8 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         result.usageNotes = [...new Set(managedUsage.notes)];
         info(result.usageNotes.join("\n"));
       }
+      const finalText = finalCompletionText ?? finalAssistantText;
+      if (opts.keepFinalText && finalText !== undefined) result.finalText = finalText;
       resolve(result);
     });
 
@@ -1462,8 +1477,13 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       // Step 1: Parse the line through the adapter for event classification.
       // One line can carry several events (a Claude `user` line answering two
       // tool calls), so every step below runs per event.
-      const events = parseLineEvents(adapter, line, turnCounter.value + 1);
-      for (const event of events) onToolEvent(event);
+      const events = parseLineEvents(adapter, line, turnCounter.value + 1,
+        opts.keepFinalText ? { textLimit: Infinity } : {});
+      for (const event of events) {
+        onToolEvent(event);
+        if (event.type === "completion" && event.completionSummary !== undefined) finalCompletionText = event.completionSummary;
+        else if (event.type === "assistant" && event.text) finalAssistantText = event.text;
+      }
 
       if (useEventPipeline && accumulator) {
         // ── Event pipeline: push to accumulator + emit UI ──
@@ -1715,6 +1735,11 @@ export interface ReviewPassContext {
   /** True when `finalizeRun` will run the test gate right after the review. */
   testGateFollows: boolean;
   taskTitle: string;
+  /**
+   * Paths dirty before the run: the operator's. A self reviewer's edit to one
+   * is reported, never recorded as a repair, so no repair commit takes it.
+   */
+  baselineDirty?: readonly string[];
   /**
    * `"pair"`: `adapter`, `vendor`, `cliBinary`, `cliEnv` and `reviewModel` are
    * the other vendor's, and the reviewer starts a fresh report-only session.
@@ -2032,8 +2057,6 @@ export interface QuickFixSessionContext {
   /** Model flag the work spawn used, when it sent one. */
   spawnModel?: string;
   effort?: string;
-  mcpConfigPath?: string;
-  henchDir: string;
   projectDir: string;
   /** Paths dirty before the run: the operator's, never committed with the fix. */
   baselineDirty: readonly string[];
@@ -2042,35 +2065,16 @@ export interface QuickFixSessionContext {
   configBackstop?: ConfigBackstop;
 }
 
-/** Git subcommands that only read, the most a fix session is granted. */
-const READ_ONLY_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
-  "status", "diff", "log", "show", "blame", "grep", "ls-files", "rev-parse",
-]);
-
-/**
- * The fix session's policy: the run's, with git narrowed to the read-only
- * subcommands the run already grants, so hench owns the commit. When none
- * remain, git goes altogether: an empty list would mean the language
- * baseline, which grants `add` and `commit`. Claude enforces this through
- * its allowed tools; the Codex CLI does not enforce git subcommand lists
- * (see `codexGuardLimitations`), so there the prompt and the HEAD check are
- * what stand.
- *
- * @internal Exported for testing.
- */
-export function quickFixPolicy(policy: ExecutionPolicy): ExecutionPolicy {
-  const git = effectiveGitSubcommands(policy.allowedGitSubcommands).filter((sub) => READ_ONLY_GIT_SUBCOMMANDS.has(sub));
-  return git.length > 0
-    ? { ...policy, allowedGitSubcommands: git }
-    : { ...policy, allowedCommands: policy.allowedCommands.filter((cmd) => cmd !== "git") };
-}
-
 /**
  * The quick review's fix session: a fresh session of the executor's vendor
  * and model (never the work session resumed, which would defend its own
- * code), given only the numbered findings. It edits and never commits; what
- * it changed is read from working-tree snapshots taken around it, so the
- * operator's pre-run dirt is told apart and left out.
+ * code), given only the numbered findings. Started as in the trials: on
+ * Claude only {@link QUICK_FIX_TOOLS} exist and no MCP server, so it cannot
+ * run a command, and so cannot commit, whatever the operator's settings
+ * grant. `codex exec` always has a shell, and its policy cannot keep Git's
+ * folder read-only, so there a moved HEAD is reported. What it changed is
+ * read from working-tree snapshots taken around it, so the operator's
+ * pre-run dirt is told apart and left out; its answer is its final message.
  *
  * Never throws: whatever goes wrong is in the result, and any file the
  * session changed is still reported, so it is still handled as a fix.
@@ -2085,30 +2089,24 @@ async function runQuickFixSession(
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
 
-  const answerPath = quickFixAnswerPath(ctx.henchDir, run.id);
   let before: DirtySnapshot;
   try {
-    // A stale answer from an earlier attempt must not read as this session's.
-    await rm(answerPath, { force: true });
-    await mkdir(dirname(answerPath), { recursive: true, mode: 0o700 });
     before = await snapshotDirtyState(ctx.projectDir);
   } catch (err) {
-    return { ...base, notStarted: `could not prepare the working-tree snapshot: ${(err as Error).message}` };
+    return { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` };
   }
   const headBefore = captureStartingHead(ctx.projectDir);
 
   const envelope = createPromptEnvelope([
-    { name: "system" as PromptSectionName, content: buildQuickFixSystemPrompt(answerPath) } as PromptSection,
+    { name: "system" as PromptSectionName, content: QUICK_FIX_PROMPT } as PromptSection,
     { name: "brief" as PromptSectionName, content: message } as PromptSection,
   ]);
-  const spawnConfig = ctx.adapter.buildSpawnConfig(envelope, quickFixPolicy(ctx.policy), {
+  const spawnConfig = ctx.adapter.buildSpawnConfig(envelope, ctx.policy, {
     model: ctx.spawnModel,
     effort: ctx.effort,
     // The session has to edit; `plan` would leave it able to describe a fix only.
     permissionMode: "acceptEdits",
-    mcpConfigPath: ctx.mcpConfigPath,
-    // Hench commits the fix: no grant, the operator's own included, lets it stage or commit.
-    denyGitWrites: true,
+    onlyTools: QUICK_FIX_TOOLS,
   });
   stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
   emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
@@ -2128,6 +2126,7 @@ async function runQuickFixSession(
         pidHolder: ctx.pidHolder,
         ...ctx.spawnBounds,
         configBackstop: ctx.configBackstop,
+        keepFinalText: true,
       }),
     );
   } catch (err) {
@@ -2173,32 +2172,24 @@ async function runQuickFixSession(
     else if (spawned.error) errors.push(spawned.error);
   }
   if (snapshotError) errors.push(snapshotError);
+  // Only a shell can commit: on Codex, which always has one.
   const headAfter = captureStartingHead(ctx.projectDir);
   if (headBefore && headAfter && headAfter !== headBefore) {
-    errors.push(`it committed although told not to (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`);
+    errors.push(`it committed (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`);
   }
 
-  // The answer is the file, or else the session's final reply. A session that
-  // failed has no final reply: its summary is whatever it last said, which
-  // may be a draft, so nothing is settled from it and the findings stay
-  // deferred while its edits are still handled.
+  // The answer is the session's final reply, kept whole. A session that
+  // failed has none: what it last said may be a draft, so nothing is settled
+  // from it and the findings stay deferred while its edits are still handled.
   const endedCleanly = spawned !== undefined && thrown === undefined &&
     !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly;
-  let answer: string | undefined;
-  let answeredInFile = false;
-  try {
-    answer = await readFile(answerPath, "utf-8");
-    answeredInFile = true;
-  } catch {
-    answer = endedCleanly ? spawned?.summary : undefined;
-  }
+  const answer = endedCleanly ? spawned?.finalText : undefined;
   return {
     ...base,
     changedFiles,
     ...(preRunDirtyFiles.length > 0 ? { preRunDirtyFiles } : {}),
     ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
     ...(answer !== undefined ? { answer } : {}),
-    ...(answeredInFile ? { answerPath } : {}),
     ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
   };
 }
@@ -2510,6 +2501,17 @@ export async function runAdversarialReviewPass(
     repairedFiles = undefined;
     if (unresolved.unrepairedMustFix.length > 0 && !interim) {
       info("Pair review reports only; the must-fix findings above are captured or queued, not repaired.");
+    }
+  } else if (repairedFiles && ctx.baselineDirty?.length) {
+    // The operator's files stay out of every commit the run makes.
+    const preRunDirty = new Set(ctx.baselineDirty);
+    const operators = repairedFiles.filter((path) => preRunDirty.has(path));
+    if (operators.length > 0) {
+      info(
+        `⚠ The reviewer edited ${operators.length} file(s) that were already changed before the run: ` +
+          `${operators.join(", ")}. They are left uncommitted.`,
+      );
+      repairedFiles = repairedFiles.filter((path) => !preRunDirty.has(path));
     }
   }
 
@@ -3271,6 +3273,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+  if (reviewPassContext) reviewPassContext.baselineDirty = baselineDirty;
 
   // Quick review: fresh reviewers of the executor's own vendor, on the review
   // model, each one model call with no tools. Bounded like every other
@@ -3295,8 +3298,6 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           model: eventModel,
           spawnModel: opts.spawnModel,
           effort: executionEffort,
-          mcpConfigPath,
-          henchDir,
           projectDir,
           baselineDirty,
           pidHolder: liveProgress,

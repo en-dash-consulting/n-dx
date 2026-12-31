@@ -72,18 +72,11 @@ describe("cliLoop — quick review", () => {
   });
   const reviewerFails: ScriptedTurn = () => ({ lines: [], code: 1 });
 
-  /** The answer file the fix session's system prompt names. */
-  const answerPathOf = (call: { args: string[]; stdin: string }): string => {
-    const match = /to (\S+-quick-fix\.json), and answer/.exec([...call.args, call.stdin].join("\n"));
-    if (!match) throw new Error("the fix session's prompt names no answer file");
-    return match[1]!;
-  };
   const FIX_SESSION = "sess-quick-fix";
-  /** A fix session that edits `edits` and answers `results`, in the file and as its last message. */
-  const fixSession = (results: object[], edits: Record<string, string> = {}): ScriptedTurn => (call) => {
+  /** A fix session that edits `edits` and answers `results` as its last message. */
+  const fixSession = (results: object[], edits: Record<string, string> = {}): ScriptedTurn => () => {
     for (const [path, content] of Object.entries(edits)) writeFileSync(join(projectDir, path), content, "utf-8");
     const answer = JSON.stringify({ results });
-    writeFileSync(answerPathOf(call), answer, "utf-8");
     return {
       lines: [
         initLine(FIX_SESSION),
@@ -189,10 +182,12 @@ describe("cliLoop — quick review", () => {
     );
     execFileSync("git", ["add", "-f", ".claude/settings.local.json"], { cwd: projectDir, stdio: "ignore" });
     execFileSync("git", ["commit", "-qm", "test: operator permissions"], { cwd: projectDir, stdio: "ignore" });
+    // Reasons long enough that the answer runs past the 500-character summary.
+    const longReason = "feature is now a number, so count(feature) returns the count it was asked for ".repeat(4).trim();
     cli.script(
       workWritesNewFile, reviewerSays(FINDINGS), reviewerSays(FINDINGS),
       fixSession(
-        [{ n: 1, action: "fixed", reason: "feature is now a number" }, { n: 2, action: "fixed", reason: "same problem" }],
+        [{ n: 1, action: "fixed", reason: longReason }, { n: 2, action: "fixed", reason: "same problem" }],
         { "feature.ts": "export const feature = 1;\n" },
       ),
     );
@@ -200,20 +195,16 @@ describe("cliLoop — quick review", () => {
     const { run } = await runLoop({ quickReview: { reviews: 2 } });
     const quick = run.quickReview!;
 
-    // A fresh session (no resume) of the executor's tools, given only the numbered findings.
+    // A fresh session (no resume), given only the numbered findings.
     const fixCall = cli.invocations[3]!;
     expect(fixCall.args).not.toContain("--resume");
-    expect(fixCall.args).not.toContain("--tools");
-    // It may edit and read git, but hench owns the commit.
-    const allowed = fixCall.args.slice(fixCall.args.indexOf("--allowed-tools") + 1, fixCall.args.indexOf("--disallowed-tools"));
-    expect(allowed).toContain("Bash(git status:*)");
-    expect(allowed.join(" ")).not.toMatch(/Bash\(git (add|commit):\*\)/);
-    expect(cli.invocations[0]!.args.join(" ")).toMatch(/Bash\(git commit:\*\)/);
-    // Denied outright, which outranks the operator's allow rules above.
-    const denied = fixCall.args.slice(fixCall.args.indexOf("--disallowed-tools") + 1);
-    expect(denied).toEqual(expect.arrayContaining(["Bash(git add:*)", "Bash(git stage:*)", "Bash(git commit:*)"]));
-    // The executor keeps its grant: only the fix session is denied.
-    expect(cli.invocations[0]!.args).not.toContain("Bash(git stage:*)");
+    // As in the trials: only these tools exist, so no shell, whatever the
+    // operator's settings allow, and no MCP server.
+    expect(fixCall.args[fixCall.args.indexOf("--tools") + 1]).toBe("Read,Edit,Grep,Glob");
+    expect(fixCall.args).toContain("--strict-mcp-config");
+    expect(fixCall.args).not.toContain("--mcp-config");
+    // The executor keeps its own tools.
+    expect(cli.invocations[0]!.args).not.toContain("--tools");
     expect([...fixCall.args, fixCall.stdin].join("\n")).toContain("You are the engineer who wrote this change.");
     expect(fixCall.stdin).toContain("1. [medium/should-fix] feature is a string");
     expect(fixCall.stdin).toContain("2. [medium/should-fix] feature is a string");
@@ -221,11 +212,10 @@ describe("cliLoop — quick review", () => {
 
     expect(run.status).toBe("completed");
     expect(quick.findings.map((f) => [f.outcome, f.reason])).toEqual([
-      ["fixed", "feature is now a number"],
+      ["fixed", longReason],
       ["fixed", "same problem"],
     ]);
     expect(quick.fix).toMatchObject({ vendor: "claude", changedFiles: ["feature.ts"], findings: ["q1", "q2"] });
-    expect(quick.fix!.answerPath).toBe(join(henchDir, "reviews", `${run.id}-quick-fix.json`));
 
     // Committed on its own, with the run's trailers, and nothing left behind.
     expect(quick.fix!.commit).toMatch(/^[0-9a-f]{40}$/);
@@ -234,7 +224,10 @@ describe("cliLoop — quick review", () => {
     expect(message).toContain("N-DX: quick review fix (task task-1)");
     expect(message).toContain("N-DX-Item: task-1");
     const committed = execFileSync("git", ["show", "--name-only", "--format=", quick.fix!.commit!], { cwd: projectDir, encoding: "utf-8" });
-    expect(committed.trim().split("\n")).toEqual(["feature.ts"]);
+    // The completion's PRD write is folded into the fix's commit, and the
+    // record follows the amended commit, as `run.review.repairCommit` does.
+    expect(committed.trim().split("\n").filter((path) => !path.startsWith(".rex/"))).toEqual(["feature.ts"]);
+    expect(quick.fix!.commit).toBe(execFileSync("git", ["rev-parse", "HEAD"], { cwd: projectDir, encoding: "utf-8" }).trim());
     const dirty = execFileSync("git", ["status", "--porcelain", "--", "feature.ts"], { cwd: projectDir, encoding: "utf-8" });
     expect(dirty).toBe("");
 
@@ -299,6 +292,34 @@ describe("cliLoop — quick review", () => {
     expect(git("status", "--porcelain", "--", "notes.md", "feature.ts")).toBe("M  notes.md\n");
     expect(git("diff", "--cached", "--", "notes.md")).toContain("+the operator's notes, staged");
     expect(run.quickReview!.fix).toMatchObject({ changedFiles: ["feature.ts"] });
+  });
+
+  it("leaves both sides of a rename the operator staged before the run out of the task's commit", async () => {
+    const config = await loadConfig(henchDir);
+    await saveConfig(henchDir, { ...config, autoCommit: false });
+    writeFileSync(join(projectDir, "notes.md"), "the operator's notes\n", "utf-8");
+    execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-qm", "test: commit-prompt path"], { cwd: projectDir, stdio: "ignore" });
+    execFileSync("git", ["mv", "notes.md", "archive.md"], { cwd: projectDir, stdio: "ignore" });
+    const workLeavesItUncommitted: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 'quick';\n", "utf-8");
+      writeFileSync(join(projectDir, ".hench-commit-msg.txt"), "feat: the feature\n", "utf-8");
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Done.")] };
+    };
+    cli.script(
+      workLeavesItUncommitted, reviewerSays(FINDINGS),
+      fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "export const feature = 1;\n" }),
+    );
+
+    await runLoop({ quickReview: { reviews: 1 }, allowDirty: true });
+
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+    expect(git("log", "-1", "--format=%s")).toMatch(/^feat: the feature/);
+    const committed = git("show", "--name-only", "--format=", "HEAD").trim().split("\n");
+    expect(committed).toContain("feature.ts");
+    expect(committed).not.toContain("notes.md");
+    expect(committed).not.toContain("archive.md");
+    expect(git("status", "--porcelain", "--", "notes.md", "archive.md")).toBe("R  notes.md -> archive.md\n");
   });
 
   it("commits the fix on its own beside the operator's dirt when the work was committed before the commit prompt", async () => {
@@ -395,9 +416,11 @@ describe("cliLoop — quick review", () => {
     let reviewBrief = "";
     const selfReviewWritesReport: ScriptedTurn = (call) => {
       reviewBrief = call.stdin;
+      // Told the fix touched notes.md, the reviewer corrects it further.
+      writeFileSync(join(projectDir, "notes.md"), "the operator's notes, edited by the reviewer\n", "utf-8");
       const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: false, summary: "s", findings: [] }), "utf-8");
+      writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: true, summary: "s", findings: [] }), "utf-8");
       return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")] };
     };
     cli.script(
@@ -418,6 +441,8 @@ describe("cliLoop — quick review", () => {
     // The resumed reviewer is told about every file the fix touched.
     expect(reviewBrief).toContain("## Changed after the work session ended");
     expect(reviewBrief).toContain("- feature.ts\n- notes.md");
+    // Its edit to the operator's file is no repair: no commit of the run takes it.
+    expect(run.review?.repairedFiles ?? []).not.toContain("notes.md");
 
     // The run still fails for the operator's leftover file, and only for it...
     expect(run.status).toBe("failed");

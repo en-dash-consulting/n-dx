@@ -1759,8 +1759,6 @@ export interface RunQuickFixRecord {
   spend?: RunReviewSpend;
   /** {@link spend} priced at {@link model}, in USD. */
   costUsd?: number;
-  /** `.hench/reviews/<run-id>-quick-fix.json`: the session's answer, when it wrote one. */
-  answerPath?: string;
 }
 
 /**

@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "1b5746cd-c5e1-46a6-9bc9-8cc14fb15b03":
+    status: "completed"
+    startedAt: "2026-12-31T03:42:20.326Z"
+    completedAt: "2026-12-31T03:42:20.326Z"
+    endedAt: "2026-12-31T03:42:20.326Z"
+    activeIntervals: [{"end":"2026-12-31T03:42:20.326Z","start":"2026-12-31T03:42:20.326Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in task 6040dd18: captureBaselineDirty records both sides of a staged rename or copy."
+    appliedAt: "2026-12-31T03:42:20.326Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T03:25:55.622Z"
-    lastModified: "2026-12-31T03:25:57.068Z"
+    lastModified: "2026-12-31T03:42:20.326Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

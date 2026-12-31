@@ -41,6 +41,7 @@ import {
   excludeHenchRuntimeArtifacts,
   matchesProjectPath,
   parsePorcelainPath,
+  porcelainSourcePath,
   repoRelativePrefix,
 } from "../../store/artifacts.js";
 import { saveRun } from "../../store/runs.js";
@@ -937,12 +938,17 @@ export async function captureBaselineUntracked(projectDir: string): Promise<stri
  * their work.
  *
  * Paths are repository-relative, as `git status --porcelain` reports them.
+ * A rename or copy contributes both of its paths: the index holds both sides,
+ * and either one in a commit would carry half of the operator's move.
  * Returns `[]` when the tree is clean or git is unavailable; an empty baseline
  * correctly means "everything dirty at the end is the run's".
  */
 export async function captureBaselineDirty(projectDir: string): Promise<string[]> {
   const lines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(projectDir), projectDir);
-  return lines.map(parsePorcelainPath);
+  return [...new Set(lines.flatMap((line) => {
+    const source = porcelainSourcePath(line);
+    return source === undefined ? [parsePorcelainPath(line)] : [parsePorcelainPath(line), source];
+  }))];
 }
 
 /** What {@link stageRunWork} did, for the caller to report or fail on. */
@@ -4585,6 +4591,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       if (amended && review && "repairCommit" in review && review.repairCommit === amended.from) {
         review.repairCommit = amended.to;
       }
+      const quickFix = run.quickReview?.fix;
+      if (amended && quickFix?.commit === amended.from) quickFix.commit = amended.to;
       if (completionMetadata.error) {
         // The task's own work already succeeded and validated — only the
         // follow-up PRD record commit failed to land. That is a pending
