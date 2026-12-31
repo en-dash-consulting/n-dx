@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Build, Look } from "./board.js";
 import {
-  actsFor, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
+  actsFor, againLine, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
 } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Go, More, Page, Panel, useFew } from "./kit.js";
@@ -94,7 +94,7 @@ function One({ shop, r }: { shop: Shop; r: Req }) {
   const [picked, pick] = useState<string>();
   const how = howOf(r), at = openStep(r), seen = r.steps.find((s) => s.id === picked && s.stage) ?? at;
   const flying = how === "going" || how === "paused" || how === "queued";
-  const why = whyOf(r, shop.missing("runs"));
+  const why = [whyOf(r, shop.missing("runs")), againLine(shop, r)].filter(Boolean).join(" ");
   return (
     <Page
       trail={[BUILDS, { label: r.label }]} title={titleOf(r)} sub={why || r.plain} actions={<Acts shop={shop} r={r} />}

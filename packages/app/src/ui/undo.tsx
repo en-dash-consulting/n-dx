@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ActButton, type Hold } from "./act-button.js";
+import { againLine, asideOf } from "./build.js";
 import { Button, Go, onEscape, type Look } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
 import { session, useSession, type Session } from "./session.js";
@@ -123,10 +124,13 @@ export const waitsForPlan = (shop: Shop, r: Req) =>
 function saidOf(shop: Shop, r: Req): { title: string; body: string } {
   const name = quoted(r), project = shop.project?.label ?? "Your project", does = r.adds.map((a) => a.label);
   if (r.standing !== "out") {
-    return shop.inFlight.includes(r) ? { title: `${name} carries on`, body: "It goes on from where it was." }
+    const starts = `${r.steps.length ? "The unfinished step" : "It"} starts again from the beginning.`;
+    return shop.inFlight.includes(r) ? { title: `${name} carries on`, body: starts }
       : { title: `${name} is back`, body: "It is exactly as it was." };
   }
-  if (r.outWas === "building") return { title: `${name} was stopped`, body: "What it built so far is set aside, not thrown away." };
+  if (r.outWas === "building") {
+    return { title: `${name} was stopped`, body: `${asideOf(r)} ${againLine(shop, r)}`.trim() };
+  }
   if (r.outWas !== "kept") return { title: `${name} was undone`, body: "The result is set aside, not thrown away." };
   const without = does.length ? `${project} no longer does this: ${sentence(list(does))} ` : "";
   return { title: `${name} was taken out`, body: `${without}It is set aside, not thrown away.` };

@@ -169,7 +169,7 @@ const stopBuild = defineMutation("stop-build", {
 
 const carryOn = defineMutation("carry-on", {
   title: "Carry on",
-  description: "Carry on with a build that stopped, from where it was.",
+  description: "Carry on with a build that stopped. The finished steps stay, and the unfinished one starts again.",
   subject: onRequest,
   writes: ["stage", "outWas", "trouble", "troubleWhy"],
   sets: { stage: "building" },

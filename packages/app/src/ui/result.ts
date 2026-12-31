@@ -1,5 +1,5 @@
 import type { AgreedLine } from "../contract.js";
-import { problemsOf } from "./build.js";
+import { asideOf, problemsOf } from "./build.js";
 import type { Tone } from "./kit.js";
 import type { Problem, Req, Shop } from "./model.js";
 import { ago, count, sentence } from "./words.js";
@@ -44,10 +44,11 @@ const isOnlyOne = (shop: Shop, r: Req) => {
   return shop.kept.length === 1 && !shop.more("request") && !shop.out.some((x) => x.outWas === "kept") && (!first || first === r.keptOn);
 };
 
-/** What it was before it was set aside, and that it can come back. */
-export function wasOut({ outWas, elsewhere }: Req): string {
+/** What it was before it was set aside. */
+export function wasOut(r: Req): string {
+  const { outWas } = r;
   if (outWas === "building") {
-    return `The build was stopped, and what it did is set aside.${elsewhere ? "" : " It can carry on from there."}`;
+    return `The build was stopped. ${asideOf(r)}`;
   }
   if (outWas === "kept") return "You kept it, and it was taken out again. It is set aside, not thrown away.";
   return outWas === "trying" ? "It was built, and it was undone. The result is set aside, not thrown away." : "It is set aside, as it was.";

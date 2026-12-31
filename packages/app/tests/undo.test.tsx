@@ -188,15 +188,32 @@ describe("a build that is stopped", () => {
     await drawn.press("Stop it");
     expect(sent()).toEqual(["stop-build"]);
     expect(message()!.textContent).toContain("“Tide times” was stopped");
+    expect(main().querySelector(".nx-head")!.textContent).toContain("The build was stopped.");
+    expect(main().textContent).not.toMatch(/paused/i);
     await inMessage("Carry on");
     expect(drawn.store.graph.getNode("tides")).toMatchObject({ stage: "building" });
     expect(message()!.textContent).toContain("“Tide times” carries on");
+    expect(message()!.textContent).toContain("The unfinished step starts again from the beginning.");
   });
+
+  it.each([["/building/tides", "main"], ["/result/tides", ".nx-decide"], ["/requests/tides", "main"], ["/pending", "main"]])(
+    "says beside Carry on that its unfinished step starts again, and only where that button is: %s", async (path, place) => {
+      const said = "“Carry on” starts the unfinished step again from the beginning.";
+      const stopped = changed("tides", { stage: "out", outWas: "building" }, GOING);
+      await open(stopped, path);
+      const closed = "Set aside · 1Undone, stopped or called off.Show";
+      if (path === "/pending") await drawn.press(closed);
+      expect(drawn.page.querySelector(place)!.textContent).toContain(said);
+      await drawn.close();
+      await open({ ...stopped, can: stopped.can.filter((name) => name !== "carry-on") }, path);
+      if (path === "/pending") await drawn.press(closed);
+      expect(drawn.page.textContent).not.toContain("Carry on");
+    });
 
   it("can't be stopped or carried on from here when it is on another computer", async () => {
     for (const fields of [{ elsewhere: true }, { elsewhere: true, stage: "out", outWas: "building" }]) {
       await open(changed("tides", fields, GOING), "/building/tides");
-      expect(drawn.buttons().filter((b) => /stop|carry/i.test(b))).toEqual([]);
+      expect(drawn.buttons().filter((b) => /stop it|carry on/i.test(b))).toEqual([]);
       await drawn.close();
     }
     await open(changed("tides", { elsewhere: true, stage: "out", outWas: "building" }, GOING), "/result/tides");

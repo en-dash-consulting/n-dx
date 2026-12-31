@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
 import { useTab } from "./kept.js";
+import { againLine } from "./build.js";
 import { Button, Chip, Go } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
@@ -69,6 +70,8 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   }
   if (r.standing === "shape") return <p>Nobody has said yet how to tell when it's finished.</p>;
   if (r.standing === "held" && r.trouble) return <p>{sentence(`${r.holder} has this`)}</p>;
+  const again = againLine(shop, r);
+  if (r.standing === "out") return again ? <p>{again}</p> : null;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
   if (!first) return null;
   return <p>Starts once <Link to={pathOf(first)}>{brief(first.label, 100)}</Link> {more ? `and ${figure(more)} more are` : "is"} kept.</p>;

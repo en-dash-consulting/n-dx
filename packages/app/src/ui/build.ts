@@ -58,14 +58,26 @@ export function whyOf(r: Req, unread = false): string {
       if (r.runs.length) return "It isn't being built right now.";
       return unread ? "" : "Nothing has been built for it yet.";
     case "finished": return unread || r.runs.length || r.steps.some((s) => s.stages) ? "" : "How it was built isn't recorded.";
-    case "out": return r.outWas === "building" ? "The build was stopped, and what it did is set aside." : "It is set aside, as it was.";
+    case "out": return r.outWas === "building" ? `The build was stopped. ${asideOf(r)}` : "It is set aside, as it was.";
     default: return "";
   }
 }
 
+/** What became of the work of a build that was stopped: a step that was finished stays in the project. */
+export const asideOf = (r: Req) => (r.steps.some((s) => s.state === "done")
+  ? "The finished steps are saved, and what the unfinished one did is set aside." : "What it did is set aside, not thrown away.");
+
 export interface Offer { act: Extract<AppActName, "stop-build" | "carry-on" | "build-now">; said: string; busy: string }
 const STOP: Offer = { act: "stop-build", said: "Stop it", busy: "Stopping…" };
 const CARRY_ON: Offer = { act: "carry-on", said: "Carry on", busy: "Starting…" };
+/**
+ * What Carry on does, said beside the button: the finished steps are saved, and nothing of the unfinished one is used again.
+ * Nothing where there is no button.
+ */
+export function againLine(shop: Shop, r: Req): string {
+  if (!shop.can("carry-on") || !actsFor(r).includes("carry-on")) return "";
+  return `“Carry on” starts ${r.steps.length ? "the unfinished step" : "it"} again from the beginning.`;
+}
 /** Every act there is a button for, in the order they are drawn. */
 export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", busy: "Starting…" }, STOP];
 /** Only a request nothing else holds up can be built, whatever its last build came to. */
@@ -123,6 +135,9 @@ export function openStep(r: Req): Step | undefined {
 /** The build is on this step now, and it can be told that it is. */
 export const isGoing = (r: Req, s: Step) => s.state === "working" && howOf(r) === "going";
 
+/** It ended in the middle, or somebody stopped it: nothing goes on with it by itself. */
+const isStopped = (r: Req, s: Step) => s.state === "next" || howOf(r) === "out";
+
 /** The stages that were recorded, and the one a build is in, which it has not recorded yet when it just got there. */
 export const stagesOf = (s: Step): StageName[] => STAGE.filter((x) => s.stages?.includes(x) || (s.state !== "done" && s.stage === x));
 
@@ -132,7 +147,7 @@ export function markOf(r: Req, s: Step, stage: StageName): { mark: Mark; said: s
   // A build leaves a stage when it is through with it, however it ended later.
   if (s.state === "done" || stage !== s.stage) return { mark: "done", said: "done" };
   if (isGoing(r, s)) return { mark: "now", said: "now" };
-  if (s.state === "next") return { mark: "here", said: "stopped here" };
+  if (isStopped(r, s)) return { mark: "here", said: "stopped here" };
   return { mark: howOf(r) === "elsewhere" ? "last" : "here", said: isUnheard(r) ? "last heard here" : "paused here" };
 }
 
@@ -155,11 +170,12 @@ export function headline(r: Req, s: Step): string {
       case "going": return "Starting";
       case "quiet": case "elsewhere": return "Nothing heard from this step";
       case "queued": return "Waiting for its turn";
+      case "out": return "Stopped";
       default: return "Paused";
     }
   }
   if (!isGoing(r, s)) {
-    const how = s.state === "next" ? "Stopped" : isUnheard(r) ? "Last heard" : howOf(r) === "queued" ? "Waiting" : "Paused";
+    const how = isStopped(r, s) ? "Stopped" : isUnheard(r) ? "Last heard" : howOf(r) === "queued" ? "Waiting" : "Paused";
     return `${how} while ${WHILE[s.stage]}`;
   }
   switch (s.stage) {
@@ -184,6 +200,7 @@ export function stepWord(r: Req, s: Step): string {
   switch (howOf(r)) {
     case "quiet": case "elsewhere": return "last heard here";
     case "paused": return "paused here";
+    case "out": return "stopped here";
     case "queued": return "waiting";
     default: return stageWord(r);
   }

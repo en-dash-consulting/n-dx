@@ -1,6 +1,7 @@
 import { Link, useParams } from "@graview/pages";
 import { useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
+import { againLine } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
@@ -36,7 +37,8 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
   const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
   /** Back in line after a build that failed. Anywhere else, trouble doesn't change where it stands. */
   const failed = r.rank && trouble;
-  const facts = factsOf(shop, r), lacks = r.standing === "question" ? undefined : lackOf(shop, r);
+  const facts = factsOf(shop, r), again = r.standing === "out" ? againLine(shop, r) : "";
+  const lacks = r.standing === "question" ? undefined : lackOf(shop, r);
   return (
     <Page
       narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} title={r.label} sub={r.plain}
@@ -45,6 +47,7 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
     >
       {trouble ? <Settle tone="stop" said={trouble} to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
+      {again ? <p className="nx-strip">{again}</p> : null}
       {lacks?.way ? <Settle tone="ask" said={lacks.said} {...lacks.way} /> : null}
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}

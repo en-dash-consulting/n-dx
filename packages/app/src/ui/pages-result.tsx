@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Agreed } from "./agreed.js";
 import { Decide, Title } from "./ask-parts.js";
-import { outcomeOf } from "./build.js";
+import { againLine, outcomeOf } from "./build.js";
 import { Chip, Disclosure, Facts, Go, Page, Panel, Tick, useFew } from "./kit.js";
 import { useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useWhenDone } from "./on-its-way.js";
@@ -164,9 +164,10 @@ function WhatChanged({ r }: { r: Req }) {
 function About({ r }: { r: Req }) {
   const rows: [string, ReactNode][] = [];
   if (r.part) rows.push(["Changes", <Link to={`/about/${r.part.id}`}>{r.part.label}</Link>]);
-  const aside = r.standing === "out" ? "Set aside. It isn't part of your project right now." : undefined;
-  rows.push(["Where it is", aside ?? (whereItIs(r) || "That isn't known right now.")]);
-  return <Panel><Facts rows={rows} /></Panel>;
+  if (r.standing !== "out") rows.push(["Where it is", whereItIs(r) || "That isn't known right now."]);
+  // Where the finished steps of a build that was stopped are is said at the top, with what became of the rest.
+  else if (r.outWas !== "building") rows.push(["Where it is", "Set aside. It isn't part of your project right now."]);
+  return rows.length ? <Panel><Facts rows={rows} /></Panel> : null;
 }
 
 /** Where it landed on the product map. The words say it too, since the map is a picture and a large project has none. */
@@ -211,7 +212,7 @@ function Decision({ shop, r, view, just, onKeep }: DecisionProps) {
   if (!fit.length && !held && !just) return null;
   // Not beside a refusal, which can say that it can't be undone.
   const later = view === "trying" && drawn("undo") && held?.why !== "refused";
-  const said = later ? "You can undo it later, too." : waitsForPlan(shop, r) ? NO_PLAN : "";
+  const said = later ? "You can undo it later, too." : waitsForPlan(shop, r) ? NO_PLAN : againLine(shop, r);
   return (
     <Decide said={said}>
       <div className="nx-actions">

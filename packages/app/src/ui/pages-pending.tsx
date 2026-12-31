@@ -110,7 +110,9 @@ function JustSaved({ shop }: { shop: Shop }) {
 
 /** Closed, because a real one can be months old and what is waiting comes first. The records don't say who set one aside. */
 function SetAside({ shop, rows, row }: { shop: Shop; rows: Req[]; row: (r: Req) => RowProps }) {
-  const { few, more } = useFew("set-aside-all", rows, 5), back = shop.can("bring-back") ? " Putting one back builds nothing again." : "";
+  const { few, more } = useFew("set-aside-all", rows, 5);
+  // A build that was stopped is carried on with, which does build. Its own line says so.
+  const back = shop.can("bring-back") && rows.some((r) => r.outWas !== "building") ? " Putting one back builds nothing again." : "";
   return (
     <Disclosure id="set-aside" title={`Set aside · ${rows.length}`} sub={`Undone, stopped or called off.${back}`}>
       <h2 className="sr">Set aside</h2>
