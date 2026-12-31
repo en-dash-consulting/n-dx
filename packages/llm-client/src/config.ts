@@ -130,7 +130,7 @@ export const TIER_MODELS: Record<LLMVendor, Record<TaskWeight, string>> = {
   [LLM_VENDOR.CODEX]: {
     light: "gpt-6-luna",
     standard: NEWEST_MODELS.codex, // gpt-6.2-sol
-    heavy: "gpt-6.2-astra",
+    heavy: "gpt-6.3-astra",
   },
   [LLM_VENDOR.GOOGLE]: GOOGLE_MODELS,
   // Local: no catalog — model is whatever LM Studio has loaded.
@@ -411,7 +411,7 @@ export function normalizeCodexModel(model: string): string {
  * The `weight` parameter enables task-weight-aware model tiering:
  * - `'light'` — cheaper/faster models (haiku, gemini-flash-lite, gpt-6-luna)
  * - `'standard'` or omitted — full-capability balanced models (sonnet, gemini-4-hydrogen, gpt-6.2-sol)
- * - `'heavy'` — most capable models (opus, gemini-4-carbon, gpt-6.2-astra); always uses TIER_MODELS.heavy
+ * - `'heavy'` — most capable models (opus, gemini-4-carbon, gpt-6.3-astra); always uses TIER_MODELS.heavy
  *
  * For the 'light' weight, if `lightModel` is configured, it takes precedence
  * over both `model` and `TIER_MODELS`. This allows users to customize which
@@ -850,8 +850,8 @@ export function routesToTier(taskClass: string, config?: LLMConfig): boolean {
  *   retention; a zero-data-retention organization pins `claude-opus-5-5`
  *   with `llm.reviewModel`.
  * - **codex → `gpt-6.2-sol`** for routine review; select the heavy review
- *   tier for `gpt-6.2-astra`. Workload recommendations verified against
- *   https://learn.chatgpt.com/docs/models on 2026-12-03,
+ *   tier for `gpt-6.3-astra`. Workload recommendations verified against
+ *   https://learn.chatgpt.com/docs/models on 2026-12-31,
  *   not n-dx benchmarks or evidence of account access. Effort stays at the
  *   client's default unless an explicit supported effort rule applies.
  * - **google → `gemini-4-carbon`.** The heavy tier; `gemini-4-hydrogen` is the

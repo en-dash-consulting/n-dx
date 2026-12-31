@@ -24,6 +24,7 @@ context; pricing tables supply processing modes and cache-write durations.
 
 | Model source | API context | Standard short-context rates |
 |---|---:|---|
+| [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (2026-12-31) | 1,050,000 | 8 / 40 / 0.4 |
 | [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) (2026-12-03) | 1,050,000 | 8 / 40 / 0.4 |
 | [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) (2026-12-03) | 1,050,000 | 2 / 10 / 0.1 |
 | [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) | 1,050,000 | 2 / 10 / 0.1 |
@@ -51,6 +52,11 @@ Metadata snapshot normalization does not change the model passed to execution.
 
 ## Interpretation and limits
 
+- [Codex](https://learn.chatgpt.com/docs/models?surface=cli) defaults to
+  272,000 tokens for GPT-6.3 Astra. Its API accepts up to 922,000 input tokens.
+  Batch costs half the Standard rate and Fast costs twice as much.
+  The [migration guide](https://developers.openai.com/api/docs/guides/latest-model/gpt-6.3-astra)
+  rules out Ultrafast. The model page lists no Flex rates.
 - GPT-6.1 Sol's Codex and Work default is 500,000 tokens, independently confirmed
   by its API page and Work models. Other effective Codex/Work windows remain
   unknown here; the API maximum is not evidence of a product default. Preflight
