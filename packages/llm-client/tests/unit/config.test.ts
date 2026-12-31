@@ -271,16 +271,16 @@ describe("resolveCliPath", () => {
   });
 });
 
-describe("Claude 5.5 line", () => {
-  it("defaults the standard tier to Sonnet 5.5", () => {
-    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-sonnet-5-5");
-    expect(NEWEST_MODELS.claude).toBe("claude-sonnet-5-5");
-    expect(TIER_MODELS.claude.standard).toBe("claude-sonnet-5-5");
+describe("Claude 5.6 line", () => {
+  it("defaults the standard tier to Sonnet 5.6", () => {
+    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-sonnet-5-6");
+    expect(NEWEST_MODELS.claude).toBe("claude-sonnet-5-6");
+    expect(TIER_MODELS.claude.standard).toBe("claude-sonnet-5-6");
   });
 
   it("expands each family alias to its current release", () => {
-    expect(resolveModel("opus")).toBe("claude-opus-5-5");
-    expect(resolveModel("sonnet")).toBe("claude-sonnet-5-5");
+    expect(resolveModel("opus")).toBe("claude-opus-5-6");
+    expect(resolveModel("sonnet")).toBe("claude-sonnet-5-6");
     expect(resolveModel("haiku")).toBe("claude-haiku-5-5");
     expect(resolveModel("fable")).toBe("claude-fable-5-2");
   });
@@ -296,6 +296,7 @@ describe("Claude 5.5 line", () => {
 
   it("knows a 1M context window for every new and superseded Claude 5 model", () => {
     for (const id of [
+      "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2",
       "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1",
       "claude-opus-5", "claude-sonnet-5", "claude-fable-5",
     ]) {
@@ -347,7 +348,7 @@ describe("TIER_MODELS", () => {
   });
 
   it("claude.heavy maps to opus", () => {
-    expect(TIER_MODELS.claude.heavy).toBe("claude-opus-5-5");
+    expect(TIER_MODELS.claude.heavy).toBe("claude-opus-5-6");
   });
 
   it("google tiers match GOOGLE_MODELS", () => {
@@ -430,7 +431,7 @@ describe("resolveVendorModel", () => {
   it("expands claude model aliases from config", () => {
     expect(
       resolveVendorModel("claude", { claude: { model: "opus" } }),
-    ).toBe("claude-opus-5-5");
+    ).toBe("claude-opus-5-6");
   });
 
   it("expands 'sonnet' alias to full claude model ID", () => {
@@ -592,13 +593,13 @@ describe("resolveVendorModel", () => {
   // Heavy weight tests for all vendors
   describe("heavy weight", () => {
     it("returns claude opus for heavy weight", () => {
-      expect(resolveVendorModel("claude", {}, "heavy")).toBe("claude-opus-5-5");
+      expect(resolveVendorModel("claude", {}, "heavy")).toBe("claude-opus-5-6");
     });
 
     it("heavy weight for claude ignores model config", () => {
       expect(
         resolveVendorModel("claude", { claude: { model: "claude-haiku-4-5" } }, "heavy"),
-      ).toBe("claude-opus-5-5");
+      ).toBe("claude-opus-5-6");
     });
 
     it("heavy weight for codex returns TIER_MODELS.codex.heavy", () => {
@@ -636,7 +637,7 @@ describe("resolveVendorModel", () => {
 
     it("expands shorthand alias from top-level model for claude", () => {
       const config = { model: "opus" };
-      expect(resolveVendorModel("claude", config)).toBe("claude-opus-5-5");
+      expect(resolveVendorModel("claude", config)).toBe("claude-opus-5-6");
     });
 
     it("uses top-level model for codex over vendor-pinned", () => {

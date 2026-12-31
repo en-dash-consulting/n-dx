@@ -859,13 +859,15 @@ describe("LLM_MODEL_CATALOG", () => {
   });
 
   // Contract tests: recommended defaults match known runtime defaults
-  it("recommended Claude model is claude-sonnet-5-5, and it is the only one", () => {
+  it("recommended Claude model is claude-sonnet-5-6, and it is the only one", () => {
     const recommended = LLM_MODEL_CATALOG.claude.filter((m) => m.recommended);
-    expect(recommended.map((m) => m.id)).toEqual(["claude-sonnet-5-5"]);
+    expect(recommended.map((m) => m.id)).toEqual(["claude-sonnet-5-6"]);
   });
 
-  it("lists the Claude 5.5 line, both Fables and both Haikus", () => {
+  it("lists the Claude 5.6 and 5.5 lines, both Fables and both Haikus", () => {
     expect(LLM_MODEL_CATALOG.claude.map((m) => m.id)).toEqual([
+      "claude-sonnet-5-6",
+      "claude-opus-5-6",
       "claude-sonnet-5-5",
       "claude-opus-5-5",
       "claude-fable-5-2",
@@ -911,7 +913,7 @@ describe("getRecommendedModel", () => {
     const recommended = getRecommendedModel("claude");
     expect(recommended).toBeDefined();
     expect(recommended.recommended).toBe(true);
-    expect(recommended.id).toBe("claude-sonnet-5-5");
+    expect(recommended.id).toBe("claude-sonnet-5-6");
   });
 
   it("returns recommended model for codex", () => {
@@ -1116,10 +1118,13 @@ describe("validateInitFlags", () => {
       expect(warnings[0]).toContain("claude");
     });
 
-    it("does not warn when model is in vendor catalog", () => {
-      const { warnings } = validateInitFlags({ provider: "claude", model: "claude-sonnet-5-5" });
-      expect(warnings).toEqual([]);
-    });
+    it.each(["claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5-5", "claude-opus-5-5"])(
+      "does not warn when model %s is in vendor catalog",
+      (model) => {
+        const { warnings } = validateInitFlags({ provider: "claude", model });
+        expect(warnings).toEqual([]);
+      },
+    );
 
     it("does not warn when claude model is a legacy alias", () => {
       const { warnings } = validateInitFlags({ provider: "claude", model: "claude-sonnet-4-6" });
@@ -1147,7 +1152,7 @@ describe("validateInitFlags", () => {
 
     it("includes known model IDs in warning message", () => {
       const { warnings } = validateInitFlags({ provider: "claude", model: "unknown-model" });
-      expect(warnings[0]).toContain("claude-sonnet-5-5");
+      expect(warnings[0]).toContain("claude-sonnet-5-6");
     });
 
     it("does not warn when there are errors (skips catalog check)", () => {
