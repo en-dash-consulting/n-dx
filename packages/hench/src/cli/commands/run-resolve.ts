@@ -133,6 +133,11 @@ export interface ResolvedSettings {
   /** Always the reviewer a review would use; `review.value` says whether one runs. `vendorDefault` is the vendor's built-in. */
   reviewModel: Resolved<string> & { vendorDefault: string };
   reviewOptional: Resolved<boolean>;
+  /**
+   * Whether the quick review step runs. `skipped` is the saved or configured
+   * value the API provider turned off: what a run on the CLI provider would use.
+   */
+  quickReview: Resolved<boolean> & { skipped?: Resolved<boolean> };
   skipTestGate: Resolved<boolean>;
   maxTurns: Resolved<number>;
   tokenBudget: Resolved<number>;
@@ -181,13 +186,10 @@ export interface RunResolution {
     rounds: Resolved<number>;
   };
   /**
-   * The experimental quick review step: `--quick-review` / `--no-quick-review`
-   * over `hench.quickReview.enabled`, and `hench.quickReview.reviews`. Outside
-   * {@link resolved} while a task cannot save it and the dashboard does not
-   * edit it; the flags still reach {@link command}.
+   * The quick review setting that has no per-run flag:
+   * `hench.quickReview.reviews`. Whether the step runs is in {@link resolved}.
    */
   quickReview: {
-    enabled: Resolved<boolean>;
     reviews: Resolved<number>;
   };
   /**
@@ -231,8 +233,6 @@ const PASSTHROUGH_FLAGS: ReadonlyArray<{ flag: string; type: "boolean" | "string
   { flag: "mine", type: "boolean" },
   { flag: "priority", type: "string" },
   { flag: "context-file", type: "string" },
-  { flag: "quick-review", type: "boolean" },
-  { flag: "no-quick-review", type: "boolean" },
 ];
 
 /**
@@ -248,6 +248,7 @@ const RUN_OPTIONS: readonly RunOption[] = [
   { key: "reviewVendor", flag: "reviewer", type: "enum", values: ["claude", "codex"], scope: "task", description: "The pair reviewer's vendor; it must differ from the executor's (pair review only)." },
   { key: "reviewModel", flag: "review-model", type: "string", scope: "task", description: "Model the reviewer runs on (requires review)." },
   { key: "reviewOptional", flag: "review-optional", type: "boolean", scope: "task", description: "Downgrade the missing-review gate to a warning when the reviewer cannot start (requires review)." },
+  { key: "quickReview", flag: "quick-review", negatedFlag: "no-quick-review", type: "boolean", scope: "task", description: "Experimental: run the quick review step after the task validates, before any review (--no-quick-review suppresses one the task or the config turned on). CLI provider only." },
   { key: "skipTestGate", flag: "skip-test-gate", negatedFlag: "no-skip-test-gate", type: "boolean", scope: "task", description: "Skip the full test suite gate before the commit (--no-skip-test-gate forces it to run)." },
   { key: "maxTurns", flag: "max-turns", type: "integer", scope: "task", description: "Turn limit for the agent loop (API provider)." },
   { key: "tokenBudget", flag: "token-budget", type: "integer", scope: "task", description: "Token budget for the run; 0 means unlimited." },
@@ -453,6 +454,14 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     return { ...setting, fallback: { value: base.value, source: base.source } } as R;
   };
 
+  // Off because of the provider is not the project's choice, so what stands
+  // behind a saved quick review is the value the provider skipped, if any.
+  const quickReviewDefault = withoutSaved?.quickReviewSkipped ?? withoutSaved?.quickReview;
+  const quickReviewWithFallback = (setting: Resolved<boolean>): Resolved<boolean> =>
+    quickReviewDefault && setting.source === "task.run"
+      ? { ...setting, fallback: { value: quickReviewDefault.value, source: quickReviewDefault.source } }
+      : setting;
+
   // ── Vendor and model ──────────────────────────────────
   if (!llmConfig.vendor) {
     refuse(
@@ -556,6 +565,10 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     reviewVendor: withFallback(settings.reviewVendor, "reviewVendor"),
     reviewModel: withFallback(settings.reviewModel, "reviewModel"),
     reviewOptional: withFallback(settings.reviewOptional, "reviewOptional"),
+    quickReview: {
+      ...quickReviewWithFallback(settings.quickReview),
+      ...(settings.quickReviewSkipped ? { skipped: quickReviewWithFallback(settings.quickReviewSkipped) } : {}),
+    },
     skipTestGate: withFallback(settings.skipTestGate, "skipTestGate"),
     maxTurns: withFallback(settings.maxTurns, "maxTurns"),
     tokenBudget: withFallback(settings.tokenBudget, "tokenBudget"),
@@ -577,7 +590,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     saved: settings.saved ?? null,
     resolved,
     review: { rounds: settings.reviewRounds },
-    quickReview: { enabled: settings.quickReview, reviews: settings.quickReviews },
+    quickReview: { reviews: settings.quickReviews },
     auth: settings.auth,
     escalation: {
       enabled: config.escalation?.enabled === true,

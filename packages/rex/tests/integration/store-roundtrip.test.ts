@@ -168,6 +168,7 @@ describe("Store roundtrip integration", () => {
       reviewTier: "standard" as const,
       reviewModels: { claude: "claude-sonnet-5" },
       reviewOptional: false,
+      quickReview: false,
       skipTestGate: false,
       maxTurns: 500,
       tokenBudget: 0,

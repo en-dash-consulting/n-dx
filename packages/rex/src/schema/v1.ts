@@ -332,6 +332,12 @@ export interface RunSettings {
   /** Exact reviewer model per vendor; same bounds as `models`. */
   reviewModels?: RunSettingModels;
   reviewOptional?: boolean;
+  /**
+   * Whether the task gets the experimental quick review step. `false` is
+   * meaningful: it turns off one the project set. The number of reviewers
+   * stays a project setting (`hench.quickReview.reviews`).
+   */
+  quickReview?: boolean;
   /** `false` is meaningful: it re-enables a gate hench config skips. */
   skipTestGate?: boolean;
   /** Integer, {@link RUN_SETTING_MAX_TURNS_MIN}..{@link RUN_SETTING_MAX_TURNS_MAX}. */
@@ -369,6 +375,7 @@ export const RUN_SETTING_KEYS = [
   "reviewTier",
   "reviewModels",
   "reviewOptional",
+  "quickReview",
   "skipTestGate",
   "maxTurns",
   "tokenBudget",

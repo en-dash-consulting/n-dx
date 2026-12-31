@@ -319,6 +319,14 @@
   background: var(--bg-hover);
 }
 
+.llm-toggle-row-disabled {
+  cursor: not-allowed;
+}
+
+.llm-toggle-row-disabled:hover { background: var(--bg-surface); }
+
+.llm-toggle-row-disabled .llm-toggle-wrap { opacity: 0.55; }
+
 .llm-toggle-text {
   display: flex;
   flex-direction: column;
@@ -944,6 +952,10 @@ button.llm-profile-chip:focus-visible {
   color: var(--orange);
   font-size: 0.875rem;
 }
+
+.llm-quick-review { margin-top: var(--space-4); }
+
+.llm-quick-review .llm-review-unavailable { margin: var(--space-2) 0 0; }
 
 .llm-review-options {
   display: grid;

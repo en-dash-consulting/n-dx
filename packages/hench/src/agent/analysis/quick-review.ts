@@ -36,7 +36,7 @@ import type {
   RunRecord,
   RunReviewSpend,
 } from "../../schema/index.js";
-import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
+import { REVIEW_REPORT_SUBDIR, REVIEW_SEVERITIES, REVIEW_VERDICTS, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
 import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
 import type { FileCopies } from "./file-copies.js";
@@ -599,17 +599,18 @@ export function countQuickReviewers(findings: readonly UnnumberedQuickFinding[])
 
 /**
  * The fix session's system prompt: the trials' fixer prompt (2026-12-29 to
- * 2026-12-30), unchanged. As there, the session has no shell: hench runs the
- * validation after it, and commits what it changed.
+ * 2026-12-30), plus `sameAs`, which says which findings repeat an earlier one.
+ * As in the trials, the session has no shell: hench runs the validation after
+ * it, and commits what it changed.
  */
 export const QUICK_FIX_PROMPT = `You are the engineer who wrote this change. Reviewers sent you findings. Fix the ones that are right.
 
-For each finding, first read the code it names and decide whether the problem is real. Skip a finding that is wrong or that describes intended behaviour, and say why. For a real one, make the smallest correct fix, in the style of the surrounding code. Fix the cause, not the symptom. Do not refactor, rename or tidy anything else. When two findings describe the same problem, fix it once.
+For each finding, first read the code it names and decide whether the problem is real. Skip a finding that is wrong or that describes intended behaviour, and say why. For a real one, make the smallest correct fix, in the style of the surrounding code. Fix the cause, not the symptom. Do not refactor, rename or tidy anything else. When two findings describe the same problem, fix it once and give the later one the number of the earlier one as "sameAs".
 
 You can read, search and edit files in the current folder. You cannot run commands. Do not add new test files; change an existing test only when a correct fix makes its expectation wrong. Never leave the code in a state that would not compile.
 
 When done, answer with one JSON object and nothing else:
-{"results":[{"n":<finding number>,"action":"fixed"|"skipped","reason":"<one sentence>"}]}`;
+{"results":[{"n":<finding number>,"action":"fixed"|"skipped","reason":"<one sentence>","sameAs":<number of the earlier finding this one repeats; leave out when it repeats none>}]}`;
 
 /**
  * Why no fix session starts on a tree that held changes outside the PRD
@@ -670,12 +671,15 @@ export interface QuickFixResult {
   action: "fixed" | "skipped";
   /** Absent when the session gave none: a skip without one drops nothing. */
   reason?: string;
+  /** Number of the earlier finding this one repeats. */
+  sameAs?: number;
 }
 
 /**
  * Read the fix session's answer into its results by finding number. An entry
  * with no whole-number `n` or an unknown `action` is left out, so its finding
- * reads as one the answer did not cover. The first entry for a number wins.
+ * reads as one the answer did not cover. The first entry for a number wins. A
+ * `sameAs` that is not an earlier finding's number is ignored.
  *
  * @returns null when the text holds no object with a `results` array.
  */
@@ -687,10 +691,15 @@ export function readQuickFixAnswer(text: string): Map<number, QuickFixResult> | 
   const answer = new Map<number, QuickFixResult>();
   for (const entry of results) {
     if (!entry || typeof entry !== "object") continue;
-    const { n, action, reason } = entry as { n?: unknown; action?: unknown; reason?: unknown };
+    const { n, action, reason, sameAs } = entry as { n?: unknown; action?: unknown; reason?: unknown; sameAs?: unknown };
     if (typeof n !== "number" || !Number.isInteger(n) || answer.has(n)) continue;
     if (action !== "fixed" && action !== "skipped") continue;
-    answer.set(n, { action, ...(typeof reason === "string" && reason.trim() ? { reason: reason.trim() } : {}) });
+    const repeats = typeof sameAs === "number" && Number.isInteger(sameAs) && sameAs >= 1 && sameAs < n;
+    answer.set(n, {
+      action,
+      ...(typeof reason === "string" && reason.trim() ? { reason: reason.trim() } : {}),
+      ...(repeats ? { sameAs } : {}),
+    });
   }
   return answer;
 }
@@ -704,8 +713,11 @@ export interface SettleQuickFixInput {
   unreadable?: string;
   /** Files the session changed. */
   changedFiles: readonly string[];
-  /** Leave a finding the answer does not cover as it was settled before. */
-  keepUncovered?: boolean;
+  /**
+   * The answer settles findings an earlier one already settled: leave a
+   * finding it does not cover as it was, and every `sameAs` as first said.
+   */
+  resettle?: boolean;
 }
 
 /**
@@ -721,7 +733,12 @@ export function settleQuickFix(input: SettleQuickFixInput): void {
       return;
     }
     const result = input.answer.get(index + 1);
-    if (!result && input.keepUncovered) return;
+    if (!result && input.resettle) return;
+    if (result?.sameAs !== undefined && !input.resettle) {
+      // Findings settle in order, so the earlier one already names the first of its chain.
+      const earlier = input.given[result.sameAs - 1];
+      if (earlier) f.sameAs = earlier.sameAs ?? earlier.id;
+    }
     if (!result) {
       f.outcome = "deferred";
       f.reason = "the fix session's answer left it out";
@@ -891,8 +908,67 @@ export async function readQuickReviewReport(
 
 // ── Output ───────────────────────────────────────────────────────────────
 
+/**
+ * The findings grouped by problem: each `sameAs` with the finding it names, in
+ * the order the problems were first reported. One naming no earlier finding
+ * reads as absent.
+ */
+function groupQuickProblems(findings: readonly RunQuickReviewFinding[]): RunQuickReviewFinding[][] {
+  const problems: RunQuickReviewFinding[][] = [];
+  const byId = new Map<string, RunQuickReviewFinding[]>();
+  for (const f of findings) {
+    let problem = f.sameAs === undefined ? undefined : byId.get(f.sameAs);
+    if (problem) {
+      problem.push(f);
+    } else {
+      problem = [f];
+      problems.push(problem);
+    }
+    byId.set(f.id, problem);
+  }
+  return problems;
+}
+
+/** A deferred finding, with the ids of the other deferred ones reporting the same problem. */
+export type DeferredQuickProblem = RunQuickReviewFinding & { repeats?: string[] };
+
+/**
+ * The worst severity first, then the strongest verdict; findings rated alike
+ * keep their order. A value this build does not know comes last.
+ */
+function byRating(a: RunQuickReviewFinding, b: RunQuickReviewFinding): number {
+  const rank = (order: readonly string[], value: string) => order.includes(value) ? order.indexOf(value) : order.length;
+  return rank(REVIEW_SEVERITIES, a.severity) - rank(REVIEW_SEVERITIES, b.severity)
+    || rank(REVIEW_VERDICTS, a.verdict) - rank(REVIEW_VERDICTS, b.verdict);
+}
+
+/** The problems with a deferred finding, each once, as the worst rated such finding. */
+export function deferredQuickProblems(findings: readonly RunQuickReviewFinding[]): DeferredQuickProblem[] {
+  return groupQuickProblems(findings).flatMap((problem) => {
+    const deferred = problem.filter((f) => f.outcome === "deferred");
+    const [worst] = [...deferred].sort(byRating);
+    if (!worst) return [];
+    const repeats = deferred.filter((f) => f !== worst).map((f) => f.id);
+    return [{ ...worst, ...(repeats.length > 0 ? { repeats } : {}) }];
+  });
+}
+
+/** `N finding(s)`, or `P problem(s) in N finding(s)` when some repeat. */
+function problemCount(findings: readonly RunQuickReviewFinding[]): string {
+  const problems = groupQuickProblems(findings).length;
+  return problems === findings.length
+    ? `${findings.length} finding(s)`
+    : `${problems} problem(s) in ${findings.length} finding(s)`;
+}
+
+/**
+ * Problems per outcome. A problem whose findings differ counts as deferred
+ * when any is, since `hench review pending` lists it, then as fixed.
+ */
 function countOutcomes(record: RunQuickReviewRecord): { fixed: number; deferred: number; dropped: number } {
-  const count = (outcome: string) => record.findings.filter((f) => f.outcome === outcome).length;
+  const outcomes = groupQuickProblems(record.findings).map((problem) =>
+    (["deferred", "fixed"] as const).find((o) => problem.some((f) => f.outcome === o)) ?? "dropped");
+  const count = (outcome: string) => outcomes.filter((o) => o === outcome).length;
   return { fixed: count("fixed"), deferred: count("deferred"), dropped: count("dropped") };
 }
 
@@ -969,9 +1045,11 @@ function formatQuickCheck(check: RunQuickCheckRecord): string[] {
 
 /** `N finding(s) from X of Y reviewer(s)`, and how many more the check of the fix reported. */
 function findingCounts(record: RunQuickReviewRecord): string {
-  const fromChecks = record.findings.filter((f) => f.check !== undefined).length;
-  return `${record.findings.length - fromChecks} finding(s) from ${record.usable} of ${record.reviews} reviewer(s)` +
-    (fromChecks > 0 ? `, ${fromChecks} from the check of the fix` : "");
+  const fromChecks = record.findings.filter((f) => f.check !== undefined);
+  const repeated = fromChecks.some((f) => f.sameAs !== undefined);
+  return `${problemCount(record.findings.filter((f) => f.check === undefined))} ` +
+    `from ${record.usable} of ${record.reviews} reviewer(s)` +
+    (fromChecks.length > 0 ? `, ${repeated ? problemCount(fromChecks) : fromChecks.length} from the check of the fix` : "");
 }
 
 function formatPreRunFiles(files: readonly string[]): string {
@@ -1002,7 +1080,7 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
   for (const f of record.findings) {
     const where = f.location ? ` (${f.location})` : "";
     const who = f.check === undefined ? `reviewer ${f.reviewer}` : "check of the fix";
-    lines.push(`• ${f.id} [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — ${who}`);
+    lines.push(`• ${f.id} [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — ${who}${f.sameAs ? `, same problem as ${f.sameAs}` : ""}`);
     lines.push(`    ${f.scenario}`);
     lines.push(`    ${f.outcome}: ${f.reason}`);
   }
@@ -1054,7 +1132,8 @@ export function formatQuickReviewCost(record: RunQuickReviewRecord): string {
 
 /**
  * Render a run's deferred quick findings for `hench review pending`. The ids
- * are the record's `q` ids, which the capture step takes as they are.
+ * are the record's `q` ids, which the capture step takes as they are. A
+ * problem reported more than once is listed once.
  */
 export function formatDeferredQuickFindings(
   runId: string,
@@ -1062,12 +1141,14 @@ export function formatDeferredQuickFindings(
   recordLabel: string,
   findings: readonly RunQuickReviewFinding[],
 ): string[] {
-  const deferred = findings.filter((f) => f.outcome === "deferred");
+  const deferred = deferredQuickProblems(findings);
   if (deferred.length === 0) {
     return [`No deferred quick review findings for run ${runId}.`, `Quick review record: ${recordLabel}`];
   }
+  const titles = new Map(findings.map((f) => [f.id, f.title]));
+  const noun = deferred.some((f) => f.repeats) ? "problem(s)" : "finding(s)";
   const lines = [
-    `${deferred.length} deferred quick review finding(s) from run ${runId}:`,
+    `${deferred.length} deferred quick review ${noun} from run ${runId}:`,
     `Quick review record: ${recordLabel}`,
     "",
   ];
@@ -1076,7 +1157,9 @@ export function formatDeferredQuickFindings(
     if (f.location) lines.push(`      ${f.location}`);
     lines.push(`      ${f.scenario}`);
     if (f.expected) lines.push(`      expected: ${f.expected}`);
-    lines.push(`      reason: ${f.reason}`, "");
+    lines.push(`      reason: ${f.reason}`);
+    if (f.repeats) lines.push(`      also reported as: ${f.repeats.map((id) => `${id} "${titles.get(id)}"`).join(", ")}`);
+    lines.push("");
   }
   lines.push(
     "Capture what is worth tracking with the /ndx-adversarial-review skill,",

@@ -1728,6 +1728,12 @@ export interface RunQuickReviewFinding {
   /** Set by hench: the reviewer's reply carries no action. */
   outcome: QuickReviewOutcome;
   reason: string;
+  /**
+   * The `q` id of the first finding reporting the same problem; that one never
+   * has a `sameAs` itself. Set only from the fix session's answer, so absent
+   * when no session ran or it did not say.
+   */
+  sameAs?: string;
 }
 
 /** What the quick review step is doing. See {@link RunQuickReviewRecord.stage}. */

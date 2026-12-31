@@ -98,6 +98,7 @@ describe("POST /api/hench/execute — run options", () => {
       // A pair review's model is its reviewer's.
       reviewModel: CODEX_REVIEW_MODEL,
       reviewOptional: true,
+      quickReview: true,
       skipTestGate: true,
       maxTurns: 40,
       tokenBudget: 0,
@@ -125,6 +126,7 @@ describe("POST /api/hench/execute — run options", () => {
       "--reviewer=codex",
       `--review-model=${CODEX_REVIEW_MODEL}`,
       "--review-optional",
+      "--quick-review",
       "--skip-test-gate",
       "--max-turns=40",
       "--token-budget=0",
@@ -232,17 +234,17 @@ describe("POST /api/hench/execute — run options", () => {
   });
 
   it("negates a false boolean the task could have saved, and adds nothing for the rest", async () => {
-    // `review` and `skipTestGate` are settings a task can carry, so an
-    // explicit `false` from the dashboard means "off for this run even though
+    // `review`, `quickReview` and `skipTestGate` are settings a task can carry,
+    // so an explicit `false` from the dashboard means "off for this run even though
     // the task saved it on" -- which only the negation flag can say. `fresh`
     // is launch-time and nothing can save it, so its `false` still says
     // nothing, exactly as before.
     const res = await execute({
       taskId: "task-1",
-      options: { review: false, skipTestGate: false, fresh: false },
+      options: { review: false, quickReview: false, skipTestGate: false, fresh: false },
     });
     expect(res.status).toBe(202);
-    expect(spawnedFlags()).toEqual(["--no-review", "--no-skip-test-gate"]);
+    expect(spawnedFlags()).toEqual(["--no-review", "--no-quick-review", "--no-skip-test-gate"]);
   });
 
   it("adds nothing when the request names no options at all", async () => {

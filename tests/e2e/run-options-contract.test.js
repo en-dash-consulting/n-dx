@@ -99,7 +99,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     // task saved it on", and nothing but a negation flag can say that.
     const henchByKey = new Map(henchOptions.map((o) => [o.key, o]));
     const negated = RUN_OPTION_SPECS.filter((s) => s.negatedFlag).map((s) => s.key);
-    expect(negated).toEqual(["review", "skipTestGate"]);
+    expect(negated).toEqual(["review", "quickReview", "skipTestGate"]);
     for (const spec of RUN_OPTION_SPECS.filter((s) => !DASHBOARD_ONLY.has(s.key))) {
       expect({ key: spec.key, negatedFlag: spec.negatedFlag }).toEqual({
         key: spec.key,
@@ -112,6 +112,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     expect(runOptionArgs({})).toEqual([]);
     expect(runOptionArgs({ review: true })).toEqual(["--review"]);
     expect(runOptionArgs({ review: false })).toEqual(["--no-review"]);
+    expect(runOptionArgs({ quickReview: false })).toEqual(["--no-quick-review"]);
     expect(runOptionArgs({ skipTestGate: false })).toEqual(["--no-skip-test-gate"]);
     // A boolean with no negation keeps the old behaviour: false says nothing.
     expect(runOptionArgs({ fresh: false, allowDirty: false })).toEqual([]);
@@ -119,7 +120,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
   });
 
   it("hench reads each negation back as a cli-flag false", () => {
-    for (const [flag, key] of [["no-review", "review"], ["no-skip-test-gate", "skipTestGate"]]) {
+    for (const [flag, key] of [["no-review", "review"], ["no-quick-review", "quickReview"], ["no-skip-test-gate", "skipTestGate"]]) {
       const r = runResult(["work", "--task=task-2", "--resolve", `--${flag}`, repo]);
       expect(r.code, `--${flag}: ${r.stderr}`).toBe(0);
       expect(JSON.parse(r.stdout).resolved[key]).toEqual({ value: false, source: "cli-flag" });
@@ -127,7 +128,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
   });
 
   it("hench refuses a flag and its negation together", () => {
-    for (const [on, off] of [["review", "no-review"], ["skip-test-gate", "no-skip-test-gate"]]) {
+    for (const [on, off] of [["review", "no-review"], ["quick-review", "no-quick-review"], ["skip-test-gate", "no-skip-test-gate"]]) {
       const r = runResult(["work", "--task=task-2", "--resolve", `--${on}`, `--${off}`, repo]);
       expect(r.code, `--${on} --${off} must be refused`).not.toBe(0);
     }
@@ -158,6 +159,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
       reviewMode: "pair",
       reviewVendor: "codex",
       reviewModel: TIER_MODELS.claude.standard,
+      quickReview: true,
       skipTestGate: true,
       maxTurns: 9,
       tokenBudget: 1000,

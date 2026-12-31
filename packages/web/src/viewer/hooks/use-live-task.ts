@@ -113,6 +113,8 @@ export interface LiveTaskRun {
   reviewPlan: LiveTaskReviewPlan | null;
   reviewSpend: LiveTaskReviewSpend | null;
   reviewReport: LiveReviewReport | null;
+  /** Hench's record as saved; read it with `quickReviewOf` (views/live-quick-review-model.ts). */
+  quickReview: Record<string, unknown> | null;
   logTail: string[];
 }
 

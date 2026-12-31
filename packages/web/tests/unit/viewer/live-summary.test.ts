@@ -32,7 +32,7 @@ function run(over: Partial<LiveTaskRun> = {}): LiveTaskRun {
     costUsd: 0.42, tokensPerSecond: null, model: "claude-sonnet-4-5", vendor: "claude", weight: "standard",
     worktreeRoot: "/repo", branch: "feat/x", startHead: "abcdef0123456789", pid: null, startedFrom: null,
     resetDeferred: false, outcome: "Added the summary tab", review: null, reviewPlan: null,
-    reviewSpend: null, reviewReport: null, logTail: ["line a"], ...over,
+    reviewSpend: null, reviewReport: null, quickReview: null, logTail: ["line a"], ...over,
   };
 }
 

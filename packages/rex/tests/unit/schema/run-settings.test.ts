@@ -14,6 +14,7 @@ const FULL = {
   reviewTier: "light",
   reviewModels: { codex: "gpt-5.6-mini" },
   reviewOptional: true,
+  quickReview: false,
   skipTestGate: false,
   maxTurns: 1,
   tokenBudget: Number.MAX_SAFE_INTEGER,
@@ -32,7 +33,7 @@ describe("validateRunSettings", () => {
     expect(rexPublic.RUN_SETTING_KEYS).toBe(RUN_SETTING_KEYS);
   });
 
-  it("knows exactly the twelve run keys", () => {
+  it("knows exactly these run keys", () => {
     expect([...RUN_SETTING_KEYS].sort()).toEqual(Object.keys(FULL).sort());
   });
 
@@ -100,6 +101,7 @@ describe("validateRunSettings", () => {
   it("rejects wrong types and out-of-range values", () => {
     rejects({ review: "true" }, "review");
     rejects({ reviewOptional: 1 }, "reviewOptional");
+    rejects({ quickReview: "true" }, "quickReview");
     rejects({ skipTestGate: null }, "skipTestGate");
     rejects({ provider: "web" }, "provider");
     rejects({ permissionMode: "plan" }, "permissionMode");

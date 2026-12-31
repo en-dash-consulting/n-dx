@@ -19,7 +19,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { errorResponse, jsonResponse } from "./response-utils.js";
@@ -27,7 +27,7 @@ import { readRunDigests, type RunDigestTokens } from "./routes-worktrees.js";
 import { dashboardExecutionsFor } from "./routes-hench.js";
 import { loadHenchConfig } from "./hench-config-fields.js";
 import { heartbeatAgeMs, isRunStale } from "./run-staleness.js";
-import { isValidRunId, readLogTailLines, resolveRunLogFile } from "./run-tail.js";
+import { isValidRunId, readLogTailLines, realpathOrNull, resolveRunLogFile } from "./run-tail.js";
 import { estimateCostFromTotals, walkTree, prdLayout } from "./rex-gateway.js";
 import { itemTypeOf } from "../shared/index.js";
 import { itemLinkRefs } from "./tracker/link-refs.js";
@@ -118,6 +118,13 @@ export interface LiveTaskRun {
   reviewSpend: LiveTaskReviewSpend | null;
   /** The reviewer's report, once it has written one; null before that and when the review failed. */
   reviewReport: LiveReviewReport | null;
+  /**
+   * The run's quick review as hench saved it (`RunQuickReviewRecord` in hench's
+   * `schema/v1.ts`), unknown fields included, so readers must expect any of it
+   * to be missing. Only paths under the repository are changed: see {@link quickReviewOf}.
+   * Null when the run has none.
+   */
+  quickReview: Record<string, unknown> | null;
   /** Last non-blank lines of the run's log, colour codes removed. */
   logTail: string[];
 }
@@ -228,6 +235,115 @@ function reviewSpendOf(record: Record<string, unknown>, model: string | null): L
   };
 }
 
+/** `path` relative to the repository, with `/`; undefined when it lies outside or is not a path. */
+function repoRelativePath(projectDir: string, path: unknown): string | undefined {
+  if (typeof path !== "string" || path.length === 0) return undefined;
+  const absolute = resolve(projectDir, path);
+  // Hench may have recorded the resolved form of a directory opened through a link.
+  for (const root of [projectDir, realpathOrNull(projectDir)]) {
+    if (root === null) continue;
+    const rel = relative(root, absolute);
+    if (rel.length > 0 && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) return rel.split(sep).join("/");
+  }
+  return undefined;
+}
+
+/** A copy of `source` with the path at `key` made repo-relative, or left out when it cannot be. */
+function withRepoPath(source: Record<string, unknown>, key: string, projectDir: string): Record<string, unknown> {
+  const { [key]: path, ...rest } = source;
+  const rel = repoRelativePath(projectDir, path);
+  return rel === undefined ? rest : { ...rest, [key]: rel };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Where a path in a message starts. Not after a closing bracket: that may end a folder's name. */
+const PATH_START = /(?<=^|[\s"'`(<[{>=,;:|])/.source;
+/** Where one ends, full stops aside. Not at an opening bracket: that may go on with a folder's name. */
+const PATH_END = /(?=\.*(?:$|[\s"'`)>\]}<=,;:|]))/.source;
+
+/**
+ * A function that makes every path under the repository relative in a message.
+ * A path that only contains the repository's (`/backup/repo/a` for `/repo`),
+ * or starts like it (`/repo-other/a`), is another place and stays.
+ * `anyCase` is for text whose case was not kept.
+ */
+function repoPathStripper(projectDir: string, anyCase = process.platform === "win32"): (text: string) => string {
+  const patterns = [...new Set([projectDir, realpathOrNull(projectDir) ?? projectDir])].map((root) => {
+    const path = root.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]");
+    // The repository itself becomes `.`; the captured separator says something under it follows.
+    return new RegExp(`${PATH_START}(?:file:[\\\\/]{2,3})?${path}(?:[\\\\/]*${PATH_END}|([\\\\/]+))`, anyCase ? "gi" : "g");
+  });
+  return (text) => patterns.reduce((out, pattern) => out.replace(pattern, (_match, inside?: string) => inside ? "" : "."), text);
+}
+
+/** `value` with `change` applied to every text in it, keys included. */
+function mapTexts(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === "string") return change(value);
+  if (Array.isArray(value)) return value.map((v) => mapTexts(v, change));
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [change(key), mapTexts(v, change)]));
+}
+
+type FindingKey = (finding: Record<string, unknown>) => string | undefined;
+
+/** The file part of a location, and a title in lower case: the keys of hench's `countQuickReviewers`. */
+const findingFile: FindingKey = (f) => str(f.location)?.split(":")[0]!.trim() || undefined;
+const findingTitle: FindingKey = (f) => str(f.title)?.trim().toLowerCase() || undefined;
+
+/** How many distinct reviewers reported a finding under each key. */
+function countReviewers(findings: readonly Record<string, unknown>[], keyOf: FindingKey): Map<string, number> {
+  const reviewers = new Map<string, Set<number>>();
+  for (const f of findings) {
+    const key = keyOf(f);
+    if (key === undefined || typeof f.reviewer !== "number") continue;
+    reviewers.set(key, (reviewers.get(key) ?? new Set<number>()).add(f.reviewer));
+  }
+  return new Map([...reviewers].map(([key, set]) => [key, set.size]));
+}
+
+/**
+ * Saved reviewer counts, counted again from the findings as the answer shows
+ * them, since two spellings of one file become one key. A saved key that no
+ * finding `before` explains is kept, changed by `strip`.
+ */
+function recount(
+  saved: Record<string, unknown>,
+  before: readonly Record<string, unknown>[],
+  after: readonly Record<string, unknown>[],
+  keyOf: FindingKey,
+  strip: (key: string) => string,
+): Record<string, unknown> {
+  const explained = countReviewers(before, keyOf);
+  const kept = Object.entries(saved).filter(([key]) => !explained.has(key)).map(([key, count]) => [strip(key), count] as const);
+  return Object.fromEntries([...kept, ...countReviewers(after, keyOf)]);
+}
+
+function findingsOf(quick: Record<string, unknown>): Record<string, unknown>[] {
+  return Array.isArray(quick.findings) ? quick.findings.filter(isObject) : [];
+}
+
+/** The saved `quickReview` block, whole, with every path under the repository made relative, keys included. */
+function quickReviewOf(record: Record<string, unknown>, projectDir: string): Record<string, unknown> | null {
+  if (!isObject(record.quickReview)) return null;
+  const quick = withRepoPath(record.quickReview, "reportPath", projectDir);
+  if (isObject(quick.fix)) quick.fix = withRepoPath(quick.fix, "undonePatch", projectDir);
+  const strip = repoPathStripper(projectDir);
+  const answer = mapTexts(quick, strip) as Record<string, unknown>;
+  const before = findingsOf(quick);
+  const after = findingsOf(answer);
+  if (isObject(quick.reviewersByFile)) {
+    answer.reviewersByFile = recount(quick.reviewersByFile, before, after, findingFile, strip);
+  }
+  if (isObject(quick.reviewersByTitle)) {
+    // Its keys are in lower case, and so is any path in them.
+    answer.reviewersByTitle = recount(quick.reviewersByTitle, before, after, findingTitle, repoPathStripper(projectDir, true));
+  }
+  return answer;
+}
+
 function maxTurnsOf(projectDir: string): number | null {
   const value = loadHenchConfig(projectDir)?.maxTurns;
   return typeof value === "number" && value > 0 ? value : null;
@@ -287,6 +403,7 @@ export function buildLiveTaskSnapshot(
       reviewPlan,
       reviewSpend: reviewSpendOf(record, reviewerModel),
       reviewReport: review || reviewPlan ? readLiveReviewReport(henchDir, digest.id) : null,
+      quickReview: quickReviewOf(record, ctx.projectDir),
       logTail: log ? readLogTailLines(log.path, LIVE_TASK_LOG_TAIL_LINES) : [],
     });
   }

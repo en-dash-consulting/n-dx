@@ -48,7 +48,6 @@ import {
   PROJECT_DIRS,
   deepMerge,
   isLLMVendor,
-  mergeWithOverrides,
   parseLLMConfig,
   resolveLayout,
   resolveModel,
@@ -175,6 +174,11 @@ export interface ConfigSnapshot {
   ndx: Record<string, unknown>;
   /** `.hench/config.json` as saved. */
   hench: Record<string, unknown>;
+  /**
+   * The `hench` sections of `.n-dx.json` and `.n-dx.local.json`, lowest first.
+   * Apart, because hench judges each file on its own; see {@link layeredSetting}.
+   */
+  henchOverrides: Record<string, unknown>[];
 }
 
 /** The two files edits are written to, before the local overlay is merged over the first. */
@@ -212,18 +216,39 @@ export function readConfigSnapshot(
   return {
     ndx: Object.keys(local).length === 0 ? sources.shared : deepMerge(sources.shared, local),
     hench: sources.hench,
+    henchOverrides: [sources.shared["hench"], local["hench"]].filter(isRecord),
   };
 }
 
 /**
- * The `hench` section of the merged project config — the override layer both
- * hench settings readers put on top of `.hench/config.json`. Merging the two
- * files' sections and then merging that is the same as merging them in turn,
- * which is what hench's own loader does.
+ * One top-level hench setting as hench's `loadConfig` resolves it
+ * (`packages/hench/src/store/config.ts`): `.hench/config.json`, then the
+ * `hench` section of `.n-dx.json`, then the one of `.n-dx.local.json`.
+ *
+ * `accepts` judges the whole setting, as hench does: a file whose value is
+ * invalid adds nothing, its valid fields included, and the layer below stands.
+ * `layers` holds what each accepted file wrote, lowest first, to say where a
+ * field came from.
  */
-function henchOverrides(snapshot: ConfigSnapshot): Record<string, unknown> {
-  const section = snapshot.ndx["hench"];
-  return isRecord(section) ? section : {};
+function layeredSetting<T>(
+  snapshot: ConfigSnapshot,
+  key: string,
+  accepts: (value: unknown) => value is T,
+): { value: T | undefined; layers: { written: T; source: SavedSettingSource }[] } {
+  let value: T | undefined;
+  const layers: { written: T; source: SavedSettingSource }[] = [];
+  const files: { config: Record<string, unknown>; source: SavedSettingSource }[] = [
+    { config: snapshot.hench, source: "hench-config" },
+    ...snapshot.henchOverrides.map((config) => ({ config, source: "project-config" as const })),
+  ];
+  for (const { config, source } of files) {
+    // hench judges the merged value; the layers below are valid, so this file's part decides.
+    const written = config[key];
+    if (!accepts(written)) continue;
+    value = isRecord(value) && isRecord(written) ? (deepMerge(value, written) as T) : written;
+    layers.push({ written, source });
+  }
+  return { value, layers };
 }
 
 /**
@@ -238,55 +263,24 @@ function henchOverrides(snapshot: ConfigSnapshot): Record<string, unknown> {
  * (`packages/hench/src/cli/commands/config.ts`, `packages/hench/src/cli/help.ts`),
  * and the dashboard's Robot Wrangler page saves there too.
  *
- * Invalid is per field and reverts to the `.hench/config.json` value, not to
- * a hard default — hench's own merge falls back to "the already-validated
- * base config" when an override is bad, never to `DEFAULT_HENCH_CONFIG()`
- * directly, and a difference here would only surface on a malformed
- * override, which is exactly the case nobody checks by hand.
+ * {@link layeredSetting} says what an invalid value in any of the files does.
  */
 export function readHenchAgentSettings(snapshot: ConfigSnapshot): {
   provider: HenchProvider;
   models: Partial<Record<LLMVendor, string>>;
 } {
-  const raw = snapshot.hench;
-
-  const baseProvider = parseProvider(raw["provider"]) ?? "cli";
-  const baseModels = parseAgentModels(raw["models"]) ?? {};
-
-  const overrides = henchOverrides(snapshot);
-  if (Object.keys(overrides).length === 0) {
-    return { provider: baseProvider, models: baseModels };
-  }
-
-  // Merge onto the *salvaged* base, not the raw file. hench validates
-  // `.hench/config.json` and drops its invalid fields before merging the
-  // overrides on top, so a bad entry there is already gone when the override
-  // lands. Merging `raw` would keep it, and `deepMerge` unions the two
-  // `models` maps rather than replacing one with the other — so a single
-  // stale key in the file (`hench.models.gemini`, the typo this module
-  // already warns about) would void an otherwise-valid `.n-dx.json`
-  // override. hench honours the override; this route would report the
-  // `llm.*` model instead, which is the exact drift the twin exists to
-  // prevent. hench leaves a dropped field absent where this leaves `{}`,
-  // which `deepMerge` treats identically.
-  const merged = mergeWithOverrides(
-    { ...raw, provider: baseProvider, models: baseModels },
-    overrides,
-  );
-
   return {
-    provider: parseProvider(merged["provider"]) ?? baseProvider,
-    models: parseAgentModels(merged["models"]) ?? baseModels,
+    provider: layeredSetting(snapshot, "provider", isHenchProvider).value ?? "cli",
+    models: layeredSetting(snapshot, "models", isAgentModels).value ?? {},
   };
 }
 
-/** `"cli"` or `"api"`, or `undefined` when the field is absent or malformed. */
-function parseProvider(value: unknown): HenchProvider | undefined {
-  return value === "api" || value === "cli" ? value : undefined;
+function isHenchProvider(value: unknown): value is HenchProvider {
+  return value === "api" || value === "cli";
 }
 
 /**
- * The `models` map, or `undefined` when hench's schema would refuse it.
+ * Whether hench's schema accepts a `models` map.
  *
  * **Any invalid entry discards the whole map**, which looks over-strict until
  * you follow what hench does with the same file. `HenchConfigSchema`'s
@@ -306,23 +300,10 @@ function parseProvider(value: unknown): HenchProvider | undefined {
  * Whitespace-only is deliberately *not* rejected here: `.min(1)` accepts it,
  * so hench validates it and then `resolveAgentModel`'s own `trim()` reads it
  * as unset — which is what {@link resolveEffectiveAgentModel} also does.
- *
- * `undefined` (not `{}`) marks "this field was bad", distinct from "this
- * field was validly empty" — {@link readHenchAgentSettings} needs that
- * distinction to decide whether to keep a merged value or revert to the
- * base one; collapsing both into `{}` would lose which case it was.
  */
-function parseAgentModels(rawModels: unknown): Partial<Record<LLMVendor, string>> | undefined {
-  if (rawModels === undefined) return {};
-  if (!rawModels || typeof rawModels !== "object" || Array.isArray(rawModels)) return undefined;
-
-  const models: Partial<Record<LLMVendor, string>> = {};
-  for (const [vendor, value] of Object.entries(rawModels as Record<string, unknown>)) {
-    if (!isLLMVendor(vendor)) return undefined;
-    if (typeof value !== "string" || value.length < 1) return undefined;
-    models[vendor] = value;
-  }
-  return models;
+function isAgentModels(value: unknown): value is Partial<Record<LLMVendor, string>> {
+  return isRecord(value)
+    && Object.entries(value).every(([vendor, model]) => isLLMVendor(vendor) && typeof model === "string" && model.length > 0);
 }
 
 /**
@@ -361,56 +342,84 @@ export async function resolveEffectiveAgentConfig(
   return resolveEffectiveAgentConfigFrom(readConfigSnapshot(projectDir)).effective;
 }
 
-/** Where a `hench.review.*` value came from. */
-export type ReviewSettingSource = "default" | "hench-config" | "project-config";
+/** The file a saved hench setting came from; `project-config` is `.n-dx.json` or its local overlay. */
+type SavedSettingSource = "hench-config" | "project-config";
 
-/** `hench.review.*` as saved: each field only when it holds a value hench's schema accepts. */
+/** Where a `hench.review.*` value came from. */
+export type ReviewSettingSource = "default" | SavedSettingSource;
+
+/** `hench.review.*` as `ndx work` resolves it: each field only when a file hench accepts sets it. */
 export interface HenchReviewSettings {
   mode?: { value: string; source: ReviewSettingSource };
   vendor?: { value: string; source: ReviewSettingSource };
   rounds?: { value: number; source: ReviewSettingSource };
 }
 
-const REVIEW_MODES: readonly string[] = ["off", "self", "pair"];
-const REVIEWERS: readonly string[] = ["claude", "codex"];
-
-function reviewSection(config: Record<string, unknown>): Record<string, unknown> {
-  const review = config["review"];
-  return isRecord(review) ? review : {};
+/** `hench.quickReview.*`, resolved as {@link HenchReviewSettings} is. */
+export interface HenchQuickReviewSettings {
+  enabled?: { value: boolean; source: ReviewSettingSource };
+  reviews?: { value: number; source: ReviewSettingSource };
 }
 
 /**
- * `hench.review.*` from `.hench/config.json`, with the `hench` sections of
- * `.n-dx.json` and `.n-dx.local.json` on top (local wins) — the layering
- * {@link readHenchAgentSettings} applies. A value hench's schema would refuse
- * counts as unset for its field, so the page shows what `ndx work` falls back to.
+ * Bounds and default of `hench.quickReview.reviews`: hench's
+ * `MIN_/MAX_/DEFAULT_QUICK_REVIEWS`, restated because web cannot import hench.
+ * `tests/e2e/hench-config-gate-contract.test.js` keeps them equal.
  */
+export const MIN_QUICK_REVIEWS = 1;
+export const MAX_QUICK_REVIEWS = 5;
+export const DEFAULT_QUICK_REVIEWS = 3;
+
+const REVIEW_MODES: readonly string[] = ["off", "self", "pair"];
+const REVIEWERS: readonly string[] = ["claude", "codex"];
+
+type FieldChecks<T> = { [K in keyof T]-?: (value: unknown) => value is NonNullable<T[K]> };
+type SourcedFields<T> = { [K in keyof T]?: { value: NonNullable<T[K]>; source: ReviewSettingSource } };
+
+/**
+ * Read `hench.<section>` through {@link layeredSetting}. The section is valid
+ * when it is an object and every field in `checks` is absent or passes; each
+ * field is reported with the topmost file that set it.
+ */
+function readSection<T extends object>(
+  snapshot: ConfigSnapshot,
+  section: "review" | "quickReview",
+  checks: FieldChecks<T>,
+): SourcedFields<T> {
+  const fields = Object.keys(checks) as (keyof T & string)[];
+  const accepts = (value: unknown): value is T =>
+    isRecord(value) && fields.every((field) => value[field] === undefined || checks[field](value[field]));
+
+  const settings: SourcedFields<T> = {};
+  for (const { written, source } of layeredSetting(snapshot, section, accepts).layers) {
+    for (const field of fields) {
+      const value = written[field];
+      if (value !== undefined && value !== null) settings[field] = { value, source };
+    }
+  }
+  return settings;
+}
+
+/** `hench.review.*` as `ndx work` resolves it with no flags. */
 export function readHenchReviewSettings(snapshot: ConfigSnapshot): HenchReviewSettings {
-  const base = reviewSection(snapshot.hench);
-  const overrides = reviewSection(henchOverrides(snapshot));
+  return readSection<{ mode?: string; vendor?: string; rounds?: number }>(snapshot, "review", {
+    mode: (v): v is string => typeof v === "string" && REVIEW_MODES.includes(v),
+    vendor: (v): v is string => typeof v === "string" && REVIEWERS.includes(v),
+    rounds: (v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3,
+  });
+}
 
-  const pick = <T>(
-    key: string,
-    accept: (value: unknown) => value is T,
-  ): { value: T; source: ReviewSettingSource } | undefined => {
-    const override = overrides[key];
-    if (accept(override)) return { value: override, source: "project-config" };
-    const saved = base[key];
-    if (accept(saved)) return { value: saved, source: "hench-config" };
-    return undefined;
-  };
+/** Whether a value is a reviewer count hench accepts. */
+export function isQuickReviewCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MIN_QUICK_REVIEWS && value <= MAX_QUICK_REVIEWS;
+}
 
-  const mode = pick("mode", (v): v is string => typeof v === "string" && REVIEW_MODES.includes(v));
-  const vendor = pick("vendor", (v): v is string => typeof v === "string" && REVIEWERS.includes(v));
-  const rounds = pick(
-    "rounds",
-    (v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3,
-  );
-  return {
-    ...(mode ? { mode } : {}),
-    ...(vendor ? { vendor } : {}),
-    ...(rounds ? { rounds } : {}),
-  };
+/** `hench.quickReview.*` as `ndx work` resolves it with no flags. */
+export function readHenchQuickReviewSettings(snapshot: ConfigSnapshot): HenchQuickReviewSettings {
+  return readSection<{ enabled?: boolean; reviews?: number }>(snapshot, "quickReview", {
+    enabled: (v): v is boolean => typeof v === "boolean",
+    reviews: isQuickReviewCount,
+  });
 }
 
 /**

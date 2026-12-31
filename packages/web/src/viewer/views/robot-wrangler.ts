@@ -91,11 +91,13 @@ interface LlmConfigResponse {
   failover?: FailoverInfo;
   /** The review pass as the server resolved it; absent from an older server or a partial response. */
   review?: ReviewInfo;
+  /** The quick review step's settings; absent from an older server or a partial response. */
+  quickReview?: QuickReviewInfo;
 }
 
 /** What `POST /api/llm/config/preview` returns: the resolved parts of the config response, plus refused edits. */
 interface LlmPreviewResponse
-  extends Pick<LlmConfigResponse, "effective" | "effectiveProblems" | "tiers" | "failover" | "review"> {
+  extends Pick<LlmConfigResponse, "effective" | "effectiveProblems" | "tiers" | "failover" | "review" | "quickReview"> {
   /** Edits the server left out of the resolution, each with the reason PUT would refuse it. */
   editProblems?: Array<{ path: string; message: string }>;
 }
@@ -111,6 +113,14 @@ interface ReviewInfo {
   available: boolean;
   unavailableReason?: string;
   pairSupported: boolean;
+}
+
+/** Mirrors the server's `QuickReviewInfo`. */
+interface QuickReviewInfo {
+  enabled: { value: boolean };
+  reviews: { value: number; min: number; max: number };
+  available: boolean;
+  unavailableReason?: string;
 }
 
 interface EffectiveConfig {
@@ -393,11 +403,12 @@ function buildChanges(
     const value = raw.trim() || null;
     // "agent.claude" → hench.models.claude; "claude.model" → llm.claude.model
     if (key.startsWith(AGENT_KEY_PREFIX)) changes[`hench.models.${key.slice(AGENT_KEY_PREFIX.length)}`] = value;
-    else if (key.startsWith("review.")) changes[reviewConfigPath(key)] = value;
+    else if (key.startsWith("review.") || key === QUICK_REVIEWS_KEY) changes[reviewConfigPath(key)] = value;
     else changes[`llm.${key}`] = value;
   }
   for (const key of dirtyToggles) {
     if (key === "autoFailover") changes["llm.autoFailover"] = editToggles.autoFailover;
+    if (key === QUICK_REVIEW_KEY) changes[`hench.${key}`] = editToggles[key];
   }
   return changes;
 }
@@ -712,6 +723,8 @@ function ToggleSwitch({
   value,
   onChange,
   dirty,
+  disabled = false,
+  badge,
 }: {
   fieldKey: string;
   label: string;
@@ -719,11 +732,15 @@ function ToggleSwitch({
   value: boolean;
   onChange: (key: string, v: boolean) => void;
   dirty: boolean;
+  disabled?: boolean;
+  badge?: string;
 }) {
-  return h("label", { class: `llm-toggle-row${dirty ? " llm-field-dirty" : ""}`, htmlFor: fieldKey },
+  const state = `${dirty ? " llm-field-dirty" : ""}${disabled ? " llm-toggle-row-disabled" : ""}`;
+  return h("label", { class: `llm-toggle-row${state}`, htmlFor: fieldKey },
     h("span", { class: "llm-toggle-text" },
       h("span", { class: "llm-toggle-name" },
         label,
+        badge ? [" ", h("span", { class: "llm-review-soon" }, badge)] : null,
         dirty ? h("span", { class: "llm-dirty-dot" }, " •") : null,
       ),
       h("span", { class: "llm-toggle-desc" }, description),
@@ -734,6 +751,7 @@ function ToggleSwitch({
         type: "checkbox",
         class: "llm-toggle-input",
         checked: value,
+        disabled,
         onChange: (e: Event) => onChange(fieldKey, (e.target as HTMLInputElement).checked),
       }),
       h("span", { class: "llm-toggle-track" }),
@@ -807,6 +825,10 @@ const REVIEW_ROUNDS_KEY = "review.rounds";
 const REVIEW_MODEL_KEY_PREFIX = "review.model.";
 const reviewModelKey = (vendor: string): string => `${REVIEW_MODEL_KEY_PREFIX}${vendor}`;
 
+/** The quick review settings: a toggle key and an editValues key, both saved as `hench.<key>`. */
+const QUICK_REVIEW_KEY = "quickReview.enabled";
+const QUICK_REVIEWS_KEY = "quickReview.reviews";
+
 /** The config path an editValues review key saves to. */
 function reviewConfigPath(key: string): string {
   if (key.startsWith(REVIEW_MODEL_KEY_PREFIX)) return `llm.${key.slice(REVIEW_MODEL_KEY_PREFIX.length)}.reviewModel`;
@@ -826,6 +848,7 @@ const FIELD_LABEL: Record<string, string> = {
   [REVIEW_MODE_KEY]: "Review mode",
   [REVIEW_VENDOR_KEY]: "Reviewer vendor",
   [REVIEW_ROUNDS_KEY]: "Review rounds",
+  [QUICK_REVIEWS_KEY]: "Quick reviewers",
   "local.host": "Local host",
   "local.port": "Local port",
   "local.maxContextTokens": "Context budget",
@@ -869,6 +892,7 @@ function summarizeChanges(
   }
   for (const key of dirtyToggles) {
     if (key === "autoFailover") lines.push(`Auto failover → ${editToggles.autoFailover ? "on" : "off"}`);
+    if (key === QUICK_REVIEW_KEY) lines.push(`Quick review → ${editToggles[key] ? "on" : "off"}`);
   }
   if (provider.dirty) lines.push(`Provider → ${provider.value}`);
   return lines;
@@ -892,12 +916,83 @@ function FlowStrip({ steps }: { steps: Array<{ who: string; model?: string; acti
   );
 }
 
+/** A small whole number picked from a row of buttons. */
+function CountChoice({ fieldKey, label, description, choices, value, dirty, onChange }: {
+  fieldKey: string;
+  label: string;
+  description: string;
+  choices: string[];
+  value: string;
+  dirty: boolean;
+  onChange: (key: string, v: string) => void;
+}) {
+  const labelId = `${fieldKey}-label`;
+  return h("div", { class: `llm-field${dirty ? " llm-field-dirty" : ""}` },
+    h("span", { class: "llm-field-label", id: labelId }, label),
+    h("div", { class: "llm-review-rounds", role: "radiogroup", "aria-labelledby": labelId },
+      choices.map((n) => h("button", {
+        key: n,
+        type: "button",
+        role: "radio",
+        "aria-checked": String(value === n),
+        class: `llm-review-round${value === n ? " llm-review-round-selected" : ""}`,
+        onClick: () => onChange(fieldKey, n),
+      }, n)),
+    ),
+    h("p", { class: "llm-field-desc" }, description),
+  );
+}
+
+interface QuickReviewGroupProps {
+  /** The saved settings, with whether the step can run under the edits on screen. */
+  info: QuickReviewInfo;
+  on: boolean;
+  reviews: string;
+  dirtyKeys: Set<string>;
+  dirtyToggles: Set<string>;
+  onChange: (key: string, v: string) => void;
+  onToggle: (key: string, v: boolean) => void;
+}
+
+/** The quick review step. It runs before the review mode above and works with each, Off included. */
+function QuickReviewGroup({ info, on, reviews, dirtyKeys, dirtyToggles, onChange, onToggle }: QuickReviewGroupProps) {
+  const choices = Array.from({ length: info.reviews.max - info.reviews.min + 1 }, (_, i) => String(info.reviews.min + i));
+  return h("div", { class: "llm-quick-review", role: "group", "aria-label": "Quick review" },
+    h(ToggleSwitch, {
+      fieldKey: QUICK_REVIEW_KEY,
+      label: "Quick review",
+      badge: "Experimental",
+      description: "After a task validates, fresh reviewers read the diff and one fresh session fixes what they found. One last reviewer checks the fix. Works with any review mode above.",
+      value: info.available && on,
+      onChange: onToggle,
+      dirty: dirtyToggles.has(QUICK_REVIEW_KEY),
+      disabled: !info.available,
+    }),
+    info.available
+      ? null
+      : h("p", { class: "llm-review-unavailable", role: "status" }, info.unavailableReason),
+    info.available && on
+      ? h("div", { class: "llm-review-options" },
+          h(CountChoice, {
+            fieldKey: QUICK_REVIEWS_KEY,
+            label: "Reviewers",
+            description: "How many reviewers read the diff at once.",
+            choices,
+            value: reviews,
+            dirty: dirtyKeys.has(QUICK_REVIEWS_KEY),
+            onChange,
+          }))
+      : null,
+  );
+}
+
 /**
  * Off, Self or Pair, with the reviewer's settings. Which modes can run, and
  * which vendors can review, are the server's answers (`review.available`,
  * `pairSupported`, the keys of `review.models`); this lays them out.
  */
 function ReviewSection({
+  quickReview,
   review,
   executor,
   vendor,
@@ -908,6 +1003,8 @@ function ReviewSection({
   dirtyKeys,
   onChange,
 }: {
+  /** Null when the server reports no quick review block. */
+  quickReview: QuickReviewGroupProps | null;
   review: ReviewInfo;
   /** The saved vendor review is judged for (the server resolved `review` against it). */
   executor: ViewerLLMVendor;
@@ -1002,6 +1099,7 @@ function ReviewSection({
           ? h("p", { class: "llm-tier-note" },
               `Should-fix and lower findings are captured to the PRD instead of blocking the commit. Applies to ${cliName} work and ${cliName} pair-programming; a task's saved run settings can switch review on or off for that task.`)
           : null,
+        quickReview ? h(QuickReviewGroup, quickReview) : null,
       ];
 
   return h("section", { class: `llm-rw-section${modeDirty ? " llm-field-dirty" : ""}`, id: ROBOT_WRANGLER_SECTIONS.review },
@@ -1076,21 +1174,15 @@ function ReviewOptions({
         )
       : null,
     pair
-      ? h("div", { class: `llm-field${dirtyKeys.has(REVIEW_ROUNDS_KEY) ? " llm-field-dirty" : ""}` },
-          h("span", { class: "llm-field-label", id: "review-rounds-label" }, "Fix rounds"),
-          h("div", { class: "llm-review-rounds", role: "radiogroup", "aria-labelledby": "review-rounds-label" },
-            REVIEW_ROUND_CHOICES.map((n) => h("button", {
-              key: n,
-              type: "button",
-              role: "radio",
-              "aria-checked": String(rounds === n),
-              class: `llm-review-round${rounds === n ? " llm-review-round-selected" : ""}`,
-              onClick: () => onChange(REVIEW_ROUNDS_KEY, n),
-            }, n)),
-          ),
-          h("p", { class: "llm-field-desc" },
-            "How many times the executor may fix must-fix findings before the task fails review."),
-        )
+      ? h(CountChoice, {
+          fieldKey: REVIEW_ROUNDS_KEY,
+          label: "Fix rounds",
+          description: "How many times the executor may fix must-fix findings before the task fails review.",
+          choices: REVIEW_ROUND_CHOICES,
+          value: rounds,
+          dirty: dirtyKeys.has(REVIEW_ROUNDS_KEY),
+          onChange,
+        })
       : null,
   );
 }
@@ -1996,6 +2088,23 @@ export function RobotWranglerView() {
   // the active tab's own fields is what keeps that hidden draft from being
   // silently included in an unrelated save.
   const dirtyKeys = new Set<string>();
+  const dirtyToggles = new Set<string>();
+  const [preview, setPreview] = useState<LlmPreviewResponse | null>(null);
+
+  // The saved settings, but the preview's answer to whether the step can run:
+  // an unsaved connection change decides that too. An edit the page no longer
+  // offers is not dirty, so it cannot be saved from a disabled control.
+  const quickReview: QuickReviewInfo | undefined = data?.quickReview && {
+    ...data.quickReview,
+    available: (preview?.quickReview ?? data.quickReview).available,
+    unavailableReason: (preview?.quickReview ?? data.quickReview).unavailableReason,
+  };
+  const quickReviewOn = editToggles[QUICK_REVIEW_KEY] ?? quickReview?.enabled.value ?? false;
+  const quickReviews = editValues[QUICK_REVIEWS_KEY] ?? String(quickReview?.reviews.value ?? "");
+  if (tiersShown && quickReview?.available) {
+    if (quickReviewOn !== quickReview.enabled.value) dirtyToggles.add(QUICK_REVIEW_KEY);
+    if (quickReviewOn && quickReviews !== String(quickReview.reviews.value)) dirtyKeys.add(QUICK_REVIEWS_KEY);
+  }
   if (data) {
     // The tier rows describe the saved vendor; only they are editable, and only
     // while that is the vendor on screen.
@@ -2053,7 +2162,6 @@ export function RobotWranglerView() {
   }
   const vendorDirty = pendingVendor !== undefined && pendingVendor !== (data?.vendor ?? null);
 
-  const dirtyToggles = new Set<string>();
   if (data && "autoFailover" in editToggles && editToggles.autoFailover !== (data.autoFailover ?? false)) {
     dirtyToggles.add("autoFailover");
   }
@@ -2076,7 +2184,6 @@ export function RobotWranglerView() {
         ...(provider.dirty ? { provider: provider.value } : {}),
       })
     : null;
-  const [preview, setPreview] = useState<LlmPreviewResponse | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   useEffect(() => {
     if (previewBody === null) {
@@ -2162,9 +2269,12 @@ export function RobotWranglerView() {
         }
         setHenchProvider(provider.value);
         announceSettingsSaved("hench", "robot-wrangler");
+        // What the settings resolve to, and which reviews can run, follow the provider.
+        await loadConfig();
+        // Another connection may have been picked meanwhile: that edit stays.
         setEditValues((prev) => {
-          const { [PROVIDER_KEY]: _saved, ...rest } = prev;
-          return rest;
+          const { [PROVIDER_KEY]: edited, ...rest } = prev;
+          return edited === provider.value ? rest : prev;
         });
       }
     } catch (err) {
@@ -2172,7 +2282,7 @@ export function RobotWranglerView() {
     } finally {
       setSaving(false);
     }
-  }, [vendorDirty, pendingVendor, dirtyKeys, dirtyToggles, editValues, editToggles, provider.dirty, provider.value]);
+  }, [vendorDirty, pendingVendor, dirtyKeys, dirtyToggles, editValues, editToggles, provider.dirty, provider.value, loadConfig]);
 
   const handleDiscard = useCallback(() => {
     setEditValues({});
@@ -2316,6 +2426,12 @@ export function RobotWranglerView() {
     // Section 5: Review. Without the server's block there is nothing to lay out.
     data?.review && effectiveVendor
       ? h(ReviewSection, {
+          quickReview: quickReview
+            ? {
+                info: quickReview, on: quickReviewOn, reviews: quickReviews,
+                dirtyKeys, dirtyToggles, onChange: handleField, onToggle: handleToggle,
+              }
+            : null,
           review: data.review,
           executor: data.effective.vendor as ViewerLLMVendor,
           vendor: effectiveVendor as ViewerLLMVendor,

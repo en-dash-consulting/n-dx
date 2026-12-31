@@ -10,8 +10,35 @@ items:
     resolutionDetail: "When a file from before the run is gone after it, quick reviewers get the names of the files the run added, not their contents."
     lastModified: "2026-12-31T21:46:43.454Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1080d576-0cd8-4779-bae7-5615d1e4e6fd":
+    status: "completed"
+    startedAt: "2026-12-31T19:43:25.594Z"
+    completedAt: "2026-12-31T19:45:02.687Z"
+    endedAt: "2026-12-31T19:45:02.687Z"
+    activeIntervals: [{"end":"2026-12-31T19:45:02.687Z","start":"2026-12-31T19:43:25.594Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added the backslash to repoPathStripper's escape character class; no behaviour change."
+    lastModified: "2026-12-31T19:45:02.687Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "14693864-f5dd-46ab-8e4a-21b2271b7ddb":
+    status: "completed"
+    startedAt: "2026-12-31T23:10:04.051Z"
+    completedAt: "2026-12-31T23:14:59.418Z"
+    endedAt: "2026-12-31T23:14:59.418Z"
+    activeIntervals: [{"end":"2026-12-31T23:14:59.418Z","start":"2026-12-31T23:10:04.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The live run page says validation instead of tests, shows a held fix with its reason, files and patch, and lists preRunFiles; the live task API makes quickReview keys repo-relative and recounts reviewers from the findings."
+    lastModified: "2026-12-31T23:14:59.418Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
-    lastModified: "2026-12-31T00:25:57.569Z"
+    status: "completed"
+    startedAt: "2026-12-31T05:46:31.465Z"
+    completedAt: "2026-12-31T05:52:57.457Z"
+    endedAt: "2026-12-31T05:52:57.457Z"
+    activeIntervals: [{"end":"2026-12-31T05:52:57.457Z","start":"2026-12-31T05:46:31.465Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "run.quickReview added to rex's run block and hench's resolver: flag > task.run > hench.quickReview.enabled > off"
+    lastModified: "2026-12-31T05:52:57.457Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
@@ -23,6 +50,16 @@ items:
     resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3f7e2de9-f1fb-43a7-9c69-80542d6c666f":
+    status: "completed"
+    startedAt: "2026-12-31T06:09:00.400Z"
+    completedAt: "2026-12-31T06:20:02.679Z"
+    endedAt: "2026-12-31T06:20:02.679Z"
+    activeIntervals: [{"end":"2026-12-31T06:20:02.679Z","start":"2026-12-31T06:09:00.400Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Live task route passes run.quickReview on; Review tab, Summary tab and stage strip show it. Phone width and dark mode have a browser spec that could not run in the sandbox."
+    lastModified: "2026-12-31T06:20:02.679Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     status: "completed"
     startedAt: "2026-12-31T04:41:24.210Z"
@@ -32,6 +69,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "One fresh tool-free reviewer checks the fix's own diff after validation passes. Its must-fix findings share the step's one repair, then the fix is undone; should-fix findings are deferred. The current stage is saved on the run."
     lastModified: "2026-12-31T04:58:38.490Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4b2add16-3c45-4087-8904-b012de663aa9":
+    status: "completed"
+    startedAt: "2026-12-31T06:44:35.030Z"
+    completedAt: "2026-12-31T08:53:12.664Z"
+    endedAt: "2026-12-31T08:53:12.664Z"
+    activeIntervals: [{"end":"2026-12-31T06:44:43.541Z","start":"2026-12-31T06:44:35.030Z"},{"end":"2026-12-31T08:53:12.664Z","start":"2026-12-31T08:43:55.141Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
+    lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "577f3043-3895-4d27-bbfc-d723c7879959":
     status: "completed"
@@ -97,6 +144,26 @@ items:
     createdAt: "2026-12-31T00:24:24.949Z"
     lastModified: "2026-12-31T23:45:11.716Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
+    status: "completed"
+    startedAt: "2026-12-31T09:12:17.032Z"
+    completedAt: "2026-12-31T09:16:09.998Z"
+    endedAt: "2026-12-31T09:16:09.998Z"
+    activeIntervals: [{"end":"2026-12-31T09:16:09.998Z","start":"2026-12-31T09:12:17.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One pattern replaces the path walk; a connection picked during a save is kept; the Work tab of a dead run marks no current step."
+    lastModified: "2026-12-31T09:16:09.998Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b0dffe06-7062-4535-be47-ade4e655c149":
+    status: "completed"
+    startedAt: "2026-12-31T22:59:03.979Z"
+    completedAt: "2026-12-31T23:09:27.964Z"
+    endedAt: "2026-12-31T23:09:27.964Z"
+    activeIntervals: [{"end":"2026-12-31T23:09:27.964Z","start":"2026-12-31T22:59:03.979Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The dashboard judges each config file's whole hench setting on its own, as loadConfig does; pinned by the contract test."
+    lastModified: "2026-12-31T23:09:27.964Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
@@ -109,6 +176,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Files ignored before the fix are never attributed to it; git failures refuse or hold the fix; a moved checkout holds it."
     lastModified: "2026-12-31T22:28:42.835Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bb9d4e92-14f2-4c0d-915d-36bb8f477cff":
+    status: "completed"
+    startedAt: "2026-12-31T06:24:19.302Z"
+    completedAt: "2026-12-31T06:31:36.432Z"
+    endedAt: "2026-12-31T06:31:36.432Z"
+    activeIntervals: [{"end":"2026-12-31T06:31:36.432Z","start":"2026-12-31T06:24:19.302Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The fix session names repeats with sameAs; the summary, review pending and the live run page count and list each problem once."
+    lastModified: "2026-12-31T06:31:36.432Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "be3ca862-8fb4-4a0e-985d-5728f343a652":
     status: "completed"
@@ -141,7 +218,14 @@ items:
     lastModified: "2026-12-31T04:40:19.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dd6614ed-782c-43d8-b86e-c755681035e1":
-    lastModified: "2026-12-31T00:26:00.661Z"
+    status: "completed"
+    startedAt: "2026-12-31T05:54:13.020Z"
+    completedAt: "2026-12-31T06:07:31.783Z"
+    endedAt: "2026-12-31T06:07:31.783Z"
+    activeIntervals: [{"end":"2026-12-31T06:07:31.783Z","start":"2026-12-31T05:54:13.020Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Robot Wrangler sets quick review and 1-5 reviewers; Prepare task turns it on or off for a run or saves it on the task; both disable it with a reason on the API provider."
+    lastModified: "2026-12-31T06:07:31.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
     lastModified: "2026-12-31T00:26:03.766Z"

@@ -228,6 +228,7 @@ describe("Viewer type mirrors match canonical definitions", () => {
       reviewTier: "light",
       reviewModels: { codex: "r" },
       reviewOptional: false,
+      quickReview: false,
       skipTestGate: false,
       maxTurns: 1,
       tokenBudget: 0,

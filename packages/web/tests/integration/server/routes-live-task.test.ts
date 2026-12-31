@@ -8,6 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
+import { symlinkSync } from "node:fs";
 import type { ServerContext } from "../../../src/server/types.js";
 import { buildLiveTaskSnapshot, handleLiveTaskRoute } from "../../../src/server/routes-live-task.js";
 import { handleHenchRoute } from "../../../src/server/routes-hench.js";
@@ -15,6 +16,9 @@ import { clearWorktreesCache } from "../../../src/server/routes-worktrees.js";
 import { readLogTailLines } from "../../../src/server/run-tail.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
 import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
+
+/** Bounds a hang, not a speed; see tests/wall-clock-assertion-inventory.md. */
+const BUDGET_MS = 50 * Number(process.env["NDX_TEST_TIME_MULTIPLIER"] ?? 20);
 
 let dir: string;
 
@@ -144,6 +148,121 @@ describe("buildLiveTaskSnapshot", () => {
   it("answers an empty run list and a null task for a task this worktree does not know", () => {
     const snap = buildLiveTaskSnapshot(ctx(), "missing");
     expect(snap).toMatchObject({ taskId: "missing", task: null, runs: [] });
+  });
+
+  describe("quickReview", () => {
+    const quickOf = (quickReview: unknown) => {
+      writeRun("r1", { quickReview });
+      return buildLiveTaskSnapshot(ctx(), "t1").runs[0]!.quickReview;
+    };
+
+    it("passes the saved block on whole, with its two paths repo-relative", () => {
+      const block = {
+        model: "m", reviews: 3, usable: 2, stage: "checking", fromTheFuture: { a: 1 },
+        findings: [{ id: "q1", title: "T", outcome: "fixed", novel: true }],
+        fix: { vendor: "claude", changedFiles: ["a.ts"], undone: "why", later: [1] },
+      };
+      expect(quickOf({
+        ...block,
+        reportPath: join(dir, ".hench", "reviews", "r1-quick.json"),
+        fix: { ...block.fix, undonePatch: join(dir, ".hench", "reviews", "r1.patch") },
+      })).toEqual({
+        ...block,
+        reportPath: ".hench/reviews/r1-quick.json",
+        fix: { ...block.fix, undonePatch: ".hench/reviews/r1.patch" },
+      });
+      // Already relative: unchanged.
+      expect(quickOf({ reportPath: ".hench/reviews/x.json" })).toEqual({ reportPath: ".hench/reviews/x.json" });
+    });
+
+    it("leaves out a path outside the repository, or one that is not text", () => {
+      expect(quickOf({ reviews: 1, reportPath: `${dir}-other/x.json`, fix: { undonePatch: "../x.patch" } })).toEqual({ reviews: 1, fix: {} });
+      expect(quickOf({ reportPath: 7, fix: { undonePatch: null } })).toEqual({ fix: {} });
+    });
+
+    it("makes a path under the repository relative wherever a text holds one", () => {
+      const say = (text: string) => (quickOf({ failures: [text] }) as { failures: string[] }).failures[0];
+      const reply = join(dir, ".hench", "reviews", "r1-quick-reviewer-3.txt");
+      expect(say(`reviewer 3: no JSON; the reply is saved at ${reply}`))
+        .toBe(`reviewer 3: no JSON; the reply is saved at ${join(".hench", "reviews", "r1-quick-reviewer-3.txt")}`);
+      expect(say(`ran in ${dir}. See "${dir}/a.ts:3", (file://${dir}/b.ts) and cwd=${dir}/`))
+        .toBe(`ran in .. See "a.ts:3", (b.ts) and cwd=.`);
+      // Other places whose path starts with the repository's, or contains it.
+      for (const other of [`${dir}-other/x`, `${dir}.bak/x`, `/backup${dir}/x`]) expect(say(`at ${other}`)).toBe(`at ${other}`);
+
+      const block = quickOf({
+        notRun: `EACCES ${dir}/a`, findings: [{ location: `${dir}/a.ts:3`, reason: `see ${dir}/b` }],
+        fix: { error: `git -C ${dir} failed`, checks: [{ notRun: `no ${dir}/c` }] },
+      });
+      expect(JSON.stringify(block)).not.toContain(dir);
+    });
+
+    it("leaves a path that holds the repository's in its middle, and a folder whose name goes on", () => {
+      const say = (text: string) => (quickOf({ failures: [text] }) as { failures: string[] }).failures[0];
+      for (const other of [`src${dir}/main.ts:3`, `~${dir}/x`, `..${dir}/x`, `${dir}[old]/a`, `${dir}(1)/a`, `/x[old]${dir}/a`]) {
+        expect(say(other)).toBe(other);
+        expect(say(`at ${other}`)).toBe(`at ${other}`);
+      }
+      expect(say(`${dir}/src/a.ts`)).toBe("src/a.ts");
+      expect(say(`${dir}/[id]/page.tsx and ${dir}//a.ts`)).toBe("[id]/page.tsx and a.ts");
+    });
+
+    it("counts reviewers per file and title as the findings now name them, and holds no checkout path in a key", () => {
+      const lower = dir.toLowerCase();
+      const block = quickOf({
+        findings: [
+          { reviewer: 1, title: `Race in ${dir}/src/a.ts`, location: `${dir}/src/a.ts:20` },
+          { reviewer: 1, title: "Leak", location: "src/a.ts:30" },
+          { reviewer: 2, title: "race in src/a.ts", location: "src/a.ts" },
+          { reviewer: 3, title: "Slow", location: "src/b.ts:1" },
+          { title: "From the check", location: `${dir}/src/c.ts:1`, check: 1 },
+        ],
+        reviewersByFile: { [`${dir}/src/a.ts`]: 1, "src/a.ts": 2, "src/b.ts": 1, [`${dir}/gone.ts`]: 2, "kept.ts": 1 },
+        reviewersByTitle: { [`race in ${lower}/src/a.ts`]: 1, "race in src/a.ts": 1, leak: 1, slow: 1, [`gone from ${lower}/x.ts`]: 2 },
+        later: { [`${dir}/d.ts`]: { [`${dir}/e.ts`]: 1 } },
+      });
+      expect(block).toMatchObject({ later: { "d.ts": { "e.ts": 1 } } });
+      expect(block!.reviewersByFile).toEqual({ "src/a.ts": 2, "src/b.ts": 1, "gone.ts": 2, "kept.ts": 1 });
+      expect(block!.reviewersByTitle).toEqual({ "race in src/a.ts": 2, leak: 1, slow: 1, "gone from x.ts": 2 });
+      const answer = JSON.stringify(buildLiveTaskSnapshot(ctx(), "t1")).toLowerCase();
+      expect(answer).not.toContain(JSON.stringify(lower).slice(1, -1));
+    });
+
+    it("keeps the saved counts of findings that do not say who reported them", () => {
+      expect(quickOf({ findings: [{ location: `${dir}/a.ts:1` }], reviewersByFile: { [`${dir}/a.ts`]: 2 } }))
+        .toEqual({ findings: [{ location: "a.ts:1" }], reviewersByFile: { "a.ts": 2 } });
+    });
+
+    it("handles 300 KB of text in well under a second", () => {
+      const copies = Math.ceil(300_000 / (dir.length + 1));
+      const slashes = "/".repeat(300_000);
+      for (const text of [`${dir}/`.repeat(copies), `${dir} `.repeat(copies), slashes, dir + slashes]) {
+        const started = performance.now();
+        quickOf({ failures: [text] });
+        expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+      }
+    });
+
+    it("strips the resolved form of a repository opened through a link", () => {
+      const real = join(dir, "real");
+      mkdirSync(join(real, ".hench"), { recursive: true });
+      const link = join(dir, "link");
+      symlinkSync(real, link, "junction");
+      const outer = dir;
+      dir = link;
+      try {
+        expect(quickOf({ notRun: `${real}/a and ${link}/b` })).toEqual({ notRun: "a and b" });
+      } finally {
+        dir = outer;
+      }
+    });
+
+    it("is null without one, and survives a block of another shape", () => {
+      expect(quickOf(undefined)).toBeNull();
+      expect(quickOf("later")).toBeNull();
+      expect(quickOf([1])).toBeNull();
+      expect(quickOf({ fix: "none", findings: 3 })).toEqual({ fix: "none", findings: 3 });
+    });
   });
 });
 

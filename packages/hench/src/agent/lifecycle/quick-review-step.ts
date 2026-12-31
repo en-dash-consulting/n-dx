@@ -450,11 +450,12 @@ function settleFromAnswer(given: readonly RunQuickReviewFinding[], result: Quick
 /**
  * Settle the original findings again from the answer to a repair after a
  * failed validation: the repair may have taken a fix back out. One the answer
- * leaves out keeps its outcome, and so do all when it cannot be read.
+ * leaves out keeps its outcome, and so do all when it cannot be read. Which
+ * findings repeat stays as the first answer said.
  */
 function resettleAfterRepair(given: readonly RunQuickReviewFinding[], fix: RunQuickFixRecord, repair: QuickFixSessionResult): void {
   const answer = readQuickFixAnswer(repair.answer ?? "");
-  if (answer) settleQuickFix({ given, answer, changedFiles: fix.changedFiles, keepUncovered: true });
+  if (answer) settleQuickFix({ given, answer, changedFiles: fix.changedFiles, resettle: true });
 }
 
 /** Add a session's tokens to the fix's spend, as the step's cost counts them. */

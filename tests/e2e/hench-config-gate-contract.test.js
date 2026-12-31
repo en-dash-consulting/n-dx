@@ -24,8 +24,9 @@
  * cannot load, and the round trip is what makes that visible.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { join } from "node:path";
+import { createTmpDir, removeTmpDir, runFail, setupHenchDir } from "./e2e-helpers.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -42,9 +43,15 @@ const {
 const { HenchConfigSchema } = await import(
   join(ROOT, "packages/hench/dist/schema/validate.js")
 );
-const { DEFAULT_HENCH_CONFIG, MIN_PRUNE_PAIRS } = await import(
-  join(ROOT, "packages/hench/dist/schema/v1.js")
-);
+const {
+  DEFAULT_HENCH_CONFIG,
+  MIN_PRUNE_PAIRS,
+  MIN_QUICK_REVIEWS,
+  MAX_QUICK_REVIEWS,
+  DEFAULT_QUICK_REVIEWS,
+} = await import(join(ROOT, "packages/hench/dist/schema/v1.js"));
+const webAgentConfig = await import(join(ROOT, "packages/web/dist/server/effective-agent-config.js"));
+const { validateQuickReviewChange } = await import(join(ROOT, "packages/web/dist/server/llm-review.js"));
 const { CONFIG_FIELDS } = await import(
   join(ROOT, "packages/hench/dist/cli/commands/config.js")
 );
@@ -445,6 +452,42 @@ describe("hench, the dashboard and ndx config offer the same settings", () => {
         ).not.toBeUndefined();
       }
     });
+  });
+});
+
+/**
+ * Robot Wrangler saves `hench.quickReview.*` through `PUT /api/llm/config`,
+ * whose limits, default and refusals restate hench's and `ndx config`'s.
+ */
+describe("Robot Wrangler's quick review settings", () => {
+  let dir;
+
+  beforeAll(async () => {
+    dir = await createTmpDir("ndx-quick-review-words-");
+    await setupHenchDir(dir);
+  });
+
+  afterAll(async () => {
+    if (dir) await removeTmpDir(dir);
+  });
+
+  it("use hench's limits and default", () => {
+    expect([MIN_QUICK_REVIEWS, MAX_QUICK_REVIEWS, DEFAULT_QUICK_REVIEWS]).not.toContain(undefined);
+    expect(webAgentConfig).toMatchObject({ MIN_QUICK_REVIEWS, MAX_QUICK_REVIEWS, DEFAULT_QUICK_REVIEWS });
+    expect(CONFIG_FIELD_META.find((f) => f.path === "quickReview.reviews"))
+      .toMatchObject({ min: MIN_QUICK_REVIEWS, max: MAX_QUICK_REVIEWS });
+  });
+
+  it.each([
+    ["hench.quickReview.enabled", "yes"],
+    ["hench.quickReview.reviews", "0"],
+    ["hench.quickReview.reviews", "6"],
+    ["hench.quickReview.reviews", "2.5"],
+    ["hench.quickReview.reviews", "many"],
+  ])("refuse %s %s in the words ndx config uses", (path, value) => {
+    const message = validateQuickReviewChange(path, value);
+    expect(message).toBeTruthy();
+    expect(runFail(["config", path, value, dir]).stderr).toContain(message);
   });
 });
 

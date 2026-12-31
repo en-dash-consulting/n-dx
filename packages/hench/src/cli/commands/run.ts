@@ -1524,6 +1524,7 @@ export function formatTaskSettingsLines(taskTitle: string, settings: TaskRunSett
     changed.push(`review-model ${settings.reviewModel.value}`);
   }
   if (fromTask(settings.reviewOptional.source)) changed.push(`review-optional ${settings.reviewOptional.value}`);
+  if (fromTask(settings.quickReview.source)) changed.push(`quick-review ${settings.quickReview.value}`);
   if (fromTask(settings.skipTestGate.source)) changed.push(`skip-test-gate ${settings.skipTestGate.value}`);
   if (fromTask(settings.maxTurns.source)) changed.push(`max-turns ${settings.maxTurns.value}`);
   if (fromTask(settings.tokenBudget.source)) changed.push(`token-budget ${settings.tokenBudget.value}`);

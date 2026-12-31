@@ -160,6 +160,20 @@ describe("MCP write tools — folder tree state", () => {
     expect((await treeEpics(rexDir))[0].run).toEqual({ reviewMode: "self" });
   });
 
+  it("add_item and edit_item take run.quickReview as true or false, and nothing else", async () => {
+    const { rexDir, store } = await setupRexDir(tmpDir);
+    const added = await handleAddItem(store, tmpDir, rexDir, { title: "Quick", level: "epic", run: { quickReview: true } });
+    expect(added.isError).toBeFalsy();
+    expect((await treeEpics(rexDir))[0].run).toEqual({ quickReview: true });
+
+    const { id } = JSON.parse(added.content[0].text) as { id: string };
+    expect((await handleEditItem(store, tmpDir, { id, run: { quickReview: false } })).isError).toBeFalsy();
+    expect((await treeEpics(rexDir))[0].run).toEqual({ quickReview: false });
+
+    expect((await handleEditItem(store, tmpDir, { id, run: { quickReview: "yes" } })).isError).toBe(true);
+    expect((await treeEpics(rexDir))[0].run).toEqual({ quickReview: false });
+  });
+
   it("add_item and edit_item set a change's acceptanceCriteria, read back as the typed field", async () => {
     const { rexDir, store } = await setupRexDir(tmpDir);
 

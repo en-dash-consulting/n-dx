@@ -53,6 +53,7 @@ import {
   modelChoices,
   optionsProblem,
   providerChoices,
+  quickReviewApplies,
   resetField,
   reviewModeOf,
   reviewModelField,
@@ -550,7 +551,8 @@ function Form(props: FormProps) {
   const executor = prep.resolved.vendor.value;
   const turnsApply = maxTurnsApplies(defaults, edits);
   const refusals = standingRefusals(prep, defaults, edits);
-  const warnings = workspaceWarnings(prep);
+  const quickReviewOk = quickReviewApplies(defaults, edits);
+  const warnings = workspaceWarnings(prep, effective(defaults, edits, "provider"));
   const admission = admissionLine(prep.admission);
   const problem = optionsProblem(defaults, edits);
   const changes = changeCount(defaults, edits);
@@ -641,6 +643,25 @@ function Form(props: FormProps) {
             vendorDefault ? h("option", { key: "vendor-default", value: vendorDefault }, `Vendor default (${vendorDefault})`) : null,
             // The reviewer's own models: a pair reviewer is another vendor.
             review.choices.filter((m) => m !== vendorDefault).map((m) => h("option", { key: m, value: m }, m)))),
+        // On the api provider the step cannot run, so the field reads Off with the
+        // reason, and names no source: nothing the task or the config says applies.
+        h(Field, {
+          label: "Quick review (experimental)", ...field("quickReview"),
+          ...(quickReviewOk
+            ? { note: "Reviewers read the diff, one session fixes it, one more checks the fix" }
+            : {
+                source: null, saved: false, fallback: null, changed: false,
+                note: defaults.quickReview
+                  ? "Needs the cli provider, so this run skips the setting that turns it on"
+                  : "Needs the cli provider; this run uses api",
+              }),
+        },
+          h("select", {
+            id: "prep-quickReview",
+            value: quickReviewOk && effective(defaults, edits, "quickReview") ? "on" : "off",
+            disabled: !quickReviewOk,
+            onChange: (e: Event) => set("quickReview", (e.target as HTMLSelectElement).value === "on"),
+          }, h("option", { value: "off" }, "Off"), h("option", { value: "on" }, "On"))),
         h(Field, { label: "Permission mode", ...field("permissionMode") },
           h("select", {
             id: "prep-permissionMode",

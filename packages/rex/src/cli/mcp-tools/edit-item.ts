@@ -167,7 +167,7 @@ export const editItemTool = defineTool({
     source: z.string().optional().describe("New source"),
     assignee: z.string().optional().describe("Who the item belongs to. Matched exactly by task selection (ndx work --mine) and inherited by descendants. An empty string removes it."),
     blockedBy: z.array(z.string()).optional().describe("New blocked-by IDs"),
-    run: RunSettingsSchema.nullable().optional().describe("Saved run settings. An object REPLACES the whole block (omitted keys are dropped); null removes it. Vendor-agnostic keys: tier (light|standard|heavy), models ({claude?,codex?,google?,local?: model id}), provider, permissionMode, review, reviewMode (off|self|pair), reviewVendor (claude|codex: the pair reviewer), reviewTier, reviewModels, reviewOptional, skipTestGate, maxTurns, tokenBudget, contextNotes."),
+    run: RunSettingsSchema.nullable().optional().describe("Saved run settings. An object REPLACES the whole block (omitted keys are dropped); null removes it. Vendor-agnostic keys: tier (light|standard|heavy), models ({claude?,codex?,google?,local?: model id}), provider, permissionMode, review, reviewMode (off|self|pair), reviewVendor (claude|codex: the pair reviewer), reviewTier, reviewModels, reviewOptional, quickReview, skipTestGate, maxTurns, tokenBudget, contextNotes."),
   },
   access: "write",
   run: (ws, args) => handleEditItem(ws.store, ws.projectDir, args),

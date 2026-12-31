@@ -9,12 +9,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { LiveTaskRun, LiveTaskSnapshot, RunEventLine } from "../../../src/viewer/hooks/use-live-task.js";
+import { hasReview } from "../../../src/viewer/views/live-review-model.js";
 import { LiveTaskView } from "../../../src/viewer/views/live-task.js";
 import {
   afterRunItems,
   criteriaRows,
   editedFiles,
-  hasReview,
   headerChips,
   readRunParam,
   runPosition,
@@ -31,7 +31,7 @@ function run(over: Partial<LiveTaskRun> = {}): LiveTaskRun {
     tokens: { input: 10_000, output: 2_000, cacheCreationInput: 0, cacheReadInput: 50_000, total: 62_000 },
     costUsd: 0.42, tokensPerSecond: null, model: "claude-sonnet-4-5", vendor: "claude", weight: "standard",
     worktreeRoot: "/repo-feat", branch: "feat/x", startHead: "abcdef0123456789", pid: 4242, startedFrom: "terminal", resetDeferred: false,
-    outcome: null, review: null, reviewPlan: null, reviewSpend: null, reviewReport: null, logTail: ["line a", "line b"], ...over,
+    outcome: null, review: null, reviewPlan: null, reviewSpend: null, reviewReport: null, quickReview: null, logTail: ["line a", "line b"], ...over,
   };
 }
 

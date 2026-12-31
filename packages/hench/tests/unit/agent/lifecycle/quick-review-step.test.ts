@@ -337,7 +337,7 @@ describe("runQuickReviewStep: the fix session", () => {
 
   it("gives one session every must-fix and should-fix finding from all reviewers, numbered, unmerged, and nothing else", async () => {
     const fix = vi.fn(async () => session({
-      answer: answer({ n: 1, action: "fixed", reason: "guarded" }, { n: 2, action: "fixed", reason: "same" },
+      answer: answer({ n: 1, action: "fixed", reason: "guarded" }, { n: 2, action: "fixed", reason: "same", sameAs: 1 },
         { n: 3, action: "skipped", reason: "intended" }),
     }));
     const { record } = await runQuickReviewStep(deps({
@@ -360,6 +360,7 @@ describe("runQuickReviewStep: the fix session", () => {
       ["q3", "fixed", "same"],
       ["q4", "dropped", "the fix session skipped it: intended"],
     ]);
+    expect(record.findings.map((f) => f.sameAs)).toEqual([undefined, undefined, "q1", undefined]);
     expect(record.fix).toMatchObject({ vendor: "claude", model: "opus-exec", findings: ["q1", "q3", "q4"], changedFiles: ["src/a.ts"] });
     expect(record.fix?.error).toBeUndefined();
   });

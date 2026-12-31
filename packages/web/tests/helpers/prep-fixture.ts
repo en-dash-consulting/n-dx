@@ -15,6 +15,7 @@ export function prepFixture(overrides: Partial<PrepResponse> = {}): PrepResponse
       reviewVendor: { value: "codex", source: "built-in" },
       reviewModel: { value: "claude-sonnet", source: "llm.claude.reviewModel", vendorDefault: "claude-opus" },
       reviewOptional: { value: false, source: "built-in" },
+      quickReview: { value: false, source: "built-in" },
       skipTestGate: { value: false, source: "built-in" },
       maxTurns: { value: 50, source: "hench.maxTurns" },
       tokenBudget: { value: 0, source: "built-in" },

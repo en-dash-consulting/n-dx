@@ -641,6 +641,8 @@ export type SettingWarningCode =
   | "saved-review-vendor-skipped"
   /** `hench.quickReview.enabled: true` cannot run on the provider this task resolved to. */
   | "configured-quick-review-unsupported"
+  /** `quickReview: true` cannot run on the provider this task resolved to. */
+  | "saved-quick-review-unsupported"
   /** `hench.escalation.model` names a model the escalation vendor cannot run. */
   | "escalation-model-incompatible";
 
@@ -696,10 +698,13 @@ export interface TaskRunSettings {
   reviewOptional: Resolved<boolean>;
   /**
    * The experimental quick review step: `--quick-review` / `--no-quick-review`,
-   * then `hench.quickReview.enabled`, else off. A configured `true` the
-   * provider cannot honour resolves to off with a warning.
+   * then the task's saved `quickReview`, then `hench.quickReview.enabled`, else
+   * off. A saved or configured `true` the provider cannot honour resolves to
+   * off with a warning.
    */
   quickReview: Resolved<boolean>;
+  /** The saved or configured value the provider could not honour, when `quickReview` is off because of it. */
+  quickReviewSkipped?: Resolved<boolean>;
   /** `hench.quickReview.reviews`: reviewers a quick review starts at once. */
   quickReviews: Resolved<number>;
   /** Set when `--quick-review` was passed on a provider that cannot run it; a run refuses on it. */
@@ -785,6 +790,9 @@ const REVIEW_MODE_STRENGTH: Readonly<Record<ReviewMode, number>> = { off: 0, sel
  * one. A saved value that would widen is ignored with a
  * `saved-setting-widens` warning and the operator's own value is reported as
  * the source, so `--resolve` says which key really won.
+ *
+ * `quickReview` is not one of them: it is an extra step that never decides
+ * whether a task passes, so a saved `false` lifts no gate and is honoured.
  */
 export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSettings {
   const { flags, config, configuredHenchKeys, llmConfig, vendor, autonomous, item } = input;
@@ -1229,26 +1237,33 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
   }
 
   // -- Quick review ----------------------------------------------------------
-  // Flag > hench.quickReview.enabled > off. Like `--review`, the flag states a
-  // precondition and refuses on the API provider; the project setting is an
-  // addition the provider cannot make, so it is skipped with a warning.
+  // Flag > the task's saved value > hench.quickReview.enabled > off. Like
+  // `--review`, the flag states a precondition and refuses on the API provider;
+  // a saved or configured value is an addition the provider cannot make, so it
+  // is skipped with a warning.
   let quickReview: Resolved<boolean> =
     quickReviewFlag !== undefined
       ? { value: quickReviewFlag, source: "cli-flag" }
-      : config.quickReview?.enabled !== undefined
-        ? { value: config.quickReview.enabled, source: "hench.quickReview.enabled" }
-        : { value: false, source: "built-in" };
+      : saved?.quickReview !== undefined
+        ? { value: saved.quickReview, source: "task.run" }
+        : config.quickReview?.enabled !== undefined
+          ? { value: config.quickReview.enabled, source: "hench.quickReview.enabled" }
+          : { value: false, source: "built-in" };
   const quickReviewUnsupported = quickReviewProviderError(vendor, resolvedProvider.provider);
   let quickReviewError: CLIError | undefined;
+  let quickReviewSkipped: Resolved<boolean> | undefined;
   if (quickReview.value && quickReviewUnsupported) {
     if (quickReview.source === "cli-flag") quickReviewError = quickReviewUnsupported;
     else {
+      const configured = quickReview.source === "hench.quickReview.enabled";
+      const origin = configured ? "set by hench.quickReview.enabled" : `saved on "${item?.title}"`;
       warnings.push({
-        code: "configured-quick-review-unsupported",
+        code: configured ? "configured-quick-review-unsupported" : "saved-quick-review-unsupported",
         message:
-          `The quick review set by hench.quickReview.enabled needs the CLI provider, but this task ` +
+          `The quick review ${origin} needs the CLI provider, but this task ` +
           `resolved to provider="${resolvedProvider.provider}" — running it without a quick review.`,
       });
+      quickReviewSkipped = quickReview;
       quickReview = { value: false, source: "vendor-unsupported" };
     }
   }
@@ -1290,6 +1305,7 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
     // reviewer left for them to relax.
     reviewOptional,
     quickReview,
+    ...(quickReviewSkipped ? { quickReviewSkipped } : {}),
     quickReviews,
     ...(quickReviewError ? { quickReviewError } : {}),
     // Resolved above: the operator's value, tightened by the saved block when

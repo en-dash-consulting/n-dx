@@ -171,6 +171,7 @@ describe("the resolution report", () => {
       // Reported without --review: the reviewer a review would use.
       reviewModel: { value: REVIEW_MODELS.claude, source: "vendor-default", vendorDefault: REVIEW_MODELS.claude },
       reviewOptional: { value: false, source: "built-in" },
+      quickReview: { value: false, source: "built-in" },
       skipTestGate: { value: false, source: "built-in" },
       maxTurns: { value: 200, source: "hench.maxTurns" },
       tokenBudget: { value: 0, source: "hench.tokenBudget" },
@@ -210,6 +211,7 @@ describe("the resolution report", () => {
       review: "true",
       "review-model": "sonnet",
       "review-optional": "true",
+      "quick-review": "true",
       "skip-test-gate": "true",
       "max-turns": "7",
       "token-budget": "1000",
@@ -229,11 +231,11 @@ describe("the resolution report", () => {
     expect(r.resolved.model.value).toBe(resolveModel("opus"));
     expect(r.resolved.maxTurns.value).toBe(7);
     expect(r.resolved.reviewModel.value).toBe(resolveModel("sonnet"));
-    // --review on the api provider is what a real run refuses.
-    expect(codes(r)).toEqual(["provider-unsupported"]);
+    // --review and --quick-review on the api provider are what a real run refuses.
+    expect(codes(r)).toEqual(["provider-unsupported", "provider-unsupported"]);
     expect(r.command).toBe(
       "ndx work --task=t-pending --auto --model=opus --provider=api --permission-mode=plan --review " +
-        `--review-model=sonnet --review-optional --skip-test-gate --max-turns=7 --token-budget=1000 --fresh --allow-dirty --require-unblocked --reset-deferred ${projectDir}`,
+        `--review-model=sonnet --review-optional --quick-review --skip-test-gate --max-turns=7 --token-budget=1000 --fresh --allow-dirty --require-unblocked --reset-deferred ${projectDir}`,
     );
   });
 

@@ -55,10 +55,11 @@ const CATALOG: Json = {
   local: { models: [], providers: ["api"], defaultModel: "", reachable: false },
 };
 
-function stubApi(initial: Json) {
+function stubApi(initial: Json, preview: Json = initial) {
   const puts: Json[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (String(url).includes("/api/llm/catalog")) return { ok: true, status: 200, json: async () => CATALOG };
+    if (String(url).includes("/api/llm/config/preview")) return { ok: true, status: 200, json: async () => preview };
     if (String(url).includes("/api/llm/config")) {
       if (init?.method === "PUT") {
         puts.push(JSON.parse(init.body ?? "{}") as Json);
@@ -90,8 +91,8 @@ describe("Robot Wrangler review section", () => {
     vi.unstubAllGlobals();
   });
 
-  async function mount(cfg: Json) {
-    const api = stubApi(cfg);
+  async function mount(cfg: Json, preview?: Json) {
+    const api = stubApi(cfg, preview);
     act(() => { render(h(RobotWranglerView, null), root); });
     await settle();
     return api;
@@ -231,6 +232,122 @@ describe("Robot Wrangler review section", () => {
     }
     expect(root.querySelector(".llm-review-options")).toBeNull();
     expect(root.querySelector(".llm-review-flow")).toBeNull();
+  });
+
+  describe("quick review", () => {
+    const quickReview = (overrides: Json = {}): Json => ({
+      enabled: { value: false, source: "default" },
+      reviews: { value: 3, source: "default", min: 1, max: 5 },
+      available: true,
+      ...overrides,
+    });
+    const group = () => root.querySelector(".llm-quick-review")!;
+    const toggle = () => group().querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    const counts = () => Array.from(group().querySelectorAll<HTMLButtonElement>(".llm-review-round"));
+
+    it.each(["off", "self", "pair"])("turns on and sets the reviewers with review %s", async (mode) => {
+      const { puts } = await mount(config({
+        review: review({ mode: { value: mode, source: "hench" }, pairSupported: true }),
+        quickReview: quickReview(),
+      }));
+      expect(group().textContent).toContain("Experimental");
+      expect(counts()).toHaveLength(0);
+      await click(toggle());
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toBe("1 unsaved change · Quick review → on");
+      expect(counts().map((b) => b.textContent)).toEqual(["1", "2", "3", "4", "5"]);
+      expect(counts().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toBe("3");
+      await click(counts()[4]);
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toContain("Quick reviewers → 5");
+      await save();
+      expect(puts).toEqual([{ changes: { "hench.quickReview.enabled": true, "hench.quickReview.reviews": "5" } }]);
+    });
+
+    it("saves only the switch when it is turned off after picking a number", async () => {
+      const { puts } = await mount(config({ quickReview: quickReview({ enabled: { value: true, source: "hench-config" } }) }));
+      await click(counts()[0]);
+      await click(toggle());
+      await save();
+      expect(puts).toEqual([{ changes: { "hench.quickReview.enabled": false } }]);
+    });
+
+    it("says why it cannot run and does not offer to turn it on", async () => {
+      const unavailableReason = "Quick review needs the CLI connection, and claude runs on the API connection.";
+      await mount(config({
+        quickReview: quickReview({ enabled: { value: true, source: "hench-config" }, available: false, unavailableReason }),
+      }));
+      expect(toggle().disabled).toBe(true);
+      expect(toggle().checked).toBe(false);
+      expect(counts()).toHaveLength(0);
+      expect(group().textContent).toContain(unavailableReason);
+    });
+
+    it("follows the preview when an unsaved change takes the CLI away, and drops its own edit", async () => {
+      const unavailableReason = "Quick review needs the CLI connection, and claude runs on the API connection.";
+      const { puts } = await mount(
+        config({ quickReview: quickReview() }),
+        config({ quickReview: quickReview({ available: false, unavailableReason }) }),
+      );
+      await click(modeCard("self"));
+      await click(toggle());
+      await vi.waitFor(() => expect(toggle().disabled).toBe(true), 2000);
+      expect(group().textContent).toContain(unavailableReason);
+      await save();
+      expect(puts).toEqual([{ changes: { "hench.review.mode": "self" } }]);
+    });
+
+    /** Settings whose provider a save changes; `beforeReload` holds back the re-read that follows. */
+    function stubProvider(beforeReload?: () => Promise<void>): () => string {
+      let provider = "api";
+      const current = () => config({
+        effective: { vendor: "claude", provider, model: "claude-sonnet-5", modelSource: "default" },
+        quickReview: quickReview(provider === "api" ? { available: false, unavailableReason: "Quick review needs the CLI connection." } : {}),
+      });
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+        const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+        if (String(url).includes("/api/llm/catalog")) return answer(CATALOG);
+        if (String(url).includes("/api/hench/config")) {
+          if (init?.method === "PUT") provider = (JSON.parse(init.body!) as { changes: { provider: string } }).changes.provider;
+          return answer({ config: { provider } });
+        }
+        if (String(url) === "/api/llm/config" && provider === "cli") await beforeReload?.();
+        return answer(String(url).includes("/api/llm/config") ? current() : {});
+      }));
+      return () => provider;
+    }
+
+    it("can be turned on once a change from API to CLI is saved, without a reload", async () => {
+      const provider = stubProvider();
+      act(() => { render(h(RobotWranglerView, null), root); });
+      await settle();
+      expect(toggle().disabled).toBe(true);
+
+      await click(root.querySelector(".llm-connection-card-cli")!);
+      await save();
+      expect(provider()).toBe("cli");
+      expect(toggle().disabled).toBe(false);
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toBe("All changes saved");
+    });
+
+    it("keeps a connection picked while another is being saved as an unsaved edit", async () => {
+      let reload = () => {};
+      const provider = stubProvider(() => new Promise((done) => { reload = done; }));
+      act(() => { render(h(RobotWranglerView, null), root); });
+      await settle();
+
+      await click(root.querySelector(".llm-connection-card-cli")!);
+      await save();
+      expect(provider()).toBe("cli");
+      await click(root.querySelector(".llm-connection-card-api")!);
+      reload();
+      await settle();
+      expect(root.querySelector(".llm-connection-card-api")!.getAttribute("aria-checked")).toBe("true");
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toContain("1 unsaved change");
+    });
+
+    it("is absent when the server reports no quick review block", async () => {
+      await mount(config());
+      expect(root.querySelector(".llm-quick-review")).toBeNull();
+    });
   });
 
   it("renders no review section when the response has no review block", async () => {

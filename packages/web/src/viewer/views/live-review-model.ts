@@ -12,6 +12,28 @@
  */
 
 import type { LiveReviewFinding, LiveReviewReport, LiveTaskRun, RunEventLine } from "../hooks/index.js";
+import { SEVERITY_ORDER, isQuickReviewEvent, quickReviewOf, quickReviewPhase, rankIn } from "./live-quick-review-model.js";
+
+// ── Which reviews the run has ────────────────────────────────────────
+
+/** The review pass's own start and report events, without the quick review's. */
+function passEvents(events: readonly RunEventLine[]): RunEventLine[] {
+  return events.filter((e) => (e.kind === "review_started" || e.kind === "review_report") && !isQuickReviewEvent(e));
+}
+
+/**
+ * Whether the run has an adversarial review: it was started with `--review`
+ * (the run record says so from launch), or the review has begun or been
+ * recorded — which is how a run recorded before that field is recognised.
+ */
+export function hasReviewPass(run: LiveTaskRun, events: readonly RunEventLine[]): boolean {
+  return run.reviewPlan !== null || run.review !== null || passEvents(events).length > 0;
+}
+
+/** Whether the run was reviewed at all: by a review pass, a quick review, or both. */
+export function hasReview(run: LiveTaskRun, events: readonly RunEventLine[]): boolean {
+  return quickReviewOf(run) !== null || hasReviewPass(run, events);
+}
 
 // ── Stage strip ──────────────────────────────────────────────────────
 
@@ -37,10 +59,13 @@ function firstIndex(events: readonly RunEventLine[], kinds: readonly string[]): 
   return events.findIndex((e) => kinds.includes(e.kind));
 }
 
-/** Index of the stage the run is in: the review runs after validation and before the commit. */
-function currentStageIndex(events: readonly RunEventLine[]): number {
-  if (firstIndex(events, ["review_report"]) >= 0) return 3;
-  if (firstIndex(events, ["review_started"]) >= 0) return 2;
+/** Index of the stage the run is in: the reviews run after validation and before the commit, the quick one first. */
+function currentStageIndex(run: LiveTaskRun, events: readonly RunEventLine[]): number {
+  const pass = passEvents(events);
+  if (firstIndex(pass, ["review_report"]) >= 0) return 3;
+  if (pass.length > 0) return 2;
+  const quick = quickReviewOf(run);
+  if (quick) return quick.stage === null && !hasReviewPass(run, events) ? 3 : 2;
   if (firstIndex(events, VALIDATION_KINDS) >= 0) return 1;
   return 0;
 }
@@ -48,12 +73,13 @@ function currentStageIndex(events: readonly RunEventLine[]): number {
 /**
  * The four stages with the run's place among them. A finished run reads every
  * stage as done when it completed; otherwise the stage it stopped in is marked
- * stopped and the ones before it done.
+ * stopped and the ones before it done, as it is for a run whose process has
+ * died (`dead`, the live feed's verdict).
  */
-export function reviewStages(run: LiveTaskRun, events: readonly RunEventLine[]): ReviewStage[] {
-  const at = currentStageIndex(events);
+export function reviewStages(run: LiveTaskRun, events: readonly RunEventLine[], dead = false): ReviewStage[] {
+  const at = currentStageIndex(run, events);
   const completed = run.status === "completed";
-  const running = run.status === "running";
+  const running = run.status === "running" && !dead;
   return STAGES.map((stage, i) => {
     let state: ReviewStageState;
     if (completed || i < at) state = "done";
@@ -74,14 +100,15 @@ export interface ReviewStatus {
   reason: string | null;
 }
 
-/** Whether the review has started, is running, finished, or could not run. */
+/** Whether the review pass has started, is running, finished, or could not run. */
 export function reviewStatus(run: LiveTaskRun, events: readonly RunEventLine[]): ReviewStatus {
   const failed = run.review?.failed ?? null;
   if (failed) {
     const detail = run.review?.detail;
     return { state: "failed", label: "Review did not complete", reason: detail ? `${failed}: ${detail}` : failed };
   }
-  const reportEvent = events.find((e) => e.kind === "review_report");
+  const pass = passEvents(events);
+  const reportEvent = pass.find((e) => e.kind === "review_report");
   if (run.review || reportEvent) {
     // A report event that is not ok and carries no run record is a failure the record did not keep.
     if (!run.review && reportEvent?.ok === false) {
@@ -89,7 +116,7 @@ export function reviewStatus(run: LiveTaskRun, events: readonly RunEventLine[]):
     }
     return { state: "done", label: "Review finished", reason: null };
   }
-  if (firstIndex(events, ["review_started"]) >= 0) return { state: "running", label: "Reviewing", reason: null };
+  if (pass.length > 0) return { state: "running", label: "Reviewing", reason: null };
   if (run.status === "running") return { state: "waiting", label: "Waiting for the review to start", reason: null };
   return {
     state: "never-started",
@@ -98,8 +125,12 @@ export function reviewStatus(run: LiveTaskRun, events: readonly RunEventLine[]):
   };
 }
 
-/** The tab's marker next to its label: set only before the review has started. */
-export function reviewTabMarker(run: LiveTaskRun, events: readonly RunEventLine[]): string | null {
+/** The tab's marker: running while either review is, waiting before the review pass starts, none for a dead run. */
+export function reviewTabMarker(run: LiveTaskRun, events: readonly RunEventLine[], dead = false): string | null {
+  if (dead) return null;
+  const quick = quickReviewOf(run);
+  if (quick && quickReviewPhase(run, quick) === "running") return "running";
+  if (!hasReviewPass(run, events)) return null;
   const { state } = reviewStatus(run, events);
   if (state === "waiting") return "waiting";
   if (state === "running") return "running";
@@ -108,7 +139,7 @@ export function reviewTabMarker(run: LiveTaskRun, events: readonly RunEventLine[
 
 /** The reviewer's own lines from the progress events: started (model, resumed or fresh) and report. */
 export function reviewerActivity(events: readonly RunEventLine[]): RunEventLine[] {
-  return events.filter((e) => e.kind === "review_started" || e.kind === "review_report");
+  return passEvents(events);
 }
 
 /**
@@ -128,7 +159,6 @@ export function currentStep(run: LiveTaskRun, events: readonly RunEventLine[]): 
 
 // ── Findings ─────────────────────────────────────────────────────────
 
-const SEVERITY_ORDER: readonly string[] = ["critical", "high", "medium", "low"];
 const VERDICT_LABEL: Readonly<Record<string, string>> = {
   "must-fix": "must fix",
   "should-fix": "should fix",
@@ -157,11 +187,6 @@ export function severityClass(value: string | null): string {
   return value !== null && SEVERITY_ORDER.includes(value) ? value : "other";
 }
 
-function rank(order: readonly string[], value: string | null): number {
-  const i = value === null ? -1 : order.indexOf(value);
-  return i < 0 ? order.length : i;
-}
-
 /** A finding the reviewer decided not to act on: shown collapsed. */
 export function isDropped(finding: LiveReviewFinding): boolean {
   return finding.action === "dropped";
@@ -177,7 +202,7 @@ export interface ReviewFindings {
 /** Findings split into the ones to read and the dropped ones, each most severe first. */
 export function splitFindings(report: LiveReviewReport): ReviewFindings {
   const bySeverity = (a: LiveReviewFinding, b: LiveReviewFinding) =>
-    rank(SEVERITY_ORDER, a.severity) - rank(SEVERITY_ORDER, b.severity);
+    rankIn(SEVERITY_ORDER, a.severity) - rankIn(SEVERITY_ORDER, b.severity);
   const active: LiveReviewFinding[] = [];
   const dropped: LiveReviewFinding[] = [];
   for (const finding of report.findings) (isDropped(finding) ? dropped : active).push(finding);
@@ -199,7 +224,7 @@ export function outcomeCounts(report: LiveReviewReport): OutcomeCount[] {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return [...counts.entries()]
-    .sort(([a], [b]) => rank(ACTION_ORDER, a) - rank(ACTION_ORDER, b))
+    .sort(([a], [b]) => rankIn(ACTION_ORDER, a) - rankIn(ACTION_ORDER, b))
     .map(([action, count]) => ({ action, label: actionLabel(action) ?? action, count }));
 }
 
