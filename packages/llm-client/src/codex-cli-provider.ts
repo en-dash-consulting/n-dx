@@ -505,12 +505,10 @@ async function spawnOnce(
       let timeoutId: NodeJS.Timeout | undefined;
       let timedOut = false;
       let aborted = false;
-      const kill = () => {
-        proc.kill("SIGTERM");
-        // One that ignores that would go on after its caller gave up on it. npm
-        // starts Codex through a script, so what that started has to end too.
-        setTimeout(() => void terminateProcessTree(proc, { forceKillTimeoutMs: 500 }), 2000).unref();
-      };
+      // Its whole tree at once: npm starts Codex through a launcher, and one that
+      // is signalled alone can end before what it started is found, and that would
+      // go on. It stays in our process group, so Ctrl-C in a terminal reaches it too.
+      const kill = () => void terminateProcessTree(proc, { forceKillTimeoutMs: 2000 });
       const timeoutMs = request.timeoutMs;
       if (timeoutMs && timeoutMs > 0) {
         timeoutId = setTimeout(() => {

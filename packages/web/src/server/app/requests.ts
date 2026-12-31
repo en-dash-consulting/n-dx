@@ -278,7 +278,9 @@ function withEnclosing(plan: Plan, change: RuleNode): RuleNode[] {
  */
 function holdsOf(plan: Plan, change: RuleNode, steps: readonly RuleNode[]): Hold[] {
   if (steps.length === 0 && changeWorkShape(change) === "container") return [];
-  const holds = withEnclosing(plan, change).flatMap((node) => holdsOn(plan, node));
+  const holds = withEnclosing(plan, change).flatMap((node) => holdsOn(plan, node))
+    // What it still needs says why, so its own hold is not said beside that.
+    .filter(({ why, id }) => why !== "blocked" || id !== change.id || !isHeldAsIdea(change));
   return holds.length > 0 ? holds : steps.filter((s) => s.status !== "completed").flatMap((step) => holdsOn(plan, step));
 }
 
@@ -297,10 +299,26 @@ function holdsOn({ index }: Plan, node: RuleNode): Hold[] {
  * How anybody will know it is finished: its own criteria. Splitting a change
  * moves them to its tasks, so one without any has what its tasks say.
  */
-function finishLine(node: RuleNode): string[] {
+export function finishLine(node: RuleNode): string[] {
   const own = Array.isArray(node.acceptanceCriteria) ? node.acceptanceCriteria.flatMap((line) => textOf(line) ?? []) : [];
   if (own.length > 0) return own;
   return (node.children ?? []).filter((c) => (c.type === "change" && !isCalledOff(c)) || isStep(c)).flatMap(finishLine);
+}
+
+/** Somebody said how anybody will know it is finished, and no question about it is open. */
+export function isAgreed(change: RuleNode): boolean {
+  return finishLine(change).length > 0 && textOf(change.question) === undefined;
+}
+
+/** The source of a request that was saved here. */
+export const APP_SOURCE = "app";
+
+/**
+ * This app keeps it from being built until somebody agrees on it. Rex knows no
+ * idea, so its status says "blocked"; one somebody else blocked is not this.
+ */
+export function isHeldAsIdea(change: RuleNode): boolean {
+  return change.status === "blocked" && (change as ChangeNode).source === APP_SOURCE && !isAgreed(change);
 }
 
 /** Who asked for it is not recorded, so `source` is left out. */

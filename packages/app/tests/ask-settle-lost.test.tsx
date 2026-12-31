@@ -67,7 +67,7 @@ describe("what a saved request still lacks", () => {
     const field = document.activeElement;
     drawn.server.change({ nodes: answeredElsewhere() });
     await drawn.look();
-    expect(text()).toContain("This was answered in the meantime. What you typed isn't in it.");
+    expect(text()).toContain("This question isn't open anymore. What you typed here may not be saved.");
     expect(document.activeElement).toBe(field);
     expect(button("Answer")).toBeUndefined();
     await write(QUESTION, "After a month");
@@ -96,7 +96,23 @@ describe("what a saved request still lacks", () => {
     await drawn.press("Answer");
     expect(main().querySelector('[role="alert"]')!.textContent).toContain(said);
     expect(fields()).toContain("After a month");
-    expect(text()).toContain("This was answered in the meantime.");
+    expect(text()).toContain("This question isn't open anymore.");
+  });
+
+  it.each([
+    ["finish line", async () => { await write("Line 1", "The link opens"); await drawn.press("Agree on this"); },
+      { nodes: changed("sharing", { done: "It can be sent" }, unfinished).nodes }, "The link opens"],
+    ["answer", async () => { await write(QUESTION, "After a month"); await drawn.press("Answer"); },
+      { nodes: changed("sharing", { question: "Who can open it?" }, unfinished).nodes }, "After a month"],
+    ["part", async () => { await write("The part it changes", "routes"); await drawn.press("Put it there"); },
+      { edges: [...unfinished.edges, { kind: "about" as const, from: "sharing", to: "logbook" }] }, "Routes"],
+  ])("keeps the words when somebody settled it another way a moment before: %s", async (_, settle, had, typed) => {
+    await at("/ask/sharing", fakeServer(unfinished));
+    // The page has not looked again, so nothing on it says so before the press.
+    drawn.server.change(had);
+    await settle();
+    expect(main().querySelector('[role="alert"]')!.textContent).toMatch(/Somebody already|question changed/);
+    expect(await listed()).toContain(typed);
   });
 
   it("keeps what was typed when the request leaves the list", async () => {
@@ -134,7 +150,7 @@ describe("what the record has as it was typed", () => {
   const COUNTED = "One thing you typed isn't saved yet.";
   /** Nothing about it is called unsent: not on its page, not on the list, not on Home. */
   async function known() {
-    expect(text()).not.toMatch(/isn't in it|isn't used|may not be in it/);
+    expect(text()).not.toMatch(/isn't in it|isn't used|may not be saved/);
     expect(await listed()).toBe("");
     await at("/");
     expect(text()).not.toContain(COUNTED);
@@ -191,7 +207,7 @@ describe("what the record has as it was typed", () => {
     await write(QUESTION, "After a month");
     drawn.server.change({ nodes: changed("sharing", { question: undefined }, unfinished).nodes });
     await drawn.look();
-    expect(text()).toContain("This was answered in the meantime. What you typed may not be in it.");
+    expect(text()).toContain("This question isn't open anymore. What you typed here may not be saved.");
     expect(await listed()).toContain("After a month");
   });
 });

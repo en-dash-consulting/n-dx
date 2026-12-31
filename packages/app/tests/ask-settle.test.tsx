@@ -85,11 +85,44 @@ describe("a request that waits for something", () => {
     expect(main().querySelector("label")!.textContent).toBe(QUESTION);
     await write(QUESTION, "After a month");
     await pressKey("Answer");
-    expect(sent("agree")).toEqual([{ id: "sharing", answer: "After a month" }]);
+    expect(sent("agree")).toEqual([{ id: "sharing", question: QUESTION, answer: "After a month" }]);
     expect(text()).not.toContain(QUESTION);
     expect(text()).toContain("How will you know it's finished?");
   });
 
+  it("still has the question that was left for later, after a reload, and takes its answer", async () => {
+    const server = fakeServer(REAL), WHO = "Who is it for?";
+    drawn = await drawOver(server, "/ask?said=Something%20nicer");
+    expect(text()).toContain("Not sure yet? You can answer this later.");
+    await pressKey("Save it as it is");
+    expect(sent("save")).toEqual([{ said: "Something nicer", question: WHO }]);
+    const { id } = [...drawn.store.graph.allNodes()].find((n) => "said" in n && n.said === "Something nicer")!;
+    await drawn.close();
+    drawn = await drawOver(server, "/pending");
+    expect(text()).toContain(WHO);
+    await drawn.close();
+    drawn = await drawOver(server, `/ask/${id}`);
+    await write(WHO, "Only for guides");
+    await pressKey("Answer");
+    expect(sent("agree")).toEqual([{ id, question: WHO, answer: "Only for guides" }]);
+    expect(text()).not.toContain(WHO);
+  });
+
+  it("offers everything a fix can be of, once the likeliest are not it", async () => {
+    const state = unsorted(REAL), titles = Array.from({ length: 9 }, (_, i) => `Thing ${i + 1}`);
+    const nodes = titles.map((label, i) => ({ id: `thing-${i}`, kind: "ability" as const, label, state: "works", order: 90 + i }));
+    const edges = nodes.map(({ id }) => ({ kind: "ability-of" as const, from: id, to: "logbook" }));
+    const fuller = { ...state, nodes: [...state.nodes, ...nodes], edges: [...state.edges, ...edges] };
+    await open(changed("search", { said: "Search is broken" }, fuller), "/ask/search");
+    await write("The part it changes", "logbook");
+    await drawn.press("Put it there");
+    expect(drawn.buttons()).not.toContain("Thing 9");
+    await drawn.press(drawn.buttons().find((name) => name.startsWith("See all"))!);
+    expect(drawn.buttons()).toEqual(expect.arrayContaining(titles));
+    await drawn.press("Thing 9");
+    expect(sent("sort-into").at(-1)).toEqual({ id: "search", part: "logbook", fixes: "thing-8" });
+    expect(sub()).toBe("Nothing is missing from this request.");
+  });
   it("keeps what was typed through a reload", async () => {
     await open(REAL, "/ask/sharing");
     await write(QUESTION, "After a month");

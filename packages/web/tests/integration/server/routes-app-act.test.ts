@@ -18,7 +18,7 @@ import { dropAppGroups } from "../../../src/server/app/app-groups.js";
 import { handleAppActRoute, type AppActOptions } from "../../../src/server/app/routes-app-act.js";
 import { handleAppStateRoute } from "../../../src/server/app/routes-app-state.js";
 import { readDashboardUsage } from "../../../src/server/dashboard-usage.js";
-import { withPrdModelTransaction } from "../../../src/server/rex-gateway.js";
+import { applyChange, loadPrdModel, withPrdModelTransaction } from "../../../src/server/rex-gateway.js";
 import { refreshPRDCache } from "../../../src/server/start.js";
 import { removeTestDir, startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
 
@@ -299,13 +299,59 @@ describe("save", () => {
 
 describe("agree and build-sooner", () => {
   it("edit the request that is there", async () => {
-    expect((await act("agree", { id: CHANGE, done: ["A phone can pay"] })).reply).toEqual({ ok: true, id: CHANGE });
-    expect((await request(CHANGE)).done).toBe("A phone can pay");
+    const idea = idOf((await act("save", { said: "Make it nicer" })).reply);
+    expect((await act("agree", { id: idea, done: ["A phone can pay"] })).reply).toEqual({ ok: true, id: idea });
+    expect((await request(idea)).done).toBe("A phone can pay");
 
     const id = idOf((await act("save", { said: SAID, draft: { ...DRAFT, part: AREA } })).reply);
     expect((await request(id)).order).toBe(1);
     expect((await act("build-sooner", { id })).reply).toEqual({ ok: true, id });
     expect((await request(id)).order).toBe(0);
+  });
+
+  it("keep a question that was left for later through a reload, until it is answered", async () => {
+    const id = idOf((await act("save", { said: SAID, question: "Which cards?" })).reply);
+    // From the plan's files, as after a restart.
+    await refreshPRDCache(rexDir);
+    expect(await request(id)).toMatchObject({ stage: "idea", question: "Which cards?" });
+    expect((await act("agree", { id, question: "Which cards?", answer: "Ours" })).reply).toEqual({ ok: true, id });
+    expect(await request(id)).not.toHaveProperty("question");
+  });
+
+  it("refuse the second of two different answers and change nothing, and take the same one twice", async () => {
+    const id = idOf((await act("save", { said: SAID, question: "Which cards?" })).reply);
+    const settle: [string, object, object][] = [
+      ["agree", { question: "Which cards?", answer: "Ours" }, { question: "Which cards?", answer: "Theirs" }],
+      ["agree", { done: ["A phone can pay"] }, { done: ["A card can pay"] }],
+      ["sort-into", { part: AREA, fix: false }, { part: AREA, fix: true }],
+    ];
+    for (const [name, first, other] of settle) {
+      const twice = await Promise.all([act(name, { id, ...first }), act(name, { id, ...first })]);
+      expect(twice.map(({ reply }) => reply)).toEqual([{ ok: true, id }, { ok: true, id }]);
+      const before = planOnDisk();
+      expect(await act(name, { id, ...other })).toMatchObject({ status: 409, reply: { ok: false, needs: "changed-since" } });
+      expect(planOnDisk()).toEqual(before);
+    }
+  });
+
+  it("give the same product whichever is settled first, once the request is applied", async () => {
+    const products: unknown[] = [];
+    for (const partFirst of [true, false]) {
+      const home = join(dir, `order-${partFirst}`);
+      cpSync(FIXTURE, home, { recursive: true });
+      ctx.rexDir = home;
+      dropAppGroups(ctx);
+      await refreshPRDCache(home);
+      const id = idOf((await act("save", { said: SAID })).reply);
+      const settle: [string, object][] = [["sort-into", { id, part: AREA, fix: false }], ["agree", { id, done: ["A phone can pay"] }]];
+      for (const [name, args] of partFirst ? settle : settle.reverse()) expect((await act(name, args)).reply.ok).toBe(true);
+      await applyChange(home, id);
+      const added = (await loadPrdModel(home)).tree.product.flatMap((area) => area.children ?? []).find((node) => node.title === SAID)!;
+      const { type, title, statement, criteria } = added as typeof added & Record<string, unknown>;
+      products.push({ type, title, statement, criteria });
+    }
+    expect(products[0]).toEqual(products[1]);
+    expect(JSON.stringify(products[0])).toContain("A phone can pay");
   });
 });
 
@@ -319,6 +365,11 @@ describe("a refused act", () => {
     ["a fix that is neither yes nor no", "save", { said: SAID, draft: { ...DRAFT, fix: "unsure" } }],
     ["a key nobody declared", "save", { said: SAID, draft: DRAFT, run: { model: "opus" } }],
     ["nothing agreed", "agree", { id: CHANGE }],
+    ["an answer without its question", "agree", { id: CHANGE, answer: "Ours" }],
+    ["a question with no answer", "agree", { id: CHANGE, question: "Which cards?" }],
+    ["an answer to an empty question", "agree", { id: CHANGE, question: " \n", answer: "Ours" }],
+    ["a question with no answer beside a finish line", "agree", { id: CHANGE, question: "Which cards?", done: ["It pays"] }],
+    ["one thing it fixes and all of them", "sort-into", { id: CHANGE, part: AREA, fixes: AREA, all: true }],
     ["no part", "sort-into", { id: CHANGE }],
     ["something new that fixes something", "sort-into", { id: CHANGE, part: AREA, fix: false, fixes: AREA }],
     ["no request", "build-sooner", {}],

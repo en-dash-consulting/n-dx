@@ -13,9 +13,11 @@ import { addChangeNode, findNameCollision, recordPlacement, recordProposal, sugg
 import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
 import type { AppActName, AppActs, Draft, WayOn } from "../../shared/index.js";
 import { answersIn } from "./act-args.js";
-import { areaOf, clip, planOf, textOf, type Plan } from "./plan.js";
-import { ActRefused } from "./refusal.js";
-import { isClosed, isStep, partOfRequest, pendingInOrder, PRIORITIES } from "./requests.js";
+import { areaOf, clip, oneLine, planOf, textOf, type Plan } from "./plan.js";
+import { ActRefused, changedSince } from "./refusal.js";
+import {
+  APP_SOURCE, finishLine, isAgreed, isClosed, isHeldAsIdea, isStep, partOfRequest, pendingInOrder, PRIORITIES,
+} from "./requests.js";
 
 export interface PlanEdit {
   /** The plan to write; the one passed in is not modified. */
@@ -34,13 +36,15 @@ const TITLE_LENGTH = 120;
 /** Saving the same thing again this soon is a button pressed twice, or an answer that never arrived. */
 const SAME_SAVE_MS = 60_000;
 
-/** How many things a fix can be of are offered at once. A page can offer the rest: any in the part is taken. */
+/** How many things a fix can be of are offered at first. With more in the part, one way on offers all of them. */
 const MOST_OFFERED = 6;
 
 /**
  * Save a draft as one change, with a task for each step in the order they are
- * built. Without one, what was typed is a change nobody agreed on yet. Saved
- * twice in a row, it is the one that is there already.
+ * built. Without one, what was typed is a change nobody agreed on yet. That one
+ * and one with an open question are on hold in the plan, or `ndx work --auto`
+ * would build them; {@link agree} lets go of it. Saved twice in a row, it is
+ * the one that is there already.
  */
 export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanEdit {
   const { said, draft } = args;
@@ -53,7 +57,7 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
     ...(named ? { shortTitle: draft.label } : {}),
     ...(draft ? { summary: draft.plain, acceptanceCriteria: draft.done } : {}),
     description: wordsOf(args),
-    source: "app",
+    source: APP_SOURCE,
   }, { now });
   const { id } = added.node;
 
@@ -68,7 +72,11 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
     before = task.node.id;
   }
 
-  if (draft?.fix !== undefined) next = marked(next, id, draft.fix);
+  // A question that is sent without an answer was left for later.
+  const open = args.answer === undefined ? args.question : undefined;
+  next = withFields(next, id, {
+    ...(draft?.fix !== undefined ? { fix: draft.fix } : {}), ...(open ? { question: open } : {}), ...(!draft || open ? { status: "blocked" } : {}),
+  });
   const part = draft?.part === undefined ? undefined : partNamed(planOf(next), draft.part);
   if (draft && part) {
     const placed = placeIn(next, id, part, draft, now);
@@ -101,11 +109,12 @@ function wordsOf(args: AppActs["save"]): string {
  */
 function savedJustNow(plan: Plan, id: string, label: string | undefined, now: Date): string | undefined {
   const seen = (request: RuleNode): string => {
-    const { title, intent, summary, acceptanceCriteria, fix, children } = request as Request;
+    const { title, intent, question, summary, acceptanceCriteria, fix, children } = request as Request;
     // The files keep no order of their own, so a step's place is what it waits for.
     const steps = ((children ?? []) as Request[])
       .map((step) => [step.title, ...(step.blockedBy ?? []).map((before) => plan.index.resolve(before)?.title)].join("\n")).sort();
-    return JSON.stringify([title, intent, summary, acceptanceCriteria, fix, steps, partOfRequest(plan, request)?.id].map((v) => v ?? null));
+    const part = partOfRequest(plan, request)?.id;
+    return JSON.stringify([title, intent, question, summary, acceptanceCriteria, fix, steps, part].map((v) => v ?? null));
   };
   const own = plan.index.resolve(id) as Request;
   const mine = seen(own);
@@ -116,33 +125,70 @@ function savedJustNow(plan: Plan, id: string, label: string | undefined, now: Da
   })?.id;
 }
 
-/** Answer a request's open question, or set how anybody will know it is finished. */
-export function agree(tree: V2Tree, { id, done, answer }: AppActs["agree"]): PlanEdit {
+/**
+ * Answer a request's open question, or set how anybody will know it is
+ * finished. What somebody else settled first stays: the same again changes
+ * nothing, and anything else is refused. Once it is agreed on, it is no longer
+ * on hold ({@link saveDraft}).
+ */
+export function agree(tree: V2Tree, { id, done, question: answered, answer }: AppActs["agree"]): PlanEdit {
   const next = structuredClone(tree);
   const request = openRequest(planOf(next), id);
+  const wasHeld = isHeldAsIdea(request);
+  let changed = false;
   if (answer !== undefined) {
     const question = textOf(request.question);
-    if (!question) throw new ActRefused(409, "This request has no question waiting for an answer.");
-    request.intent = [textOf(request.intent), `${question}\n${answer}`].filter(Boolean).join("\n\n");
-    delete request.question;
+    if (question && oneLine(question) === oneLine(answered ?? "")) {
+      request.intent = [textOf(request.intent), `${question}\n${answer}`].filter(Boolean).join("\n\n");
+      delete request.question;
+      changed = true;
+    } else if (!wasAnswered(request, answered, answer)) {
+      throw question
+        ? changedSince("The question changed while you were answering, so nothing was saved.", { label: "See the question", open: `/ask/${request.id}` })
+        : changedSince("This request has no question waiting for an answer.", seeRequest(request));
+    }
   }
   if (done !== undefined) {
-    // An ability it adds that took its criteria from the old finish line takes them from the new one.
-    const before = JSON.stringify(request.acceptanceCriteria ?? []);
-    for (const amendment of request.amends ?? []) {
-      const { delta, criteria } = amendment;
-      if (delta === "added" && criteria?.add && JSON.stringify(criteria.add.map((c) => c.text)) === before) {
-        amendment.criteria = { ...criteria, add: criteriaOf(done) };
-      }
+    const there = finishLine(request);
+    if (there.length === 0) {
+      setFinishLine(request, done);
+      changed = true;
+    } else if (there.map(oneLine).join("\n") !== done.map(oneLine).join("\n")) {
+      throw changedSince("Somebody already said how to tell when this is finished, so nothing was changed.", seeRequest(request));
     }
-    request.acceptanceCriteria = done;
   }
-  return { tree: next, id: request.id, log: { event: "item_edited", detail: "Agreed on what was asked (via app)" } };
+  if (wasHeld && isAgreed(request)) request.status = "pending";
+  return { tree: changed ? next : tree, id: request.id, log: { event: "item_edited", detail: "Agreed on what was asked (via app)" } };
+}
+
+/** Whether the last thing recorded about the request is this very answer to this question. */
+function wasAnswered(request: Request, question: string | undefined, answer: string): boolean {
+  const intent = textOf(request.intent) ?? "";
+  return question !== undefined && intent.endsWith(`\n${answer}`) && oneLine(intent).endsWith(oneLine(`${question} ${answer}`));
 }
 
 /**
- * Put a request in a part of the product, taking it out of the one it was in.
- * A fix goes on what it fixes there, which a person says when it is not clear.
+ * The first finish line. An ability this app wrote down before there was one
+ * gets it as its criteria, as one written down after does. What anybody else
+ * wrote down, and one with criteria of its own, stays as it is.
+ */
+function setFinishLine(request: Request, done: string[]): void {
+  const { plain } = draftOf(request);
+  for (const amendment of request.amends ?? []) {
+    const { delta, type, proposed, criteria } = amendment;
+    if (delta === "added" && type === "capability" && proposed === plain && !criteria?.add?.length) {
+      amendment.criteria = { ...criteria, add: criteriaOf(done) };
+    }
+  }
+  request.acceptanceCriteria = done;
+}
+
+const seeRequest = ({ id }: Request): WayOn => ({ label: "See the request", open: `/requests/${id}` });
+
+/**
+ * Put a request that is in no part yet in one. Where somebody put it already,
+ * it stays: the same again changes nothing, and anything else is refused. A
+ * fix goes on what it fixes there, which a person says when it is not clear.
  */
 export function sortInto(tree: V2Tree, args: AppActs["sort-into"], now: Date): PlanEdit {
   const next = structuredClone(tree);
@@ -158,33 +204,44 @@ export function sortInto(tree: V2Tree, args: AppActs["sort-into"], now: Date): P
     throw new ActRefused(409, "This request is something to find out. It changes nothing in the product, so it has no part.");
   }
   const own = request.amends ?? [];
-  const fix = args.fixes === undefined ? args.fix : true;
+  const fix = args.fixes !== undefined || args.all ? true : args.fix;
+  const there = request.needsPlacement ? undefined : partOfRequest(plan, request);
+  if (there && there !== part) {
+    throw changedSince(`Somebody already put this in “${clip(there.title, 80)}”, so nothing was changed.`, seeRequest(request));
+  }
+  const otherwise = () => changedSince("Somebody already sorted this another way, so nothing was changed.", seeRequest(request));
+  const said = request.fix;
+  if (there && fix !== undefined && said !== undefined && said !== fix) throw otherwise();
   if (fix && own.some(({ delta }) => delta === "added" || delta === "removed")) {
     throw new ActRefused(409, "This request already says what it adds or takes out, so it is not a fix.");
   }
-  if (fix !== undefined) request.fix = fix;
-  if (args.fixes === undefined && partOfRequest(plan, request) === part && !request.needsPlacement) {
-    return edit(fix === undefined ? tree : next);
+  if (there && args.fixes !== undefined) {
+    const fixed = plan.index.resolve(args.fixes);
+    if (!fixed || !(request.touches ?? []).some((ref) => plan.index.resolve(ref) === fixed)) throw otherwise();
   }
+  if (fix !== undefined) request.fix = fix;
+  if (there) return edit(said === request.fix ? tree : next);
 
   delete request.amends;
   delete request.touches;
   request.needsPlacement = true;
   if (own.length === 0) {
-    const as = (answer: { fix: boolean } | { fixes: string }): ActCall =>
+    const as = (answer: { fix: boolean } | { fixes: string } | { all: true }): ActCall =>
       ({ act: "sort-into", args: { id: args.id, part: args.part, ...answer } });
     const fixed = args.fixes === undefined ? undefined : fixableIn(plan, part).find((node) => node === plan.index.resolve(args.fixes!));
     if (fixed) return edit(recordPlacement(next, id, { target: fixed.id, relation: "touches" }, now).tree);
-    const placed = args.fixes === undefined ? placeIn(next, id, part, draftOf(request), now) : "nothing-to-fix";
+    const placed = args.fixes === undefined && !args.all ? placeIn(next, id, part, draftOf(request), now) : "nothing-to-fix";
     if (placed === "unclear") throw newOrFix("It's a fix", (isFix) => as({ fix: isFix }));
     if (placed !== "nothing-to-fix") return edit(placed);
 
-    const offered = fixableIn(plan, part, rankedIn(next, id, part, now).shortlist.map((c) => c.target)).slice(0, MOST_OFFERED);
-    const said = offered.length > 0
+    const fixable = fixableIn(plan, part, rankedIn(next, id, part, now).shortlist.map((c) => c.target));
+    const offered = args.all ? fixable : fixable.slice(0, MOST_OFFERED);
+    const which = offered.length > 0
       ? "What does this fix? Choose what does not work as it should."
       : "There is nothing in that part yet that this could fix.";
-    throw new ActRefused(409, said, [
+    throw new ActRefused(409, which, [
       ...offered.map((node) => ({ label: clip(node.title, 120), ...as({ fixes: node.id }) })),
+      ...(offered.length < fixable.length ? [{ label: `See all ${fixable.length}`, ...as({ all: true }) }] : []),
       { label: "Choose another part", open: `/ask/${id}` }, { label: SOMETHING_NEW, ...as({ fix: false }) },
     ]);
   }
@@ -259,10 +316,10 @@ function rankedIn(tree: V2Tree, id: string, part: RuleNode, now: Date) {
   return ranked.suggestion;
 }
 
-/** The plan with the request marked as a fix, or as not one. */
-function marked(tree: V2Tree, id: string, fix: boolean): V2Tree {
+/** The plan with these fields of the request set. */
+function withFields(tree: V2Tree, id: string, fields: Partial<Pick<Request, "fix" | "question" | "status">>): V2Tree {
   const next = structuredClone(tree);
-  (planOf(next).index.resolve(id) as Request).fix = fix;
+  Object.assign(planOf(next).index.resolve(id) as Request, fields);
   return next;
 }
 

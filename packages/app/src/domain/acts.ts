@@ -75,11 +75,11 @@ const save = defineMutation("save", {
     draft: draft.optional(), build: z.boolean().optional(),
   }),
   describe: (args) => `${args.build ? "Build" : "Save"} “${args.draft?.label ?? args.said}”`,
-  apply(ctx, { said, answer, draft: drafted, build }) {
+  apply(ctx, { said, question, answer, draft: drafted, build }) {
     const label = drafted?.label ?? said.slice(0, NAME), id = ctx.freshId(label, "request");
     ctx.addNode({
       id, kind: "request", label, said, stage: build ? "building" : drafted ? "ready" : "idea",
-      order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : {}),
+      order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : question ? { question } : {}),
       ...(drafted ? { plain: drafted.plain, done: linesOf(drafted.done), plan: drafted.plan, size: drafted.plan.length } : {}),
     });
     // What a fix repairs is for a person to say, so it waits to be sorted whatever part the draft named.
@@ -92,7 +92,8 @@ const agree = defineMutation("agree", {
   description: "Answer the open question about a request, or say how anybody will know it is finished.",
   subject: onRequest,
   writes: ["done", "answer", "question", "stage"],
-  input: oneRequest.extend({ done: z.array(text).min(1).optional(), answer: text.optional() }),
+  // Whether the question is still the open one is asked before this (tests/fake/asking.ts).
+  input: oneRequest.extend({ done: z.array(text).min(1).optional(), question: text.optional(), answer: text.optional() }),
   describe: (args, graph) => `Agree what ${quoted(graph, args.id)} is`,
   apply(ctx, { id, done, answer }) {
     const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"];

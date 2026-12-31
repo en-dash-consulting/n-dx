@@ -32,14 +32,24 @@ export function byQuestion(answers: Answered[]): { question: string; answers: st
   return rounds;
 }
 
+const roundsOf = ({ answers }: Typed) =>
+  byQuestion(answers).map((round) => ({ ...(round.question ? { question: round.question } : {}), answer: round.answers.join("\n") }));
+
 /** How it is sent: the newest question with its answer, and the ones before it. After two the server asks nothing more. */
-export function sentAs({ said, answers }: Typed): AppActs["read"] {
-  const before = byQuestion(answers).map((round) => ({
-    ...(round.question ? { question: round.question } : {}), answer: round.answers.join("\n"),
-  }));
-  const last = before.pop();
+export function sentAs(typed: Typed): AppActs["read"] {
+  const { said } = typed, before = roundsOf(typed), last = before.pop();
   return last ? { said, ...(before.length ? { before } : {}), ...last } : { said };
 }
+
+/** How it is saved with a question that is left for later. It goes without an answer, and the request asks it again. */
+export function leftOpen(typed: Typed, question: string): AppActs["save"] {
+  const before = roundsOf(typed);
+  return { said: typed.said, ...(before.length ? { before } : {}), question };
+}
+
+/** The answers in what was sent, however they were divided. */
+export const answersIn = ({ before = [], question, answer }: AppActs["read"]) =>
+  [...before, ...(answer ? [{ question, answer }] : [])].map((round) => [round.question ?? "", round.answer]);
 
 /** What everything about these words and answers is kept under. */
 export const ASKED = "asked:";
