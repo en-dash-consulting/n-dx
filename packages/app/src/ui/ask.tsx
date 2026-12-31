@@ -12,7 +12,7 @@ import { useWhenDone } from "./on-its-way.js";
 import { useAct, Ways, type Acting } from "./refused.js";
 import { lackOf } from "./settle.js";
 import { NotSaved } from "./unsaved-list.js";
-import { isChanging, leftIn, letGo, saved, savedAs, useTyping, withOwn, type Entry } from "./unsaved.js";
+import { askNew, isChanging, leftIn, letGo, saved, savedAs, useTyping, withOwn, type Entry } from "./unsaved.js";
 import { ago, brief, sentence } from "./words.js";
 
 /*
@@ -42,7 +42,7 @@ function Start({ shop }: { shop: Shop }) {
   }
   const ask = (e: FormEvent) => {
     e.preventDefault();
-    if (able && said.trim()) go(addressOf({ said: said.trim(), answers: [] }, tab));
+    if (able && said.trim()) go(askNew(said.trim(), tab));
   };
   const write = (words: string) => {
     setTouched(true);
@@ -76,11 +76,12 @@ function Asked({ shop, typed }: { shop: Shop; typed: Typed }) {
   // Decided only when a request appears or goes, so that nothing changes under somebody who types.
   if (!left.current && at.id !== r?.id) setAt({ id: r?.id, have: !!r && !holds() });
   useEffect(() => {
-    // Once, as the page opens: what was typed is on the list from here on, whatever becomes of it, and so is the way back.
+    // As the page opens, and when the request it showed goes away: what was typed is on the list from here on, whatever
+    // becomes of it, and so is the way back.
     if (tab.get(entry) || at.have) return;
     tab.set(entry, { typed, at: Date.now() });
     addressOf(typed, tab);
-  }, []);
+  }, [at.have]);
   if (r && at.have) return <Have shop={shop} kept={kept} keep={keep} locked={false} r={r} />;
   const drop = () => {
     letGo(entry, tab);
@@ -117,16 +118,21 @@ function One({ onSaved, ...state }: OneProps) {
     },
   });
   useWhenDone(entry, ({ act, args, id, reading: read }) => {
-    if (act !== "save") return setNothing(!read);
+    if (act !== "save") {
+      // A save of the same words can have let go of the entry meanwhile. This page is still open on it, so it keeps its reading.
+      if (read && !tab.get(entry)) state.keep({});
+      return setNothing(!read);
+    }
     onSaved();
     if (args["build"] && id) go(`/building/${id}`, { replace: true });
     else go(id ? `/pending?saved=${encodeURIComponent(id)}` : "/pending", { replace: true });
   });
-  // Settled as the page opens: a server that can read only later was sent nothing to read.
-  const [reads] = useState(!reading && shop.can("read")), first = useRef(reads), { busy } = acting;
+  const { busy } = acting;
+  // Settled as the page opens: a server that can read only later was sent nothing to read. Nor is anything read by itself
+  // where a save was left on its way, since that would take the place of its refusal.
+  const [reads] = useState(!reading && shop.can("read") && busy?.act !== "save"), first = useRef(reads);
   useEffect(() => {
-    // A save that somebody left on its way comes first.
-    if (!first.current || busy?.act === "save") return;
+    if (!first.current) return;
     first.current = false;
     void acting.ask("read", "read", about);
   });

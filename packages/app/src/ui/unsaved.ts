@@ -1,5 +1,5 @@
 import type { AppActs, Draft, Reading } from "../contract.js";
-import { ASKED, ELSE, keyOf, linesOf, sentAs, type Answered, type Typed } from "./asking.js";
+import { addressOf, ASKED, ELSE, keyOf, linesOf, sentAs, type Answered, type Typed } from "./asking.js";
 import { useKept, useTab, type Tab } from "./kept.js";
 
 /*
@@ -15,9 +15,10 @@ export interface Entry {
   typed: Typed;
   /** When it was last changed, to list the newest first. */
   at: number;
-  /** The first words this came from, and the ones that were changed on the way here. */
+  /** The first words this came from. */
   root?: string;
-  was?: string[];
+  /** Its words were changed into other ones, and weren't asked again since. They aren't listed. */
+  replaced?: boolean;
   /** What came of reading it. Each reading is a model call, so it is kept. */
   reading?: Reading;
   /** The finish lines as the person left them. */
@@ -26,6 +27,8 @@ export interface Entry {
   lines?: string[];
   /** The part they chose, and "" for none. */
   part?: string;
+  /** The part that last came along from other words, to tell a newer choice there from one that was here already. */
+  carried?: string;
   /** An answer of their own that isn't sent yet. */
   answer?: string;
   /** The words as they are being changed. Empty when they are not. */
@@ -33,14 +36,13 @@ export interface Entry {
 }
 
 export interface Piece { of: "words" | "answer" | "line" | "part"; text: string; about?: string }
-interface Saved { id?: string; key: string; root: string; words: string[]; pieces: string[] }
+interface Saved { id?: string; key: string; root: string; said: string; pieces: string[] }
 const SAVES = "saves";
 /** What is typed on Home or on an empty Ask. */
 const TYPING = "typing";
 
 const rootOf = (e: Entry) => e.root ?? e.typed.said;
 const nameOf = (root: string, { of, text, about = "" }: Piece) => JSON.stringify([root, of, about, text]);
-const wordsOf = (e: Entry) => [e.typed.said, ...(e.was ?? [])];
 const words = (text: string): Piece => ({ of: "words", text });
 const answered = ({ question, answer }: Answered): Piece => ({ of: "answer", text: answer, about: question });
 const drafted = ({ reading }: Entry) => (reading?.of === "draft" ? reading.draft : undefined);
@@ -79,7 +81,9 @@ function piecesOf(e: Entry): Piece[] {
 const savesIn = (tab: Tab) => tab.get<Saved[]>(SAVES) ?? [];
 const sentIn = (tab: Tab) => new Set(savesIn(tab).flatMap((s) => s.pieces));
 const entriesIn = (tab: Tab) => tab.keys(ASKED).map((key) => ({ key, entry: tab.get<Entry>(key)! }));
-const leftOf = (e: Entry, sent: ReadonlySet<string>) => piecesOf(e).filter((p) => !sent.has(nameOf(rootOf(e), p)));
+const isItsWords = (e: Entry, { of, text }: Piece) => of === "words" && text === e.typed.said;
+const leftOf = (e: Entry, sent: ReadonlySet<string>) =>
+  piecesOf(e).filter((p) => !sent.has(nameOf(rootOf(e), p)) && !(e.replaced && isItsWords(e, p)));
 
 /** What is in an entry and in no saved request. Its first words are, once a request was made of them. */
 export const leftIn = (e: Entry, tab: Tab) => leftOf(e, sentIn(tab));
@@ -89,8 +93,9 @@ export interface Unsaved { key: string; entry: Entry; left: Piece[] }
 export function unsavedIn(tab: Tab): Unsaved[] {
   const found = sentIn(tab), field = tab.get<{ said: string }>(TYPING)?.said.trim(), rows: Unsaved[] = [];
   const all = entriesIn(tab).map(({ key, entry }) => {
-    const root = rootOf(entry), old = [...wordsOf(entry).map(words), ...entry.typed.answers.map(answered)];
-    return { key, entry, holds: new Set([...piecesOf(entry), ...old].map((p) => nameOf(root, p))) };
+    // Words that were replaced are not held here, or they would hide the same ones when they are asked again.
+    const root = rootOf(entry), held = [...leftOf(entry, new Set()), ...entry.typed.answers.map(answered)];
+    return { key, entry, holds: new Set(held.map((p) => nameOf(root, p))) };
   });
   // One that holds everything another holds comes before it.
   for (const { key, entry, holds } of all.sort((a, b) => b.holds.size - a.holds.size || b.entry.at - a.entry.at)) {
@@ -118,40 +123,55 @@ export function letGo(key: string, tab: Tab): void {
 
 /** Writes down what a save sent, and lets go of what has nothing else in it. Whatever was typed since stays. */
 export function saved(key: string, typed: Typed, { answer, draft }: AppActs["save"], id: string | undefined, tab: Tab): void {
-  const entry = tab.get<Entry>(key) ?? { typed, at: 0 }, root = rootOf(entry), said = wordsOf(entry);
+  const entry = tab.get<Entry>(key) ?? { typed, at: 0 }, root = rootOf(entry), { said } = typed;
   const pieces: Piece[] = [
-    ...said.map(words), ...(answer === sentAs(typed).answer ? typed.answers.map(answered) : []),
+    words(said), ...(answer === sentAs(typed).answer ? typed.answers.map(answered) : []),
     ...linesOf(draft?.done ?? []).map((text): Piece => ({ of: "line", text })),
     ...(draft ? [{ of: "part" as const, text: draft.part ?? "" }] : []),
   ];
-  const one: Saved = { ...(id ? { id } : {}), key: keyOf(typed), root, words: said, pieces: pieces.map((p) => nameOf(root, p)) };
+  const one: Saved = { ...(id ? { id } : {}), key: keyOf(typed), root, said, pieces: pieces.map((p) => nameOf(root, p)) };
   tab.set(SAVES, [...savesIn(tab), one]);
   const sent = sentIn(tab);
-  for (const other of entriesIn(tab)) if (rootOf(other.entry) === root && !leftOf(other.entry, sent).length) tab.drop(other.key);
-  if (said.includes(tab.get<{ said: string }>(TYPING)?.said.trim() ?? "")) tab.drop(TYPING);
+  for (const { key: name, entry: other } of entriesIn(tab)) {
+    if (rootOf(other) !== root) continue;
+    // Words that were replaced weren't sent, and their page can be open.
+    if (!leftOf({ ...other, replaced: false }, sent).length) tab.drop(name);
+  }
+  if (tab.get<{ said: string }>(TYPING)?.said.trim() === said) tab.drop(TYPING);
 }
 
 /** The request these words became in this tab, unless the person said they mean something else. */
 export function savedAs(typed: Typed, tab: Tab): string | undefined {
   const newest = savesIn(tab).reverse(), same = newest.find((s) => s.key === keyOf(typed));
   if (same || typed.answers.some((a) => a.answer === ELSE)) return same?.id;
-  return newest.find((s) => s.words.includes(typed.said))?.id;
+  return newest.find((s) => s.said === typed.said)?.id;
 }
 
 /** Goes on from an entry to other words or one more answer, with the finish lines and the part that are theirs. */
 export function goOn(from: Entry, to: Typed, tab: Tab): void {
   const key = keyOf(to), there = tab.get<Entry>(key), { said } = from.typed;
   const own = ownLines(from), part = ownPart(from), changed = to.said !== said;
-  const was = [...new Set([...(there?.was ?? []), ...(changed ? [said] : []), ...(from.was ?? [])])].filter((w) => w !== to.said);
   const and = (lines: string[]) => [...lines, ...own.filter((line) => !lines.includes(line))];
   const next: Entry = {
-    root: rootOf(from), ...there, typed: to, at: Date.now(), was,
+    root: rootOf(from), ...there, typed: to, at: Date.now(), replaced: false,
     ...(there?.done ? { done: and(there.done) } : { lines: and(there?.lines ?? []) }),
   };
-  if (next.part === undefined && part !== undefined) next.part = part;
+  // The same one as last time is no new choice, and what was chosen here since stays.
+  if (part !== undefined && part !== there?.carried) next.part = next.carried = part;
   tab.set(key, next);
+  // The old words are replaced under every answer they were given.
+  for (const { key: name, entry } of changed ? entriesIn(tab) : []) {
+    if (rootOf(entry) === rootOf(from) && entry.typed.said === said) tab.set(name, { ...entry, replaced: true });
+  }
   // What was typed on Home follows the words as they change, so it isn't asked for a second time from there.
   if (changed && tab.get<{ said: string }>(TYPING)?.said.trim() === said) tab.set(TYPING, { said: to.said });
+}
+
+/** Where words that were just typed are read. Ones that were replaced before are wanted after all, so they are listed again. */
+export function askNew(said: string, tab: Tab): string {
+  const typed: Typed = { said, answers: [] }, key = keyOf(typed), there = tab.get<Entry>(key);
+  if (there?.replaced) tab.set(key, { ...there, at: Date.now(), replaced: false });
+  return addressOf(typed, tab);
 }
 
 /** What is typed on Home and on an empty Ask, which are one field. */

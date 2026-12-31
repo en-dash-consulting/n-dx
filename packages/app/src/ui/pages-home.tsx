@@ -1,14 +1,13 @@
 import { useNavigate } from "@graview/pages";
 import { useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import { addressOf } from "./asking.js";
 import { Board } from "./board.js";
 import { useTab } from "./kept.js";
-import { Button, Go } from "./kit.js";
+import { Button, Go, isComposing } from "./kit.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import { Unread } from "./unread.js";
 import { NotSavedLine } from "./unsaved-list.js";
-import { useTyping } from "./unsaved.js";
+import { askNew, useTyping } from "./unsaved.js";
 import { sentence } from "./words.js";
 
 /**
@@ -45,9 +44,9 @@ function Ask({ shop }: { shop: Shop }) {
   const fresh = !shop.requests.length && !shop.more("request") && !shop.missing("plan");
   const ask = (e: SyntheticEvent) => {
     e.preventDefault();
-    if (able && said.trim()) go(addressOf({ said: said.trim(), answers: [] }, tab));
+    if (able && said.trim()) go(askNew(said.trim(), tab));
   };
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) ask(e); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) ask(e); };
   const write = (words: string) => {
     setTouched(true);
     type(words);

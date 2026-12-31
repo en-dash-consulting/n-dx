@@ -2,7 +2,7 @@ import { useNavigate } from "@graview/pages";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { addressOf, byQuestion, type Answered, type Typed } from "./asking.js";
 import { Icon } from "./icon.js";
-import { Button, onEscape } from "./kit.js";
+import { Button, isComposing, onEscape } from "./kit.js";
 import { useTab } from "./kept.js";
 import type { Shop } from "./model.js";
 import { goOn, withOwn, type Entry } from "./unsaved.js";
@@ -160,7 +160,7 @@ export function Lines({ lines, onChange, locked }: LinesProps) {
     setGoTo(Math.max(0, at - 1));
   };
   const onKey = (at: number) => (e: KeyboardEvent) => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (e.key !== "Enter" || isComposing(e)) return;
     e.preventDefault();
     if (!locked) add(at + 1);
   };
