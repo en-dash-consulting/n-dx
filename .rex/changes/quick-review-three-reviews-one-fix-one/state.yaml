@@ -148,7 +148,14 @@ items:
     lastModified: "2026-12-31T09:16:09.998Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b0dffe06-7062-4535-be47-ade4e655c149":
-    lastModified: "2026-12-31T22:57:09.672Z"
+    status: "completed"
+    startedAt: "2026-12-31T22:59:03.979Z"
+    completedAt: "2026-12-31T23:09:27.964Z"
+    endedAt: "2026-12-31T23:09:27.964Z"
+    activeIntervals: [{"end":"2026-12-31T23:09:27.964Z","start":"2026-12-31T22:59:03.979Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The dashboard judges each config file's whole hench setting on its own, as loadConfig does; pinned by the contract test."
+    lastModified: "2026-12-31T23:09:27.964Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
