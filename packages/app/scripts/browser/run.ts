@@ -5,7 +5,7 @@ import { fakeServer, type FakeServer } from "../../tests/fake/server.js";
 import { LOOKS, PAGES, type Look } from "./pages.js";
 import { named, verdict } from "./problems.js";
 import { answerFrom, MOUNT, serve } from "./site.js";
-import { check, checkMoving, firstLine } from "./visit.js";
+import { check, checkMoving, cutShort, firstLine } from "./visit.js";
 import { walk, WALKS } from "./walks.js";
 
 export interface Asked {
@@ -57,7 +57,7 @@ export async function openAll(browser: Browser, origin: string, server: FakeServ
   let opened = 0, problems = 0;
   /** A page or walk that can't be finished is a problem of its own, and the others are still opened. */
   const tell = async (where: string, finding: Promise<string[]>) => {
-    const wrong = await finding.catch((why: unknown) => [`the check could not go on: ${firstLine(why)}`]);
+    const wrong = await finding.catch((why: unknown) => [cutShort(why)]);
     opened += 1;
     problems += wrong.length;
     console.log(wrong.length ? wrong.map((what) => `✗ ${where}: ${what}`).join("\n") : `✓ ${where}`);

@@ -42,10 +42,14 @@ items:
     lastModified: "2026-12-31T06:24:28.062Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "429b2683-cbca-4dbd-973b-45f851b46e8f":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T11:04:57.268Z"
-    activeIntervals: [{"start":"2026-12-31T11:04:57.268Z"}]
-    lastModified: "2026-12-31T11:04:58.270Z"
+    completedAt: "2026-12-31T11:14:20.777Z"
+    endedAt: "2026-12-31T11:14:20.777Z"
+    activeIntervals: [{"end":"2026-12-31T11:14:20.777Z","start":"2026-12-31T11:04:57.268Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "packages/app/scripts/browser-check.mjs opens every drawn page and four keyboard walks at both sizes and looks; ci.yml's app-browser job runs it. NOT RUN IN A BROWSER: none starts in the run's sandbox, so neither a passing check nor a deliberately broken page failing it has been seen. Tested without one: the list against the routes, the wording, the exit code, the served site."
+    lastModified: "2026-12-31T11:14:20.777Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c68a62c5-4673-4bb9-8699-0dca02180688":
     status: "completed"
@@ -58,8 +62,15 @@ items:
     lastModified: "2026-12-31T08:58:17.781Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d03e8813-8014-4684-b0da-ef3d61698baf":
+    status: "completed"
+    startedAt: "2026-12-31T11:14:20.777Z"
+    completedAt: "2026-12-31T11:14:20.777Z"
+    endedAt: "2026-12-31T11:14:20.777Z"
+    activeIntervals: [{"end":"2026-12-31T11:14:20.777Z","start":"2026-12-31T11:14:20.777Z"}]
+    appliedAt: "2026-12-31T11:14:20.777Z"
+    appliedAmendsHash: "5422f649514f8d1d355625f11d340ee747ce7eca034cdba3086b88b25e18a3ea"
     createdAt: "2026-12-31T05:54:05.677Z"
-    lastModified: "2026-12-31T05:55:11.534Z"
+    lastModified: "2026-12-31T11:14:20.777Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e710e894-8b1e-4f80-a0a8-0e76d2a8db93":
     status: "completed"

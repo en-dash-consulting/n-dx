@@ -8,7 +8,7 @@ export interface Facts {
   headings: number;
   /** What can be scrolled sideways: "the page", "its main area". */
   sideways: string[];
-  /** The main area holds nothing but its heading and the way there. */
+  /** The main area shows nothing but its title block and the way there. */
   empty: boolean;
 }
 export interface Violation { id: string; help: string; where: string[] }

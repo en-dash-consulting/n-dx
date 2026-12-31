@@ -88,11 +88,11 @@ export const WALKS: Walk[] = [
 
 /** Everything that went wrong on one walk. The server is left as it was. */
 export async function walk(context: BrowserContext, origin: string, server: FakeServer, one: Walk, look: Look): Promise<string[]> {
-  const { page, heard, drawn } = await open(context, origin, { path: one.from }, look);
+  const { page, heard, stopped } = await open(context, origin, { path: one.from }, look);
   try {
-    if (!drawn) return [...wrongIn(heard), "it was never drawn"];
-    const stopped = await one.go({ page, server, heard }).then(() => [], (why: unknown) => [firstLine(why)]);
-    return [...wrongIn(heard), ...stopped];
+    if (stopped.length) return [...wrongIn(heard), ...stopped];
+    const lost = await one.go({ page, server, heard }).then(() => [], (why: unknown) => [firstLine(why)]);
+    return [...wrongIn(heard), ...lost];
   } finally {
     server.down = false;
     server.replies = {};

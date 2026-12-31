@@ -10,10 +10,14 @@ export function lookAt(): Facts {
     [...document.querySelectorAll<HTMLElement>(what)].filter((e) => e.checkVisibility({ visibilityProperty: true }));
   // One pixel is what rounding a width can come to.
   const wide = (e: Element) => e.scrollWidth > e.clientWidth + 1;
-  const mains = seen("main, [role=main]"), rest = mains[0]?.cloneNode(true) as HTMLElement | undefined;
-  rest?.querySelectorAll("h1, nav, style").forEach((e) => e.remove());
+  const mains = seen("main, [role=main]");
+  // Text of its own, or something that is there to be seen without any.
+  const shows = (e: Element) => e.matches("img, svg, canvas, video, input, select, textarea")
+    || [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && !!n.textContent?.trim());
+  // `.nx-head` is a page's title block, and `.sr` is only read aloud (src/ui/kit.tsx, src/ui/css/frame.css).
+  const filled = seen("*").some((e) => mains[0]?.contains(e) && !e.closest("h1, nav, style, .nx-head, .sr") && shows(e));
   return {
-    mains: mains.length, headings: seen("h1").length, empty: !rest?.textContent?.trim(),
+    mains: mains.length, headings: seen("h1").length, empty: !filled,
     sideways: [
       ...(wide(document.documentElement) || wide(document.body) ? ["the page"] : []),
       ...(mains.some(wide) ? ["its main area"] : []),

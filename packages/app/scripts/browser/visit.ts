@@ -15,10 +15,12 @@ const PATIENCE = 10_000;
 const WATCHED = 3_000;
 const NEVER_DRAWN = "it was never drawn";
 
-export interface Visit { page: Page; heard: Heard; drawn: boolean }
+/** `stopped` says why the page can't be looked at, and is empty when it can. */
+export interface Visit { page: Page; heard: Heard; stopped: string[] }
 
 /** Playwright adds a log of its own after the first line. */
 export const firstLine = (why: unknown) => (why instanceof Error ? why.message : String(why)).split("\n")[0]!;
+export const cutShort = (why: unknown) => `the check could not go on: ${firstLine(why)}`;
 
 /** Hears everything that goes wrong on a page. `threw` settles with its first error. */
 function listenTo(page: Page): { heard: Heard; threw: Promise<false> } {
@@ -53,16 +55,23 @@ async function openOver(page: Page, over: Opened["over"]): Promise<void> {
 
 type Where = Pick<Opened, "path" | "over">;
 
-/** Opens a page and waits until it shows the project. One that throws before that is not waited for. */
+/**
+ * Opens a page and waits until it shows the project. One that throws before that is not waited for.
+ * What was heard is answered even when opening fails, since it is often the reason.
+ */
 export async function open(context: BrowserContext, origin: string, { path, over }: Where, { scheme }: Look): Promise<Visit> {
   const page = await context.newPage(), { heard, threw } = listenTo(page);
   page.setDefaultTimeout(PATIENCE);
-  await page.goto(`${origin}${MOUNT}${path}${path.includes("?") ? "&" : "?"}theme=${scheme}`, { waitUntil: "networkidle" });
-  // The outline that stands there before the first answer has `aria-busy`.
-  const there = page.locator(".nx:not([aria-busy]) main h1").first().waitFor({ state: "attached" }).then(() => true, () => false);
-  const drawn = await Promise.race([there, threw]);
-  if (drawn) await openOver(page, over);
-  return { page, heard, drawn };
+  try {
+    await page.goto(`${origin}${MOUNT}${path}${path.includes("?") ? "&" : "?"}theme=${scheme}`, { waitUntil: "networkidle" });
+    // The outline that stands there before the first answer has `aria-busy`. A missing main area or h1 is for `lookAt` to find.
+    const there = page.locator(".nx:not([aria-busy])").first().waitFor({ state: "attached" }).then(() => true, () => false);
+    if (!await Promise.race([there, threw])) return { page, heard, stopped: [NEVER_DRAWN] };
+    await openOver(page, over);
+    return { page, heard, stopped: [] };
+  } catch (why) {
+    return { page, heard, stopped: [cutShort(why)] };
+  }
 }
 
 async function violationsOn(page: Page): Promise<Violation[]> {
@@ -87,11 +96,13 @@ async function unreachedOn(page: Page): Promise<string[]> {
 
 /** Everything that is wrong with one page in one look. */
 export async function check(context: BrowserContext, origin: string, opened: Opened, look: Look): Promise<string[]> {
-  const { page, heard, drawn } = await open(context, origin, opened, look);
+  const { page, heard, stopped } = await open(context, origin, opened, look);
   try {
-    if (!drawn) return [...wrongIn(heard), NEVER_DRAWN];
+    if (stopped.length) return [...wrongIn(heard), ...stopped];
     const facts = await page.evaluate(lookAt), violations = await violationsOn(page), unreached = await unreachedOn(page);
     return [...wrongIn(heard), ...wrongWith({ ...facts, violations, unreached })];
+  } catch (why) {
+    return [...wrongIn(heard), cutShort(why)];
   } finally {
     await page.close();
   }
@@ -99,10 +110,12 @@ export async function check(context: BrowserContext, origin: string, opened: Ope
 
 /** What goes wrong while a page's pictures move. Only the errors count: a page that moves is no page to measure. */
 export async function checkMoving(context: BrowserContext, origin: string, opened: Opened, look: Look): Promise<string[]> {
-  const { page, heard, drawn } = await open(context, origin, opened, look);
+  const { page, heard, stopped } = await open(context, origin, opened, look);
   try {
-    if (drawn) await page.waitForTimeout(WATCHED);
-    return [...wrongIn(heard), ...(drawn ? [] : [NEVER_DRAWN])];
+    if (!stopped.length) await page.waitForTimeout(WATCHED);
+    return [...wrongIn(heard), ...stopped];
+  } catch (why) {
+    return [...wrongIn(heard), cutShort(why)];
   } finally {
     await page.close();
   }
