@@ -4,14 +4,18 @@ import { describe, it, expect } from "vitest";
 
 import {
   assembleQuickReviewDiff,
+  buildQuickFixMessage,
+  QUICK_FIX_PROMPT,
   describeUnusableReply,
   extractReplyJson,
   formatRunQuickReviewStatus,
   pairDiffWithNames,
+  readQuickFixAnswer,
   readQuickReviewReply,
+  settleQuickFix,
   splitGitDiff,
 } from "../../../src/agent/analysis/quick-review.js";
-import type { RunQuickReviewRecord } from "../../../src/schema/index.js";
+import type { RunQuickReviewFinding, RunQuickReviewRecord } from "../../../src/schema/index.js";
 
 describe("splitGitDiff / pairDiffWithNames", () => {
   const diff = [
@@ -155,7 +159,7 @@ describe("formatRunQuickReviewStatus", () => {
       );
     });
 
-  it("counts outcomes and says findings are reported only", () => {
+  it("counts each outcome", () => {
     const lines = formatRunQuickReviewStatus({
       ...base,
       omittedFiles: ["big.ts"],
@@ -164,7 +168,8 @@ describe("formatRunQuickReviewStatus", () => {
         { id: "q2", reviewer: 2, title: "B", severity: "low", verdict: "not-worth-fixing", scenario: "s", outcome: "dropped", reason: "r" },
       ],
     });
-    expect(lines[0]).toMatch(/2 finding\(s\) from 3 of 3 reviewer\(s\) \(m\) — 1 deferred, 1 dropped; reported only, not fixed/);
+    expect(lines[0]).toBe("Quick review: 2 finding(s) from 3 of 3 reviewer(s) (m) — 0 fixed, 1 deferred, 1 dropped");
+    expect(lines.join("\n")).not.toMatch(/reported only|not fixed/);
     expect(lines[1]).toMatch(/big\.ts/);
     expect(lines[2]).toMatch(/Deferred findings: hench review pending <run-id>/);
   });
@@ -180,10 +185,66 @@ describe("formatRunQuickReviewStatus", () => {
       durationMs: 42_310,
     }, "run-9");
     expect(lines).toEqual([
-      expect.stringMatching(/^Quick review: 1 finding\(s\) from 3 of 3 reviewer\(s\) \(m\) — 1 deferred, 0 dropped/),
+      expect.stringMatching(/^Quick review: 1 finding\(s\) from 3 of 3 reviewer\(s\) \(m\) — 0 fixed, 1 deferred, 0 dropped/),
       "        Cost: $0.46, 3 call(s), 31000 in / 2400 out tokens, 42.3s",
       "        Deferred findings: hench review pending run-9",
     ]);
+  });
+
+  it("prints the fix session, its files and its share of the cost", () => {
+    const lines = formatRunQuickReviewStatus({
+      ...base,
+      findings: [
+        { id: "q1", reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "fixed", reason: "r" },
+      ],
+      spend: { turns: 3, input: 300, output: 30, cacheCreationInput: 0, cacheReadInput: 0 },
+      costUsd: 0.5,
+      fix: {
+        vendor: "claude", model: "fx", findings: ["q1"], changedFiles: ["src/a.ts"],
+        spend: { turns: 4, input: 1000, output: 100, cacheCreationInput: 0, cacheReadInput: 0 },
+      },
+    }, "run-9");
+    expect(lines).toEqual([
+      "Quick review: 1 finding(s) from 3 of 3 reviewer(s) (m) — 1 fixed, 0 deferred, 0 dropped",
+      "        Fix session (claude, fx) changed 1 file(s): src/a.ts",
+      "        Cost: $0.50, 3 call(s), 300 in / 30 out tokens, fix 4 turn(s), 1000 in / 100 out tokens",
+    ]);
+  });
+
+  it("prints the repair and each check of the fix, and counts the check's findings apart", () => {
+    const lines = formatRunQuickReviewStatus({
+      ...base,
+      findings: [
+        { id: "q1", reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "fixed", reason: "r" },
+        { id: "q2", check: 1, title: "B", severity: "high", verdict: "must-fix", scenario: "s", outcome: "fixed", reason: "r" },
+      ],
+      fix: {
+        vendor: "claude", model: "fx", findings: ["q1"], changedFiles: ["src/a.ts"],
+        repair: { after: "check", changedFiles: ["src/a.ts"] },
+        checks: [{ findings: ["q2"], passed: false }, { findings: [], notRun: "a cost limit was reached" }],
+      },
+    }, "run-9");
+    expect(lines).toEqual([
+      "Quick review: 1 finding(s) from 3 of 3 reviewer(s), 1 from the check of the fix (m) — 2 fixed, 0 deferred, 0 dropped",
+      "        Fix session (claude, fx) changed 1 file(s): src/a.ts",
+      "        Repair after the check changed 1 file(s)",
+      "        ⚠ Check of the fix: must-fix problems found (reported q2)",
+      "        ⚠ The fix was not checked: a cost limit was reached. Validation passed with it.",
+    ]);
+  });
+
+  it("says when the fix session could not start", () => {
+    const lines = formatRunQuickReviewStatus({
+      ...base,
+      findings: [
+        { id: "q1", reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "deferred", reason: "r" },
+      ],
+      fix: { vendor: "codex", model: "fx", findings: ["q1"], changedFiles: [], notStarted: "a cost limit was reached" },
+    }, "run-9");
+    expect(lines[1]).toBe(
+      "        ⚠ The fix session (codex, fx) could not start: a cost limit was reached. Its 1 finding(s) are deferred.",
+    );
+    expect(lines.at(-1)).toBe("        Deferred findings: hench review pending run-9");
   });
 
   it("prints the cost of a step whose reviewers spent tokens but reported nothing usable", () => {
@@ -194,5 +255,90 @@ describe("formatRunQuickReviewStatus", () => {
       "Quick review: ⚠ DID NOT RUN — none of the 3 reviewer(s) returned a usable report",
       "        Cost: $0.01, 3 call(s), 300 in / 30 out tokens, 1.0s",
     ]);
+  });
+});
+
+describe("the fix session's prompt, message and answer", () => {
+  const finding = (id: string, extra: Partial<RunQuickReviewFinding> = {}): RunQuickReviewFinding => ({
+    id, reviewer: 1, title: `title ${id}`, severity: "high", verdict: "must-fix", scenario: `scenario ${id}`,
+    outcome: "deferred", reason: "no fix session settled it", ...extra,
+  });
+
+  it("is the trial prompt, unchanged", () => {
+    const prompt = QUICK_FIX_PROMPT;
+    expect(prompt).toMatch(/^You are the engineer who wrote this change\. Reviewers sent you findings\. Fix the ones that are right\./);
+    expect(prompt).toContain("When two findings describe the same problem, fix it once.");
+    expect(prompt).toContain("You can read, search and edit files in the current folder. You cannot run commands.");
+    expect(prompt).toMatch(/When done, answer with one JSON object and nothing else:\n\{"results":\[\{"n":<finding number>,"action":"fixed"\|"skipped","reason":"<one sentence>"\}\]\}$/);
+  });
+
+  it("numbers the findings from 1 and sends nothing else", () => {
+    const message = buildQuickFixMessage([
+      finding("q2", { location: "src/a.ts:f", expected: "e" }),
+      finding("q5", { verdict: "should-fix", severity: "medium" }),
+    ]);
+    expect(message).toBe([
+      "1. [high/must-fix] title q2",
+      "   Location: src/a.ts:f",
+      "   Scenario: scenario q2",
+      "   Expected: e",
+      "",
+      "2. [medium/should-fix] title q5",
+      "   Scenario: scenario q5",
+      "",
+    ].join("\n"));
+  });
+
+  it("reads results by number, skipping malformed entries and keeping the first per number", () => {
+    const answer = readQuickFixAnswer('Done.\n```json\n{"results":[{"n":1,"action":"fixed","reason":"guarded"},' +
+      '{"n":1,"action":"skipped","reason":"dup"},{"n":2,"action":"maybe"},{"n":"3","action":"fixed"},' +
+      '{"n":4,"action":"skipped"}]}\n```');
+    expect(answer).toEqual(new Map([
+      [1, { action: "fixed", reason: "guarded" }],
+      [4, { action: "skipped" }],
+    ]));
+    expect(readQuickFixAnswer("I fixed everything.")).toBeNull();
+    expect(readQuickFixAnswer('{"findings":[]}')).toBeNull();
+  });
+
+  it("settles each finding: fixed, dropped with the reason, or deferred with why", () => {
+    const given = [finding("q1"), finding("q2"), finding("q3"), finding("q4")];
+    settleQuickFix({
+      given,
+      answer: new Map([
+        [1, { action: "fixed", reason: "added the guard" }],
+        [2, { action: "skipped", reason: "intended: the caller checks it" }],
+        [4, { action: "fixed", reason: "x" }],
+      ]),
+      changedFiles: ["src/a.ts"],
+    });
+    expect(given.map((f) => [f.outcome, f.reason])).toEqual([
+      ["fixed", "added the guard"],
+      ["dropped", "the fix session skipped it: intended: the caller checks it"],
+      ["deferred", "the fix session's answer left it out"],
+      ["fixed", "x"],
+    ]);
+  });
+
+  it("defers a skipped finding the session gave no reason for, rather than dropping it", () => {
+    const given = [finding("q1"), finding("q2")];
+    settleQuickFix({
+      given,
+      answer: readQuickFixAnswer('{"results":[{"n":1,"action":"skipped"},{"n":2,"action":"skipped","reason":"  "}]}'),
+      changedFiles: [],
+    });
+    for (const f of given) {
+      expect(f).toMatchObject({ outcome: "deferred", reason: "the fix session skipped it without giving a reason" });
+    }
+  });
+
+  it("never records a finding as fixed from an unreadable answer, or when no file changed", () => {
+    const unread = [finding("q1")];
+    settleQuickFix({ given: unread, answer: null, unreadable: "it gave none", changedFiles: ["src/a.ts"] });
+    expect(unread[0]).toMatchObject({ outcome: "deferred", reason: "the fix session's answer could not be read: it gave none" });
+
+    const unchanged = [finding("q1")];
+    settleQuickFix({ given: unchanged, answer: new Map([[1, { action: "fixed", reason: "done" }]]), changedFiles: [] });
+    expect(unchanged[0]).toMatchObject({ outcome: "deferred", reason: "the fix session said it fixed it, but changed no file: done" });
   });
 });

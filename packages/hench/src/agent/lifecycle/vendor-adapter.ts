@@ -159,6 +159,17 @@ export interface VendorSpawnOptions {
    * 0 means no cap.
    */
   readonly maxTurns?: number;
+  /**
+   * The only built-in tools the session has, no MCP server and no settings
+   * file: the quick review's fix session, which reads and edits and never
+   * runs a command. A tool left out does not exist, so no allow rule can
+   * grant it, and with no settings loaded no hook runs one either.
+   *
+   * Only honored by the Claude CLI adapter (`--tools`, `--strict-mcp-config`,
+   * `--setting-sources` empty).
+   * `codex exec` always has its shell; there the caller checks HEAD instead.
+   */
+  readonly onlyTools?: readonly string[];
 }
 
 // ── VendorAdapter ────────────────────────────────────────────────────────
@@ -254,7 +265,8 @@ export interface VendorAdapter {
    *
    * @param line - A single line from the CLI process output
    * @param turn - Current turn number (1-based, monotonically increasing)
-   * @param metadata - Additional context for parsing (e.g. model name, vendor config)
+   * @param metadata - Additional context for parsing. `textLimit` (a number,
+   *   `Infinity` for none) is how much of a message's text an event keeps.
    * @returns A normalized RuntimeEvent, or `null` if the line is not an event
    */
   parseEvent(
@@ -295,6 +307,16 @@ export interface VendorAdapter {
   extractSessionId?(rawJson: unknown): string | undefined;
 
   /**
+   * True for a raw line that ends the session's turn when the parser yields
+   * no completion event for it: `codex exec --json` ends with
+   * `{"type":"turn.completed",…}`, which carries usage and no text. Its last
+   * assistant message is then the session's final reply.
+   *
+   * Optional: an adapter whose parser emits a `completion` event omits it.
+   */
+  endsTurn?(rawJson: unknown): boolean;
+
+  /**
    * Recognise a tool call that hands work to the background, or return
    * `undefined` for one that does not.
    *
@@ -330,9 +352,19 @@ export interface VendorAdapter {
   classifyError(err: unknown): FailureCategory;
 }
 
+/** The driver's parse options a {@link VendorAdapter.parseEvent} metadata object carries. */
+export function parseOptions(metadata: Record<string, unknown> | undefined): { textLimit?: number } {
+  return typeof metadata?.textLimit === "number" ? { textLimit: metadata.textLimit } : {};
+}
+
 /** Every event one output line carries: {@link VendorAdapter.parseEvents}, else {@link VendorAdapter.parseEvent}. */
-export function parseLineEvents(adapter: VendorAdapter, line: string, turn: number): RuntimeEvent[] {
-  if (adapter.parseEvents) return adapter.parseEvents(line, turn, {});
-  const event = adapter.parseEvent(line, turn, {});
+export function parseLineEvents(
+  adapter: VendorAdapter,
+  line: string,
+  turn: number,
+  metadata: Record<string, unknown> = {},
+): RuntimeEvent[] {
+  if (adapter.parseEvents) return adapter.parseEvents(line, turn, metadata);
+  const event = adapter.parseEvent(line, turn, metadata);
   return event ? [event] : [];
 }

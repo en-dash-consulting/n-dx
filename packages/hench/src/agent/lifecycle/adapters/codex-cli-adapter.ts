@@ -18,6 +18,7 @@
  */
 
 import type { VendorAdapter, SpawnConfig, VendorSpawnOptions } from "../vendor-adapter.js";
+import { parseOptions } from "../vendor-adapter.js";
 import type {
   PromptEnvelope,
   ExecutionPolicy,
@@ -118,8 +119,8 @@ export const codexCliAdapter: VendorAdapter = {
     return build();
   },
 
-  parseEvent(line: string, turn: number): RuntimeEvent | null {
-    return codexSessionDriver.parseLine(line, turn);
+  parseEvent(line: string, turn: number, metadata?: Record<string, unknown>): RuntimeEvent | null {
+    return codexSessionDriver.parseLine(line, turn, parseOptions(metadata));
   },
 
   /**
@@ -128,6 +129,11 @@ export const codexCliAdapter: VendorAdapter = {
    */
   extractSessionId(rawJson: unknown): string | undefined {
     return codexSessionDriver.extractSessionId(rawJson);
+  },
+
+  /** `codex exec` ends a turn with `turn.completed`, never a completion event. */
+  endsTurn(rawJson: unknown): boolean {
+    return !!rawJson && typeof rawJson === "object" && (rawJson as Record<string, unknown>).type === "turn.completed";
   },
 
   /**

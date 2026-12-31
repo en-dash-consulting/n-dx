@@ -58,7 +58,8 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
+import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
 import {
   formatMissingReviewRefusal,
   formatUnresolvedMustFixRefusal,
@@ -947,6 +948,24 @@ export async function captureBaselineDirty(projectDir: string): Promise<string[]
 }
 
 /**
+ * Whether the tree already holds work outside the PRD (and hench's runtime
+ * files) before a run, both sides of a rename counted. The quick review's fix
+ * session does not start on such a tree: its edits are read from snapshots of
+ * the tree, and a fix to a file the operator had already changed could not be
+ * told apart from their change.
+ */
+export async function hasPreRunWorkOutsidePrd(projectDir: string): Promise<boolean> {
+  const lines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(projectDir), projectDir);
+  if (lines.length === 0) return false;
+  const prefix = await repoRelativePrefix(projectDir);
+  return lines.some((line) => {
+    const source = porcelainSourcePath(line);
+    return [parsePorcelainPath(line), ...(source === undefined ? [] : [source])]
+      .some((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, prefix));
+  });
+}
+
+/**
  * The old names of renames made BEFORE the agent runs. {@link captureBaselineDirty}
  * holds only the new name, which is what staging needs: a file the run puts
  * back at the old name is the run's. Whoever must not show the operator's work
@@ -1558,6 +1577,13 @@ export interface FinalizeRunOptions {
    * or post-task test run that is still waiting for the validation slot.
    */
   abortSignal?: AbortSignal;
+  /**
+   * Undo the quick review's fix, recording why; resolves to whether it is
+   * undone. Set only while that fix is in the tree and no later step changed
+   * its files. A failed test gate then undoes it and runs once more, on the
+   * task's own work.
+   */
+  undoQuickFix?: (why: string) => Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1973,13 +1999,14 @@ export function quarantinePendingCommitMessage(
  * which withdraws the completion claim rather than committing a partial task.
  */
 async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<Error | undefined> {
-  const review = run.review;
-  if (!review || review.failed !== undefined) return;
-  if (!review.repairedFiles || review.repairedFiles.length === 0) return;
+  const repairs = runRepairFiles(run);
+  if (repairs.length === 0) return;
 
   try {
-    await execGitMutation(projectDir, ["add", "--", ...review.repairedFiles], 10_000);
-    detail(`Staged ${review.repairedFiles.length} review repair(s)`);
+    // Repository-relative paths, read from the root; a removed file git never
+    // tracked has nothing to stage and is left out (it would fail the add).
+    await stageRepairs(projectDir, await repairPathspecs(projectDir, repairs));
+    detail(`Staged ${repairs.length} review repair(s)`);
   } catch (err) {
     const error = err as Error;
     detail(`Warning: could not stage review repairs: ${error.message}`);
@@ -2041,35 +2068,71 @@ async function countStagedFiles(
  * completion claim rather than leave the repair for a later task to absorb.
  */
 export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRecord): Promise<void> {
+  const paths = runRepairFiles(run);
+  if (paths.length === 0) return;
   const review = run.review;
-  if (!review || review.failed !== undefined) return;
-  if (!review.repairedFiles || review.repairedFiles.length === 0) return;
+  const reviewRepairs = reviewPassRepairs(run).length > 0;
+  const fix = run.quickReview?.fix;
+  const quickFix = quickFixFiles(run).length > 0;
+  const source = quickFix && reviewRepairs
+    ? { subject: "apply quick review fixes and adversarial-review repairs", provenance: "quick review fix and review-pass repairs" }
+    : quickFix
+      ? { subject: "apply quick review fixes", provenance: "quick review fix" }
+      : undefined;
 
   try {
     const sha = await commitReviewRepairs(projectDir, {
-      paths: review.repairedFiles,
+      paths,
       runId: run.id,
       taskId: run.taskId,
       trailer: buildCoAuthoredByTrailerLine(),
+      ...(source ? { source } : {}),
       // A moved checkout makes commitReviewRepairs throw, which the catch
       // below reports — the repairs stay in the tree, as for any other
       // commit failure here.
       origin: run,
     });
     if (sha) {
-      review.repairCommit = sha;
+      if (reviewRepairs && review && review.failed === undefined) review.repairCommit = sha;
+      if (quickFix) fix!.commit = sha;
       detail(
-        `Committed review repairs (${review.repairedFiles.length} file(s), ${sha.slice(0, 8)})`,
+        `Committed ${quickFix && !reviewRepairs ? "the quick review fix" : "review repairs"} ` +
+          `(${paths.length} file(s), ${sha.slice(0, 8)})`,
       );
     }
   } catch (err) {
     const error = err as Error;
     info(
       `⚠ Review repairs could not be committed (${error.message}). ` +
-        `They remain in the working tree: ${review.repairedFiles.join(", ")}`,
+        `They remain in the working tree: ${paths.join(", ")}`,
     );
     throw error;
   }
+}
+
+/** The review pass's repairs, when it produced a usable report. */
+function reviewPassRepairs(run: RunRecord): string[] {
+  const review = run.review;
+  return review && review.failed === undefined ? review.repairedFiles ?? [] : [];
+}
+
+/** The quick review fix's files this run may commit: none of a held fix. */
+function quickFixFiles(run: RunRecord): string[] {
+  return heldQuickFix(run) ? [] : run.quickReview?.fix?.changedFiles ?? [];
+}
+
+/**
+ * Every file a step after the work session changed and this run must still
+ * commit: the review pass's repairs and the quick review fix's changes. They
+ * share every path to the commit: staged into the task's commit on the
+ * commit-prompt path, committed on their own with run-scoped trailers when the
+ * executor had already committed, and discounted by the uncommitted-work gate
+ * only where one of those follows. A held fix's files are left out, whoever
+ * else changed them.
+ */
+export function runRepairFiles(run: RunRecord): string[] {
+  const held = heldQuickFix(run)?.held.files ?? [];
+  return [...new Set([...reviewPassRepairs(run), ...quickFixFiles(run)])].filter((path) => !held.includes(path));
 }
 
 /**
@@ -2119,7 +2182,8 @@ async function commitOrphanedReviewRepairs(
   // discounted — the same discount the gate itself applies a moment later.
   const remaining = await findUncommittedWork({
     projectDir,
-    discountPaths: [...PRD_COMMIT_PATHS, ...repairs],
+    // Discounts are project-relative; repairs are repository-relative.
+    discountPaths: [...PRD_COMMIT_PATHS, ...projectRelativePaths(repairs, await repoRelativePrefix(projectDir))],
   });
   if (!remaining.clean) return undefined;
 
@@ -3557,8 +3621,7 @@ async function settleAfterTestGateFailure(
     await withdrawCompletionClaim(opts.store, run, run.error ?? "Test gate failed", opts.projectDir, opts.baselineDirty);
   }
 
-  const review = run.review;
-  const repairs = review && review.failed === undefined ? review.repairedFiles ?? [] : [];
+  const repairs = runRepairFiles(run);
   if (repairs.length === 0) return;
   if (opts.autoCommit === true) {
     try {
@@ -3927,7 +3990,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // well as everything still uncommitted at gate time. `undefined` means
   // git could not answer — distinct from "nothing changed" — and leaves the
   // model-reported list in place rather than overriding it with a guess.
-  if (run.structuredSummary) {
+  const refreshChangedFiles = async (): Promise<void> => {
+    if (!run.structuredSummary) return;
     const gitChangedFiles = await discoverChangedFiles({
       projectDir,
       startingHead: opts.startingHead,
@@ -3940,7 +4004,25 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         filesChanged: gitChangedFiles.length,
       };
     }
-  }
+  };
+  await refreshChangedFiles();
+
+  // A quick review fix that failed and is still in the tree. Same machinery as
+  // the review refusals below: withdraw the claim, keep the tree. Asked before
+  // the gates, whose result could not be used, and again when the failed test
+  // gate could not undo the fix.
+  const refuseHeldQuickFix = async (): Promise<void> => {
+    const fix = heldQuickFix(run);
+    if (!fix) return;
+    const refusal = formatHeldQuickFixRefusal(fix);
+    run.status = "failed";
+    run.error = run.error ? `${run.error}\n${refusal}` : refusal;
+    info(`\n${refusal}`);
+    if (opts.store) {
+      await withdrawCompletionClaim(opts.store, run, run.error, projectDir, opts.baselineDirty);
+    }
+  };
+  await refuseHeldQuickFix();
 
   // PHP projects: lint the changed PHP files and validate composer.json
   // before the test gate. A failure fails the run, so the task is not marked
@@ -4014,6 +4096,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // Rerun loop: gate can fail and be retried multiple times
     let testGateAttempt = 0;
     let gateComplete = false;
+    let undoQuickFix = opts.undoQuickFix;
 
     while (!gateComplete && testGateAttempt < 5 && run.status === "completed") {
       testGateAttempt++;
@@ -4133,6 +4216,30 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           const firstFailure = testGate.packages.find((p) => p.failureOutput);
           if (firstFailure?.failureOutput) {
             detail(firstFailure.failureOutput);
+          }
+
+          // The gate can be wider than validation, so the quick review's fix
+          // can pass one and fail the other. Take it out and run once more; a
+          // second failure is the task's own and is handled below.
+          if (undoQuickFix && !opts.abortSignal?.aborted) {
+            const undo = undoQuickFix;
+            undoQuickFix = undefined;
+            const failed = testGate.error ?? (failedPackages.join(", ") || "no per-package results were parsed");
+            if (await undo(`the full test gate failed with the fix: ${failed}`)) {
+              await refreshChangedFiles();
+              // These describe the tree with the fix in it.
+              delete run.diagnostics?.testGateOutputTail;
+              delete run.diagnostics?.testGateFailureDigest;
+              emitRunEvent("retry", "Re-running the test gate", {
+                detail: "quick review fix undone",
+                counts: { attempt: testGateAttempt },
+              });
+              continue;
+            }
+            // Not undone: no answer at the prompt could complete the task.
+            await refuseHeldQuickFix();
+            testGateFailed = true;
+            break;
           }
 
           // Prompt for action
@@ -4332,8 +4439,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   if (run.status === "completed") {
     const autoCommit = opts.autoCommit === true;
     const commitPromptFollows = !autoCommit && pendingCommitMessageExists(projectDir);
-    const review = run.review;
-    const repairs = review && review.failed === undefined ? review.repairedFiles ?? [] : [];
+    const repairs = runRepairFiles(run);
     const pendingRepairs = autoCommit || commitPromptFollows ? repairs : [];
 
     // Neither path above owns the repairs: autoCommit is off, so
@@ -4349,7 +4455,11 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     const leaked = await findUncommittedWork({
       projectDir,
       stagedCommitFollows: commitPromptFollows,
-      discountPaths: [...PRD_COMMIT_PATHS, ...pendingRepairs],
+      // Discounts are project-relative; repairs are repository-relative.
+      discountPaths: [
+        ...PRD_COMMIT_PATHS,
+        ...projectRelativePaths(pendingRepairs, pendingRepairs.length > 0 ? await repoRelativePrefix(projectDir) : ""),
+      ],
     });
     if (!leaked.clean) {
       uncommittedWorkRefused = true;
@@ -4516,6 +4626,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       if (amended && review && "repairCommit" in review && review.repairCommit === amended.from) {
         review.repairCommit = amended.to;
       }
+      const quickFix = run.quickReview?.fix;
+      if (amended && quickFix?.commit === amended.from) quickFix.commit = amended.to;
       if (completionMetadata.error) {
         // The task's own work already succeeded and validated — only the
         // follow-up PRD record commit failed to land. That is a pending
@@ -4569,9 +4681,11 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // for the missing-review refusal: the work passed its own validation and the
   // only thing that failed was the reviewer's spawn. Nor after a kept v2
   // completion (keepAppliedCompletion): reverting its PRD writes would unapply
-  // the change the error just told the operator to commit.
+  // the change the error just told the operator to commit. Nor with a held
+  // quick review fix: the person needs the tree as it is.
   if (
     !uncommittedWorkRefused &&
+    !heldQuickFix(run) &&
     !reviewGateRefused &&
     opts.rollbackOnFailure !== false &&
     FAILED_RUN_STATUSES.has(run.status) &&

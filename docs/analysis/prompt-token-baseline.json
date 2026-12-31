@@ -2,8 +2,8 @@
   "model": "claude-sonnet-5",
   "totals": {
     "surfaces": 38,
-    "perCallTokens": 24480,
-    "uniqueTokens": 15238,
+    "perCallTokens": 24591,
+    "uniqueTokens": 15349,
     "skills": 15,
     "skillTokens": 26791
   },
@@ -127,8 +127,8 @@
     },
     "hench": {
       "surfaces": 9,
-      "perCallTokens": 4811,
-      "uniqueTokens": 4810
+      "perCallTokens": 4922,
+      "uniqueTokens": 4921
     },
     "core": {
       "surfaces": 1,
@@ -884,15 +884,15 @@
       "builder": "buildReviewBrief",
       "purpose": "Brief handed to the reviewer — what to attack and where to report.",
       "inline": false,
-      "literals": 114,
+      "literals": 121,
       "constants": {
         "captureNoun": 11,
         "inboxClause": 11,
         "reportOutputLines": 353
       },
-      "ownTokens": 1534,
-      "fixedChars": 7635,
-      "fixedTokens": 1909
+      "ownTokens": 1645,
+      "fixedChars": 8079,
+      "fixedTokens": 2020
     },
     {
       "pkg": "hench",
@@ -1100,8 +1100,8 @@
       }
     ]
   },
-  "contentHash": "7e8546cad6e7cbbf",
-  "recordedAt": "2026-12-23T18:30:12.758Z",
-  "commit": "a4ad3d2cb102",
+  "contentHash": "3d81e75bc80e63f9",
+  "recordedAt": "2026-12-31T04:58:17.465Z",
+  "commit": "66661b9464f1",
   "dirty": false
 }

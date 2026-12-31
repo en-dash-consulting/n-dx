@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "5170cefe-7e9a-4165-ad41-d15fdd111170":
+    status: "completed"
+    startedAt: "2026-12-31T04:31:10.624Z"
+    completedAt: "2026-12-31T04:31:10.624Z"
+    endedAt: "2026-12-31T04:31:10.624Z"
+    activeIntervals: [{"end":"2026-12-31T04:31:10.624Z","start":"2026-12-31T04:31:10.624Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Task 6040dd18: the switch that turned autoCommit off on a changed tree was removed, so these runs commit as they did before."
+    appliedAt: "2026-12-31T04:31:10.624Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T04:13:44.448Z"
+    lastModified: "2026-12-31T04:31:23.436Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

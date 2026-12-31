@@ -7,7 +7,12 @@ import { describe, it, expect, vi } from "vitest";
  */
 
 import { runQuickReviewStep } from "../../../../src/agent/lifecycle/quick-review-step.js";
-import type { QuickReviewReply, QuickReviewStepDeps } from "../../../../src/agent/lifecycle/quick-review-step.js";
+import type {
+  QuickFixSessionResult,
+  QuickReviewReply,
+  QuickReviewStepDeps,
+} from "../../../../src/agent/lifecycle/quick-review-step.js";
+import { formatRunQuickReviewStatus, heldQuickFix } from "../../../../src/agent/analysis/quick-review.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
 import type { RunRecord } from "../../../../src/schema/index.js";
 
@@ -117,16 +122,16 @@ describe("runQuickReviewStep", () => {
   });
 
   it("saves an unusable reply and names the file in the failure", async () => {
-    const saved: Array<[number, string]> = [];
+    const saved: Array<[string, string]> = [];
     const { record } = await runQuickReviewStep(deps({
       reviews: 2,
       review: async (_prompt, reviewer) => (reviewer === 2 ? { text: "$ git diff\n(looping)" } : reply([])),
-      saveReply: async (reviewer, text) => {
-        saved.push([reviewer, text]);
-        return `/p/.hench/reviews/run-1-quick-reviewer-${reviewer}.txt`;
+      saveReply: async (source, text) => {
+        saved.push([source, text]);
+        return `/p/.hench/reviews/run-1-quick-${source}.txt`;
       },
     }));
-    expect(saved).toEqual([[2, "$ git diff\n(looping)"]]);
+    expect(saved).toEqual([["reviewer-2","$ git diff\n(looping)"]]);
     expect(record.failures).toEqual([
       expect.stringMatching(/^reviewer 2: the reply held no usable report.*; the reply is saved at \/p\/\.hench\/reviews\/run-1-quick-reviewer-2\.txt$/),
     ]);
@@ -242,7 +247,7 @@ describe("runQuickReviewStep", () => {
     }));
     expect(record.usable).toBe(1);
     expect(record.findings).toEqual([]);
-    expect(saveReply).toHaveBeenCalledWith(1, '{"findings":["must fix incorrect result"]}');
+    expect(saveReply).toHaveBeenCalledWith("reviewer-1", '{"findings":["must fix incorrect result"]}');
     expect(record.failures).toEqual([
       expect.stringMatching(/^reviewer 1: .*an entry of findings was malformed.*; the reply is saved at \/p\/reply\.txt$/),
     ]);
@@ -321,5 +326,589 @@ describe("runQuickReviewStep — what it records", () => {
     const writeReport = vi.fn(async () => "x");
     await runQuickReviewStep(deps({ reviews: 1, writeReport }));
     expect(writeReport).not.toHaveBeenCalled();
+  });
+});
+
+describe("runQuickReviewStep: the fix session", () => {
+  const session = (over: Partial<QuickFixSessionResult> = {}): QuickFixSessionResult => ({
+    vendor: "claude", model: "opus-exec", changedFiles: ["src/a.ts"], ...over,
+  });
+  const answer = (...results: object[]) => JSON.stringify({ results });
+
+  it("gives one session every must-fix and should-fix finding from all reviewers, numbered, unmerged, and nothing else", async () => {
+    const fix = vi.fn(async () => session({
+      answer: answer({ n: 1, action: "fixed", reason: "guarded" }, { n: 2, action: "fixed", reason: "same" },
+        { n: 3, action: "skipped", reason: "intended" }),
+    }));
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 2,
+      review: async (_prompt, reviewer) => reply(reviewer === 1
+        ? [finding("A", "must-fix"), finding("C", "not-worth-fixing")]
+        : [finding("A", "must-fix"), finding("B", "should-fix")]),
+      fix,
+    }));
+    expect(fix).toHaveBeenCalledTimes(1);
+    const [message, given] = fix.mock.calls[0] as unknown as [string, { id: string }[]];
+    expect(given.map((f) => f.id)).toEqual(["q1", "q3", "q4"]);
+    expect(message).toMatch(/^1\. \[high\/must-fix\] A\n/);
+    expect(message).toContain("\n2. [high/must-fix] A\n");
+    expect(message).toContain("\n3. [high/should-fix] B\n");
+    expect(message).not.toMatch(/\bC\b|Add a|export const/);
+    expect(record.findings.map((f) => [f.id, f.outcome, f.reason])).toEqual([
+      ["q1", "fixed", "guarded"],
+      ["q2", "dropped", "the reviewer judged it not-worth-fixing"],
+      ["q3", "fixed", "same"],
+      ["q4", "dropped", "the fix session skipped it: intended"],
+    ]);
+    expect(record.fix).toMatchObject({ vendor: "claude", model: "opus-exec", findings: ["q1", "q3", "q4"], changedFiles: ["src/a.ts"] });
+    expect(record.fix?.error).toBeUndefined();
+  });
+
+  it("starts no fix session when no finding is must-fix or should-fix", async () => {
+    const fix = vi.fn(async () => session());
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1, review: async () => reply([finding("C", "not-worth-fixing")]), fix,
+    }));
+    expect(fix).not.toHaveBeenCalled();
+    expect(record.fix).toBeUndefined();
+  });
+
+  it("defers every finding with the reason when the session cannot start", async () => {
+    for (const fix of [
+      async () => session({ notStarted: "a cost limit was reached", changedFiles: [] }),
+      async () => { throw new Error("claude not found"); },
+    ]) {
+      const { record } = await runQuickReviewStep(deps({ reviews: 1, review: async () => reply([finding("A", "must-fix")]), fix }));
+      expect(record.findings[0]).toMatchObject({ outcome: "deferred" });
+      expect(record.findings[0]!.reason).toMatch(/^the fix session could not start: (a cost limit was reached|claude not found)$/);
+      expect(record.fix?.notStarted).toBeDefined();
+      expect(record.notRun).toBeUndefined();
+    }
+  });
+
+  it("defers findings an unreadable or partial answer cannot vouch for, and still records the changed files", async () => {
+    const unreadable = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      fix: async () => session({ answer: "I fixed it.", changedFiles: ["src/a.ts"] }),
+    }));
+    expect(unreadable.record.findings[0]).toMatchObject({
+      outcome: "deferred",
+      reason: "the fix session's answer could not be read: it held no JSON object with a results array",
+    });
+    expect(unreadable.record.fix?.changedFiles).toEqual(["src/a.ts"]);
+    expect(unreadable.record.fix?.error).toMatch(/answer could not be read/);
+
+    const crashed = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      fix: async () => session({ error: "it was stopped: SIGINT", changedFiles: ["src/a.ts"] }),
+    }));
+    expect(crashed.record.findings[0]).toMatchObject({
+      outcome: "deferred", reason: "the fix session's answer could not be read: it was stopped: SIGINT",
+    });
+    expect(crashed.record.fix?.error).toBe("it was stopped: SIGINT");
+
+    const partial = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix"), finding("B", "should-fix")]),
+      fix: async () => session({ answer: answer({ n: 2, action: "fixed", reason: "r" }) }),
+    }));
+    expect(partial.record.findings.map((f) => [f.outcome, f.reason])).toEqual([
+      ["deferred", "the fix session's answer left it out"],
+      ["fixed", "r"],
+    ]);
+  });
+
+  it("counts the session's tokens in the step's cost, at its own model, on the run before the report is written", async () => {
+    const run = newRun();
+    let fixSpendAtWrite: unknown;
+    const { record } = await runQuickReviewStep(deps({
+      run,
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      fix: async () => session({
+        answer: answer({ n: 1, action: "fixed", reason: "r" }),
+        tokenUsage: { input: 1_000, output: 200, cacheReadInput: 50 },
+        turns: 4,
+      }),
+      price: (spend, model) => spend.output / (model === "opus-exec" ? 100 : 10),
+      writeReport: async () => { fixSpendAtWrite = run.quickReview?.fix?.spend; return "p"; },
+    }));
+    expect(record.fix?.spend).toEqual({ turns: 4, input: 1_000, output: 200, cacheCreationInput: 0, cacheReadInput: 50 });
+    expect(fixSpendAtWrite).toEqual(record.fix?.spend);
+    expect(record.fix?.costUsd).toBeCloseTo(2);
+    // Reviewers: 10 output at the review model (/10) = 1; fix: 200 at /100 = 2.
+    expect(record.costUsd).toBeCloseTo(3);
+  });
+});
+
+describe("runQuickReviewStep: testing the fix", () => {
+  const answer = JSON.stringify({ results: [{ n: 1, action: "fixed", reason: "guarded" }] });
+  const one = { reviews: 1, review: async () => reply([finding("A", "must-fix")]) };
+  const failed = (reason: string) => ({ valid: false, reason });
+
+  it("validates once after a fix that changed a file, and not after one that changed none", async () => {
+    const validate = vi.fn(async () => ({ valid: true }));
+    const { record } = await runQuickReviewStep(deps({
+      ...one, validate,
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer }),
+    }));
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(record.findings[0]).toMatchObject({ outcome: "fixed" });
+    expect(record.fix?.repair).toBeUndefined();
+    expect(record.fix?.undone).toBeUndefined();
+
+    const notRun = vi.fn(async () => ({ valid: true }));
+    await runQuickReviewStep(deps({
+      ...one, validate: notRun,
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: [], answer }),
+    }));
+    expect(notRun).not.toHaveBeenCalled();
+  });
+
+  it("sends a failure to the fix session once, with the failing output, and keeps a repair that passes", async () => {
+    const validate = vi.fn()
+      .mockResolvedValueOnce(failed("Tests failed: expected 1, got 2"))
+      .mockResolvedValueOnce({ valid: true });
+    const resume = vi.fn(async () => ({
+      vendor: "claude", model: "m", changedFiles: ["src/b.ts"], tokenUsage: { input: 10, output: 1 }, turns: 2,
+    }));
+    const undo = vi.fn(async () => [] as string[]);
+    const { record } = await runQuickReviewStep(deps({
+      ...one, validate,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        tokenUsage: { input: 100, output: 10 }, turns: 3, resume, undo,
+      }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(1);
+    const [message] = resume.mock.calls[0] as unknown as [string];
+    expect(message).toContain("Tests failed: expected 1, got 2");
+    expect(message).not.toMatch(/must-fix|Add a/);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(undo).not.toHaveBeenCalled();
+    expect(record.findings[0]).toMatchObject({ outcome: "fixed" });
+    expect(record.fix).toMatchObject({ changedFiles: ["src/a.ts", "src/b.ts"], repair: { changedFiles: ["src/b.ts"] } });
+    expect(record.fix?.spend).toMatchObject({ turns: 5, input: 110, output: 11 });
+  });
+
+  it("undoes the fix after a second failure, defers what it had fixed, keeps its skips dropped and records why", async () => {
+    const validate = vi.fn(async () => failed("Tests failed: still broken"));
+    const resume = vi.fn(async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"] }));
+    const undo = vi.fn(async () => [] as string[]);
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix"), finding("B", "should-fix")]),
+      validate,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], resume, undo,
+        answer: JSON.stringify({ results: [{ n: 1, action: "fixed", reason: "r" }, { n: 2, action: "skipped", reason: "s" }] }),
+      }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(undo).toHaveBeenCalledTimes(1);
+    // The fix, its repair, and once more on the restored files.
+    expect(validate).toHaveBeenCalledTimes(3);
+    expect(record.fix?.undoneValidation).toBe("Tests failed: still broken");
+    expect(formatRunQuickReviewStatus(record).join("\n")).toContain("⚠ Validation failed after the undo: Tests failed: still broken");
+    expect(record.notRun).toBeUndefined();
+    expect(record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed: still broken");
+    expect(record.fix?.changedFiles).toEqual([]);
+    expect(record.findings.map((f) => [f.outcome, f.reason])).toEqual([
+      ["deferred", `the fix was undone: ${record.fix?.undone}`],
+      ["dropped", "the fix session skipped it: s"],
+    ]);
+    // Validation never passed, so there was nothing to check.
+    expect(record.fix?.checks).toBeUndefined();
+  });
+
+  it("does not validate again after a repair that changed nothing, and hands on the files the undo says to commit", async () => {
+    const order: string[] = [];
+    const validate = vi.fn(async () => { order.push("validate"); return failed("Tests failed"); });
+    const { record } = await runQuickReviewStep(deps({
+      ...one, validate,
+      fix: async () => ({
+        vendor: "codex", model: "m", changedFiles: ["src/a.ts"], answer,
+        resume: async () => ({ vendor: "codex", model: "m", changedFiles: [], error: "it ended without a final result" }),
+        undo: async () => { order.push("undo"); return ["src/a.ts"]; },
+      }),
+    }));
+    expect(order).toEqual(["validate", "undo", "validate"]);
+    expect(record.fix?.repair).toEqual({ after: "validation", changedFiles: [], error: "it ended without a final result" });
+    expect(record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed");
+    expect(record.fix?.changedFiles).toEqual(["src/a.ts"]);
+  });
+
+  it("undoes at once when the session cannot be resumed, and holds the fix when the undo fails", async () => {
+    const undone = await runQuickReviewStep(deps({
+      ...one,
+      validate: async () => failed("Tests failed"),
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo: async () => [] }),
+    }));
+    expect(undone.record.fix?.undone).toBe("validation failed after the fix: Tests failed");
+    expect(undone.record.fix?.repair).toBeUndefined();
+
+    const unstage = vi.fn(async () => {});
+    const stuck = await runQuickReviewStep(deps({
+      ...one,
+      validate: async () => { throw new Error("slot lost"); },
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        unstage, savePatch: async () => "/p/undone.patch",
+        undo: async () => { throw new Error("EACCES"); },
+      }),
+    }));
+    expect(stuck.record.fix?.undone).toBeUndefined();
+    expect(stuck.record.fix).toMatchObject({
+      undonePatch: "/p/undone.patch",
+      held: {
+        reason: "could not be undone (EACCES): validation failed after the fix: validation could not run: slot lost",
+        files: ["src/a.ts"],
+      },
+    });
+    expect(unstage).toHaveBeenCalledTimes(1);
+    expect(heldQuickFix({ quickReview: stuck.record })?.held.files).toEqual(["src/a.ts"]);
+    expect(heldQuickFix({ quickReview: undone.record })).toBeUndefined();
+    const status = formatRunQuickReviewStatus(stuck.record).join("\n");
+    expect(status).toContain("so the task is not completed: it could not be undone (EACCES)");
+    expect(status).toContain("Its changes are saved at /p/undone.patch");
+    expect(stuck.record.findings[0]).toMatchObject({ outcome: "deferred" });
+    expect(stuck.record.findings[0]!.reason).toMatch(/^the fix failed and could not be undone \(EACCES\): /);
+    expect(stuck.standing).toBeUndefined();
+  });
+
+  it("holds the fix without an undo when which files its repair changed cannot be told", async () => {
+    const undo = vi.fn(async () => [] as string[]);
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one,
+      validate: async () => failed("Tests failed"),
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo,
+        resume: async () => ({ vendor: "claude", model: "m", changedFiles: [], answer, unknown: "HEAD moved" }),
+      }),
+    }));
+    expect(undo).not.toHaveBeenCalled();
+    expect(standing).toBeUndefined();
+    expect(record.fix?.held).toEqual({
+      reason: "was left as it is, because which files it changed cannot be told (HEAD moved)",
+      files: ["src/a.ts"],
+    });
+    expect(record.findings[0]).toMatchObject({ outcome: "deferred" });
+  });
+
+  it("names the first ten files an ignore rule no longer hides, and skips the validation", async () => {
+    const validate = vi.fn(async () => ({ valid: true }));
+    const { record } = await runQuickReviewStep(deps({
+      ...one,
+      validate,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: [".gitignore"], answer, undo: async () => [],
+        exposed: async () => Array.from({ length: 12 }, (_, i) => `${i}.log`),
+      }),
+    }));
+    expect(record.fix?.undone).toContain("12 file(s): 0.log, 1.log, 2.log, 3.log, 4.log, 5.log, 6.log, 7.log, 8.log, 9.log and 2 more");
+    // Only the run after the undo.
+    expect(validate).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles the findings again from a repair's answer, and keeps what it leaves out or cannot say", async () => {
+    const results = (...entries: object[]) => JSON.stringify({ results: entries });
+    const settle = async (repairAnswer?: string) => {
+      const validate = vi.fn().mockResolvedValueOnce(failed("Tests failed")).mockResolvedValue({ valid: true });
+      const { record } = await runQuickReviewStep(deps({
+        reviews: 1,
+        review: async () => reply([finding("A", "must-fix"), finding("B", "should-fix")]),
+        validate,
+        fix: async () => ({
+          vendor: "claude", model: "m", changedFiles: ["src/a.ts"],
+          answer: results({ n: 1, action: "fixed", reason: "r1" }, { n: 2, action: "fixed", reason: "r2" }),
+          resume: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer: repairAnswer }),
+        }),
+      }));
+      return record.findings.map((f) => [f.outcome, f.reason]);
+    };
+    expect(await settle(results({ n: 1, action: "skipped", reason: "it broke the tests, so I took it out" }))).toEqual([
+      ["dropped", "the fix session skipped it: it broke the tests, so I took it out"],
+      ["fixed", "r2"],
+    ]);
+    for (const unreadable of [undefined, "Done."]) {
+      expect(await settle(unreadable)).toEqual([["fixed", "r1"], ["fixed", "r2"]]);
+    }
+  });
+
+  it.each([true, false])("holds the fix when what its validation built cannot be told (validation passed: %s)", async (valid) => {
+    const undo = vi.fn(async () => [] as string[]);
+    const check = vi.fn(async () => reply([]));
+    const { record, standing } = await runQuickReviewStep(deps({
+      reviews: 1, review: async () => reply([finding("A", "must-fix")]), validate: async () => ({ valid }), check,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], undo,
+        answer: '{"results":[{"n":1,"action":"fixed","reason":"r"}]}',
+        rebuilt: async () => { throw new Error("git status failed"); },
+      }),
+    }));
+    expect(record.fix?.held).toEqual({
+      reason: "was left as it is, because which files it changed cannot be told (git status failed)", files: ["src/a.ts"],
+    });
+    expect(record.findings[0]!.outcome).toBe("deferred");
+    expect(standing).toBeUndefined();
+    expect(undo).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+  });
+
+  it("saves the diff before the undo writes anything, and holds the fix instead of undoing it when it cannot", async () => {
+    const order: string[] = [];
+    const run = (savePatch: () => Promise<string | undefined>) => runQuickReviewStep(deps({
+      ...one,
+      validate: async () => failed("Tests failed"),
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        savePatch, undo: async () => { order.push("undo"); return []; },
+      }),
+    }));
+    const saved = await run(async () => { order.push("save"); return "/p/.hench/reviews/run-1-quick-undone.patch"; });
+    expect(order).toEqual(["save", "undo"]);
+    expect(saved.record.fix?.undonePatch).toBe("/p/.hench/reviews/run-1-quick-undone.patch");
+    expect(formatRunQuickReviewStatus(saved.record).join("\n")).toContain("saved at /p/.hench/reviews/run-1-quick-undone.patch");
+
+    const lost = await run(async () => { throw new Error("ENOSPC"); });
+    expect(order).toEqual(["save", "undo"]);
+    expect(lost.record.fix?.undone).toBeUndefined();
+    expect(lost.record.fix?.undonePatch).toBeUndefined();
+    expect(lost.record.fix?.held).toEqual({
+      reason: "was not undone, because its changes could not be saved first (ENOSPC): validation failed after the fix: Tests failed",
+      files: ["src/a.ts"],
+    });
+  });
+
+  it("hands back a fix that stands, and undoing it later defers its findings and rewrites the report without saving the run", async () => {
+    const save = vi.fn(async () => {});
+    const reports: string[][] = [];
+    const undo = vi.fn(async () => [] as string[]);
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one, save,
+      validate: async () => ({ valid: true }),
+      writeReport: async (findings) => { reports.push(findings.map((f) => f.outcome)); return "p"; },
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo, contents: async () => "hash" }),
+    }));
+    expect(undo).not.toHaveBeenCalled();
+    save.mockClear();
+
+    expect(await standing!.undo("the full test gate failed with the fix: web")).toBe(true);
+    expect(record.fix).toMatchObject({ undone: "the full test gate failed with the fix: web", changedFiles: [] });
+    expect(reports).toEqual([["fixed"], ["deferred"]]);
+    expect(save).not.toHaveBeenCalled();
+    expect(record).not.toHaveProperty("stage");
+  });
+});
+
+describe("runQuickReviewStep: checking the fix", () => {
+  const FIX_DIFF: QuickReviewDiff = {
+    diff: "diff --git a/src/a.ts b/src/a.ts\n-export const a = 1;\n+export const a = 2;\n",
+    files: ["src/a.ts"], testFiles: [], omittedFiles: [],
+  };
+  const answer = (...results: object[]) => JSON.stringify({ results });
+  const fixed = answer({ n: 1, action: "fixed", reason: "guarded" }, { n: 2, action: "skipped", reason: "intended" });
+  /** A step whose fix changes src/a.ts, with every part of the flow stubbed to succeed. */
+  const flow = (over: Partial<QuickReviewStepDeps> = {}, session: Partial<QuickFixSessionResult> = {}) => {
+    const spies = {
+      validate: vi.fn(async (): Promise<{ valid: boolean; reason?: string }> => ({ valid: true })),
+      check: vi.fn(async (_prompt: string) => reply([])),
+      resume: vi.fn(async (_message: string): Promise<QuickFixSessionResult> => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer: answer({ n: 1, action: "fixed", reason: "redone" }),
+      })),
+      undo: vi.fn(async () => [] as string[]),
+    };
+    const stepDeps = deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "should-fix"), finding("B", "must-fix")]),
+      validate: spies.validate,
+      check: spies.check,
+      fix: vi.fn(async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer: fixed,
+        diff: async () => FIX_DIFF, resume: spies.resume, undo: spies.undo, ...session,
+      })),
+      ...over,
+    });
+    return { spies, stepDeps };
+  };
+  const outcomes = (record: { findings: { id: string; outcome: string; reason: string }[] }) =>
+    record.findings.map((f) => [f.id, f.outcome, f.reason]);
+
+  it("shows the check the brief, the findings with what became of each and the fix's own diff, and records that it passed", async () => {
+    const charge = vi.fn();
+    const { spies, stepDeps } = flow({ charge });
+    const { record } = await runQuickReviewStep(stepDeps);
+
+    expect(spies.check).toHaveBeenCalledTimes(1);
+    const message = spies.check.mock.calls[0]![0];
+    expect(message).toContain("- a is 1");
+    expect(message).toMatch(/1\. \[high\/should-fix\] A\n[\s\S]*Result: the fix session says it fixed it/);
+    expect(message).toMatch(/2\. \[high\/must-fix\] B\n[\s\S]*Result: the fix session skipped it: intended/);
+    expect(message).toContain("+export const a = 2;");
+    // Not the task's own diff.
+    expect(message).not.toContain("+export const a = 1;");
+    expect(record.fix?.checks).toEqual([{ findings: [], passed: true }]);
+    expect(spies.resume).not.toHaveBeenCalled();
+    // One reviewer and one check, both charged to the step.
+    expect(charge).toHaveBeenCalledTimes(2);
+    expect(record.spend).toMatchObject({ turns: 2, input: 200, output: 20 });
+  });
+
+  it("defers a should-fix finding of the check, drops a lesser one, and starts no session", async () => {
+    const { spies, stepDeps } = flow();
+    spies.check.mockResolvedValue(reply([finding("C", "should-fix"), finding("D", "not-worth-fixing")]));
+    const { record } = await runQuickReviewStep(stepDeps);
+
+    expect(spies.resume).not.toHaveBeenCalled();
+    expect(spies.check).toHaveBeenCalledTimes(1);
+    expect(outcomes(record).slice(2)).toEqual([
+      ["q3", "deferred", "the check of the fix reported it"],
+      ["q4", "dropped", "the reviewer judged it not-worth-fixing"],
+    ]);
+    expect(record.findings[2]).toMatchObject({ check: 1 });
+    expect(record.findings[2]!.reviewer).toBeUndefined();
+    expect(record.fix?.checks).toEqual([{ findings: ["q3", "q4"], passed: true }]);
+    expect(record.findings[0]).toMatchObject({ outcome: "fixed" });
+  });
+
+  it("sends a must-fix finding of the check to one repair and nothing else, then validates and checks again", async () => {
+    const { spies, stepDeps } = flow();
+    spies.check.mockResolvedValueOnce(reply([finding("C", "must-fix"), finding("D", "should-fix")]));
+    const { record } = await runQuickReviewStep(stepDeps);
+
+    expect(spies.resume).toHaveBeenCalledTimes(1);
+    const message = spies.resume.mock.calls[0]![0];
+    expect(message).toContain("1. [high/must-fix] C\n");
+    expect(message).not.toMatch(/\] (A|B|D)\n|a is 1|export const/);
+    expect(spies.validate).toHaveBeenCalledTimes(2);
+    expect(spies.check).toHaveBeenCalledTimes(2);
+    // The second check is told what the repair was asked to handle, too.
+    expect(spies.check.mock.calls[1]![0]).toMatch(/3\. \[high\/must-fix\] C\n/);
+    expect(spies.undo).not.toHaveBeenCalled();
+    expect(record.fix).toMatchObject({
+      repair: { after: "check", changedFiles: ["src/a.ts"] },
+      checks: [{ findings: ["q3", "q4"], passed: false }, { findings: [], passed: true }],
+    });
+    expect(outcomes(record)).toEqual([
+      ["q1", "fixed", "guarded"],
+      ["q2", "dropped", "the fix session skipped it: intended"],
+      ["q3", "fixed", "redone"],
+      ["q4", "deferred", "the check of the fix reported it"],
+    ]);
+  });
+
+  it("undoes the fix when the second check still finds a must-fix problem", async () => {
+    const { spies, stepDeps } = flow();
+    spies.check.mockResolvedValue(reply([finding("C", "must-fix")]));
+    const { record } = await runQuickReviewStep(stepDeps);
+
+    expect(stepDeps.fix).toHaveBeenCalledTimes(1);
+    expect(spies.resume).toHaveBeenCalledTimes(1);
+    expect(spies.check).toHaveBeenCalledTimes(2);
+    expect(spies.undo).toHaveBeenCalledTimes(1);
+    expect(record.fix?.undone).toBe("the check of the fix and its repair found 1 must-fix problem(s): C");
+    expect(outcomes(record)).toEqual([
+      ["q1", "deferred", `the fix was undone: ${record.fix?.undone}`],
+      ["q2", "dropped", "the fix session skipped it: intended"],
+      ["q3", "dropped", "it was about the fix, which was undone"],
+      ["q4", "dropped", "it was about the fix, which was undone"],
+    ]);
+  });
+
+  it("gives validation and the check one repair between them", async () => {
+    // Validation takes the repair; the check's must-fix finding then undoes.
+    const first = flow();
+    first.spies.validate.mockResolvedValueOnce({ valid: false, reason: "Tests failed" });
+    first.spies.check.mockResolvedValue(reply([finding("C", "must-fix")]));
+    const taken = await runQuickReviewStep(first.stepDeps);
+    expect(first.spies.resume).toHaveBeenCalledTimes(1);
+    expect(first.spies.check).toHaveBeenCalledTimes(1);
+    expect(taken.record.fix?.undone).toMatch(/^the check of the fix and its repair found 1 must-fix/);
+
+    // The check takes it; a failed validation then undoes, with no second check.
+    const second = flow();
+    second.spies.validate.mockResolvedValueOnce({ valid: true }).mockResolvedValue({ valid: false, reason: "Tests failed" });
+    second.spies.check.mockResolvedValue(reply([finding("C", "must-fix")]));
+    const broke = await runQuickReviewStep(second.stepDeps);
+    expect(second.spies.resume).toHaveBeenCalledTimes(1);
+    expect(second.spies.check).toHaveBeenCalledTimes(1);
+    expect(broke.record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed");
+  });
+
+  it("undoes at once when the check's repair changes nothing or the session cannot be resumed", async () => {
+    const idle = flow();
+    idle.spies.check.mockResolvedValue(reply([finding("C", "must-fix")]));
+    idle.spies.resume.mockResolvedValue({ vendor: "claude", model: "m", changedFiles: [] });
+    expect((await runQuickReviewStep(idle.stepDeps)).record.fix?.undone).toBeDefined();
+    expect(idle.spies.check).toHaveBeenCalledTimes(1);
+
+    const lost = flow({}, { resume: undefined });
+    lost.spies.check.mockResolvedValue(reply([finding("C", "must-fix")]));
+    expect((await runQuickReviewStep(lost.stepDeps)).record.fix?.undone)
+      .toBe("the check of the fix found 1 must-fix problem(s): C");
+  });
+
+  it("keeps the fix and records why when the check cannot run", async () => {
+    let calls = 0;
+    const cases: Array<[Partial<QuickReviewStepDeps>, Partial<QuickFixSessionResult>, RegExp]> = [
+      [{ check: async () => { throw new Error("claude exited with code 1"); } }, {}, /^claude exited with code 1$/],
+      [{ check: async () => ({ text: "looks good" }), saveReply: async (source) => `/p/${source}.txt` }, {},
+        /held no usable report.*; the reply is saved at \/p\/check-1\.txt$/],
+      [{ check: async () => ({ text: '{"findings":["must fix"]}' }) }, {}, /an entry of findings was malformed/],
+      // The first reviewers may start; the limit is reached before the check.
+      [{ preflight: async () => (++calls > 1 ? "Run cost limit reached" : undefined) }, {}, /^Run cost limit reached$/],
+      [{}, { diff: async () => { throw new Error("sub is a submodule"); } }, /^could not collect the fix's diff: sub is/],
+      [{}, { diff: async () => ({ ...FIX_DIFF, diff: "", files: [], omittedFiles: ["src/a.ts"] }) }, /too long to show/],
+    ];
+    for (const [over, session, why] of cases) {
+      const { spies, stepDeps } = flow(over, session);
+      const { record } = await runQuickReviewStep(stepDeps);
+      expect(record.fix?.checks).toHaveLength(1);
+      expect(record.fix?.checks?.[0]?.notRun).toMatch(why);
+      expect(record.fix?.checks?.[0]?.passed).toBeUndefined();
+      expect(spies.undo).not.toHaveBeenCalled();
+      expect(spies.resume).not.toHaveBeenCalled();
+      expect(record.findings[0]).toMatchObject({ outcome: "fixed" });
+      expect(record.fix?.changedFiles).toEqual(["src/a.ts"]);
+    }
+  });
+
+  it("names the files left out of the check's diff to the check and on the record", async () => {
+    const { spies, stepDeps } = flow({}, { diff: async () => ({ ...FIX_DIFF, omittedFiles: ["src/huge.ts"] }) });
+    const { record } = await runQuickReviewStep(stepDeps);
+    expect(spies.check.mock.calls[0]![0]).toMatch(/left out because the diff is too long[\s\S]*- src\/huge\.ts/);
+    expect(record.fix?.checks).toEqual([{ findings: [], passed: true, omittedFiles: ["src/huge.ts"] }]);
+  });
+
+  it("does not call a finding fixed when the fix left every file as it was", async () => {
+    const { spies, stepDeps } = flow({}, { diff: async () => ({ ...FIX_DIFF, diff: "", files: [] }) });
+    const { record } = await runQuickReviewStep(stepDeps);
+    expect(spies.check).not.toHaveBeenCalled();
+    expect(record.findings[0]).toMatchObject({ outcome: "deferred", reason: expect.stringMatching(/left every file as it was/) });
+  });
+
+  it("saves the run at each change of stage and leaves none when the step ends", async () => {
+    const run = newRun();
+    const saved: Array<string | undefined> = [];
+    const { spies, stepDeps } = flow({ run, save: async () => { saved.push(run.quickReview?.stage); } });
+    spies.check.mockResolvedValueOnce(reply([finding("C", "must-fix")]));
+    await runQuickReviewStep(stepDeps);
+    expect(saved).toEqual([
+      "reviewing", "fixing", "testing", "checking", "fixing", "testing", "checking", undefined,
+    ]);
+    expect(run.quickReview).not.toHaveProperty("stage");
+  });
+
+  it("clears the stage when the step throws, and goes on when the run cannot be saved", async () => {
+    const run = newRun();
+    await expect(runQuickReviewStep(deps({
+      run, reviews: 1, charge: () => {}, price: () => { throw new Error("no price"); },
+    }))).rejects.toThrow("no price");
+    expect(run.quickReview).not.toHaveProperty("stage");
+
+    const { record } = await runQuickReviewStep(flow({ save: async () => { throw new Error("EROFS"); } }).stepDeps);
+    expect(record.fix?.checks?.[0]?.passed).toBe(true);
   });
 });

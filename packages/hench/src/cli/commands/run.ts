@@ -37,7 +37,7 @@ import { actionableV2Entries, findV2Entry, loadV2Tree, nextV2Entry, TaskNotFound
 import { getStuckTaskIds } from "../../agent/analysis/stuck.js";
 import { decideEscalation, isEscalationPending } from "../../agent/analysis/escalation.js";
 import { formatRunReviewStatus } from "../../agent/analysis/adversarial-review.js";
-import { formatRunQuickReviewStatus } from "../../agent/analysis/quick-review.js";
+import { formatRunQuickReviewStatus, heldQuickFix } from "../../agent/analysis/quick-review.js";
 import { safeParseInt } from "./constants.js";
 import { resolveHenchPaths, resolveHenchRexDir } from "../../store/paths.js";
 import { assertPrdFolderExists } from "./prd-folder.js";
@@ -1641,7 +1641,7 @@ async function runOne(
   settingsCtx?: TaskRunContext,
   /** The invocation's interrupt signal: aborting it stops the vendor CLI in flight. */
   abortSignal?: AbortSignal,
-): Promise<{ status: string; taskTitle: string; selectedTaskId?: string; model?: string }> {
+): Promise<{ status: string; taskTitle: string; selectedTaskId?: string; model?: string; fixHeld?: boolean }> {
   // First statement in the task: a tree this build would re-slug stops the task
   // before the claim below is taken and before any token is spent. The tree can
   // have changed since the previous task finished.
@@ -2016,7 +2016,11 @@ async function runOne(
   const errorLine = formatRunErrorLine(run);
   if (errorLine) output(errorLine);
 
-  return { status: run.status, taskTitle: run.taskTitle, selectedTaskId: run.taskId, ...(model ? { model } : {}) };
+  return {
+    status: run.status, taskTitle: run.taskTitle, selectedTaskId: run.taskId,
+    ...(model ? { model } : {}),
+    ...(heldQuickFix(run) ? { fixHeld: true } : {}),
+  };
 }
 
 /**
@@ -2770,12 +2774,15 @@ export async function cmdRun(
  * Attended runs are left alone: a user who declined the commit prompt made
  * that choice deliberately and is watching.
  *
+ * @param fixHeld The last run left a failed quick review fix in the tree
+ *   (`heldQuickFix`), which fail-forward must not commit.
  * @returns true when the caller should stop the loop.
  */
 export async function shouldStopForUncommittedWork(
   projectDir: string,
   autonomous: boolean | undefined,
   allowDirty = false,
+  fixHeld = false,
 ): Promise<boolean> {
   if (!autonomous) return false;
   const leftover = await findUncommittedWork({
@@ -2797,7 +2804,7 @@ export async function shouldStopForUncommittedWork(
   // the first boundary the very work they told it to leave alone.
   // A rename lands only with both endpoints, so its pair is handed on: a
   // commit of the display path alone would land just the deletion.
-  if (!allowDirty && isFailForwardEnabled(projectDir)) {
+  if (!allowDirty && !fixHeld && isFailForwardEnabled(projectDir)) {
     const result = await commitFailForward(projectDir, leftover.paths, "loop-leftover", undefined, leftover.renames);
     if (result.committed) {
       info(colorSuccess(
@@ -3025,6 +3032,7 @@ async function runLoop(
   });
 
   let completed = 0;
+  let fixHeld = false;
   // Tracks per-task outcomes when a tag filter is active (e.g. self-heal mode).
   const taggedCompletedItems: CompletedItem[] = [];
   // Track attempt counts per task ID within this run invocation
@@ -3050,7 +3058,7 @@ async function runLoop(
       // Banner between iterations: not emitted before the first iteration.
       if (completed > 1) {
         info(`\n${formatIterationBanner(completed)}`);
-        if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) break;
+        if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty, fixHeld)) break;
         if (stopForUpdateHold(null)) break;
       }
 
@@ -3108,6 +3116,7 @@ async function runLoop(
             interrupt.signal,
           );
           status = result.status;
+          fixHeld = result.fixHeld === true;
 
           // Track consecutive failures for 3-strike auto-cancel.
           // Uses isFailureStatus (not !shouldContinueLoop) so that
@@ -3333,6 +3342,7 @@ async function runEpicByEpic(
    * task one.
    */
   let tasksStarted = 0;
+  let fixHeld = false;
 
   try {
     const store = await resolveStore(rexDir);
@@ -3421,7 +3431,7 @@ async function runEpicByEpic(
         // Same between-task guard the fixed-iteration and loop modes run
         // (#363). `stopping` ends the outer epic loop too, so the refusal
         // stops the invocation rather than just this epic.
-        if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) {
+        if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty, fixHeld)) {
           stopping = true;
           break;
         }
@@ -3472,6 +3482,7 @@ async function runEpicByEpic(
               interrupt.signal,
             );
             status = result.status;
+            fixHeld = result.fixHeld === true;
             tasksStarted++;
           } finally {
             // Release the queue slot after the task completes

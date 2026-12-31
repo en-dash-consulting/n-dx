@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "5d6e7390-4bee-4ca3-8b82-a88e76a3d82d":
+    status: "completed"
+    startedAt: "2026-12-31T03:42:23.567Z"
+    completedAt: "2026-12-31T03:42:23.567Z"
+    endedAt: "2026-12-31T03:42:23.567Z"
+    activeIntervals: [{"end":"2026-12-31T03:42:23.567Z","start":"2026-12-31T03:42:23.567Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in task 6040dd18: snapshot and repairPathspecs read symlinks with lstat/readlink, so a dangling link is seen and staged."
+    appliedAt: "2026-12-31T03:42:23.567Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T03:26:04.209Z"
+    lastModified: "2026-12-31T03:42:23.567Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -21,6 +21,7 @@ import type {
   VendorSpawnOptions,
   BackgroundWaitSignal,
 } from "../vendor-adapter.js";
+import { parseOptions } from "../vendor-adapter.js";
 import type {
   PromptEnvelope,
   ExecutionPolicy,
@@ -190,6 +191,13 @@ export interface ClaudeCliInput {
   allowedTools: string[];
   /** Tool rules denied outright (`--disallowed-tools`); see {@link buildDisallowedTools}. */
   disallowedTools?: string[];
+  /**
+   * The only built-in tools the session has (`--tools`), no MCP server
+   * (`--strict-mcp-config` with no config file) and no settings file, so no
+   * hook (`--setting-sources` empty). Absent: every built-in, the servers
+   * {@link mcpConfigPath} names, and the operator's settings.
+   */
+  onlyTools?: readonly string[];
   modelOverride?: string;
   /**
    * Effort level for the spawned session (`--effort <level>`).
@@ -268,15 +276,20 @@ export function buildClaudeCliArgs(
       claude: {
         allowedTools: input.allowedTools,
         disallowedTools: input.disallowedTools,
+        tools: input.onlyTools,
+        // No settings file loads, so none of their hooks runs a command after
+        // an edit: the restricted session runs nothing at all.
+        ...(input.onlyTools ? { settingSources: [] } : {}),
         effort: input.effort,
         permissionMode: input.permissionMode,
-        mcpConfigPath: input.mcpConfigPath,
+        mcpConfigPath: input.onlyTools ? undefined : input.mcpConfigPath,
         maxTurns: input.maxTurns,
       },
     },
     platform,
   );
-  return { args, stdinContent: stdin };
+  // With no config file, strict means no MCP server at all.
+  return { args: input.onlyTools ? [...args, "--strict-mcp-config"] : args, stdinContent: stdin };
 }
 
 // ── Background waits ─────────────────────────────────────────────────────
@@ -332,13 +345,17 @@ export const claudeCliAdapter: VendorAdapter = {
     opts: VendorSpawnOptions,
   ): SpawnConfig {
     const { systemPrompt, taskPrompt } = assemblePrompt(envelope);
-    const allowedTools = buildAllowedTools(policy.allowedCommands, policy.allowedGitSubcommands);
+    // A session limited to a few tools is granted exactly those.
+    const allowedTools = opts.onlyTools
+      ? [...opts.onlyTools]
+      : buildAllowedTools(policy.allowedCommands, policy.allowedGitSubcommands);
 
     const { args, stdinContent } = buildClaudeCliArgs({
       systemPrompt,
       promptText: taskPrompt,
       allowedTools,
       disallowedTools: buildDisallowedTools(),
+      onlyTools: opts.onlyTools,
       modelOverride: opts.model,
       effort: opts.effort,
       permissionMode: opts.permissionMode,
@@ -357,13 +374,13 @@ export const claudeCliAdapter: VendorAdapter = {
     };
   },
 
-  parseEvent(line: string, turn: number): RuntimeEvent | null {
-    return claudeSessionDriver.parseLine(line, turn);
+  parseEvent(line: string, turn: number, metadata?: Record<string, unknown>): RuntimeEvent | null {
+    return claudeSessionDriver.parseLine(line, turn, parseOptions(metadata));
   },
 
   /** A `user` line answers several tool calls: one tool_result per block. */
-  parseEvents(line: string, turn: number): RuntimeEvent[] {
-    return claudeSessionDriver.parseLineEvents(line, turn);
+  parseEvents(line: string, turn: number, metadata?: Record<string, unknown>): RuntimeEvent[] {
+    return claudeSessionDriver.parseLineEvents(line, turn, parseOptions(metadata));
   },
 
   /**

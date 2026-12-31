@@ -68,8 +68,23 @@ describe("runs store — quick review round-trip", () => {
     expect((await loadRun(henchDir, "run-q")).quickReview).toEqual(quickReview);
   });
 
-  it("keeps fields a later build adds, such as the fix and its check", async () => {
-    const later = { ...quickReview, fix: { changedFiles: ["src/a.ts"] }, check: { verdict: "pass" } };
+  it("keeps the stage of a running step, the fix's repair and its checks", async () => {
+    const running: RunQuickReviewRecord = {
+      ...quickReview,
+      stage: "checking",
+      fix: {
+        vendor: "claude", model: "m", findings: ["q1"], changedFiles: ["src/a.ts"],
+        repair: { after: "check", changedFiles: ["src/a.ts"] },
+        checks: [{ passed: false, findings: ["q3"] }, { notRun: "a cost limit was reached", findings: [] }],
+      },
+    };
+    await saveRun(henchDir, makeRun({ id: "run-stage", quickReview: running }));
+
+    expect((await loadRun(henchDir, "run-stage")).quickReview).toEqual(running);
+  });
+
+  it("keeps fields a later build adds", async () => {
+    const later = { ...quickReview, fix: { changedFiles: ["src/a.ts"], later: 1 }, later: { verdict: "pass" } };
     await saveRun(henchDir, makeRun({ id: "run-later", quickReview: later as RunQuickReviewRecord }));
 
     expect((await loadRun(henchDir, "run-later")).quickReview).toEqual(later);
