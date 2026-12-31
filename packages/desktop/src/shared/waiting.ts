@@ -84,7 +84,8 @@ export function parseAppAnswer(body: unknown): AppAnswer | null {
 
 // ── Needs you ─────────────────────────────────────────────────────────────
 
-type Standing = "sort" | "question" | "shape" | "ready" | "held" | "waiting" | "building" | "paused" | "queued" | "trying" | "kept" | "out";
+/** "parked": agreed on, and n-dx won't start it on its own. */
+type Standing = "sort" | "question" | "shape" | "ready" | "parked" | "held" | "waiting" | "building" | "paused" | "queued" | "trying" | "kept" | "out";
 interface Req {
   rec: Rec;
   standing: Standing;
@@ -92,7 +93,7 @@ interface Req {
 }
 
 const IN_FLIGHT: ReadonlySet<Standing> = new Set(["building", "paused", "queued"]);
-const PENDING: ReadonlySet<Standing> = new Set(["sort", "question", "shape", "ready", "held", "waiting"]);
+const PENDING: ReadonlySet<Standing> = new Set(["sort", "question", "shape", "ready", "parked", "held", "waiting"]);
 
 /** Something went wrong with it. A build on another computer has a sentence about that, and nothing wrong with it. */
 const isWrong = (request: Rec): boolean => Boolean(request.trouble) && !request.elsewhere;
@@ -152,7 +153,9 @@ function standingOf(rec: Rec, run: Rec | undefined, ai: Rec | undefined, out: Li
   if (rec.question) return "question";
   if (stage === "idea") return out(rec.id, "about").length > 0 ? "shape" : "sort";
   if (out(rec.id, "after").some((r) => r.stage !== "kept")) return "waiting";
-  return rec.holder ? "held" : "ready";
+  if (rec.holder) return "held";
+  // The plan still has a turn for one that failed too often, but it isn't started again.
+  return rec.turn && !rec.stuck ? "ready" : "parked";
 }
 
 /** The whole plan is used, by a figure that is about the week `now` is in. */
@@ -228,7 +231,7 @@ export function takeAnswer(before: Known | null, answer: AppAnswer): { known: Kn
   const notices: Notice[] = [];
   const requests = new Map<string, RequestFacts>();
   for (const { rec, standing } of readAnswer(answer).requests) {
-    const facts: RequestFacts = { ready: standing === "trying" && !rec.trouble, trouble: Boolean(rec.trouble) };
+    const facts: RequestFacts = { ready: standing === "trying" && !rec.trouble, trouble: isWrong(rec) };
     requests.set(rec.id, facts);
     if (!last || rec.elsewhere) continue;
     const was = last.requests.get(rec.id);

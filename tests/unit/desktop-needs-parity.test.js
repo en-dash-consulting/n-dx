@@ -10,7 +10,7 @@ import { fixture } from "../../packages/app/src/source/fixture.ts";
 import { storeOf } from "../../packages/app/src/source/store.ts";
 import { read } from "../../packages/app/src/ui/model.ts";
 import { needs } from "../../packages/app/src/ui/needs.ts";
-import { needsOf, parseAppAnswer } from "../../packages/desktop/src/shared/waiting.ts";
+import { needsOf, parseAppAnswer, takeAnswer } from "../../packages/desktop/src/shared/waiting.ts";
 
 const byId = (a, b) => a.id.localeCompare(b.id);
 const onPages = async (state) => needs(read(await storeOf(state), { ...state, heardAt: 0 })).map(({ id, to }) => ({ id, page: to })).sort(byId);
@@ -84,6 +84,27 @@ describe("what waits for the person", () => {
     const state = changed(done, [], [{ kind: "after", from: "search", to: "distance" }]), listed = await onPages(state);
     expect(listed.map((n) => n.id)).not.toContain("limit");
     expect(onDock(state)).toEqual(listed);
+  });
+
+  it.each([
+    ["has no turn", { turn: undefined, held: "put off" }],
+    ["failed too often, though it has a turn", { stuck: true, trouble: "The build stopped." }],
+  ])("starts nothing that %s, on either side", async (_why, fields) => {
+    const idle = { photos: { stage: "kept" }, claude: { used: 1 }, export: { stage: "kept" } };
+    // In line it would be started, so there the used-up plan matters.
+    const inLine = changed(idle), waits = await onPages(inLine);
+    expect(waits.map((n) => n.id)).toContain("limit");
+    expect(onDock(inLine)).toEqual(waits);
+    const state = changed({ ...idle, search: fields }), listed = await onPages(state);
+    expect(listed.map((n) => n.id)).not.toContain("limit");
+    expect(onDock(state)).toEqual(listed);
+  });
+
+  it("says of a build that failed what the pages say of it", async () => {
+    const failed = changed({ search: { trouble: "The build ran out of time", stuck: true } });
+    const { title, body, to } = needs(read(await storeOf(failed), { ...failed, heardAt: 0 })).find((n) => n.id === "stuck-search");
+    const { known } = takeAnswer(null, parseAppAnswer(fixture)), { notices } = takeAnswer(known, parseAppAnswer(failed));
+    expect(notices.map((n) => [n.title, n.body, n.page])).toEqual([[title, body, to]]);
   });
 
   it("is nothing for a project with no records", async () => {

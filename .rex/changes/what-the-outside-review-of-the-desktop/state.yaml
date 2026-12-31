@@ -20,7 +20,14 @@ items:
     lastModified: "2026-12-31T20:39:22.277Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3ffca351-7703-4978-9f4b-cfae781c827d":
-    lastModified: "2026-12-31T20:39:12.934Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:44:25.199Z"
+    completedAt: "2026-12-31T21:50:27.148Z"
+    endedAt: "2026-12-31T21:50:27.148Z"
+    activeIntervals: [{"end":"2026-12-31T21:50:27.148Z","start":"2026-12-31T21:44:25.199Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A pressed notification's page waits until it has come or the person chose something else. A window opened again stays open, old sign-outs and another computer's failures hide nothing new, and the Dock follows the pages' rule for what is in line."
+    lastModified: "2026-12-31T21:50:27.148Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0":
     lastModified: "2026-12-31T20:38:33.258Z"
