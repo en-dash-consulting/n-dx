@@ -10,6 +10,7 @@ import { copyFile, lstat, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
+import { busyIndex, isConflict, sayIndexLeftAlone } from "./busy-index.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
@@ -113,7 +114,7 @@ export async function settleOwnCommit(
     // One git ignored goes out of the index as well, where the hook put it.
     const settled = new Set(holds.filter((path) => !isTheirs(path)));
     const behind = (await stagedPathsExcept(projectDir, [])).filter((path) => settled.has(path));
-    if (behind.length === 0) return;
+    if (behind.length === 0 || await busyIndex(projectDir, recorded)) return;
     try {
       await resetEntries(projectDir, behind, scratch);
     } catch (err) {
@@ -180,8 +181,8 @@ async function objectsInFile(root: string, path: string, format: ObjectFormat): 
  */
 async function heldByIndexOnly(root: string, staged: readonly DirtyEntry[]): Promise<Set<string>> {
   const only = new Set<string>();
-  // What `git add -N` marks has no content, and a conflict's versions are in commits: three modes, then three objects.
-  const changed = staged.filter(({ unstaged, index }) => unstaged && index !== INTENT_TO_ADD && index.split(" ").length < 6);
+  // What `git add -N` marks has no content, and a conflict's versions are in commits.
+  const changed = staged.filter((entry) => entry.unstaged && entry.index !== INTENT_TO_ADD && !isConflict(entry));
   if (changed.length === 0) return only;
   const format = await readObjectFormat(root);
   const committed = await readCommitEntries(root, getCurrentHead(root));
@@ -231,19 +232,27 @@ async function putStagedBack(root: string, staged: readonly DirtyEntry[], over: 
  * goes back to HEAD's. The files stay as they are. A staged version that would
  * be lost stays, and is named: nobody can say who staged it. Of the plan's
  * files n-dx can: it stages them itself, and writes the task's status after.
+ *
+ * Nothing is unstaged in the middle of a merge or the like: the person's next
+ * commit ends it with what is in the index ({@link busyIndex}).
  */
 export async function unstageOwnWork(projectDir: string, recorded: readonly UnsavedFile[]): Promise<void> {
   const isTheirs = recordedPaths(recorded);
   const { root } = await readTreeFacts(projectDir);
   const start = keepUnsavedStart(projectDir);
-  const readStaged = async (): Promise<DirtyEntry[]> =>
-    (await listAllEntries(projectDir, root)).entries.filter((entry) => isStaged(entry) && !isTheirs(entry.path));
-  let staged = await readStaged();
+  const readStaged = async (): Promise<DirtyEntry[]> => (await listAllEntries(projectDir, root)).entries.filter(isStaged);
+  const all = await readStaged();
+  const why = await busyIndex(projectDir, recorded, all);
+  if (why) {
+    if (all.length > 0) await sayIndexLeftAlone(projectDir, why, recorded, all);
+    return;
+  }
+  let staged = all.filter((entry) => !isTheirs(entry.path));
   if (start?.stagedOver.size) {
     // A file that was unsaved at the start keeps what is staged of it now.
     await putStagedBack(root, staged, new Map([...start.stagedOver].filter(([path]) => !isTheirs(path))));
     start.stagedOver.clear();
-    staged = await readStaged();
+    staged = (await readStaged()).filter((entry) => !isTheirs(entry.path));
   }
   if (staged.length === 0) return;
   const only = await heldByIndexOnly(root, staged.filter(({ path }) => !start?.isPlanFile(path)));

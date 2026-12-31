@@ -107,6 +107,14 @@ export function formatLeftStaged(paths: readonly string[]): string {
   return `⚠ These files were staged while the build was running and changed after that, so n-dx left them staged:\n${list(paths)}`;
 }
 
+/** The index of a merge or a conflict somebody is in the middle of, and which of the person's own files are in it. */
+export function formatIndexLeftAlone(why: string, theirs: readonly string[]): string {
+  const line = `⚠ ${why}, so n-dx left everything that is staged as it is: ` +
+    "look at what is staged before you commit, because changes of the build can be among it.";
+  if (theirs.length === 0) return line;
+  return `${line}\nThese are staged now, and they were unsaved before the build or ignored by git:\n${list(theirs)}`;
+}
+
 /** What a commit on another branch or a tag holds that was the person's alone before. */
 export function formatCommittedElsewhere(names: readonly string[]): string {
   return "⚠ These were unsaved before the build, or ignored by git, and they were committed on another branch while it was running:\n" +

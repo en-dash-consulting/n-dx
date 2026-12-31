@@ -12,6 +12,7 @@
 import { randomUUID } from "node:crypto";
 import type { UnsavedFile } from "../../schema/index.js";
 import { matchesProjectPath, repoRelativePrefix, splitPlanningPaths } from "../../store/artifacts.js";
+import { busyIndex } from "../../process/busy-index.js";
 import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
 import { readTreeFacts } from "../../process/tree-files.js";
@@ -210,7 +211,8 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     const files = copy.files.filter((file) => plan.has(file.path));
     const committed = new Set(await committedUnsavedFiles(projectDir, { tips: head ? [head] : [] }, files));
     const uncommitted = files.filter((file) => !committed.has(file.path));
-    await putIndexEntries(projectDir, copy, uncommitted);
+    // In the middle of a merge the index is the person's: their next commit takes what is in it.
+    if (!await busyIndex(projectDir, copy.files)) await putIndexEntries(projectDir, copy, uncommitted);
     return uncommitted;
   };
 
