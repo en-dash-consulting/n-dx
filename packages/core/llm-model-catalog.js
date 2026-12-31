@@ -41,7 +41,9 @@ export const LLM_MODEL_CATALOG = {
     { id: "gpt-5.5", label: "GPT-5.5 (API key only; retired from ChatGPT sign-in)", recommended: false },
   ],
   claude: [
-    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", recommended: true },
+    { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", recommended: true },
+    { id: "claude-opus-5-6", label: "Claude Opus 5.6", recommended: false },
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", recommended: false },
     { id: "claude-opus-5-5", label: "Claude Opus 5.5", recommended: false },
     { id: "claude-fable-5-2", label: "Claude Fable 5.2", recommended: false },
     { id: "claude-fable-5-1", label: "Claude Fable 5.1", recommended: false },
