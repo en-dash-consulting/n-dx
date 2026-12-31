@@ -17,10 +17,11 @@
 
 import { describe, it, expect, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const config = JSON.parse(readFileSync(join(ROOT, ".changeset/config.json"), "utf-8"));
@@ -28,7 +29,7 @@ const CLI = join(dirname(createRequire(join(ROOT, "package.json")).resolve("@cha
 
 const dirs = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) removeTempDirSync(d);
 });
 
 function writeJson(path, value) {

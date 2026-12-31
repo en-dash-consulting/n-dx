@@ -5,21 +5,30 @@
 <zone>
 
 Zone: Tests Sourcevision E2e (`tests-sourcevision-e2e`)
-Files: 7, Cohesion: 1.00, Coupling: 0.00
+Files: 16, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
-Description: Non-source files in packages: cli-analyze.test.ts, cli-hints.test.ts, cli-iso.test.ts (+4 more)
-Lines: 1463
+Description: Non-source files in packages: cli-analyze-credentials.test.ts, cli-analyze-manifest-packs.test.ts, cli-analyze-parse-issues.test.ts (+13 more)
+Lines: 2443
 
 </zone>
 
 <files>
 
-packages/sourcevision/tests/e2e/cli-analyze.test.ts (TypeScript, 409 lines, test)
-packages/sourcevision/tests/e2e/cli-hints.test.ts (TypeScript, 161 lines, test)
-packages/sourcevision/tests/e2e/cli-iso.test.ts (TypeScript, 198 lines, test)
-packages/sourcevision/tests/e2e/cli-pack.test.ts (TypeScript, 72 lines, test)
-packages/sourcevision/tests/e2e/cli-serve.test.ts (TypeScript, 143 lines, test)
-packages/sourcevision/tests/e2e/packed-tarball.test.ts (TypeScript, 211 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts (TypeScript, 102 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts (TypeScript, 75 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts (TypeScript, 100 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts (TypeScript, 64 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts (TypeScript, 105 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze-third-party.test.ts (TypeScript, 131 lines, test)
+packages/sourcevision/tests/e2e/cli-analyze.test.ts (TypeScript, 375 lines, test)
+packages/sourcevision/tests/e2e/cli-hints.test.ts (TypeScript, 163 lines, test)
+packages/sourcevision/tests/e2e/cli-iso.test.ts (TypeScript, 200 lines, test)
+packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts (TypeScript, 200 lines, test)
+packages/sourcevision/tests/e2e/cli-pack.test.ts (TypeScript, 73 lines, test)
+packages/sourcevision/tests/e2e/cli-serve.test.ts (TypeScript, 145 lines, test)
+packages/sourcevision/tests/e2e/cli-workspace-discover.test.ts (TypeScript, 135 lines, test)
+packages/sourcevision/tests/e2e/cli-workspace.test.ts (TypeScript, 93 lines, test)
+packages/sourcevision/tests/e2e/packed-tarball.test.ts (TypeScript, 213 lines, test)
 packages/sourcevision/tests/e2e/prd-epic-resolver-contract.test.ts (TypeScript, 269 lines, test)
 
 </files>
@@ -28,8 +37,9 @@ packages/sourcevision/tests/e2e/prd-epic-resolver-contract.test.ts (TypeScript, 
 
 
 Outgoing (this zone → other zones):
-  → sourcevision: packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/analyzers/analyze-progress.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/analyzers/readiness-score.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/schema/data-files.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/schema/validate.ts; packages/sourcevision/tests/e2e/packed-tarball.test.ts → packages/sourcevision/src/language/pack-loader.ts; packages/sourcevision/tests/e2e/prd-epic-resolver-contract.test.ts → packages/sourcevision/src/cli/commands/prd-epic-resolver.ts
-  → tests-packages: packages/sourcevision/tests/e2e/packed-tarball.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts
+  → sourcevision: packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts → packages/sourcevision/src/util/redact-literals.ts; packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts → packages/sourcevision/src/schema/data-files.ts; packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts → packages/sourcevision/src/schema/v1.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/analyzers/analyze-progress.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/analyzers/readiness-score.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/schema/data-files.ts; packages/sourcevision/tests/e2e/cli-analyze.test.ts → packages/sourcevision/src/schema/validate.ts; packages/sourcevision/tests/e2e/packed-tarball.test.ts → packages/sourcevision/src/language/pack-loader.ts; packages/sourcevision/tests/e2e/prd-epic-resolver-contract.test.ts → packages/sourcevision/src/cli/commands/prd-epic-resolver.ts
+  → tests-2: packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze-third-party.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-analyze.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-hints.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-iso.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-pack.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-serve.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-workspace-discover.test.ts → tests/hermetic-harness.mjs; packages/sourcevision/tests/e2e/cli-workspace.test.ts → tests/hermetic-harness.mjs
+  → tests-packages: packages/sourcevision/tests/e2e/cli-analyze-credentials.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts; packages/sourcevision/tests/e2e/cli-analyze-manifest-packs.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts; packages/sourcevision/tests/e2e/cli-analyze-parse-issues.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts; packages/sourcevision/tests/e2e/cli-analyze-php-docroot-routes.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts; packages/sourcevision/tests/e2e/cli-analyze-schema-version.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts; packages/sourcevision/tests/e2e/cli-legacy-php-estate.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts; packages/sourcevision/tests/e2e/packed-tarball.test.ts → packages/sourcevision/tests/helpers/workspace-pack.ts
 
 </imports>
 
@@ -42,6 +52,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 110 internal calls, 27 outgoing, 0 incoming (cohesion: 0.8, coupling: 0.2)
+- [call graph] 213 internal calls, 54 outgoing, 0 incoming (cohesion: 0.8, coupling: 0.2)
 
 </insights>

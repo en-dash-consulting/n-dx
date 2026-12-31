@@ -1,25 +1,36 @@
 {
   "id": "language-pack-foundation/lang-kit",
   "name": "Lang Kit",
-  "description": "6 files, primarily TypeScript",
+  "description": "13 files, primarily TypeScript",
   "files": [
     "packages/lang-kit/src/build-model.ts",
+    "packages/lang-kit/src/dir-glob.ts",
     "packages/lang-kit/src/go-build.ts",
     "packages/lang-kit/src/gradle-catalog.ts",
     "packages/lang-kit/src/gradle-script.ts",
+    "packages/lang-kit/src/ini-lite.ts",
     "packages/lang-kit/src/java-gradle-build.ts",
-    "packages/lang-kit/src/toml-lite.ts"
+    "packages/lang-kit/src/python-build.ts",
+    "packages/lang-kit/src/python-requirements.ts",
+    "packages/lang-kit/src/python-setup-py.ts",
+    "packages/lang-kit/src/toml-lite.ts",
+    "packages/lang-kit/vitest.config.ts",
+    "packages/lang-python/vitest.config.ts"
   ],
   "entryPoints": [
     "packages/lang-kit/src/build-model.ts",
     "packages/lang-kit/src/go-build.ts",
     "packages/lang-kit/src/gradle-catalog.ts",
     "packages/lang-kit/src/gradle-script.ts",
+    "packages/lang-kit/src/ini-lite.ts",
     "packages/lang-kit/src/java-gradle-build.ts",
+    "packages/lang-kit/src/python-build.ts",
+    "packages/lang-kit/src/python-requirements.ts",
+    "packages/lang-kit/src/python-setup-py.ts",
     "packages/lang-kit/src/toml-lite.ts"
   ],
-  "cohesion": 0.5,
-  "coupling": 0.5,
-  "fileCount": 6,
-  "lineCount": 1713
+  "cohesion": 0.62,
+  "coupling": 0.38,
+  "fileCount": 13,
+  "lineCount": 3229
 }

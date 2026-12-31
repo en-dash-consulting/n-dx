@@ -8,11 +8,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, execFileSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { runRexPhase } from "../../packages/core/ci.js";
 import { hermeticEnv, withHarnessEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const REX = join(ROOT, "packages/rex/dist/cli/index.js");
@@ -27,7 +28,7 @@ beforeEach(async () => {
   lines = [];
 });
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  await removeTempDir(dir);
 });
 
 async function structureHealth() {

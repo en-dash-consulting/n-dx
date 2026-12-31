@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const scratch = vi.hoisted(() => ({ removals: 0, code: "EBUSY" as string | null }));
 
@@ -61,7 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   scratch.code = null;
-  fs.rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 it.each(["EBUSY", "EPERM"])("still classifies a plain-mv move when the scratch index cannot be removed (%s)", async (code) => {

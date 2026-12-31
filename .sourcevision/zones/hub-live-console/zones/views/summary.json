@@ -1,0 +1,29 @@
+{
+  "id": "viewer/views",
+  "name": "Views",
+  "description": "8 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/enrichment-pass.ts",
+    "packages/web/src/viewer/views/architecture.ts",
+    "packages/web/src/viewer/views/enrichment-thresholds.ts",
+    "packages/web/src/viewer/views/finding-seed.ts",
+    "packages/web/src/viewer/views/problems.ts",
+    "packages/web/src/viewer/views/stat-card.ts",
+    "packages/web/src/viewer/views/suggestions.ts",
+    "packages/web/src/viewer/views/workflow-optimization.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/enrichment-pass.ts",
+    "packages/web/src/viewer/views/architecture.ts",
+    "packages/web/src/viewer/views/enrichment-thresholds.ts",
+    "packages/web/src/viewer/views/finding-seed.ts",
+    "packages/web/src/viewer/views/problems.ts",
+    "packages/web/src/viewer/views/stat-card.ts",
+    "packages/web/src/viewer/views/suggestions.ts",
+    "packages/web/src/viewer/views/workflow-optimization.ts"
+  ],
+  "cohesion": 0.69,
+  "coupling": 0.31,
+  "fileCount": 8,
+  "lineCount": 1108
+}

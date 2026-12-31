@@ -9,7 +9,7 @@ Files: 9, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: 9 files, mostly utilities and entry points; entry points index.ts; imports Tests; imported by Packages.
 Entry points: packages/lang-terraform/src/index.ts
-Lines: 1216
+Lines: 1224
 
 </zone>
 
@@ -19,10 +19,10 @@ packages/lang-terraform/src/index.ts (TypeScript, 14 lines, source)
 packages/lang-terraform/src/pack.ts (TypeScript, 18 lines, source)
 packages/lang-terraform/src/package-paths.ts (TypeScript, 15 lines, source)
 packages/lang-terraform/src/terraform-facts.ts (TypeScript, 95 lines, source)
-packages/lang-terraform/src/terraform-model.ts (TypeScript, 792 lines, source)
+packages/lang-terraform/src/terraform-model.ts (TypeScript, 789 lines, source)
 packages/lang-terraform/src/terraform-pack.ts (TypeScript, 62 lines, source)
 packages/lang-terraform/src/terraform-resolve.ts (TypeScript, 159 lines, source)
-packages/lang-terraform/vitest.config.ts (TypeScript, 30 lines, config)
+packages/lang-terraform/vitest.config.ts (TypeScript, 41 lines, config)
 packages/sourcevision/scripts/update-pack-goldens.mjs (JavaScript, 31 lines, build)
 
 </files>
@@ -47,7 +47,7 @@ Internal:
   packages/lang-terraform/src/terraform-resolve.ts → packages/lang-terraform/src/terraform-model.ts {TerraformExpression, TerraformLocal, TerraformModel, TerraformResource, TerraformVariable}
 
 Outgoing (this zone → other zones):
-  → tests-2: packages/lang-terraform/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-terraform/vitest.config.ts → tests/vitest-isolation.mjs
+  → tests-2: packages/lang-terraform/vitest.config.ts → tests/hidden-child-process-alias.mjs; packages/lang-terraform/vitest.config.ts → tests/test-max-workers.mjs; packages/lang-terraform/vitest.config.ts → tests/vitest-coverage.mjs; packages/lang-terraform/vitest.config.ts → tests/vitest-isolation.mjs
 
 Incoming (other zones → this zone):
   ← tests-lang-terraform: packages/lang-terraform/tests/integration/grammar.test.ts → packages/lang-terraform/src/index.ts; packages/lang-terraform/tests/integration/module-instances.test.ts → packages/lang-terraform/src/index.ts; packages/lang-terraform/tests/integration/module-instances.test.ts → packages/lang-terraform/src/index.ts; packages/lang-terraform/tests/integration/pack-golden.test.ts → packages/lang-terraform/src/index.ts; packages/lang-terraform/tests/unit/index.test.ts → packages/lang-terraform/src/index.ts; packages/lang-terraform/tests/unit/terraform-model.test.ts → packages/lang-terraform/src/index.ts
@@ -58,13 +58,19 @@ Incoming (other zones → this zone):
 
 [observation] [info] High cohesion (1) — files are tightly interconnected
 [anti-pattern] [warning] "packages/lang-terraform/src/index.ts" is production code imported only by tests (6 importer(s), all test files) — either it is dead or its real caller is missing
+[anti-pattern] [info] packages/lang-terraform/vitest.config.ts is grouped into the production lang-terraform zone instead of a test or config zone. Test-runner config inflates the pack's production file count. Pin it to the tests-lang-terraform zone or to infrastructure in .n-dx.json.
+[suggestion] [info] Packs name the same resolver role two ways: lang-terraform uses terraform-resolve.ts (a verb) and lang-python uses python-resolver.ts (a noun). Pick one form, <lang>-resolver.ts, which the go and java packs also use, and rename terraform-resolve.ts to match.
 
 </findings>
 
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
+- High cohesion (1) — files are tightly interconnected
 - "packages/lang-terraform/src/index.ts" is production code imported only by tests (6 importer(s), all test files) — either it is dead or its real caller is missing
-- [call graph] 136 internal calls, 1 outgoing, 40 incoming (cohesion: 0.99, coupling: 0.01)
+- packages/lang-terraform/vitest.config.ts is grouped into the production lang-terraform zone instead of a test or config zone. Test-runner config inflates the pack's production file count. Pin it to the tests-lang-terraform zone or to infrastructure in .n-dx.json.
+- lang-terraform is the only pack that splits its logic into model, resolve and facts layers (terraform-model.ts, terraform-resolve.ts, terraform-facts.ts). lang-sql and lang-python keep resolution inside <lang>-pack.ts or <lang>-resolver.ts, so there is no shared internal layout for packs to follow.
+- Packs name the same resolver role two ways: lang-terraform uses terraform-resolve.ts (a verb) and lang-python uses python-resolver.ts (a noun). Pick one form, <lang>-resolver.ts, which the go and java packs also use, and rename terraform-resolve.ts to match.
+- [call graph] 130 internal calls, 3 outgoing, 40 incoming (cohesion: 0.98, coupling: 0.02)
 
 </insights>

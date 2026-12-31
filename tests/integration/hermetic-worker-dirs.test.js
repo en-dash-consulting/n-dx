@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RUN_ID_ENV, harnessHome, hermeticEnv } from "../hermetic-harness.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const FIXTURES = join(import.meta.dirname, "..", "fixtures", "hermetic");
@@ -57,7 +58,7 @@ describe("two harness instances on one TMPDIR", () => {
   });
 
   afterEach(() => {
-    rmSync(xdg, { recursive: true, force: true });
+    removeTempDirSync(xdg);
   });
 
   it("keeps the first worker's git config when the second writes different content", () => {

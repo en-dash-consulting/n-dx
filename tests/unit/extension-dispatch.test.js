@@ -10,12 +10,13 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { approveOnFirstRun, listExtensionCommands, packageFile, resolveExtensionCommand, runExtensionCommand, EXTENSION_REFUSED_EXIT_CODE } from "../../packages/core/extension-dispatch.js";
 import { describeForApproval } from "../../packages/core/extension-state.js";
 import { runExtensions } from "../../packages/core/extensions-command.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const BUILTINS = ["init", "work", "status", "config", "extensions", "rex"];
 const NDX_VERSION = "0.10.0";
@@ -32,7 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  removeTempDirSync(root);
 });
 
 function writeFile(path, text) {

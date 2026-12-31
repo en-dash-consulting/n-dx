@@ -55,6 +55,7 @@ import {
 import { renderWorkPreview, workOptions } from "../../../src/server/sidecar/carry-out.js";
 import { HUB_ADMISSION_HEADER, formatHubAdmissionHeader } from "../../../src/shared/index.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { RM_RETRY, removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 const CLAUDE_MODEL = TIER_MODELS.claude.standard;
 
@@ -120,7 +121,7 @@ describe("hench prep routes", () => {
 
   afterEach(async () => {
     for (const s of served) await closeRouteTestServer(s.server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   describe("in-process reads (Sidecar Describe)", () => {
@@ -343,7 +344,7 @@ describe("hench prep routes", () => {
         const lastArgs = execMock.mock.calls[1]![1] as string[];
         expect(lastArgs[lastArgs.length - 1]).toBe(linked);
       } finally {
-        await rm(join(linked, ".."), { recursive: true, force: true });
+        await removeTempDir(join(linked, ".."));
       }
     });
 
@@ -1058,7 +1059,7 @@ describe("hench prep routes", () => {
     });
 
     it("answers 404 without a PRD", async () => {
-      await rm(join(ctx.rexDir, ".cache"), { recursive: true, force: true });
+      await rm(join(ctx.rexDir, ".cache"), { ...RM_RETRY, recursive: true, force: true });
       const port = await open(ctx);
       const res = await fetch(`http://127.0.0.1:${port}/api/hench/ready`);
       expect(res.status).toBe(404);
@@ -1075,7 +1076,7 @@ describe("hench prep routes", () => {
         expect((await ready(anchorPort)).tasks.map((t) => t.id)).toEqual(["anchor-task"]);
         expect((await ready(otherPort)).tasks.map((t) => t.id)).toEqual(["other-task"]);
       } finally {
-        await rm(otherDir, { recursive: true, force: true });
+        await removeTempDir(otherDir);
       }
     });
   });

@@ -1,0 +1,26 @@
+{
+  "id": "viewer/web-server/web-server",
+  "name": "Web Server",
+  "description": "8 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/server/item-impact.ts",
+    "packages/web/src/server/routes-rex/execution.ts",
+    "packages/web/src/server/routes-rex/impact.ts",
+    "packages/web/src/server/routes-rex/index.ts",
+    "packages/web/src/server/routes-rex/prune.ts",
+    "packages/web/src/server/routes-rex/reads.ts",
+    "packages/web/src/server/routes-rex/rex-route-helpers.ts",
+    "packages/web/src/server/update-hold.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/server/item-impact.ts",
+    "packages/web/src/server/routes-rex/execution.ts",
+    "packages/web/src/server/routes-rex/index.ts",
+    "packages/web/src/server/routes-rex/rex-route-helpers.ts",
+    "packages/web/src/server/update-hold.ts"
+  ],
+  "cohesion": 0.32,
+  "coupling": 0.68,
+  "fileCount": 8,
+  "lineCount": 2241
+}

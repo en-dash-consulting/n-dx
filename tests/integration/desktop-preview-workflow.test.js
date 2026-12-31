@@ -8,10 +8,11 @@
 import { afterEach, describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { block, jobScalar, meaningful, parseJobs, parseSteps } from "../helpers/github-workflow.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const read = (path) => readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n");
@@ -185,7 +186,7 @@ describe.skipIf(process.platform === "win32")("desktop preview step scripts unde
   const GUARD = "Read the desktop version and refuse one already released";
   const temps = [];
   afterEach(() => {
-    for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const dir of temps.splice(0)) removeTempDirSync(dir);
   });
   const temp = () => {
     const dir = mkdtempSync(join(tmpdir(), "desktop-preview-"));

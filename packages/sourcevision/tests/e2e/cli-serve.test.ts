@@ -81,20 +81,23 @@ describe.skipIf(!canBindLoopbackSync())("sourcevision serve (e2e)", () => {
     if (serverProc) {
       const proc = serverProc;
       serverProc = null;
-      if (proc.pid) killTree(proc.pid);
-      await new Promise<void>((resolve) => {
-        proc.once("close", () => resolve());
-        setTimeout(() => {
-          if (proc.pid) {
-            try {
-              process.kill(proc.pid, "SIGKILL");
-            } catch {
-              // Already dead.
-            }
-          }
-          resolve();
-        }, 3_000);
-      });
+      // Signal only while the handle has not seen the server exit: after that
+      // its pid is free, and Windows can hand it to a parallel test's process.
+      const running = () => proc.exitCode === null && proc.signalCode === null;
+      if (running() && proc.pid) {
+        killTree(proc.pid);
+        await new Promise<void>((resolve) => {
+          const fallback = setTimeout(() => {
+            // ChildProcess.kill does nothing once the exit has been seen.
+            if (running()) proc.kill("SIGKILL");
+            resolve();
+          }, 3_000);
+          proc.once("close", () => {
+            clearTimeout(fallback);
+            resolve();
+          });
+        });
+      }
     }
     // Retry: on Windows the killed server's handles on tmpDir outlive its close event (EBUSY on rmdir).
     if (tmpDir) await rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

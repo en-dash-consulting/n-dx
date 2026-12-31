@@ -9,7 +9,7 @@
  * needs a real TTY to exercise meaningfully.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -26,6 +26,7 @@ import {
   finishInitCommit,
   machineLocalIgnoreEntries,
 } from "../../packages/core/git-preflight.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 function gitAvailable() {
   try {
@@ -54,7 +55,7 @@ describe("git-preflight: isInsideGitRepo", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns true when `.git` exists directly in the directory", async () => {
@@ -116,7 +117,7 @@ describe("git-preflight: runGitPreflight", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns status:inside when the target is already a git repo", async () => {
@@ -225,7 +226,7 @@ describe.skipIf(!GIT_OK)("git-preflight: commitInitBaseline", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("returns nothing-to-commit when no n-dx files exist", () => {
@@ -352,7 +353,7 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
 
   afterEach(async () => {
     vi.unstubAllEnvs();
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("commits the paths init wrote with the n-dx trailers and leaves a clean tree", async () => {
@@ -584,7 +585,7 @@ describe.skipIf(!GIT_OK)("git-preflight: committing init's paths in an existing 
     try {
       expect(snapshotDirtyPaths(outside)).toBeNull();
     } finally {
-      await rm(outside, { recursive: true, force: true });
+      await removeTempDir(outside);
     }
   });
 });

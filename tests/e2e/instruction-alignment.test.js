@@ -40,6 +40,7 @@ import {
   getCodexTroubleshooting,
 } from "../../packages/core/assistant-assets.js";
 import { setupAssistantIntegrations } from "../../packages/core/assistant-integration.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -398,7 +399,7 @@ describe("init writes both instruction files", () => {
   });
 
   afterAll(() => {
-    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir) removeTempDirSync(tmpDir);
   });
 
   it("writes CLAUDE.md to project root", () => {
@@ -443,7 +444,7 @@ describe("init writes only its managed block", () => {
   });
 
   afterAll(() => {
-    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir) removeTempDirSync(tmpDir);
   });
 
   for (const name of ["CLAUDE.md", "AGENTS.md"]) {

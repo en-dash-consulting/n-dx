@@ -19,6 +19,7 @@ import { describe, it, expect, beforeEach, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run, runResult, createTmpDir, removeTmpDir } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 
@@ -122,7 +123,7 @@ describe("init output includes both assistant labels", () => {
   afterEach(async () => {
     const { rm } = await import("node:fs/promises");
     await removeTmpDir(tmpDir);
-    await rm(binDir, { recursive: true, force: true });
+    await removeTempDir(binDir);
   });
 
   it("shows 'Assistant surfaces:' header in init summary", () => {
