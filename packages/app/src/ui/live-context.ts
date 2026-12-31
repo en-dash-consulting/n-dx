@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { Neighbor } from "../source/hub.js";
 import type { Link, Live } from "../source/live.js";
 import type { Said } from "../source/store.js";
 
@@ -6,6 +7,8 @@ import type { Said } from "../source/store.js";
 export interface Following {
   said: Said;
   link: Link;
+  /** The other projects the hub knows. */
+  others: readonly Neighbor[];
   look: Live["look"];
   send: Live["send"];
 }

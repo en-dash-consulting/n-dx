@@ -2,6 +2,7 @@ import { PagesApp } from "@graview/pages";
 import { useMemo, useSyncExternalStore } from "react";
 import { app } from "../domain/app.js";
 import { brand } from "../domain/brand.js";
+import type { Hub } from "../source/hub.js";
 import type { Live } from "../source/live.js";
 import { YOU } from "../source/store.js";
 import { LineOf } from "./link-line.js";
@@ -12,6 +13,7 @@ const registry = pages(), drawn = views();
 
 export interface WindowProps {
   live: Live;
+  hub: Hub;
   /** Where the pages are mounted (src/base.ts). */
   basename: string;
   /** For tests: the page to draw, with no real address behind it. */
@@ -19,8 +21,9 @@ export interface WindowProps {
 }
 
 /** The whole app over one project, from before its first answer. */
-export function AppWindow({ live, basename, initialPath }: WindowProps) {
-  const { said, link } = useSyncExternalStore(live.heard, live.get), { store, look, send } = live;
+export function AppWindow({ live, hub, basename, initialPath }: WindowProps) {
+  const { said, link } = useSyncExternalStore(live.heard, live.get), others = useSyncExternalStore(hub.heard, hub.get);
+  const { store, look, send } = live;
   // Made once: an answer reaches the pages through the store and the context, and never puts new pages in their place.
   const all = useMemo(() => (
     <PagesApp
@@ -30,7 +33,7 @@ export function AppWindow({ live, basename, initialPath }: WindowProps) {
       {...(initialPath === undefined ? {} : { initialPath })}
     />
   ), [store, basename, initialPath]);
-  const following = useMemo(() => (said ? { said, link, look, send } : undefined), [said, link, look, send]);
+  const following = useMemo(() => (said ? { said, link, others, look, send } : undefined), [said, link, others, look, send]);
   if (!following) return <Opening live={live} />;
   return <LiveContext.Provider value={following}>{all}</LiveContext.Provider>;
 }

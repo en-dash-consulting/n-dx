@@ -3,9 +3,12 @@ import type { ReactNode } from "react";
 import type { Rec } from "../domain/usage.js";
 import { Icon, type IconName } from "./icon.js";
 import { Bar, Dot, type Tone } from "./kit.js";
-import type { Req, Shop } from "./model.js";
+import type { Neighbor } from "../source/hub.js";
+import { useLive } from "./live-context.js";
+import { pathOf, type Req, type Shop } from "./model.js";
+import type { Need } from "./needs.js";
 import { isRail, session, useSession } from "./session.js";
-import { count, countText, healthLine, machineLine, noAiLine, planLine, share, whereOf, type Need } from "./words.js";
+import { count, countText, healthLine, machineLine, noAiLine, planLine, share, whereOf } from "./words.js";
 
 const NAV = [
   { to: "/", icon: "home", label: "Home" },
@@ -26,31 +29,67 @@ const SECTIONS: Record<string, { name: string; icon: IconName; /** It can't be h
   health: { name: "Project health", icon: "health" },
 };
 
-/** A section with nothing to be about is neither drawn nor offered: how much of a plan is used is said only when it is recorded. */
-const canShow = (id: string, shop: Shop) => id !== "usage" || shop.plan !== undefined;
+/** A section with nothing to be about is neither drawn nor offered: what needs the person, and a share of a plan that is recorded. */
+const canShow = (id: string, shop: Shop, waiting: Need[]) =>
+  (id === "needs" ? waiting.length > 0 : id !== "usage" || shop.plan !== undefined);
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="nx-empty">{children}</p>;
 
-interface RowProps { to: string; tone?: Tone | "off"; title: string; sub?: ReactNode; badge?: number; children?: ReactNode }
-function Row({ to, tone = "off", title, sub, badge, children }: RowProps) {
-  return (
-    <Link className="nx-row" to={to}>
+interface RowProps {
+  /** A page of this app. */
+  to?: string;
+  /** Another project, which is another page load. */
+  href?: string;
+  tone?: Tone | "off";
+  title: string;
+  sub?: ReactNode;
+  badge?: number;
+  children?: ReactNode;
+}
+function Row({ to = "/", href, tone = "off", title, sub, badge, children }: RowProps) {
+  const said = (
+    <>
       <Dot tone={tone} />
       <span><b>{title}</b>{sub ? <small>{sub}</small> : null}{children}</span>
       {badge ? <em className="nx-badge">{badge}</em> : null}
-    </Link>
+    </>
   );
+  return href ? <a className="nx-row" href={href}>{said}</a> : <Link className="nx-row" to={to}>{said}</Link>;
 }
 
 const NeedLine = ({ need: { tone, to, title, body } }: { need: Need }) => (
   <Link className={`nx-need ${tone}`} to={to}><b>{title}</b><small>{body}</small></Link>
 );
 
+/** How another project's server is, for the hub's words that these pages know. */
+const STATE: Record<string, { said: string; tone: Tone | "off" }> = {
+  healthy: { said: "Open", tone: "go" },
+  starting: { said: "Opening", tone: "off" },
+  unreachable: { said: "Not answering", tone: "stop" },
+  stopped: { said: "Not open", tone: "off" },
+};
+function NeighborLine({ near: { id, name, state, waiting } }: { near: Neighbor }) {
+  const is = STATE[state], sub = [is?.said, waiting ? `${count(waiting, "build")} waiting` : ""].filter(Boolean).join(" · ");
+  return <Row href={`/p/${encodeURIComponent(id)}/app/`} tone={is?.tone ?? "off"} title={name} sub={sub} />;
+}
+
+function Projects({ shop, waiting }: { shop: Shop; waiting: Need[] }) {
+  const { others } = useLive();
+  return (
+    <>
+      {shop.project ? (
+        <Row to="/" tone={waiting.length ? "ask" : "go"} title={shop.project.label} sub={countText(shop)} badge={waiting.length} />
+      ) : <Empty>No project to show yet.</Empty>}
+      {others.map((near) => <NeighborLine key={near.id} near={near} />)}
+    </>
+  );
+}
+
 function BuildLine({ r }: { r: Req }) {
   const paused = r.standing === "paused", where = whereOf(r);
   return (
     <Row
-      to={`/building/${r.id}`} tone={paused ? "stop" : r.standing === "queued" ? "off" : "go"} title={r.label}
+      to={pathOf(r)} tone={paused ? "stop" : r.standing === "queued" ? "off" : "go"} title={r.label}
       sub={`${where[0]!.toUpperCase()}${where.slice(1)}`}
     >
       <Bar value={r.progress} tone={paused ? "stop" : "go"} label={`${r.label}, finished steps`} />
@@ -78,15 +117,13 @@ function AiLine({ ai, builds }: { ai: Rec; builds: boolean }) {
 function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: Need[] }) {
   switch (id) {
     case "needs":
-      if (!waiting.length) return <Empty>Nothing {shop.gaps.length ? "that could be read needs you" : "needs you right now"}.</Empty>;
       return <>{waiting.map((n) => <NeedLine key={n.id} need={n} />)}</>;
     case "building":
       if (shop.missing("runs") && !shop.inFlight.length) return <Empty>Builds can't be read right now.</Empty>;
       if (!shop.inFlight.length) return <Empty>Nothing is being built.</Empty>;
       return <>{shop.inFlight.map((r) => <BuildLine key={r.id} r={r} />)}</>;
     case "projects":
-      if (!shop.project) return <Empty>No project to show yet.</Empty>;
-      return <Row to="/" tone={waiting.length ? "ask" : "go"} title={shop.project.label} sub={countText(shop)} badge={waiting.length} />;
+      return <Projects shop={shop} waiting={waiting} />;
     case "computer": {
       const { behind, programs } = shop.machine, tone = behind ? "ask" : programs ? "go" : "off";
       return <Row to="/computer" tone={tone} title={machineLine(shop)} sub={behind ? `${behind} left behind` : undefined} />;
@@ -95,12 +132,12 @@ function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: N
       const next = shop.pending.filter((r) => r.rank).slice(0, 3);
       if (shop.missing("plan") && !next.length) return <Empty>The plan can't be read right now.</Empty>;
       if (!next.length) return <Empty>Nothing is in line.</Empty>;
-      return <>{next.map((r) => <Row key={r.id} to="/pending" title={r.label} sub={`Number ${r.rank} in line`} />)}</>;
+      return <>{next.map((r) => <Row key={r.id} to={pathOf(r)} title={r.label} sub={`Number ${r.rank} in line`} />)}</>;
     }
     case "results":
       if (shop.missing("plan") && !shop.kept.length) return <Empty>The plan can't be read right now.</Empty>;
       if (!shop.kept.length) return <Empty>Nothing kept yet.</Empty>;
-      return <>{shop.kept.slice(0, 3).map((r) => <Row key={r.id} to={`/result/${r.id}`} tone="go" title={r.label} />)}</>;
+      return <>{shop.kept.slice(0, 3).map((r) => <Row key={r.id} to={pathOf(r)} tone="go" title={r.label} />)}</>;
     case "usage":
       return <UsageLine shop={shop} />;
     case "ai":
@@ -153,8 +190,8 @@ function Section({ id, over, shop, waiting }: { id: string; over: string | undef
   );
 }
 
-function Picker({ shop, shown }: { shop: Shop; shown: string[] }) {
-  const hidden = Object.keys(SECTIONS).filter((id) => !shown.includes(id) && canShow(id, shop));
+function Picker({ shop, shown, waiting }: { shop: Shop; shown: string[]; waiting: Need[] }) {
+  const hidden = Object.keys(SECTIONS).filter((id) => !shown.includes(id) && canShow(id, shop, waiting));
   if (!hidden.length) return <div className="nx-picker"><Empty>Every section is showing.</Empty></div>;
   const add = (id: string) => session.set((was) => ({ shown: [...was.shown, id], picking: hidden.length > 1 }));
   return (
@@ -168,7 +205,7 @@ function Picker({ shop, shown }: { shop: Shop; shown: string[] }) {
 
 /** `here` is the path of the page's place in the list of pages, or the page's own. */
 export function Sidebar({ shop, waiting, here }: { shop: Shop; waiting: Need[]; here: string }) {
-  const s = useSession(), rail = isRail(s), shown = s.shown.filter((id) => canShow(id, shop));
+  const s = useSession(), rail = isRail(s), shown = s.shown.filter((id) => canShow(id, shop, waiting));
   return (
     <aside className="nx-side" aria-label="Sidebar">
       <nav aria-label="Pages">
@@ -189,7 +226,7 @@ export function Sidebar({ shop, waiting, here }: { shop: Shop; waiting: Need[]; 
             <Icon name="plus" size={13} /> Add a section
           </button>
         )}
-        {s.picking && !rail ? <Picker shop={shop} shown={s.shown} /> : null}
+        {s.picking && !rail ? <Picker shop={shop} shown={s.shown} waiting={waiting} /> : null}
       </div>
     </aside>
   );

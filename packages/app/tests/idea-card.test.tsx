@@ -124,7 +124,7 @@ describe("Dismiss", () => {
     await refusedAndMoved(fixture);
     await press(DISMISS);
     expect(column("Ideas").textContent).not.toContain(TITLE);
-    expect(document.activeElement).toBe(column("Ideas").querySelector("article .nx-btn"));
+    expect(document.activeElement).toBe(column("Ideas").querySelector("article h3 a"));
   });
 
   it("hands the keyboard to the heading when no card is left", async () => {

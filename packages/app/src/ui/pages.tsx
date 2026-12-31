@@ -5,6 +5,7 @@ import { schema, type AppSchema } from "../domain/schema.js";
 import { Page } from "./kit.js";
 import type { Ctx } from "./model.js";
 import { Home } from "./pages-home.js";
+import { RequestPage } from "./request-page.js";
 import { Shell } from "./shell.js";
 
 type Drawn = PageComponent<AppSchema>;
@@ -30,13 +31,15 @@ const LATER: Record<string, string> = {
 };
 
 /**
- * Our pages, over Graview's. A path written here is ours; every kind's list
- * and record still has Graview's own page behind it, which is what Find opens.
+ * Our pages, over Graview's. A path written here is ours, and so is the page of
+ * a request; every other kind's list and record still has Graview's own page
+ * behind it, which is what Find opens.
  */
 export function pages() {
   let registry = createPageRegistry<AppSchema, Drawn>(schema)
     .surface("shell", Shell as never, { without: ["bar", "places", "undo"] })
     .surface("home", page(Home))
+    .register("request", "record", page(RequestPage))
     .section(["part", "ability", "rule"], "About this project", { path: "/about" })
     .section(["request", "step", "review", "problem", "run", "save"], "Pending work", { path: "/pending" })
     .section(["code", "finding", "check"], "Project health", { path: "/health" });

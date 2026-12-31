@@ -2,18 +2,22 @@ import { AppMark } from "@graview/primitives";
 import { Link, PageFind, useLocation, usePlaceHere } from "@graview/pages";
 import { useEffect, useRef, type ReactNode } from "react";
 import { brand } from "../domain/brand.js";
+import { FirstChange, isFirst } from "./first-change.js";
+import { GuideButton, GuidePanel } from "./guide.js";
 import { Icon } from "./icon.js";
 import { Dot } from "./kit.js";
 import { LinkLine } from "./link-line.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
+import { needs } from "./needs.js";
+import { Notices } from "./notices.js";
 import { isRail, NARROW, session, useSession } from "./session.js";
 import { pathOfSection, Sidebar } from "./sidebar.js";
-import { countText, needs, noAiLine, planLine } from "./words.js";
+import { countText, noAiLine, planLine } from "./words.js";
 
 /*
- * THE WINDOW: a top bar, a sidebar, the page and a status bar. Graview still
- * routes, finds and keeps the records; its own bar is left off because this
- * is the bar.
+ * THE WINDOW: a top bar, a sidebar, the page, the Guide beside it and a
+ * status bar. Graview still routes, finds and keeps the records; its own bar
+ * is left off because this is the bar.
  */
 
 /** Follows the window's width: a narrow one starts with the sidebar as a rail. */
@@ -31,20 +35,26 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
   const page = useRef<HTMLElement>(null);
   useNarrow();
   useEffect(() => {
-    // A new page starts at its top, and the sidebar laid over a narrow window has done its job.
+    // A new page starts at its top, and the sidebar or the Guide laid over a narrow window has done its job.
     if (page.current) page.current.scrollTop = 0;
-    session.set({ open: false });
+    session.set((was) => ({ open: false, ...(was.narrow ? { guide: false } : {}) }));
   }, [pathname]);
-  const rail = isRail(s);
+  const rail = isRail(s), waiting = needs(shop);
   return (
-    <div className={`nx ${rail ? "is-rail" : s.narrow ? "is-over" : ""}`}>
+    <div className={`nx ${rail ? "is-rail" : s.narrow ? "is-over" : ""} ${s.guide ? "guide-open" : ""}`}>
       <TopBar context={context} shop={shop} rail={rail} />
       <LinkLine />
       <div className="nx-body">
-        <Sidebar shop={shop} waiting={needs(shop)} here={pathOfSection(section) ?? pathname} />
-        <main className="nx-main" ref={page} tabIndex={-1}>{children}</main>
+        <Sidebar shop={shop} waiting={waiting} here={pathOfSection(section) ?? pathname} />
+        {/* Hidden and not gone while the Guide covers it, so what was typed on it is still there after. */}
+        <main className="nx-main" ref={page} tabIndex={-1} hidden={s.guide && s.narrow}>
+          {isFirst(shop) && !s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
+          {children}
+        </main>
+        {s.guide ? <GuidePanel shop={shop} /> : null}
       </div>
       <StatusBar shop={shop} rail={rail} />
+      <Notices shop={shop} waiting={waiting} path={pathname} />
     </div>
   );
 }
@@ -58,6 +68,7 @@ function TopBar({ context, shop, rail }: { context: Ctx; shop: Shop; rail: boole
       </button>
       <Link className="project" to="/about"><AppMark brand={brand} /><b>{shop.project?.label ?? "n-dx"}</b></Link>
       <div className="find"><PageFind context={context} narrowsLists={false} size="sm" /></div>
+      <GuideButton />
     </header>
   );
 }

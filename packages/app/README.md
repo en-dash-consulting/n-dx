@@ -10,7 +10,8 @@ pnpm --filter @n-dx/app build      # then build @n-dx/web to serve it
 pnpm --filter @n-dx/app test       # reads the built files, so build first
 ```
 
-Only the frame and Home are drawn so far; the other pages have a title. A built
+The frame, Home, a request's own page and the Guide are drawn so far; the other
+pages have a title. A built
 site reads the project it is served for and keeps in step with it. That server
 can't do any of the acts yet, so a built site draws no button for one; under
 `pnpm dev` a fake server does them.

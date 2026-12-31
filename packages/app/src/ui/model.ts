@@ -1,5 +1,5 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import type { AppActName } from "../contract.js";
+import type { AppActName, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { weekOf, type Rec, type Records } from "../domain/usage.js";
@@ -32,6 +32,11 @@ export interface Run { id: string; state: "working" | "waiting" | "finished" | "
 export interface Req {
   id: string; label: string; stage: string; standing: Standing;
   done: string[]; question?: string; trouble?: string; troubleWhy?: string; size?: number; keptOn?: string; holder?: string;
+  /** What will be different, in a sentence or two. */
+  plain?: string;
+  /** The steps it would be built in, before it has any of its own. */
+  plan?: string[];
+  where?: WhereItIs;
   part?: Rec; after?: Rec; adds: Rec[];
   /** Its place in the order things are built, from 1. */
   rank?: number;
@@ -46,6 +51,18 @@ export interface Req {
   ai?: Rec;
   /** What it is doing, in one line. */
   now: string;
+}
+
+/** A part of the product, and how many of the things it is for work today. */
+export interface Part { id: string; label: string; one?: string; works: number }
+
+/** Where a request opens, wherever its name is pressed: where it is settled, or its own page when there is nothing to settle. */
+export function pathOf({ id, standing, trouble }: Pick<Req, "id" | "standing" | "trouble">): string {
+  if (standing === "question") return `/ask/${id}`;
+  if (standing === "trying" || standing === "kept") return `/result/${id}`;
+  const going = standing === "building" || standing === "paused" || standing === "queued";
+  if (going || (trouble && standing !== "out")) return `/building/${id}`;
+  return `/requests/${id}`;
 }
 
 /** What a line in the log says: "09:38:30 building: Raised the limit". */
@@ -79,6 +96,9 @@ function nowOf(standing: Standing, steps: Step[], ai: Rec | undefined): string {
   const working = steps.find((s) => s.state === "working");
   return working ? (working.log.at(-1)?.said ?? working.label) : "Starting";
 }
+
+/** The newest build first. One that has not begun comes last. */
+const byStart = (a: Req, b: Req) => (b.runs[0]?.startedAt ?? "").localeCompare(a.runs[0]?.startedAt ?? "");
 
 export function read(store: Pick<AppStore, "graph">, said: Said) {
   const g = store.graph as unknown as Records;
@@ -117,13 +137,16 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
   const plan = builder && weekOf(builder, said.now);
   return {
     project, assistants, builder, requests, running,
+    parts: all("part").filter((p) => !p["leftOut"]).sort(byOrder).map((p) => (
+      { ...p, works: into(p.id, "ability-of").filter((a) => a["state"] === "works").length } as Part
+    )),
     /** The builder's plan this week. Undefined when nobody recorded it, and then no page mentions it. */
     plan,
     /** The whole plan is used up, so no new build may start. */
     stopped: plan !== undefined && plan.used >= 1,
     pending: standing("sort", "question", "shape", "ready", "held", "waiting"),
-    inFlight: standing("building", "paused", "queued"),
-    trying: standing("trying"),
+    inFlight: standing("building", "paused", "queued").sort(byStart),
+    trying: standing("trying").sort(byStart),
     kept: standing("kept").sort((a, b) => (b.keptOn ?? "").localeCompare(a.keptOn ?? "")),
     findings: all("finding"),
     code: all("code").sort(byOrder),

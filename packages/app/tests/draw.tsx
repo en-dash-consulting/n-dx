@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppState } from "../src/contract.js";
 import type { AppStore } from "../src/domain/app.js";
+import { followHub } from "../src/source/hub.js";
 import { follow, type Live } from "../src/source/live.js";
 import { fixture } from "../src/source/fixture.js";
 import { openRecords } from "../src/source/store.js";
@@ -20,6 +21,8 @@ export interface Drawn {
   /** What the buttons of a part of the page say. */
   buttons: (within?: string) => string[];
   press: (name: string) => Promise<void>;
+  /** Goes where a link of this name goes. */
+  follow: (name: string) => Promise<void>;
   /** Reads the answer again, as the page does by itself after a while. */
   look: () => Promise<void>;
   close: () => Promise<void>;
@@ -28,14 +31,16 @@ export interface Drawn {
 const named = (b: Element) => b.getAttribute("aria-label") ?? b.textContent!.trim();
 
 /** Draws the app over a server. It waits for the first answer unless the server holds it back. */
-export async function drawOver(server: FakeServer, path = "/", remembered: Partial<Session> = {}): Promise<Drawn> {
+export async function drawOver(server: FakeServer, path = "/", remembered: Partial<Session> = {}, project = ""): Promise<Drawn> {
   session.set({ ...START, ...remembered });
   const page = document.body.appendChild(document.createElement("div"));
-  const live = follow(await openRecords(), { fetch: server.fetch, project: "", signedOut: () => false, reloadFor: () => false });
+  const live = follow(await openRecords(), { fetch: server.fetch, project, signedOut: () => false, reloadFor: () => false });
+  const hub = followHub({ fetch: server.fetch, project });
   const root = createRoot(page);
   await act(async () => {
     live.start();
-    root.render(<AppWindow live={live} basename="" initialPath={path} />);
+    hub.start();
+    root.render(<AppWindow live={live} hub={hub} basename="" initialPath={path} />);
   });
   return {
     page, server, live, store: live.store,
@@ -45,9 +50,15 @@ export async function drawOver(server: FakeServer, path = "/", remembered: Parti
       if (!button) throw new Error(`no button named ${name}`);
       await act(async () => button.click());
     },
-    look: () => act(() => live.look()),
+    look: () => act(async () => void await Promise.all([live.look(), hub.look()])),
+    follow: async (name) => {
+      const link = [...page.querySelectorAll("a")].find((a) => named(a) === name);
+      if (!link) throw new Error(`no link named ${name}`);
+      await act(async () => link.click());
+    },
     close: async () => {
       live.stop();
+      hub.stop();
       await act(async () => root.unmount());
       page.remove();
     },

@@ -17,6 +17,8 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
 - **Only an answer changes the store.** `src/source/live.ts` reads the answer
   over and over while the page can be seen and puts each one in whole. Our
   policy refuses every other write.
+- **Other projects come from the hub alone** (`src/source/hub.ts`), asked at the
+  site's root: a name, a state and what waits in its queue. Say no more of them.
 - **An act is an `ActButton`** (`src/ui/act-button.tsx`). It sends the act, says
   it is on its way, and says a refusal with its ways on. What the act did
   arrives with the next answer; never change the page ahead of it.

@@ -1,4 +1,4 @@
-import type { Rec, Week } from "../domain/usage.js";
+import type { Week } from "../domain/usage.js";
 import type { Req, Shop, Standing } from "./model.js";
 
 /* The sentences more than one page says, so they are said the same way. */
@@ -26,7 +26,14 @@ export function planLine({ used, usedAt }: Week, now: string): string {
   const day = ago(usedAt, now);
   return `${share(used)} of this week's plan used${day === "today" ? "" : `, recorded ${day}`}`;
 }
-export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** A number as it is written: "1,895". */
+export const figure = (n: number) => n.toLocaleString("en-US");
+export const count = (n: number, one: string, many = `${one}s`) => `${figure(n)} ${n === 1 ? one : many}`;
+/** Words from the records as a sentence: a period at the end only when there is no mark there yet. */
+export function sentence(words: string): string {
+  const said = words.trim();
+  return !said || /[.!?…]["”’)]*$/.test(said) ? said : `${said}.`;
+}
 export const list = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
 /** A stage as the pages say it. "The fix was undone" is the record's own, never guessed. */
@@ -70,52 +77,22 @@ export function machineLine(shop: Shop): string {
 /** When there is no AI to name. Which ones are connected is read from this computer. */
 export const noAiLine = (shop: Shop) => (shop.missing("computer") ? "AI connections can't be read" : "No AI connected yet");
 
-/* ---------------------------------------------- what needs the person */
+/** Where a kept change is. Never who can see it. Nothing when that could not be told. */
+export const whereItIs = ({ where }: Req) =>
+  ({ here: "It is only on this computer.", pushed: "It is on your project's shared copy.", unknown: "" }[where ?? "unknown"]);
 
-export interface Need { id: string; tone: "ask" | "stop"; title: string; body: string; action: string; to: string }
-
-const quoted = (rs: Req[]) => list(rs.map((r) => `“${r.label}”`));
-const paused = (rs: Req[]) => (rs.length ? `${quoted(rs)} ${rs.length === 1 ? "is" : "are"} paused.` : "");
-
-function needOfAi(shop: Shop, ai: Rec): Need {
-  const held = shop.inFlight.filter((r) => r.ai?.id === ai.id && r.standing === "paused"), out = ai["state"] === "signed out";
-  const until = ai["until"] ? `It can be used again at ${String(ai["until"])}.` : "";
-  return {
-    id: ai.id, tone: "stop", action: "See options", to: "/usage",
-    title: out ? `${ai.label} was signed out` : `${ai.label} reached its usage limit`,
-    body: [paused(held), out ? "" : until].filter(Boolean).join(" ") || (shop.missing("runs") ? "" : "Nothing is waiting for it."),
-  };
-}
-
-/** Derived from the records every time, so nothing "needs you" after it is dealt with. */
-export function needs(shop: Shop): Need[] {
-  const said = shop.assistants.filter((a) => a["state"] !== "connected").map((ai) => needOfAi(shop, ai));
-  // An AI that is at its limit has said so already.
-  if (shop.stopped && shop.builder?.["state"] === "connected") {
-    said.push({
-      id: "limit", tone: "stop", action: "See options", to: "/usage", body: "New builds wait until the week starts again.",
-      title: `This week's ${shop.builder.label} plan is used up`,
-    });
-  }
-  // A request whose build failed is back in line, where nothing else would say that somebody has to look at it.
-  for (const r of [...shop.inFlight, ...shop.pending].filter((x) => x.trouble)) {
-    said.push({
-      id: `stuck-${r.id}`, tone: "stop", action: "Look at it", to: `/building/${r.id}`,
-      title: `${r.label}: ${r.trouble}`, body: r.troubleWhy ?? "",
-    });
-  }
-  for (const r of shop.trying) {
-    said.push({
-      id: `try-${r.id}`, tone: "ask", to: `/result/${r.id}`, action: r.trouble ? "Look at it" : "Try it",
-      title: r.trouble ? `${r.label} needs one thing first` : `${r.label} is ready to try`,
-      body: r.trouble ?? "Try it, then keep it or undo it.",
-    });
-  }
-  for (const r of shop.requests.filter((x) => x.standing === "question")) {
-    said.push({
-      id: `ask-${r.id}`, tone: "ask", action: "Answer", to: `/ask/${r.id}`,
-      title: `${r.label} needs an answer`, body: r.question ?? "",
-    });
-  }
-  return said;
-}
+/** What a request's chip says. A build says where it is instead (`whereOf`). */
+export const STANDING: Record<Standing, { said: string; tone: "" | "go" | "ask" | "stop" }> = {
+  sort: { said: "not sorted yet", tone: "ask" },
+  question: { said: "needs an answer", tone: "ask" },
+  shape: { said: "needs a finish line", tone: "ask" },
+  ready: { said: "ready to build", tone: "" },
+  held: { said: "taken", tone: "" },
+  waiting: { said: "waits for another", tone: "" },
+  building: { said: "being built", tone: "go" },
+  paused: { said: "paused", tone: "stop" },
+  queued: { said: "waiting its turn", tone: "" },
+  trying: { said: "ready to try", tone: "ask" },
+  kept: { said: "kept", tone: "go" },
+  out: { said: "set aside", tone: "" },
+};

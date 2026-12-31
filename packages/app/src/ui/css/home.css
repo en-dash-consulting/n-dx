@@ -8,6 +8,7 @@
   padding: 2rem 0 .8rem;
   text-align: center;
 }
+.nx-ask > p { color: var(--dim); }
 /* the two brand colors, as a glow behind the question */
 .nx-ask::before {
   content: "";
@@ -55,9 +56,16 @@
 .nx-col > header em { font-style: normal; font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
 .nx-col > header p { color: var(--dim); font-size: .8125rem; }
 .nx-col .cards { display: grid; gap: .6rem; }
-.nx-col > footer { padding-inline: .2rem; }
+.nx-col > footer { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; padding-inline: .2rem; font-size: .8125rem; }
 
-.nx-card, .nx-build {
+/*
+ * A card is never taller than about 160 px, whatever is written on it: two
+ * lines of its name, two of what is under it and one row more. A refusal is
+ * the one thing that may make it taller, since it has to be read. The numbers
+ * are added up in tests/card-height.test.ts.
+ */
+.nx-card {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: .5rem;
@@ -66,22 +74,42 @@
   background: var(--panel);
   border: 1px solid var(--edge);
 }
-.nx-card > p { color: var(--dim); font-size: .8125rem; overflow-wrap: anywhere; }
-.nx-card > div, .nx-build > div:not(.nx-bar) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .5rem;
+.nx-card :is(h3, p) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
+.nx-card > p { color: var(--dim); font-size: .8125rem; }
+.nx-card > div:not(.nx-bar) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+/* The name's link covers the whole card, so its ring is the card's. Buttons and what they say lie above it. */
+.nx-card h3 a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.nx-card h3 a:focus-visible { outline: 0; }
+.nx-card:has(h3 a:focus-visible) { outline: 2px solid var(--press); outline-offset: 2px; }
+.nx-card:hover { border-color: color-mix(in oklab, var(--press) 60%, var(--edge)); }
+.nx-card :is(button, .nx-refused) { position: relative; z-index: 1; }
+.nx-card .nx-refused p { display: block; }
 .nx-card.hot {
   border-color: color-mix(in oklab, var(--press) 55%, var(--edge));
   background: color-mix(in oklab, var(--press) 7%, var(--panel));
 }
-.nx-build > div > span { display: flex; flex-wrap: wrap; gap: .35rem; font-size: .8125rem; }
-.nx-build > div > .nx-dim { flex: 1; min-width: 8rem; overflow-wrap: anywhere; }
+/* A build has a row more, so its two lines of text are one each. */
+.nx-build { gap: .35rem; }
+.nx-build > p { -webkit-line-clamp: 1; }
+.nx-build > .now { color: var(--ink); }
+.nx-build > span { display: flex; gap: .35rem; min-width: 0; }
+.nx-build .nx-chip { flex: none; }
+.nx-build .nx-chip:last-child {
+  flex: 0 1 auto;
+  display: block;
+  min-width: 0;
+  line-height: 1.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nx-build.paused { border-color: color-mix(in oklab, var(--stop) 40%, var(--edge)); }
-.nx-build h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 @container main (max-width: 46rem) {
   .nx-board { grid-template-columns: minmax(0, 1fr); }

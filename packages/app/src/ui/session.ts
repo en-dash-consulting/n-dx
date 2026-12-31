@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
  */
 export type SchemeName = "dark" | "light";
 export const NARROW = "(max-width: 60rem)";
+export interface Said { who: "you" | "guide"; text: string; ways?: { label: string; to: string }[] }
 export interface Session {
   /** A narrow window always starts as a rail; `open` lays the whole sidebar over the page. */
   narrow: boolean;
@@ -16,13 +17,20 @@ export interface Session {
   closed: string[];
   picking: boolean;
   scheme: SchemeName;
+  /** Whether the Guide is open, and what was said in it. */
+  guide: boolean;
+  log: Said[];
+  /** What to say in the corner, by the id of the need it is about. The newest first. */
+  notices: string[];
+  /** They would rather find their own way to a first change. */
+  alone: boolean;
   /** Which disclosures are open, by their id. */
   showing: Record<string, boolean>;
 }
 
 export const START: Session = {
   narrow: false, open: false, rail: false, shown: ["needs", "building", "projects", "computer"], closed: [], picking: false,
-  scheme: "dark", showing: {},
+  scheme: "dark", guide: false, log: [], notices: [], alone: false, showing: {},
 };
 
 let state: Session = START;
@@ -42,4 +50,4 @@ export const session = {
 };
 /** Whether the sidebar is only a rail now. A narrow window goes by `open` alone. */
 export const isRail = (s: Session) => (s.narrow ? !s.open : s.rail);
-export const useSession =() => useSyncExternalStore(session.heard, session.get, session.get);
+export const useSession = () => useSyncExternalStore(session.heard, session.get, session.get);

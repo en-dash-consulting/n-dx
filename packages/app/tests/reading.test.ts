@@ -5,7 +5,8 @@ import { fixture } from "../src/source/fixture.js";
 import { storeOf } from "../src/source/store.js";
 import { schema } from "../src/domain/schema.js";
 import { read } from "../src/ui/model.js";
-import { ago, countText, machineLine, needs, planLine, whereOf } from "../src/ui/words.js";
+import { needs } from "../src/ui/needs.js";
+import { ago, countText, count, machineLine, planLine, sentence, whereOf } from "../src/ui/words.js";
 
 const shopOf = async (state: AppState = fixture) => read(await storeOf(state), state);
 /** The fixture with some fields of one record changed. */
@@ -89,7 +90,7 @@ describe("a build that failed", () => {
     expect(shop.pending.find((r) => r.id === "export")!.standing).toBe("ready");
     expect(needs(shop).find((n) => n.id === "stuck-export")).toEqual({
       id: "stuck-export", tone: "stop", action: "Look at it", to: "/building/export",
-      title: `Print a year of walks: ${LIMIT.trouble}`, body: LIMIT.troubleWhy,
+      title: "Print a year of walks", body: LIMIT.trouble,
     });
   });
 });
@@ -116,8 +117,45 @@ describe("how much of a plan is used", () => {
   it("is said once when the AI is at its limit", async () => {
     const said = needs(await shopOf(changed("claude", { used: 1, state: "at its limit" }))).filter((n) => n.title.includes("Claude"));
     expect(said.map((n) => n.title)).toEqual(["Claude reached its usage limit"]);
-    expect(needs(await shopOf(changed("claude", { used: 1 })))[1]!.title).toBe("This week's Claude plan is used up");
+    expect(needs(await shopOf(changed("claude", { used: 1 }))).map((n) => n.title)).toContain("This week's Claude plan is used up");
   });
+});
+
+describe("what needs the person", () => {
+  const titles = async (state?: AppState) => needs(await shopOf(state)).map((n) => n.title);
+
+  it("puts what can be settled now before an AI that nothing waits for", async () => {
+    const state = changed("export", { trouble: "It stopped" });
+    expect(await titles(state)).toEqual([
+      "Distance in miles is ready to try", "Share a route by link needs an answer", "Print a year of walks", "Codex was signed out",
+    ]);
+  });
+
+  it("puts a signed-out AI first while a build waits for it", async () => {
+    expect((await titles(changed("claude", { state: "signed out" })))[0]).toBe("Claude was signed out");
+  });
+
+  it("leaves out an AI at its limit that no build waits for", async () => {
+    expect(await titles(changed("codex", { state: "at its limit" }))).not.toContain("Codex reached its usage limit");
+  });
+
+  it("ends every sentence once, whether or not the records ended it", async () => {
+    for (const trouble of ["The build stopped.", "The build stopped"]) {
+      const bodies = needs(await shopOf(changed("export", { trouble }))).map((n) => n.body);
+      expect(bodies).toContain("The build stopped.");
+      expect(bodies.filter((b) => b.endsWith(".."))).toEqual([]);
+    }
+  });
+});
+
+describe("words and figures", () => {
+  it.each([
+    ["It stopped", "It stopped."], ["It stopped. ", "It stopped."], ["Which one?", "Which one?"],
+    ["It is “done.”", "It is “done.”"], ["", ""],
+  ])(
+    "%j as a sentence is %j", (words, said) => expect(sentence(words)).toBe(said),
+  );
+  it("puts a comma in a number over 999", () => expect(count(1895, "request")).toBe("1,895 requests"));
 });
 
 describe("how long ago", () => {

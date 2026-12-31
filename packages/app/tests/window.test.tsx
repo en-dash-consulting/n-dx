@@ -8,7 +8,7 @@ import { changed, draw, type Drawn } from "./draw.js";
 
 const PATHS = [
   "/", "/ask", "/ask/sharing", "/building", "/building/photos", "/result/distance", "/about", "/about/logbook",
-  "/about/changes", "/pending", "/health", "/usage", "/computer",
+  "/about/changes", "/pending", "/health", "/usage", "/computer", "/requests/search",
 ];
 
 let drawn: Drawn | undefined;
@@ -139,6 +139,6 @@ describe("an idea whose build failed", () => {
     expect(card!.textContent).toContain(TROUBLE);
     expect(card!.textContent).toContain("build failed");
     expect(card!.textContent).not.toContain("One page lists every walk of a year");
-    expect(buttons('section[aria-label="Ideas"]')).toEqual(["Answer", "Build Print a year of walks", "Build Search the logbook"]);
+    expect(buttons('section[aria-label="Ideas"]')).toEqual(["Build Print a year of walks", "Build Search the logbook"]);
   });
 });

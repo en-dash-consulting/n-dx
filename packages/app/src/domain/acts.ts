@@ -88,7 +88,7 @@ const agree = defineMutation("agree", {
     ctx.patchNode(id, {
       ...(done ? { done: linesOf(done) } : {}),
       ...(answer ? { answer, question: undefined } : {}),
-      ...(was?.["stage"] === "idea" && known ?{ stage: "ready" } : {}),
+      ...(was?.["stage"] === "idea" && known ? { stage: "ready" } : {}),
     });
   },
 });

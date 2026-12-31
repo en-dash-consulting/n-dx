@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { mountOf } from "./base.js";
+import { followHub } from "./source/hub.js";
 import { follow } from "./source/live.js";
 import { reloadFor } from "./source/reload.js";
 import { signedIn } from "./source/signed-in.js";
@@ -8,6 +9,7 @@ import { wearTheme } from "./theme.js";
 import "./ui/css/frame.css";
 import "./ui/css/parts.css";
 import "./ui/css/home.css";
+import "./ui/css/guide.css";
 import "./ui/css/drawings.css";
 import { AppWindow } from "./ui/window.js";
 
@@ -38,9 +40,11 @@ const signedOut = () => {
 if (await signedIn()) {
   wearTheme();
   const basename = mountOf(window.location.pathname);
-  const live = follow(await openRecords(), { fetch: await door(), project: basename.replace(/\/app$/, ""), signedOut, reloadFor });
+  const fetch = await door(), project = basename.replace(/\/app$/, "");
+  const live = follow(await openRecords(), { fetch, project, signedOut, reloadFor }), hub = followHub({ fetch, project });
   live.start();
-  createRoot(root).render(<AppWindow live={live} basename={basename} />);
+  hub.start();
+  createRoot(root).render(<AppWindow live={live} hub={hub} basename={basename} />);
 } else {
   letItScroll();
 }
