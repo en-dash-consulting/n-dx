@@ -591,6 +591,20 @@ workflow button:
   back is new again. It comments only on what is new since the last report.
   It opens no issue when there is nothing to say, and reopens a closed one
   only for something new.
+  - **Comment first, then save.** It posts the comment before it saves the
+    body or reopens, so a failed post saves nothing and the next night sends
+    it again.
+  - **No second comment after a failed save.** Each comment carries a hidden
+    marker. The marker names the saved state the comment was planned from
+    (its `savedAt`) and the keys of every line it covers, including the lines
+    counted in "N more". Before posting, the job reads the bot's comments
+    since that `savedAt` and drops the lines they already cover.
+  - **A fixed problem that comes back is new.** A key that a comment covered
+    under an older state never suppresses it.
+  - **Only keys are hidden.** The markers and the hidden state hold our own
+    keys, never a test name. For a flaky test the key is the failed job's id.
+  - **A failed update still writes the summary.** When the issue cannot be
+    updated, the job summary is still written, and then the job fails.
 
 The flaky-test section (`scripts/lib/flaky-tests.mjs`) recomputes ci.yml's
 last 30 days from GitHub's runs, jobs and annotations each night. It keeps

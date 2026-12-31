@@ -17,12 +17,24 @@
  * and each line of news, and only then. What was reported lives in the body
  * as hidden JSON, so a problem that was fixed and comes back is new again;
  * unreadable JSON counts as nothing reported. No issue and nothing to say:
- * none is opened. Closed and something new: reopened, with a comment. Closed
+ * none is opened; creating one is a single call, and opening it is the
+ * notification. Closed and something new: reopened, with a comment. Closed
  * and nothing new: its body is rewritten, it stays closed, and no comment is
  * added. GitHub calls come in through `api`, so tests need no network.
  *
+ * NOTIFY, THEN SAVE. The comment is posted before the body (and a reopen's
+ * state) is saved, so a failed post saves nothing and the next run plans the
+ * same comment. A save that fails after its post must not cause a second one:
+ * the hidden state keeps `savedAt`, and each comment carries a hidden marker
+ * naming the `savedAt` of the state it was planned from and the keys of every
+ * line it accounts for, those counted in "N more" included. Before posting,
+ * the bot's own comments since that `savedAt` whose marker names it are read,
+ * and the lines they account for are dropped. A key accounted for under an
+ * older `savedAt` suppresses nothing, so a problem that was fixed and came
+ * back is new. An unreadable marker accounts for nothing.
+ *
  * Text from outside (test names) reaches Markdown only through codeSpan, and
- * never the hidden JSON.
+ * never the hidden JSON or a comment's marker: those hold only our own keys.
  */
 
 import { METRICS } from "./coverage-floors.mjs";
@@ -31,10 +43,14 @@ export const MARKER = "<!-- n-dx:test-health -->";
 export const BOT_LOGIN = "github-actions[bot]";
 export const ISSUE_TITLE = "Test health: nightly report";
 const STATE_RE = /<!-- test-health-state: (.*?) -->/s;
+const COMMENT_RE = /<!-- test-health-comment: (.*?) -->/s;
 
-/** The kept state of a body: `{ reported: string[], sections: {} }`; empty when unreadable. */
+/** JSON for a hidden HTML comment: `>` escaped so no value can close it early. */
+const hiddenJson = (value) => JSON.stringify(value).replace(/>/g, "\\u003e");
+
+/** The kept state of a body: `{ reported: string[], sections: {}, savedAt: string | null }`; empty when unreadable. */
 export function readState(body) {
-  const empty = { reported: [], sections: {} };
+  const empty = { reported: [], sections: {}, savedAt: null };
   const match = STATE_RE.exec(body ?? "");
   if (!match) return empty;
   try {
@@ -43,6 +59,7 @@ export function readState(body) {
     return {
       reported: Array.isArray(state.reported) ? state.reported.filter((k) => typeof k === "string") : [],
       sections: state.sections && typeof state.sections === "object" ? state.sections : {},
+      savedAt: typeof state.savedAt === "string" ? state.savedAt : null,
     };
   } catch {
     // Unreadable state is "nothing reported": every current problem is new again.
@@ -50,11 +67,11 @@ export function readState(body) {
   }
 }
 
+const byBot = (item, botLogin) => item.user?.login === botLogin && item.user?.type === "Bot";
+
 /** The tracking issue among `issues`: marker in its body and opened by `botLogin`. Open ones first, then the newest. */
 export function findTrackingIssue(issues, botLogin = BOT_LOGIN) {
-  const ours = issues.filter(
-    (i) => !i.pull_request && i.user?.login === botLogin && i.user?.type === "Bot" && (i.body ?? "").includes(MARKER),
-  );
+  const ours = issues.filter((i) => !i.pull_request && byBot(i, botLogin) && (i.body ?? "").includes(MARKER));
   ours.sort((a, b) => (a.state === "open") === (b.state === "open") ? b.number - a.number : a.state === "open" ? -1 : 1);
   return ours[0] ?? null;
 }
@@ -172,12 +189,11 @@ export function cacheSection({ usage = null, error = null }) {
   };
 }
 
-/** The issue body (and job summary): every section, then the hidden marker and state. */
-export function renderReport({ sections, runUrl, date }) {
+/** The issue body (and job summary): every section, then the hidden marker and state, saved at `savedAt`. */
+export function renderReport({ sections, runUrl, date, savedAt = null }) {
   const problems = sections.flatMap((s) => s.problems);
-  const state = { version: 1, reported: problems.map((p) => p.key), sections: Object.fromEntries(sections.map((s) => [s.id, s.state])) };
-  // `>` escaped so no value can close the HTML comment early.
-  const json = JSON.stringify(state).replace(/>/g, "\\u003e");
+  const state = { version: 1, savedAt, reported: problems.map((p) => p.key), sections: Object.fromEntries(sections.map((s) => [s.id, s.state])) };
+  const json = hiddenJson(state);
   const lead = [problems.length ? `**${problems.length} problem${problems.length === 1 ? "" : "s"}.**` : null, ...sections.map((s) => s.headline)].filter(Boolean);
   // Never "nothing wrong" when a section could not look.
   if (!lead.length && !sections.some((s) => s.incomplete)) lead.push("**Nothing wrong.**");
@@ -191,36 +207,119 @@ export function renderReport({ sections, runUrl, date }) {
   return parts.join("\n\n") + "\n";
 }
 
+/** The keys a comment's marker accounts for under `savedAt`: none when unreadable or planned from another state. */
+export function markerKeys(commentBody, savedAt) {
+  const match = COMMENT_RE.exec(commentBody ?? "");
+  if (!match) return [];
+  try {
+    const marker = JSON.parse(match[1]);
+    if (!marker || typeof marker !== "object" || !Object.hasOwn(marker, "savedAt") || marker.savedAt !== savedAt) return [];
+    return Array.isArray(marker.keys) ? marker.keys.filter((k) => typeof k === "string") : [];
+  } catch {
+    // An unreadable marker accounts for nothing: the line is sent again.
+    return [];
+  }
+}
+
+/** Every key the bot's own `comments` account for under `savedAt`. */
+export function accountedKeys(comments, savedAt, botLogin = BOT_LOGIN) {
+  return new Set(comments.filter((c) => byBot(c, botLogin)).flatMap((c) => markerKeys(c.body, savedAt)));
+}
+
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+
 /**
  * What to do with the issue: `{ action: "none" | "create" | "update" | "reopen", number?, body?, comment? }`.
  * `issue` is findTrackingIssue's answer; "update" leaves a closed issue closed.
+ * `accounted`: keys an earlier post planned from the same saved state already
+ * sent. They leave the comment but not the action, so a reopen whose comment
+ * was already posted still reopens.
  */
-export function planIssue({ issue, sections, body }) {
+export function planIssue({ issue, sections, body, accounted = new Set() }) {
   const problems = sections.flatMap((s) => s.problems);
-  const reported = new Set(readState(issue?.body).reported);
-  const lines = [...problems.filter((p) => !reported.has(p.key)).map((p) => p.text), ...sections.flatMap((s) => s.news ?? [])];
-  const comment = lines.length ? `New since the last report:\n\n${lines.map((l) => `- ${l}`).join("\n")}` : null;
-  if (!issue) return problems.length || lines.length ? { action: "create", body } : { action: "none" };
-  if (issue.state === "closed" && lines.length) return { action: "reopen", number: issue.number, body, comment };
+  const { reported, savedAt } = readState(issue?.body);
+  const reportedKeys = new Set(reported);
+  const fresh = problems.filter((p) => !reportedKeys.has(p.key));
+  const pending = fresh.length + sections.reduce((n, s) => n + (s.news?.length ?? 0), 0);
+  const unsent = (entry) => !accounted.has(entry.key);
+
+  const lines = fresh.filter(unsent).map((p) => p.text);
+  const keys = new Set(fresh.filter(unsent).map((p) => p.key));
+  for (const s of sections) {
+    const news = (s.news ?? []).filter(unsent);
+    const max = s.maxNews ?? Infinity;
+    lines.push(...news.slice(0, max).map((n) => n.text));
+    if (news.length > max) lines.push(s.moreNews?.(news.length - max) ?? `${plural(news.length - max, "more line")} in the report`);
+    // Those counted in "N more" are accounted for too.
+    for (const n of news) keys.add(n.key);
+  }
+  const marker = `<!-- test-health-comment: ${hiddenJson({ savedAt, keys: [...keys] })} -->`;
+  const comment = lines.length ? `New since the last report:\n\n${lines.map((l) => `- ${l}`).join("\n")}\n\n${marker}` : null;
+
+  if (!issue) return problems.length || pending ? { action: "create", body } : { action: "none" };
+  if (issue.state === "closed" && pending) return { action: "reopen", number: issue.number, body, comment };
   // A closed issue with nothing new is rewritten too, without a comment, so a
   // fixed problem leaves the hidden state and is new again if it comes back.
   return { action: "update", number: issue.number, body, comment };
 }
 
+/** The tracking issue could not be brought up to date; `body` is the report, when it got that far. */
+export class IssueNotUpdatedError extends Error {
+  constructor(body, cause) {
+    super(`The tracking issue was not updated: ${cause?.message ?? cause}`, { cause });
+    this.body = body;
+  }
+}
+
 /**
- * Lists the issues, builds the sections with the kept state, and applies the plan.
- * `buildSections(previousSections)` returns the sections; `api` has
- * listIssues(), createIssue({ title, body }), updateIssue(number, { body, state? })
- * and createComment(number, body).
+ * Lists the issues, builds the sections with the kept state, and applies the
+ * plan: for an update or a reopen, the comment first, then the body.
+ * `buildSections(previousSections)` returns the sections; `now` is the ISO
+ * time saved as `savedAt`; `api` has listIssues(), listComments(number, since)
+ * (`since` an ISO time, or null for all), createIssue({ title, body }),
+ * updateIssue(number, { body, state? }) and createComment(number, body).
  */
-export async function syncIssue({ api, buildSections, runUrl, date, botLogin = BOT_LOGIN }) {
+export async function syncIssue({ api, buildSections, runUrl, date, now = new Date().toISOString(), botLogin = BOT_LOGIN }) {
   const issue = findTrackingIssue(await api.listIssues(), botLogin);
-  const sections = buildSections(readState(issue?.body).sections);
-  const body = renderReport({ sections, runUrl, date });
-  const plan = planIssue({ issue, sections, body });
-  if (plan.action === "create") await api.createIssue({ title: ISSUE_TITLE, body });
-  if (plan.action === "update") await api.updateIssue(plan.number, { body });
-  if (plan.action === "reopen") await api.updateIssue(plan.number, { body, state: "open" });
-  if (plan.comment && (plan.action === "update" || plan.action === "reopen")) await api.createComment(plan.number, plan.comment);
-  return { ...plan, sections, body };
+  const kept = readState(issue?.body);
+  const sections = buildSections(kept.sections);
+  const body = renderReport({ sections, runUrl, date, savedAt: now });
+  try {
+    let plan = planIssue({ issue, sections, body });
+    if (plan.action === "create") await api.createIssue({ title: ISSUE_TITLE, body });
+    if (plan.action === "update" || plan.action === "reopen") {
+      if (plan.comment) {
+        // A post whose save then failed: its marker names this saved state.
+        const comments = await api.listComments(plan.number, kept.savedAt);
+        plan = planIssue({ issue, sections, body, accounted: accountedKeys(comments, kept.savedAt, botLogin) });
+        if (plan.comment) await api.createComment(plan.number, plan.comment);
+      }
+      await api.updateIssue(plan.number, plan.action === "reopen" ? { body, state: "open" } : { body });
+    }
+    return { ...plan, sections, body };
+  } catch (err) {
+    throw new IssueNotUpdatedError(body, err);
+  }
+}
+
+/**
+ * Writes the report with `write` and, with `issue`, first brings the tracking
+ * issue up to date. When the issue cannot be updated the report is still
+ * written, with a line saying so, and the error is thrown after.
+ */
+export async function publishReport({ api, issue, buildSections, runUrl, date, now, write, botLogin = BOT_LOGIN }) {
+  if (!issue) {
+    const body = renderReport({ sections: buildSections({}), runUrl, date });
+    write(body);
+    return { action: "none", body, issue: false };
+  }
+  try {
+    const result = await syncIssue({ api, buildSections, runUrl, date, now, botLogin });
+    write(result.body);
+    return { ...result, issue: true };
+  } catch (err) {
+    const body = err instanceof IssueNotUpdatedError ? err.body : renderReport({ sections: buildSections({}), runUrl, date });
+    write(`${body}\n**The tracking issue was not updated:** ${codeSpan(err.cause?.message ?? err.message ?? err, 300)}\n`);
+    throw err;
+  }
 }

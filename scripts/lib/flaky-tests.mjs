@@ -260,7 +260,9 @@ const after = (iso, since) => since === null || Date.parse(iso) > Date.parse(sin
  * it flaked after `since`: a rerun by when the passing job finished, a main
  * failure by when it failed. A main failure reported before and since passed
  * on rerun is not news. An incomplete collection sends no news and keeps
- * `since`, so the next complete one reports what this one missed.
+ * `since`, so the next complete one reports what this one missed. Each line
+ * of news is keyed by its failed job's id; the comment shows `maxNews` of
+ * them and counts the rest with `moreNews`.
  */
 export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_ROWS, maxNews = MAX_NEWS, days = WINDOW_DAYS }) {
   const since = previous?.since ?? null;
@@ -302,11 +304,11 @@ export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_R
       const fresh = e.category === "main" ? after(e.failAt, since) : after(e.passAt, since) && !(e.mainSameTree && !after(e.failAt, since));
       if (!fresh) continue;
       const what = e.category === "main" ? "failed on main after passing on its PR" : "passed on rerun";
-      for (const title of e.tests) news.push(`${codeSpan(title)} ${what} (${e.os}, ${day(e.failAt)})`);
+      // The failed job's id, numeric: never text from a test name.
+      const key = `flaky:${Number(e.job.id)}`;
+      for (const title of e.tests) news.push({ key, text: `${codeSpan(title)} ${what} (${e.os}, ${day(e.failAt)})` });
     }
   }
-  const shown = news.slice(0, maxNews);
-  if (news.length > maxNews) shown.push(`${plural(news.length - maxNews, "more flaky test")} in the report`);
 
   const headline = !complete
     ? "**Flaky-test collection incomplete.**"
@@ -318,7 +320,9 @@ export function flakySection({ result, previous = null, repoUrl, maxRows = MAX_R
     title: "Tests that pass only on rerun",
     markdown: parts.join("\n\n"),
     problems: [],
-    news: shown,
+    news,
+    maxNews,
+    moreNews: (n) => `${plural(n, "more flaky test")} in the report`,
     headline,
     incomplete: !complete,
     state: { since: complete ? result.collectedAt : since },

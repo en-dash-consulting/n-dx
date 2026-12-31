@@ -179,7 +179,10 @@ describe("the flaky section", () => {
     const state = body.split("\n").find((l) => l.startsWith("<!-- test-health-state:"));
     expect(state).not.toContain("tests/");
     expect(readState(body).sections.flaky).toEqual({ since: "2026-12-29T04:23:00.000Z" });
-    for (const line of section.news) expect(line.split("`")).toHaveLength(3);
+    for (const { key, text } of section.news) {
+      expect(text.split("`")).toHaveLength(3);
+      expect(key).toMatch(/^flaky:\d+$/);
+    }
   });
 
   it("caps a long name", async () => {
@@ -193,10 +196,11 @@ describe("the flaky section", () => {
 
   it("reports news by when the pass finished, or when the main failure failed, and not a main failure that later passed", async () => {
     const section = flakySection({ result: await collect(), previous: { since: "2026-12-20T12:00:00Z" }, repoUrl: REPO_URL });
-    expect(section.news).toHaveLength(3);
-    expect(section.news[0]).toBe(`\`${PROVIDER.replace(/>/g, "›")}\` passed on rerun (Linux, 2026-12-28)`);
-    expect(section.news.filter((l) => l.includes("mcp-transport"))).toEqual(["`tests/e2e/mcp-transport.test.js › MCP over HTTP › serves rex` failed on main after passing on its PR (macOS, 2026-12-24)"]);
-    expect(section.news.some((l) => l.includes("loop.test.ts"))).toBe(false);
+    const lines = section.news.map((n) => n.text);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe(`\`${PROVIDER.replace(/>/g, "›")}\` passed on rerun (Linux, 2026-12-28)`);
+    expect(lines.filter((l) => l.includes("mcp-transport"))).toEqual(["`tests/e2e/mcp-transport.test.js › MCP over HTTP › serves rex` failed on main after passing on its PR (macOS, 2026-12-24)"]);
+    expect(lines.some((l) => l.includes("loop.test.ts"))).toBe(false);
     expect(section.state).toEqual({ since: "2026-12-29T04:23:00.000Z" });
   });
 
@@ -235,6 +239,7 @@ describe("the issue", () => {
     const calls = [];
     const api = {
       listIssues: async () => issues.map((i) => ({ ...i })),
+      listComments: async () => [],
       createIssue: async ({ title, body }) => issues.push({ number: 1, state: "open", user: BOT, title, body }),
       updateIssue: async (number, fields) => {
         calls.push(["update", fields.state ?? null]);
@@ -255,7 +260,12 @@ describe("the issue", () => {
     const event = later.events.find((e) => e.job.id === 162087850478);
     event.passAt = "2026-12-30T10:00:00Z";
     await sync({ ...later, collectedAt: "2026-12-31T04:23:00.000Z" });
-    expect(calls.slice(1)).toEqual([["update", "open"], ["comment", expect.stringContaining("provider-session.test.ts")]]);
-    expect(calls[2][1].split("\n").filter((l) => l.startsWith("- "))).toHaveLength(1);
+    expect(calls.slice(1)).toEqual([["comment", expect.stringContaining("provider-session.test.ts")], ["update", "open"]]);
+    const comment = calls[1][1];
+    expect(comment.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(1);
+    // The marker holds the failed job's id, never the test's name.
+    const markerLine = comment.split("\n").find((l) => l.startsWith("<!-- test-health-comment:"));
+    expect(markerLine).toContain('"keys":["flaky:162087850478"]');
+    expect(markerLine).not.toContain("provider-session");
   });
 });

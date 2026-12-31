@@ -11,7 +11,14 @@ items:
     lastModified: "2026-12-31T01:10:37.673Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cd90b481-d447-4d11-a73b-3061ed9274d4":
-    lastModified: "2026-12-31T01:10:06.270Z"
+    status: "completed"
+    startedAt: "2026-12-31T01:10:59.458Z"
+    completedAt: "2026-12-31T01:15:33.955Z"
+    endedAt: "2026-12-31T01:15:33.955Z"
+    activeIntervals: [{"end":"2026-12-31T01:15:33.955Z","start":"2026-12-31T01:10:59.458Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "syncIssue posts the comment before the PATCH; savedAt in hidden state plus a per-comment marker dedupes a post whose save failed; keyed news; publishReport writes the summary even on failure and rethrows."
+    lastModified: "2026-12-31T01:15:33.955Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ecb5b4b4-170e-4df5-97d7-0e87e32fc0ed":
     lastModified: "2026-12-31T01:10:31.823Z"

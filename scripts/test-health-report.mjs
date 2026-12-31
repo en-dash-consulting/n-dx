@@ -12,7 +12,8 @@
  *     --sha <commit> [--run-url <url>] [--repo <owner/name> [--flaky] [--cache] [--issue]]
  *
  * --flaky, --cache and --issue need --repo and GH_TOKEN. GITHUB_STEP_SUMMARY, when
- * set, gets the report.
+ * set, gets the report, also when the issue could not be updated; the job then
+ * exits non-zero.
  */
 
 import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
@@ -20,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveLabels } from "./lib/select-suites.mjs";
 import { collectFlakes, flakySection } from "./lib/flaky-tests.mjs";
-import { cacheSection, coverageSection, renderReport, syncIssue } from "./lib/test-health-report.mjs";
+import { cacheSection, coverageSection, publishReport } from "./lib/test-health-report.mjs";
 import { readWorkspaceManifests } from "./lib/workspace-manifests.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -77,6 +78,16 @@ function githubApi(repo, token) {
     createIssue: ({ title, body }) => call("POST", "/issues", { title, body }),
     updateIssue: (number, fields) => call("PATCH", `/issues/${number}`, fields),
     createComment: (number, body) => call("POST", `/issues/${number}/comments`, { body }),
+    // `since` filters by last update, so a comment posted after it is never left out.
+    async listComments(number, since) {
+      const all = [];
+      const after = since ? `&since=${encodeURIComponent(since)}` : "";
+      for (let page = 1; ; page++) {
+        const batch = await call("GET", `/issues/${number}/comments?per_page=100&page=${page}${after}`);
+        all.push(...batch);
+        if (batch.length < 100) return all;
+      }
+    },
   };
 }
 
@@ -125,17 +136,17 @@ async function main() {
   ];
   const date = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
-  let body;
-  if (opts.issue) {
-    const result = await syncIssue({ api, buildSections, runUrl: opts.runUrl, date });
-    console.log(`Tracking issue: ${result.action}${result.number ? ` #${result.number}` : ""}${result.comment ? ", with a comment" : ""}`);
-    body = result.body;
-  } else {
-    body = renderReport({ sections: buildSections({}), runUrl: opts.runUrl, date });
-    console.log("Not on main: the tracking issue is left alone.");
-  }
-  console.log(body);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body);
+  // The summary is written even when the issue cannot be updated; the job then fails.
+  const write = (body) => {
+    console.log(body);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, body);
+  };
+  const result = await publishReport({ api, issue: opts.issue, buildSections, runUrl: opts.runUrl, date, write });
+  console.log(
+    result.issue
+      ? `Tracking issue: ${result.action}${result.number ? ` #${result.number}` : ""}${result.comment ? ", with a comment" : ""}`
+      : "Not on main: the tracking issue is left alone.",
+  );
 }
 
 main().catch((err) => {

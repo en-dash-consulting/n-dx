@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   BOT_LOGIN,
   ISSUE_TITLE,
+  IssueNotUpdatedError,
   MARKER,
   cacheSection,
   coverageSection,
   findTrackingIssue,
+  markerKeys,
+  publishReport,
   readState,
   renderReport,
   syncIssue,
@@ -24,25 +27,49 @@ const record = (suite, { below = [], tests = "passed", measured = true, reason =
 const BELOW = [{ metric: "lines", actual: 71.5, floor: 80 }];
 const BOT = { login: BOT_LOGIN, type: "Bot" };
 
-/** An in-memory repository: issues plus a log of every write. */
+/**
+ * An in-memory repository: issues and their comments, kept between calls, a
+ * clock that moves one minute per call, and a log of every write. `failNext`
+ * makes the next call of that kind ("comment", "update", "listComments") throw
+ * a 503 before it changes anything.
+ */
 function fakeApi(issues = []) {
   const calls = [];
+  const comments = [];
+  const failing = new Set();
+  let minute = 0;
+  const tick = () => new Date(Date.UTC(2026, 11, 29, 4, 30) + minute++ * 60_000).toISOString();
+  const maybeFail = (kind) => {
+    if (!failing.delete(kind)) return;
+    calls.push(["failed", kind]);
+    throw Object.assign(new Error(`${kind}: 503 Service Unavailable`), { status: 503 });
+  };
   return {
     calls,
     issues,
+    comments,
+    now: tick,
+    failNext: (kind) => failing.add(kind),
     async listIssues() {
       return issues.map((i) => ({ ...i }));
+    },
+    async listComments(number, since) {
+      maybeFail("listComments");
+      return comments.filter((c) => c.issue === number && (since === null || c.created_at >= since)).map((c) => ({ ...c }));
     },
     async createIssue({ title, body }) {
       calls.push(["create", title]);
       issues.push({ number: 100 + issues.length, state: "open", user: BOT, title, body });
     },
     async updateIssue(number, fields) {
+      maybeFail("update");
       calls.push(["update", number, fields.state ?? null]);
       Object.assign(issues.find((i) => i.number === number), fields);
     },
-    async createComment(number, body) {
+    async createComment(number, body, user = BOT) {
+      maybeFail("comment");
       calls.push(["comment", number, body]);
+      comments.push({ issue: number, user, body, created_at: tick() });
     },
   };
 }
@@ -51,8 +78,12 @@ const sync = (api, records, opts = {}) =>
   syncIssue({
     api,
     date: "2026-12-29 04:30 UTC",
+    now: api.now?.(),
     buildSections: (previous) => [coverageSection({ records, expected: records.map((r) => r.suite), sha: "abc123", previous: previous.coverage ?? null, ...opts })],
   });
+
+/** The `- ` lines of every comment posted, in order. */
+const postedLines = (api) => api.calls.filter((c) => c[0] === "comment").flatMap((c) => c[2].split("\n").filter((l) => l.startsWith("- ")));
 
 describe("coverage section", () => {
   it("names a suite below its floor with its number and floor", () => {
@@ -126,8 +157,8 @@ describe("report state", () => {
   });
 
   it("treats unreadable state as nothing reported", () => {
-    expect(readState(`${MARKER}\n<!-- test-health-state: {not json -->`)).toEqual({ reported: [], sections: {} });
-    expect(readState(undefined)).toEqual({ reported: [], sections: {} });
+    expect(readState(`${MARKER}\n<!-- test-health-state: {not json -->`)).toEqual({ reported: [], sections: {}, savedAt: null });
+    expect(readState(undefined)).toEqual({ reported: [], sections: {}, savedAt: null });
   });
 });
 
@@ -196,7 +227,7 @@ describe("syncing the issue", () => {
     await sync(api, [record("rex", { below: BELOW })]);
     api.issues[0].state = "closed";
     await sync(api, [record("rex", { below: BELOW }), record("web", { measured: false, reason: "no coverage summary" })]);
-    expect(api.calls.slice(1)).toEqual([["update", 100, "open"], ["comment", 100, expect.stringContaining("web: coverage not measured")]]);
+    expect(api.calls.slice(1)).toEqual([["comment", 100, expect.stringContaining("web: coverage not measured")], ["update", 100, "open"]]);
   });
 
   it("rewrites a closed issue's body when nothing is new, without reopening or commenting", async () => {
@@ -218,15 +249,15 @@ describe("syncing the issue", () => {
     await sync(api, [record("rex", { below: BELOW })]);
     expect(api.calls.slice(1)).toEqual([
       ["update", 100, null],
-      ["update", 100, "open"],
       ["comment", 100, expect.stringContaining("rex: lines 71.50 below its floor 80")],
+      ["update", 100, "open"],
     ]);
   });
 
   it("treats a body with unreadable state as nothing reported", async () => {
     const api = fakeApi([{ number: 3, state: "open", user: BOT, body: `${MARKER}\n<!-- test-health-state: {oops -->` }]);
     await sync(api, [record("rex", { below: BELOW })]);
-    expect(api.calls).toEqual([["update", 3, null], ["comment", 3, expect.stringContaining("rex: lines")]]);
+    expect(api.calls).toEqual([["comment", 3, expect.stringContaining("rex: lines")], ["update", 3, null]]);
   });
 
   it("opens its own issue beside one someone else opened with the marker", async () => {
@@ -243,5 +274,146 @@ describe("syncing the issue", () => {
     expect(api.calls).toEqual([["create", ISSUE_TITLE], ["update", 100, null]]);
     expect(api.issues[0].body).toContain("this commit was already checked");
     expect(api.issues[0].body).toContain("71.50 / 80");
+  });
+});
+
+describe("notify, then save", () => {
+  const REX = [record("rex", { below: BELOW })];
+  const REX_WEB = [record("rex", { below: BELOW }), record("web", { tests: "failed" })];
+  const WEB_LINE = "- web: tests failed in the coverage run";
+  const marker = (savedAt, keys) => `<!-- test-health-comment: ${JSON.stringify({ savedAt, keys })} -->`;
+
+  /** An issue holding REX's report, open or closed. */
+  async function reported(state = "open") {
+    const api = fakeApi();
+    await sync(api, REX);
+    api.issues[0].state = state;
+    api.calls.length = 0;
+    return api;
+  }
+
+  for (const state of ["open", "closed"]) {
+    it(`keeps the body when the post fails, then notifies once (${state} issue)`, async () => {
+      const api = await reported(state);
+      const before = api.issues[0].body;
+      api.failNext("comment");
+      await expect(sync(api, REX_WEB)).rejects.toThrow(IssueNotUpdatedError);
+      expect(api.issues[0]).toMatchObject({ body: before, state });
+      await sync(api, REX_WEB);
+      expect(postedLines(api)).toEqual([WEB_LINE]);
+      expect(api.issues[0].state).toBe("open");
+      expect(api.issues[0].body).toContain("web: tests failed");
+      await sync(api, REX_WEB);
+      expect(postedLines(api)).toEqual([WEB_LINE]);
+    });
+
+    it(`posts nothing twice when the save fails after the post, and still reopens (${state} issue)`, async () => {
+      const api = await reported(state);
+      api.failNext("update");
+      await expect(sync(api, REX_WEB)).rejects.toThrow(IssueNotUpdatedError);
+      expect(postedLines(api)).toEqual([WEB_LINE]);
+      expect(api.issues[0].state).toBe(state);
+      await sync(api, REX_WEB);
+      expect(postedLines(api)).toEqual([WEB_LINE]);
+      expect(api.calls.at(-1)).toEqual(["update", 100, state === "closed" ? "open" : null]);
+      expect(api.issues[0].body).toContain("web: tests failed");
+      await sync(api, REX_WEB);
+      expect(postedLines(api)).toEqual([WEB_LINE]);
+    });
+  }
+
+  it("after a failed save, posts only the problem that is new since that post", async () => {
+    const api = await reported();
+    api.failNext("update");
+    await expect(sync(api, REX_WEB)).rejects.toThrow();
+    await sync(api, [...REX_WEB, record("hench", { tests: "failed" })]);
+    expect(postedLines(api)).toEqual([WEB_LINE, "- hench: tests failed in the coverage run"]);
+  });
+
+  it("notifies again when a problem that was fixed comes back, although an old comment names its key", async () => {
+    const api = await reported();
+    await sync(api, REX_WEB);
+    expect(api.comments[0].body).toContain('"coverage:tests:web"');
+    await sync(api, REX);
+    await sync(api, REX_WEB);
+    expect(postedLines(api)).toEqual([WEB_LINE, WEB_LINE]);
+  });
+
+  it("ignores a marker in a comment someone else wrote", async () => {
+    const api = await reported();
+    const { savedAt } = readState(api.issues[0].body);
+    const forged = marker(savedAt, ["coverage:tests:web"]);
+    await api.createComment(100, forged, { login: "someone", type: "User" });
+    await api.createComment(100, forged, { login: BOT_LOGIN, type: "User" });
+    api.calls.length = 0;
+    await sync(api, REX_WEB);
+    expect(postedLines(api)).toEqual([WEB_LINE]);
+  });
+
+  it("saves nothing and posts nothing when the comments cannot be listed", async () => {
+    const api = await reported("closed");
+    const before = api.issues[0].body;
+    api.failNext("listComments");
+    await expect(sync(api, REX_WEB)).rejects.toThrow("listComments: 503");
+    expect(api.issues[0]).toMatchObject({ body: before, state: "closed" });
+    expect(postedLines(api)).toEqual([]);
+  });
+
+  it("accounts in the marker for the news counted only in N more", async () => {
+    const api = await reported();
+    const news = Array.from({ length: 5 }, (_, i) => ({ key: `flaky:${i + 1}`, text: `line ${i + 1}` }));
+    const section = { id: "x", title: "X", markdown: "x", problems: [], news, maxNews: 2, moreNews: (n) => `${n} more in the report`, state: null };
+    const run = () => syncIssue({ api, date: "d", now: api.now(), buildSections: () => [section] });
+    api.failNext("update");
+    await expect(run()).rejects.toThrow();
+    expect(postedLines(api)).toEqual(["- line 1", "- line 2", "- 3 more in the report"]);
+    expect(api.comments[0].body).toContain(`"keys":["flaky:1","flaky:2","flaky:3","flaky:4","flaky:5"]`);
+    await run();
+    expect(postedLines(api)).toHaveLength(3);
+  });
+
+  it("reads a marker only for the saved state it names, and an unreadable one as nothing", () => {
+    expect(markerKeys(`x\n${marker("2026-12-29T04:30:00.000Z", ["a", 3])}`, "2026-12-29T04:30:00.000Z")).toEqual(["a"]);
+    expect(markerKeys(marker("2026-12-28T04:30:00.000Z", ["a"]), "2026-12-29T04:30:00.000Z")).toEqual([]);
+    expect(markerKeys("<!-- test-health-comment: {oops -->", null)).toEqual([]);
+    expect(markerKeys(`<!-- test-health-comment: {"keys":["a"]} -->`, null)).toEqual([]);
+  });
+});
+
+describe("publishing the report", () => {
+  const REX = [record("rex", { below: BELOW })];
+  const publish = (api, write, issue = true) =>
+    publishReport({
+      api,
+      issue,
+      date: "d",
+      write,
+      buildSections: (previous) => [coverageSection({ records: REX, expected: ["rex"], sha: "abc123", previous: previous.coverage ?? null })],
+    });
+
+  it("writes the report and fails when the issue cannot be updated", async () => {
+    const api = fakeApi([{ number: 7, state: "open", user: BOT, body: MARKER }]);
+    api.failNext("comment");
+    const written = [];
+    await expect(publish(api, (b) => written.push(b))).rejects.toThrow(IssueNotUpdatedError);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toContain("rex: lines 71.50 below its floor 80");
+    expect(written[0]).toContain("**The tracking issue was not updated:** `comment: 503 Service Unavailable`");
+  });
+
+  it("writes the report and fails when the issues cannot even be listed", async () => {
+    const api = { listIssues: async () => { throw new Error("GET /issues: 502"); } };
+    const written = [];
+    await expect(publish(api, (b) => written.push(b))).rejects.toThrow("GET /issues: 502");
+    expect(written[0]).toContain("rex: lines 71.50 below its floor 80");
+    expect(written[0]).toContain("`GET /issues: 502`");
+  });
+
+  it("writes the report and leaves the issue alone without --issue", async () => {
+    const api = fakeApi();
+    const written = [];
+    expect(await publish(api, (b) => written.push(b), false)).toMatchObject({ action: "none", issue: false });
+    expect(written[0]).toContain("rex: lines");
+    expect(api.calls).toEqual([]);
   });
 });
