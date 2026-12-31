@@ -196,7 +196,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T23:28:34.779Z"
+    lastModified: "2026-12-31T23:45:11.716Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -337,4 +337,14 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "run.quickReview gains q ids, reviewer counts per file/title, duration, spend, cost, reportPath; findings written to .hench/reviews/<run-id>-quick.json; hench review pending lists q findings; calls charged per turn and in total; spend gate counts quick spend; summary prints cost."
     lastModified: "2026-12-31T01:12:31.806Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "fc616966-7734-4025-9d99-d47e89e02c81":
+    status: "completed"
+    startedAt: "2026-12-31T23:45:44.454Z"
+    completedAt: "2026-12-31T23:46:21.338Z"
+    endedAt: "2026-12-31T23:46:21.338Z"
+    activeIntervals: [{"end":"2026-12-31T23:46:21.338Z","start":"2026-12-31T23:45:44.454Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The .git removal in file-copies.test.ts retries (maxRetries 10, retryDelay 100), without force."
+    lastModified: "2026-12-31T23:46:21.338Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

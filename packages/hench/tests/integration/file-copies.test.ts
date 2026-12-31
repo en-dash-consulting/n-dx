@@ -63,7 +63,7 @@ describe("file copies and restore", () => {
     const snapshot = await snapshotDirtyState(repo);
     writeFileSync(at(".git/index"), "not an index");
     await expect(snapshotDirtyState(repo)).rejects.toThrow(/^git status /);
-    rmSync(at(".git"), { recursive: true });
+    rmSync(at(".git"), { recursive: true, maxRetries: 10, retryDelay: 100 });
     await expect(copyDirtyFiles(repo, snapshot)).rejects.toThrow();
   });
 
