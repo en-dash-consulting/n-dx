@@ -47,16 +47,32 @@ vi.mock("../../src/hub/process-identity.js", async (importOriginal) => {
 /**
  * Set to answer `ps -o lstart=` with a fixed start time, for a case that needs
  * a real macOS identity where the sandbox refuses to run `ps`
- * ({@link psExecRefused}). lsof, whose answer such a case is about, stays real.
+ * ({@link psExecRefused}). lsof stays real, but for {@link mappedFileStub}.
  */
 const startTimeStub = vi.hoisted(() => ({ value: null as string | null }));
 
+/**
+ * Set to a pid to add one mapped file to lsof's answer for it, when the reader
+ * asks for mapped files (`txt`). A loopback fetch maps new files only under
+ * some settings (NODE_USE_SYSTEM_CA=1, say), so a case about them cannot rely
+ * on the real list changing. Any other lsof answer is passed on untouched.
+ */
+const mappedFileStub = vi.hoisted(() => ({ pid: null as number | null }));
+
 vi.mock("../../src/hub/exec-gateway.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/hub/exec-gateway.js")>();
-  const exec: typeof actual.exec = async (cmd, args, opts) =>
-    cmd === "/bin/ps" && startTimeStub.value !== null
-      ? { stdout: startTimeStub.value, stderr: "", exitCode: 0, error: null, launched: true }
-      : actual.exec(cmd, args, opts);
+  const exec: typeof actual.exec = async (cmd, args, opts) => {
+    if (cmd === "/bin/ps" && startTimeStub.value !== null) {
+      return { stdout: startTimeStub.value, stderr: "", exitCode: 0, error: null, launched: true };
+    }
+    const result = await actual.exec(cmd, args, opts);
+    const asksForMappedFiles =
+      cmd === "/usr/sbin/lsof" &&
+      args[args.indexOf("-p") + 1] === String(mappedFileStub.pid) &&
+      args[args.indexOf("-d") + 1]?.split(",").includes("txt");
+    if (!asksForMappedFiles || result.exitCode !== 0 || result.error) return result;
+    return { ...result, stdout: `${result.stdout.trimEnd()}\nftxt\nn/synthetic/mapped-by-first-fetch.dat\n` };
+  };
   return { ...actual, exec };
 });
 
@@ -193,6 +209,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   identityStub.read = null;
   startTimeStub.value = null;
+  mappedFileStub.pid = null;
   while (cleanups.length) await cleanups.pop()!();
 });
 
@@ -1026,7 +1043,11 @@ describe("hub handover of a child still starting", () => {
 interface FetchingServer {
   pid: number;
   port: number;
-  /** Make the process's first outgoing fetch (to itself, on loopback); resolves once it has been answered. */
+  /**
+   * Make the process's first outgoing fetch (to itself, on loopback); resolves
+   * once it has been answered. From then on lsof lists one more mapped file
+   * for the process ({@link mappedFileStub}).
+   */
   fetchOnce(): Promise<void>;
   /**
    * Whether the process has exited, by its own child handle: its pid may
@@ -1069,6 +1090,7 @@ async function fetchingServerIn(dir: string): Promise<FetchingServer> {
       const answered = nextLine();
       child.stdin!.write("fetch\n");
       expect(await answered).toBe("fetched");
+      mappedFileStub.pid = child.pid!;
     },
     async exitsWithin(ms) {
       let timer: NodeJS.Timeout | undefined;
@@ -1084,7 +1106,7 @@ async function fetchingServerIn(dir: string): Promise<FetchingServer> {
   };
 }
 
-// On macOS a process maps more files (ICU data, system caches) on its first
+// On macOS a process can map more files (ICU data, system caches) on its first
 // outgoing fetch, which once changed its identity: the hub then reported a
 // running server stopped, and a later start could run a second one beside it.
 describe("a process that loads more files while it runs", () => {

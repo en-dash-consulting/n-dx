@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "8b6819b2-09ac-420c-82ca-19fd20a29b08":
+    status: "completed"
+    startedAt: "2026-12-31T22:47:25.225Z"
+    completedAt: "2026-12-31T22:50:02.033Z"
+    endedAt: "2026-12-31T22:50:02.033Z"
+    activeIntervals: [{"end":"2026-12-31T22:50:02.033Z","start":"2026-12-31T22:47:25.225Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "After a successful fetchOnce(), the exec-gateway mock adds one synthetic mapped file to lsof's txt answer for that pid, so both cases fail with the old reader whatever NODE_USE_SYSTEM_CA is. Comments and changeset now say \"can map\"."
+    appliedAt: "2026-12-31T22:50:02.033Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T22:46:27.660Z"
-    lastModified: "2026-12-31T22:46:27.660Z"
+    lastModified: "2026-12-31T22:50:02.033Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

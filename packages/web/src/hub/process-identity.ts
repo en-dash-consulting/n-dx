@@ -11,8 +11,8 @@
  *   process group, command and working directory. The lsof fields alone are
  *   the same for two Node children of one group and directory, so the start
  *   time is what tells a reused pid apart. Mapped files (lsof's `txt`, the
- *   executable among them) are left out: a running process maps more of them,
- *   as Node does on its first outgoing fetch. Hench's Seatbelt profile
+ *   executable among them) are left out: a running process can map more of
+ *   them, as Node can on its first outgoing fetch. Hench's Seatbelt profile
  *   refuses to exec `ps` (it is setuid): there the identity is null, and the
  *   hub never signals that pid.
  * - **Windows** — PowerShell's `Get-Process` start time.
