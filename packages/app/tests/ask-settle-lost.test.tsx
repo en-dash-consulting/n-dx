@@ -61,7 +61,7 @@ describe("what a saved request still lacks", () => {
     expect(fields()).toEqual(["After a month"]);
   });
 
-  it("keeps an answer that was given elsewhere meanwhile, and lets go of it on a press", async () => {
+  it("keeps an answer that was given elsewhere meanwhile, and discards it on a press", async () => {
     await at("/ask/sharing", fakeServer(unfinished));
     await write(QUESTION, "After a mon");
     const field = document.activeElement;
@@ -73,9 +73,9 @@ describe("what a saved request still lacks", () => {
     await write(QUESTION, "After a month");
     expect(await listed()).toContain("Your answer: “After a month”");
     await at("/ask/sharing");
-    await pressKey("Let go of it");
+    await pressKey("Discard it");
     expect(text()).not.toContain(QUESTION);
-    expect(document.activeElement).toBe(main().querySelector("h1 span"));
+    expect(document.activeElement).toBe(button("Bring it back"));
   });
 
   it("keeps an answer under its own question when another one is asked", async () => {
@@ -110,7 +110,7 @@ describe("what a saved request still lacks", () => {
     expect(document.activeElement).toBe(field);
     expect(fields()).toEqual(["The link opens"]);
     expect(text()).toContain("The request isn't in the list anymore. What you typed isn't in it.");
-    await drawn.press("Let go of it");
+    await drawn.press("Discard it");
     expect(main().querySelector("h1")!.textContent).toBe("This request isn't here");
   });
 

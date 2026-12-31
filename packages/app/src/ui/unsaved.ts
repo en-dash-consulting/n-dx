@@ -112,13 +112,20 @@ export function leftBeside(id: string, tab: Tab): Unsaved[] {
   return unsavedIn(tab).filter(({ entry }) => roots.includes(rootOf(entry)));
 }
 
-/** Lets go of an entry, and of the ones that weren't listed because this one holds what is in them. */
-export function letGo(key: string, tab: Tab): void {
-  const others = new Set(unsavedIn(tab).map((row) => row.key));
-  tab.drop(key);
+/** Brings back what was discarded, beside whatever was typed since. */
+export type BringBack = () => void;
+/** Discards an entry, and the ones that weren't listed because this one holds what is in them. */
+export function discard(key: string, tab: Tab): BringBack {
+  const others = new Set(unsavedIn(tab).map((row) => row.key)), gone: [string, Entry | undefined][] = [];
+  const drop = (name: string) => {
+    gone.push([name, tab.get<Entry>(name)]);
+    tab.drop(name);
+  };
+  drop(key);
   for (let more = unsavedIn(tab); more.some((row) => !others.has(row.key)); more = unsavedIn(tab)) {
-    for (const row of more) if (!others.has(row.key)) tab.drop(row.key);
+    for (const row of more) if (!others.has(row.key)) drop(row.key);
   }
+  return () => gone.forEach(([name, was]) => was && tab.set(name, { ...was, ...tab.get<Entry>(name) }));
 }
 
 /** Writes down what a save sent, and lets go of what has nothing else in it. Whatever was typed since stays. */
@@ -221,6 +228,23 @@ export function settled(sent: { id: string; answer?: string; done?: string[]; pa
   if (left.done && !left.done.length) delete left.done;
   if (piecesUnsent(left).length) tab.set(settling(sent.id), left);
   else tab.drop(settling(sent.id));
+}
+
+/** Discards what was typed about a request, or one piece of it. */
+export function discardUnsent(id: string, what: Unsent, tab: Tab): BringBack {
+  const { answers = {}, done = [], part } = what, key = settling(id);
+  for (const [question, text] of Object.entries(answers)) settled({ id, answer: text.trim() }, tab, question);
+  settled({ id, ...(done.length ? { done: linesOf(done) } : {}), ...(part ? { part } : {}) }, tab);
+  return () => {
+    const now = tab.get<Unsent>(key) ?? {}, chosen = now.part || part;
+    // Where something was typed in the same place since, both stay.
+    const both = Object.entries(answers).map(([asked, text]) => [asked, [text, now.answers?.[asked]].filter((x) => x?.trim()).join("\n")]);
+    const lines = [...linesOf(done), ...linesOf(now.done ?? [])];
+    tab.set(key, {
+      ...what, ...now, answers: { ...now.answers, ...Object.fromEntries(both) },
+      ...(lines.length ? { done: lines } : {}), ...(chosen ? { part: chosen } : {}),
+    });
+  };
 }
 
 export const unsentIn = (tab: Tab): { id: string; unsent: Unsent; left: Piece[] }[] =>

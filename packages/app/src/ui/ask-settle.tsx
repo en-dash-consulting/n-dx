@@ -1,19 +1,20 @@
 import { useParams } from "@graview/pages";
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActButton } from "./act-button.js";
 import { Lines, PartChoice, Said, sendNothing, Title } from "./ask-parts.js";
 import { linesOf } from "./asking.js";
+import { Discarded } from "./discarded.js";
 import { useTab } from "./kept.js";
 import { Button, Go, Page, Panel } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { canSettle, missingIn, type Missing } from "./settle.js";
-import { answeredIn, piecesUnsent, settled, settling, useUnsent, type Unsent } from "./unsaved.js";
+import { answeredIn, discardUnsent, piecesUnsent, settled, settling, useUnsent, type BringBack, type Unsent } from "./unsaved.js";
 
 /*
  * WHAT A SAVED REQUEST STILL NEEDS: an answer, a way to know it is finished,
  * a part. One panel for each that is missing, and it goes away once the
- * record has it. One with something typed in it stays until that is let go of,
+ * record has it. One with something typed in it stays until that is discarded,
  * whatever became of the request meanwhile. No model is asked anything here.
  */
 const PENDING = { label: "Pending work", to: "/pending" };
@@ -27,11 +28,24 @@ interface PanelProps {
   shop: Shop; id: string; unsent: Unsent; keep: (patch: Unsent) => void;
   /** Why it can't be sent anymore, though something is typed. */
   past: string | undefined;
+  /** Discards a piece of what is typed. */
+  drop: (what: Unsent) => void;
 }
 
 function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined }) {
   const [unsent, keep] = useUnsent(id, r?.label), sending = useSending(settling(id)), heading = useRef<HTMLSpanElement>(null);
+  const tab = useTab(), [gone, setGone] = useState<BringBack>();
   useHeadingAfter(heading);
+  const drop = (what: Unsent) => {
+    const back = discardUnsent(id, { ...(unsent.label ? { label: unsent.label } : {}), ...what }, tab);
+    // One press brings back all that was discarded on this page.
+    setGone(() => () => {
+      back();
+      gone?.();
+      setGone(undefined);
+    });
+  };
+  const discarded = gone ? <Discarded onBack={gone} /> : null;
   const missing = r ? missingIn(shop, r) : [], able = missing.filter((m) => canSettle(shop, m)), theirs = piecesUnsent(unsent);
   if (!r && !theirs.length) {
     const gone = "It may have been removed, or it is an older one that isn't listed.";
@@ -39,14 +53,16 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
       <Page
         narrow trail={[PENDING, { label: "Not here" }]} title="This request isn't here"
         sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/pending">See pending work</Go>}
-      />
+      >
+        {discarded}
+      </Page>
     );
   }
   /** One is drawn while it can be sent, while it is on its way, and for as long as something is typed in it. */
   const drawn = (slot: string, open: boolean, typed: boolean) => open || typed || sending?.slot === slot;
   const past = (slot: string, open: boolean, needs: Missing, has: boolean) =>
     (open || sending?.slot === slot ? undefined : pastOf(shop, r, needs, has));
-  const asked = r && able.includes("answer") ? r.question : undefined, all = { shop, id, unsent, keep };
+  const asked = r && able.includes("answer") ? r.question : undefined, all = { shop, id, unsent, keep, drop };
   const questions = [...new Set([...(asked ? [asked] : []), ...answeredIn(unsent)])];
   const finish = able.includes("finish"), part = able.includes("part"), of = (kind: "line" | "part") => theirs.some((p) => p.of === kind);
   const label = r?.label ?? unsent.label ?? "This request";
@@ -58,6 +74,7 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
       actions={<Go look={able.length ? "" : "primary"} to={to}>{r ? "See the request" : "See pending work"}</Go>}
     >
       {r?.said ? <Said said={r.said} /> : null}
+      {discarded}
       {questions.map((q) => (
         <AnswerIt key={q} {...all} question={q} past={past(answerSlot(q), q === asked, "answer", r?.question !== q)} />
       ))}
@@ -108,11 +125,11 @@ function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean): s
 const Past = ({ said, onDrop }: { said: string | undefined; onDrop: () => void }): ReactNode => (said ? (
   <>
     <p role="status">{said}</p>
-    <div className="nx-actions"><Button small onClick={onDrop}>Let go of it</Button></div>
+    <div className="nx-actions"><Button small onClick={onDrop}>Discard it</Button></div>
   </>
 ) : null);
 
-function AnswerIt({ id, unsent, keep, past, question }: PanelProps & { question: string }) {
+function AnswerIt({ id, unsent, keep, drop, past, question }: PanelProps & { question: string }) {
   const field = useId(), entry = settling(id), slot = answerSlot(question), tab = useTab(), locked = useSending(entry)?.slot === slot;
   const text = unsent.answers?.[question] ?? "", answer = text.trim();
   const write = (words: string) => keep({ answers: { ...unsent.answers, [question]: words } });
@@ -120,7 +137,7 @@ function AnswerIt({ id, unsent, keep, past, question }: PanelProps & { question:
     <form className="nx-panel" onSubmit={sendNothing}>
       <h2><label htmlFor={field}>{question}</label></h2>
       <textarea id={field} className="nx-field" rows={3} readOnly={locked} value={text} onChange={(e) => write(e.target.value)} />
-      <Past said={past} onDrop={() => write("")} />
+      <Past said={past} onDrop={() => drop({ answers: { [question]: text } })} />
       <div className="nx-actions">
         <ActButton
           submit act="agree" args={{ id, answer }} look="primary" busy="Saving…" disabled={!answer} offered={!past}
@@ -133,12 +150,12 @@ function AnswerIt({ id, unsent, keep, past, question }: PanelProps & { question:
   );
 }
 
-function FinishIt({ id, unsent, keep, past }: PanelProps) {
+function FinishIt({ id, unsent, keep, drop, past }: PanelProps) {
   const lines = unsent.done ?? [""], done = linesOf(lines), entry = settling(id), tab = useTab();
   return (
     <Panel title="How will you know it's finished?" sub="Something you can see or try. One line for each.">
       <Lines lines={lines} locked={useSending(entry)?.slot === "finish"} onChange={(next) => keep({ done: next })} />
-      <Past said={past} onDrop={() => keep({ done: [""] })} />
+      <Past said={past} onDrop={() => drop({ done })} />
       <div className="nx-actions">
         <ActButton
           act="agree" args={{ id, done }} look="primary" busy="Saving…" disabled={!done.length} offered={!past}
@@ -151,13 +168,13 @@ function FinishIt({ id, unsent, keep, past }: PanelProps) {
   );
 }
 
-function SortIt({ shop, id, unsent, keep, past, heading }: PanelProps & { heading: RefObject<HTMLSpanElement | null> }) {
+function SortIt({ shop, id, unsent, keep, drop, past, heading }: PanelProps & { heading: RefObject<HTMLSpanElement | null> }) {
   const choice = useRef<HTMLSelectElement>(null), entry = settling(id), tab = useTab(), locked = useSending(entry)?.slot === "part";
   const part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "";
   return (
     <Panel title="Where does it belong?">
       <PartChoice shop={shop} ref={choice} none="Choose a part" part={part} locked={locked} onPick={(next) => keep({ part: next })} />
-      <Past said={past} onDrop={() => keep({ part: "" })} />
+      <Past said={past} onDrop={() => drop({ part: unsent.part ?? "" })} />
       <div className="nx-actions">
         <ActButton
           act="sort-into" args={{ id, part }} look="primary" busy="Sorting…" disabled={!part} offered={!past}

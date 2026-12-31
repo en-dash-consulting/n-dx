@@ -181,7 +181,7 @@ describe("what was typed under other answers", () => {
     expect(heading()).toBe("Is this right?");
     expect(text()).toContain("What else you typed here isn't in it.");
     expect(fields()).toContain("Members see it first");
-    await drawn.press("Let go of the rest");
+    await drawn.press("Discard the rest");
     expect(heading()).toBe("You asked for this already");
     expect(await listed()).toBe("");
   });

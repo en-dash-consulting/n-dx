@@ -22,11 +22,12 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
 - **An act is an `ActButton`** (`src/ui/act-button.tsx`). It sends the act, says
   it is on its way, and says a refusal with its ways on. What the act did
   arrives with the next answer; never change the page ahead of it.
-- **What somebody typed is kept until it is saved or they let go of it**
+- **What somebody typed is kept until it is saved or they discard it**
   (`src/ui/unsaved.ts`, stored by `kept.ts`), with what was read from it: a
   reading is a model call. A save writes down the pieces it sent, and only those
-  are let go of. A new thing to type in is a new piece there, never a state of
-  its own. A page or panel with typed words in it is not swapped or taken away.
+  are let go of. A discard can be taken back while the page is open. A new thing
+  to type in is a new piece there, never a state of its own. A page or panel with
+  typed words in it is not swapped or taken away.
 - **What is on its way belongs to the entry** (`src/ui/on-its-way.ts`): give an
   `ActButton` its `entry` and `slot`, and make its fields read-only meanwhile.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.

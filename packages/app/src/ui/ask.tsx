@@ -5,6 +5,7 @@ import { ActButton } from "./act-button.js";
 import { DraftPage } from "./ask-draft.js";
 import { Decide, NEW, Said, sendNothing, Title, TypedWords, useGoOn, type StateProps } from "./ask-parts.js";
 import { addressOf, ELSE, keyOf, sentAs, typedIn, type Typed } from "./asking.js";
+import { Discarded } from "./discarded.js";
 import { useKept, useTab, useWholeTab } from "./kept.js";
 import { Button, Go, Page, Panel } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
@@ -12,7 +13,7 @@ import { useWhenDone } from "./on-its-way.js";
 import { useAct, Ways, type Acting } from "./refused.js";
 import { lackOf } from "./settle.js";
 import { NotSaved } from "./unsaved-list.js";
-import { askNew, isChanging, leftIn, letGo, saved, savedAs, useTyping, withOwn, type Entry } from "./unsaved.js";
+import { askNew, discard, isChanging, leftIn, saved, savedAs, useTyping, withOwn, type BringBack, type Entry } from "./unsaved.js";
 import { ago, brief, sentence } from "./words.js";
 
 /*
@@ -70,7 +71,7 @@ function Asked({ shop, typed }: { shop: Shop; typed: Typed }) {
   const keep = (some: Partial<Entry>) => patch({ ...some, at: Date.now() });
   const id = savedAs(typed, tab), r = id ? shop.requests.find((x) => x.id === id) : undefined;
   const holds = () => leftIn(now, tab).some((p) => p.of !== "words");
-  const [at, setAt] = useState(() => ({ id: r?.id, have: !!r && !holds() }));
+  const [at, setAt] = useState<{ id: string | undefined; have: boolean; back?: BringBack }>(() => ({ id: r?.id, have: !!r && !holds() }));
   /** The page as it was when its words were saved, until the one that comes after it is there. */
   const left = useRef<Entry>(undefined), kept = left.current ?? now;
   // Decided only when a request appears or goes, so that nothing changes under somebody who types.
@@ -82,11 +83,14 @@ function Asked({ shop, typed }: { shop: Shop; typed: Typed }) {
     tab.set(entry, { typed, at: Date.now() });
     addressOf(typed, tab);
   }, [at.have]);
-  if (r && at.have) return <Have shop={shop} kept={kept} keep={keep} locked={false} r={r} />;
-  const drop = () => {
-    letGo(entry, tab);
-    setAt({ id: r?.id, have: true });
+  const { back } = at, bringBack = () => {
+    back?.();
+    setAt({ id: r?.id, have: false });
   };
+  if (r && at.have) {
+    return <Have shop={shop} kept={kept} keep={keep} locked={false} since={back ? <Discarded onBack={bringBack} /> : null} r={r} />;
+  }
+  const drop = () => setAt({ id: r?.id, have: true, back: discard(entry, tab) });
   const since = r ? <Since r={r} onDrop={drop} /> : null;
   return <One shop={shop} kept={kept} keep={keep} since={since} onSaved={() => { left.current = kept; }} />;
 }
@@ -98,7 +102,7 @@ const Since = ({ r, onDrop }: { r: Req; onDrop: () => void }) => (
       These words were saved as <Link to={pathOf(r)}>“{brief(r.label)}”</Link>. What else you typed here isn't in it. Saving this makes
       another request.
     </p>
-    <Button small onClick={onDrop}>Let go of the rest</Button>
+    <Button small onClick={onDrop}>Discard the rest</Button>
   </section>
 );
 
@@ -111,7 +115,7 @@ function One({ onSaved, ...state }: OneProps) {
   const [nothing, setNothing] = useState(false);
   const acting = useAct({
     about, place, entry, slot: "read",
-    // Kept also when nobody is here anymore, since it was a model call. What was let go of meanwhile stays gone.
+    // Kept also when nobody is here anymore, since it was a model call. What was discarded meanwhile stays gone.
     onDone(done) {
       if (done.act === "save") saved(entry, typed, done.args as AppActs["save"], done.id, tab);
       else if (done.reading && tab.get(entry)) tab.set(entry, { ...tab.get<Entry>(entry), reading: done.reading });
