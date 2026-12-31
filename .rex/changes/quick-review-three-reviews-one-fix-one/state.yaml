@@ -180,5 +180,12 @@ items:
     lastModified: "2026-12-31T01:12:31.806Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fc616966-7734-4025-9d99-d47e89e02c81":
-    lastModified: "2026-12-31T23:45:11.716Z"
+    status: "completed"
+    startedAt: "2026-12-31T23:45:44.454Z"
+    completedAt: "2026-12-31T23:46:21.338Z"
+    endedAt: "2026-12-31T23:46:21.338Z"
+    activeIntervals: [{"end":"2026-12-31T23:46:21.338Z","start":"2026-12-31T23:45:44.454Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The .git removal in file-copies.test.ts retries (maxRetries 10, retryDelay 100), without force."
+    lastModified: "2026-12-31T23:46:21.338Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
