@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "outDir": "dist", "rootDir": "src", "declaration": true, "module": "NodeNext", "moduleResolution": "NodeNext" },
+  "include": ["src/domain", "src/data"]
+}

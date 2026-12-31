@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>n-dx Desktop, prototype on Graview</title>
+<!-- No icon of its own until the face draws the brand's mark: Chrome asks for /favicon.ico before any script runs, and a 404 there is an error on the console. -->
+<link rel="icon" href="data:," />
+<style>
+  /* The theme is injected by src/main.tsx from the declared brand; this is
+     only the pre-paint ground so the page never flashes white. */
+  html, body { margin: 0; background: #0c0e1a; color: #eceef5; height: 100%; overflow: hidden; }
+</style>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>

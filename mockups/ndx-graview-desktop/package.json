@@ -1,0 +1,51 @@
+{
+  "name": "ndx-graview-desktop-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Prototype: the simplified n-dx Desktop as a working Graview app, on a made-up shop.",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build:domain": "tsc -p tsconfig.build.json",
+    "build": "pnpm build:domain && vite build",
+    "check": "pnpm build:domain && graview check ./dist/domain/app.js",
+    "docs": "pnpm build:domain && graview docs ./dist/domain/app.js --out docs",
+    "serve": "pnpm build:domain && graview serve ./dist/domain/app.js --data data",
+    "mcp": "pnpm build:domain && graview mcp ./dist/domain/app.js --data data",
+    "skills": "graview skills install .",
+    "verify": "pnpm typecheck && pnpm test && pnpm build && pnpm check && graview docs ./dist/domain/app.js --out docs"
+  },
+  "graview": {
+    "entry": "./dist/domain/app.js",
+    "data": "./data"
+  },
+  "dependencies": {
+    "@graview/core": "0.4.14",
+    "@graview/layout": "0.4.14",
+    "@graview/tools": "0.4.14",
+    "@graview/render": "0.4.14",
+    "@graview/react": "0.4.14",
+    "@graview/primitives": "0.4.14",
+    "@graview/pages": "0.4.14",
+    "@graview/ship": "0.4.14",
+    "@graview/embed": "0.4.14",
+    "@graview/studio": "0.4.14",
+    "@graview/guest": "0.4.14",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
+  },
+  "devDependencies": {
+    "graview": "0.4.14",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.7.2",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

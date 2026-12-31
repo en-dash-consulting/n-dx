@@ -1,0 +1,12 @@
+# This prototype installs on its own, outside the n-dx workspace, with the same
+# supply-chain rules the repository's own pnpm-workspace.yaml sets.
+packages:
+  - '.'
+
+minimumReleaseAgeStrict: true
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  - 'graview'
+  - '@graview/*'
+
+trustPolicy: no-downgrade
