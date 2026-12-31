@@ -11,7 +11,7 @@
 
 import { addChangeNode, findNameCollision, recordPlacement, recordProposal, suggestPlacements } from "../rex-gateway.js";
 import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
-import type { AppActs, Draft } from "../../shared/index.js";
+import type { AppActName, AppActs, Draft, WayOn } from "../../shared/index.js";
 import { areaOf, clip, planOf, textOf, type Plan } from "./plan.js";
 import { ActRefused } from "./refusal.js";
 import { isClosed, isStep, partOfRequest, pendingInOrder, PRIORITIES } from "./requests.js";
@@ -30,25 +30,28 @@ type Request = RuleNode & ChangeNode;
 /** The longest title a request takes from what was typed. All of it is kept as the request's intent. */
 const TITLE_LENGTH = 120;
 
-/** Save a draft as one change, with a task for each step in the order they are built. */
-export function saveDraft(tree: V2Tree, { said, question, answer, draft }: AppActs["save"], now: Date): PlanEdit {
+/**
+ * Save a draft as one change, with a task for each step in the order they are
+ * built. Without one, what was typed is a change nobody agreed on yet.
+ */
+export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanEdit {
+  const { said, question, answer, draft } = args;
   const title = clip(said, TITLE_LENGTH);
   // Two open requests cannot show one name. The new one then shows what was typed.
-  const named = draft.label !== title && !findNameCollision(tree.changes, draft.label);
+  const named = draft && draft.label !== title && !findNameCollision(tree.changes, draft.label);
   const added = addChangeNode(tree, {
     type: "change",
     title,
     ...(named ? { shortTitle: draft.label } : {}),
-    summary: draft.plain,
+    ...(draft ? { summary: draft.plain, acceptanceCriteria: draft.done } : {}),
     description: answer ? `${said}\n\n${question ? `${question}\n` : ""}${answer}` : said,
-    acceptanceCriteria: draft.done,
     source: "app",
   }, { now });
   const { id } = added.node;
 
   let next = added.tree;
   let before: string | undefined;
-  for (const step of draft.plan) {
+  for (const step of draft?.plan ?? []) {
     // The plan's files list tasks by name, so what each waits on is what keeps their order.
     const task = addChangeNode(next, {
       type: "task", parentId: id, title: step.replace(/\s+/g, " "), ...(before ? { blockedBy: [before] } : {}),
@@ -57,8 +60,14 @@ export function saveDraft(tree: V2Tree, { said, question, answer, draft }: AppAc
     before = task.node.id;
   }
 
-  const part = draft.part === undefined ? undefined : partNamed(planOf(next), draft.part);
-  if (part) next = placeIn(next, id, part, draft, now) ?? next;
+  if (draft?.fix !== undefined) next = marked(next, id, draft.fix);
+  const part = draft?.part === undefined ? undefined : partNamed(planOf(next), draft.part);
+  if (draft && part) {
+    const placed = placeIn(next, id, part, draft, now);
+    if (placed === "unclear") throw newOrFix((fix) => ({ act: "save", args: { ...args, draft: { ...draft, fix } } }));
+    // A fix of nothing in that part waits in the Inbox to be sorted.
+    if (placed !== "nothing-to-fix") next = placed;
+  }
   return { tree: next, id, log: { event: "item_added", detail: `Added change: ${title} (via app)` } };
 }
 
@@ -104,14 +113,18 @@ export function sortInto(tree: V2Tree, args: AppActs["sort-into"], now: Date): P
   delete request.touches;
   request.needsPlacement = true;
   if (own.length === 0) {
+    if (args.fix !== undefined) request.fix = args.fix;
+    const as = (fix: boolean): ActCall => ({ act: "sort-into", args: { ...args, fix } });
     const placed = placeIn(next, id, part, draftOf(request), now);
-    if (!placed) {
-      throw new ActRefused(409, "This looks like a fix, and nothing in that part matches what it fixes.", [
-        { label: "Choose another part", open: `/ask/${id}` },
+    if (placed === "unclear") throw newOrFix(as);
+    if (placed === "nothing-to-fix") {
+      throw new ActRefused(409, "This is a fix, and nothing in that part matches what it fixes.", [
+        { label: "Choose another part", open: `/ask/${id}` }, { label: SOMETHING_NEW, ...as(false) },
       ]);
     }
     return edit(placed);
   }
+  if (args.fix) throw new ActRefused(409, "This request already says what it adds, so it is not a fix.");
 
   // What it adds goes with it, in the words it already had. An edit of something that exists can't.
   let moved = next;
@@ -158,14 +171,33 @@ export function buildSooner(tree: V2Tree, { id: ref }: AppActs["build-sooner"]):
   throw new ActRefused(409, "This request can't go any sooner. What comes before it is just as urgent, or has to be built first.");
 }
 
+interface ActCall { act: AppActName; args: Record<string, unknown> }
+
+const SOMETHING_NEW = "It's something new";
+
+/** Asks the person which it is: each way on is the same act, with their answer in it. */
+function newOrFix(as: (fix: boolean) => ActCall): ActRefused {
+  const said = "Is this something new, or does it fix something that does not work? Say which, so it goes in the right place.";
+  const ways: WayOn[] = [{ label: SOMETHING_NEW, ...as(false) }, { label: "It's a fix", ...as(true) }];
+  return new ActRefused(409, said, ways);
+}
+
+/** The plan with the request marked as a fix, or as not one. */
+function marked(tree: V2Tree, id: string, fix: boolean): V2Tree {
+  const next = structuredClone(tree);
+  (planOf(next).index.resolve(id) as Request).fix = fix;
+  return next;
+}
+
 /**
  * Place a request in `part`: on what it works on there when that is clear, and
  * otherwise as something new the part will do. A fix is never something new, so
- * one with nothing to work on there has no place in it: undefined.
+ * one that matches nothing there has no place in it. Whether it is one is what
+ * the AI read or a person said, never a guess from its words.
  */
 function placeIn(
-  tree: V2Tree, id: string, part: RuleNode, { label, plain, done }: Omit<Draft, "plan">, now: Date,
-): V2Tree | undefined {
+  tree: V2Tree, id: string, part: RuleNode, { label, plain, done }: Omit<Draft, "plan" | "fix">, now: Date,
+): V2Tree | "nothing-to-fix" | "unclear" {
   const plan = planOf(tree);
   const ranked = suggestPlacements(tree, [id], undefined, { area: part.id, now }).get(id)!;
   if ("error" in ranked) throw ranked.error;
@@ -175,8 +207,8 @@ function placeIn(
   if (best && (relation === "touches" || (best.strength === "strong" && !tied))) {
     return recordPlacement(tree, id, { target: best.target, relation: "touches" }, now).tree;
   }
-  // Rex also says "touches" of any title without a verb it knows, so that alone does not make it a fix.
-  if (relation === "touches" && isFix(plan.index.resolve(id) as Request, label)) return undefined;
+  const { fix } = plan.index.resolve(id) as Request;
+  if (fix !== false) return fix ? "nothing-to-fix" : "unclear";
   return recordProposal(tree, id, {
     type: "capability",
     under: part.id,
@@ -192,17 +224,8 @@ function criteriaOf(done: string[]): Array<{ id: string; text: string }> {
   return done.map((text, i) => ({ id: `c${i + 1}`, text }));
 }
 
-/** "Fix the login" and "The login is broken", but not "Email me when a run fails". */
-const FIX_WORDING = new RegExp("^\\s*(?:fix(?:es)?|hotfix|bugfix|repair|patch)\\b"
-  + "|\\b(?:is|are|keeps?)\\s+(?:broken|crashing|failing)\\b|\\b(?:do(?:es)?n['’]t|do(?:es)? not|won['’]t|stopped)\\s+work", "i");
-
-/** It is marked as a fix, or its words say something that is there is wrong. */
-function isFix(request: Request, label: string): boolean {
-  return request.fix === true || FIX_WORDING.test(request.title) || FIX_WORDING.test(label);
-}
-
 /** What a request already in the plan would have been drafted as. */
-function draftOf(request: Request): Omit<Draft, "plan"> {
+function draftOf(request: Request): Omit<Draft, "plan" | "fix"> {
   const label = textOf(request.shortTitle) ?? request.title;
   return { label, plain: textOf(request.summary) ?? request.title, done: request.acceptanceCriteria ?? [] };
 }

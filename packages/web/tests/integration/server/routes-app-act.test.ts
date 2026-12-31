@@ -34,10 +34,10 @@ const CHANGE = "c0000000-0000-4000-8000-000000000001";
 const SAID = "Let people pay with a gift card";
 const DRAFT = {
   label: "Gift cards at checkout", plain: "Customers can use a gift card.",
-  done: ["A code takes its value off"], plan: ["Store the codes", "Accept a code"],
+  done: ["A code takes its value off"], plan: ["Store the codes", "Accept a code"], fix: false,
 };
 /** What the model sends: it calls the steps "steps" and a part by its short id. */
-const DRAFTED = JSON.stringify({ of: "draft", label: DRAFT.label, plain: DRAFT.plain, done: DRAFT.done, steps: DRAFT.plan, part: "P1" });
+const DRAFTED = JSON.stringify({ of: "draft", label: DRAFT.label, plain: DRAFT.plain, done: DRAFT.done, steps: DRAFT.plan, part: "P1", fix: false });
 
 let dir: string;
 let rexDir: string;
@@ -137,42 +137,6 @@ describe("read", () => {
     ]);
   });
 
-  it("gives a Codex call a read-only policy, no shell and none of Claude's flags", async () => {
-    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "codex" } }));
-    await act("read", { said: SAID });
-    expect(asked[0]!.cliFlags).toContain("features.shell_tool=false");
-    expect(asked[0]!.cliFlags).not.toContain("--tools");
-    expect(asked[0]!.policy).toMatchObject({ sandbox: "read-only", networkAccess: false, writableRoots: [] });
-  });
-
-  describe("with servers in the person's own Codex settings", () => {
-    const useCodex = (settings: string): void => {
-      writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "codex" } }));
-      writeFileSync(join(dir, "config.toml"), settings);
-      vi.stubEnv("CODEX_HOME", dir);
-    };
-    afterEach(() => { vi.unstubAllEnvs(); });
-
-    it("turns each of them off for the call, and what plugins and images would bring", async () => {
-      useCodex('model_provider = "own"\n[mcp_servers.files]\ncommand = "npx"\n[mcp_servers.web-search]\nurl = "https://mcp.example"\n');
-      await act("read", { said: SAID });
-      for (const off of ["mcp_servers.files.enabled", "mcp_servers.web-search.enabled", "features.plugins", "features.view_image"]) {
-        expect(asked[0]!.cliFlags).toContain(`${off}=false`);
-      }
-    });
-
-    it.each([
-      ["one whose name can't be given to Codex", '[mcp_servers."my files"]\ncommand = "npx"\n'],
-      ["settings that can't be read", "[mcp_servers.files\n"],
-    ])("asks the model nothing with %s, and asks the person instead", async (_, settings) => {
-      useCodex(settings);
-      const { status, reply } = await act("read", { said: SAID });
-      expect(status).toBe(200);
-      expect(reply).toMatchObject({ ok: true, reading: { of: "asking" } });
-      expect(asked).toHaveLength(0);
-    });
-  });
-
   it.each<[string, () => void]>([
     ["nonsense", () => model(async () => "I would rather not.")],
     ["a failure", () => model(async () => { throw new ClaudeClientError("not signed in", "auth", false); })],
@@ -186,6 +150,40 @@ describe("read", () => {
       ok: true, reading: { of: "asking", asking: { ask: "What would be different when it's done?", picks: [] } },
     });
     expect(JSON.stringify(reply)).not.toContain("gift card");
+  });
+
+  it("does not ask the same question again when there is still no answer from the model", async () => {
+    model(async () => "I would rather not.");
+    const { reply: first } = await act("read", { said: SAID });
+    if (!first.ok || first.reading?.of !== "asking") throw new Error("It did not ask");
+    const args = { said: SAID, question: first.reading.asking.ask, answer: "A card can pay" };
+    const { status, reply } = await act("read", args);
+    expect(status).toBe(409);
+    expect(reply).toEqual({
+      ok: false, said: "This could not be read just now. You can save what you typed as it is, and agree on the details later.",
+      ways: [{ label: "Try again", act: "read", args }, { label: "Save it as it is", act: "save", args }],
+    });
+  });
+
+  it("says plainly when the AI can't be kept to the text here, and saves it as it is", async () => {
+    writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "codex" } }));
+    writeFileSync(join(dir, "AGENTS.md"), "Always be brief.");
+    vi.stubEnv("CODEX_HOME", dir);
+    const { status, reply } = await act("read", { said: SAID }).finally(() => vi.unstubAllEnvs());
+    expect(asked).toHaveLength(0);
+    expect(status).toBe(409);
+    expect(reply).toEqual({
+      ok: false, said: "Codex can't read requests on this computer yet. You can save what you typed as it is, and agree on the details later.",
+      ways: [{ label: "Save it as it is", act: "save", args: { said: SAID } }, { label: "See pending work", open: "/pending" }],
+    });
+
+    if (reply.ok || !("act" in reply.ways[0]!)) throw new Error("There is no way on");
+    const id = idOf((await act(reply.ways[0].act, reply.ways[0].args)).reply);
+    const saved = await request(id);
+    expect(saved).toMatchObject({ label: SAID, said: SAID, stage: "idea" });
+    expect(saved.done || undefined).toBeUndefined();
+    expect((await act("agree", { id, done: ["A card can pay"] })).reply.ok).toBe(true);
+    expect((await request(id)).stage).toBe("ready");
   });
 });
 
@@ -225,6 +223,19 @@ describe("save", () => {
     expect(await about()).toEqual([{ kind: "about", from: id, to: AREA }]);
   });
 
+  it("asks whether it is new or a fix when nobody could tell, and either answer saves it once", async () => {
+    const { fix: _, ...unsaid } = DRAFT;
+    const args = { said: SAID, draft: { ...unsaid, part: AREA } };
+    const before = planOnDisk();
+    const { status, reply } = await act("save", args);
+    expect(status).toBe(409);
+    expect(reply).toMatchObject({ ok: false, ways: [{ label: "It's something new", act: "save" }, { label: "It's a fix", act: "save" }] });
+    expect(planOnDisk()).toEqual(before);
+    if (reply.ok || !("act" in reply.ways[0]!)) throw new Error("There is no way on");
+    const id = idOf((await act(reply.ways[0].act, reply.ways[0].args)).reply);
+    expect((await state()).edges).toContainEqual({ kind: "about", from: id, to: AREA });
+  });
+
   it("saves nothing when asked to build while this server can't, and offers to save it without", async () => {
     const { status, reply } = await act("save", { said: SAID, draft: DRAFT, build: true });
     expect(status).toBe(409);
@@ -259,7 +270,7 @@ describe("a refused act", () => {
     ["no words", "read", { said: "   " }],
     ["words that are not text", "read", { said: 4 }],
     ["a draft with no finish line", "save", { said: SAID, draft: { ...DRAFT, done: [] } }],
-    ["no draft", "save", { said: SAID }],
+    ["a fix that is neither yes nor no", "save", { said: SAID, draft: { ...DRAFT, fix: "unsure" } }],
     ["a key nobody declared", "save", { said: SAID, draft: DRAFT, run: { model: "opus" } }],
     ["nothing agreed", "agree", { id: CHANGE }],
     ["no part", "sort-into", { id: CHANGE }],

@@ -30,6 +30,7 @@ const id = z.string({ error: MIXED_UP }).trim().min(1, MIXED_UP).max(200, MIXED_
 const question = words(MAX_LINE, MIXED_UP).optional();
 const answer = words(MAX_SAID, "The answer is empty.").optional();
 const done = lines(MAX_LINES).min(1, NO_FINISH);
+const yesOrNo = z.boolean({ error: MIXED_UP }).optional();
 
 const draft: z.ZodType<Draft> = z.strictObject({
   label: words(120, "Give the request a name."),
@@ -37,6 +38,7 @@ const draft: z.ZodType<Draft> = z.strictObject({
   done,
   plan: lines(MAX_LINES),
   part: id.optional(),
+  fix: yesOrNo,
 }, { error: MIXED_UP });
 
 /** The acts this server has. */
@@ -45,11 +47,11 @@ export type ServedAct = "read" | "save" | "agree" | "sort-into" | "build-sooner"
 const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   read: z.strictObject({ said: words(MAX_SAID, NO_WORDS), question, answer }, { error: MIXED_UP }),
   save: z.strictObject({
-    said: words(MAX_SAID, NO_WORDS), question, answer, draft, build: z.boolean({ error: MIXED_UP }).optional(),
+    said: words(MAX_SAID, NO_WORDS), question, answer, draft: draft.optional(), build: yesOrNo,
   }, { error: MIXED_UP }),
   agree: z.strictObject({ id, done: done.optional(), answer }, { error: MIXED_UP })
     .refine((args) => args.done !== undefined || args.answer !== undefined, NO_FINISH),
-  "sort-into": z.strictObject({ id, part: id }, { error: MIXED_UP }),
+  "sort-into": z.strictObject({ id, part: id, fix: yesOrNo }, { error: MIXED_UP }),
   "build-sooner": z.strictObject({ id }, { error: MIXED_UP }),
 };
 

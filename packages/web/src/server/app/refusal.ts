@@ -4,11 +4,16 @@
  * @module web/server/app/refusal
  */
 
-import type { ActReply, WayOn } from "../../shared/index.js";
+import type { ActReply, AppActs, WayOn } from "../../shared/index.js";
 
 export type Refusal = Extract<ActReply, { ok: false }>;
 
 export const SEE_PENDING: WayOn = { label: "See pending work", open: "/pending" };
+
+/** The way on when nothing could be made of what was typed: an idea, with its words kept. */
+export function saveAsItIs({ said, question, answer }: AppActs["read"]): WayOn {
+  return { label: "Save it as it is", act: "save", args: { said, ...(question ? { question } : {}), ...(answer ? { answer } : {}) } };
+}
 
 /** Thrown by an act before it changes anything. `status` is the HTTP one. */
 export class ActRefused extends Error {

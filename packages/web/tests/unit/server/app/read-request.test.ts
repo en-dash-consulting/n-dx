@@ -79,6 +79,16 @@ describe("reading what somebody typed", () => {
   });
 });
 
+describe("whether it is a fix", () => {
+  it("is what the model read, and left out when it could not tell", () => {
+    const fixOf = (fix: unknown) => {
+      const reading = read({ ...DRAFT, fix });
+      return reading?.of === "draft" ? reading.draft.fix : "no draft";
+    };
+    expect([true, false, "unsure", undefined, "yes"].map(fixOf)).toEqual([true, false, undefined, undefined, undefined]);
+  });
+});
+
 describe("the prompt", () => {
   it("says how many requests it leaves out, so nobody is told a wrong number", () => {
     const requests = Array.from({ length: 100 }, (_, i) => ({ node: { id: `r${i}`, label: `Request ${i}` }, completed: i >= 10, applied: false, calledOff: i >= 95 }));

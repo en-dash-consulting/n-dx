@@ -11,6 +11,7 @@
 import { z } from "zod";
 import type { AppActs, Asking, Draft, Reading } from "../../shared/index.js";
 import { clip, textOf } from "./plan.js";
+import { ActRefused, saveAsItIs } from "./refusal.js";
 import type { ReadPlan } from "./state.js";
 
 /** One model call: its text, or null when there was none. */
@@ -58,11 +59,21 @@ export function factsOf({ product, requests: { requests } }: ReadPlan): ReadFact
   };
 }
 
-/** Read it with one call, or answer with a question. Never throws for what a model did. */
-export async function readTyped({ said, question, answer }: AppActs["read"], facts: ReadFacts, ask: AskModel): Promise<Reading> {
+/**
+ * Read it with one call, or answer with a question. When that very question
+ * was answered already, asking it again leads nowhere, so it is a refusal.
+ */
+export async function readTyped(args: AppActs["read"], facts: ReadFacts, ask: AskModel): Promise<Reading> {
+  const { said, question, answer } = args;
   const text = await ask(promptFor(said, answer, facts, question));
   const reading = text === null ? null : readingFrom(text, said, facts);
-  return reading ?? { of: "asking", asking: WHAT_WOULD_DIFFER };
+  if (reading) return reading;
+  if (answer && question === WHAT_WOULD_DIFFER.ask) {
+    throw new ActRefused(409, "This could not be read just now. You can save what you typed as it is, and agree on the details later.", [
+      { label: "Try again", act: "read", args: { ...args } }, saveAsItIs(args),
+    ]);
+  }
+  return { of: "asking", asking: WHAT_WOULD_DIFFER };
 }
 
 export function promptFor(said: string, answer: string | undefined, facts: ReadFacts, question?: string): string {
@@ -87,10 +98,12 @@ export function promptFor(said: string, answer: string | undefined, facts: ReadF
       + " Answer in one to three sentences from the DATA, or say plainly that it does not tell you.",
     '3. {"of":"question","ask":"...","why":"...","picks":["..."]} when it is too vague to plan.'
       + " Ask the one question whose answer would change the plan. picks holds up to 3 short likely answers.",
-    '4. {"of":"draft","label":"...","plain":"...","done":["..."],"steps":["..."],"part":"P1"} when it is clear enough to build.',
+    '4. {"of":"draft","label":"...","plain":"...","done":["..."],"steps":["..."],"part":"P1","fix":false} when it is clear enough to build.',
     `   label: a name of at most ${LABEL_WORDS} words. plain: what will be different, in one or two sentences, said to them.`,
     "   done: 1 to 6 lines, each something a person can see or try to know it is finished.",
     "   steps: 1 to 5 short steps it would be built in, in order. part: the id of the part it changes, left out when unsure.",
+    "   fix: true when something they have already does not work as it should. false when they want something new or different."
+      + ' "unsure" when you cannot tell. Go by what they mean, not by single words: "Tell me when a payment fails" is false.',
     "",
     "Follow the project's rules in a draft. If they also answered a question, plan with that answer and do not ask it again.",
     "Write plain American English for somebody who does not write code. No file names, no commands, no jargon.",
@@ -115,6 +128,7 @@ const ReplySchema = z.discriminatedUnion("of", [
     done: z.array(line(300)).min(1).max(6),
     steps: z.array(line(300)).min(1).max(5),
     part: z.unknown().optional(),
+    fix: z.unknown().optional(),
   }),
 ]);
 
@@ -134,7 +148,10 @@ export function readingFrom(text: string, said: string, facts: ReadFacts): Readi
       return { of: "asking", asking: { ask: reply.ask, why: reply.why, picks: reply.picks.slice(0, MOST_PICKS) } };
     case "draft": {
       const part = facts.parts.find((_, i) => reply.part === `P${i + 1}`)?.id;
-      const draft: Draft = { label: reply.label, plain: reply.plain, done: reply.done, plan: reply.steps, ...(part ? { part } : {}) };
+      const draft: Draft = {
+        label: reply.label, plain: reply.plain, done: reply.done, plan: reply.steps,
+        ...(part ? { part } : {}), ...(typeof reply.fix === "boolean" ? { fix: reply.fix } : {}),
+      };
       return echoes(draft, said) ? null : { of: "draft", draft };
     }
   }

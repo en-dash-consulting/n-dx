@@ -110,6 +110,8 @@ export interface Draft {
   plan: string[];
   /** The part of the product it changes, by id, when that is clear. */
   part?: string;
+  /** True when it repairs something that does not work as it should, false when it is something new. Left out when that is not clear. */
+  fix?: boolean;
 }
 
 /** One question whose answer would change the plan. */
@@ -131,11 +133,15 @@ export type Reading =
 export interface AppActs {
   /** Reads what somebody typed. Saves nothing. One model call. `question` is the one asked that `answer` answers. */
   read: { said: string; question?: string; answer?: string };
-  /** Saves a draft as a request, and starts it when `build` is true. `question` and `answer` are as in `read`. */
-  save: { said: string; question?: string; answer?: string; draft: Draft; build?: boolean };
+  /**
+   * Saves a draft as a request, and starts it when `build` is true. Without a draft, what was typed is kept as an
+   * idea nobody has agreed on yet. `question` and `answer` are as in `read`.
+   */
+  save: { said: string; question?: string; answer?: string; draft?: Draft; build?: boolean };
   /** Answers the open question, or says how anybody will know an idea is finished. */
   agree: { id: string; done?: string[]; answer?: string };
-  "sort-into": { id: string; part: string };
+  /** Puts a request in a part. `fix` is as in a draft: the refusal asks for it when it matters and nobody said. */
+  "sort-into": { id: string; part: string; fix?: boolean };
   "build-sooner": { id: string };
   /** `without` accepts one named risk, for this build only. */
   "build-now": { id: string; without?: BuildRisk[] };

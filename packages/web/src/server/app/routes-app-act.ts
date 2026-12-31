@@ -29,9 +29,10 @@ import type { WebSocketBroadcaster } from "../websocket.js";
 import { argsOf, isServed, type ServedAct } from "./act-args.js";
 import { planFor } from "./app-groups.js";
 import { modelFor, type AskModelOptions } from "./ask-model.js";
+import { CantReadHere } from "./closed-call.js";
 import { agree, buildSooner, saveDraft, sortInto, type PlanEdit } from "./plan-acts.js";
 import { factsOf, readTyped } from "./read-request.js";
-import { ActRefused, SEE_PENDING, type Refusal } from "./refusal.js";
+import { ActRefused, SEE_PENDING, saveAsItIs, type Refusal } from "./refusal.js";
 import type { ReadPlan } from "./state.js";
 
 export interface AppActOptions {
@@ -99,8 +100,10 @@ type AnyAct = { [K in ServedAct]: { name: K; args: AppActs[K] } }[ServedAct];
 async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options: AppActOptions): Promise<ActReply> {
   const write = (edit: (tree: V2Tree, now: Date) => PlanEdit): Promise<string> => writePlan(ctx, options, edit);
   switch (act.name) {
-    case "read":
-      return { ok: true, reading: await readTyped(act.args, factsOf(plan), modelFor(ctx.projectDir, options.model)) };
+    case "read": {
+      const ask = modelFor(ctx.projectDir, options.model);
+      return { ok: true, reading: await readTyped(act.args, factsOf(plan), ask).catch(asRefusal(act.args)) };
+    }
     case "save": {
       const { build, ...unbuilt } = act.args;
       // Building is `build-now`, which this server does not have yet. Refused before the write, so sending it again saves it once.
@@ -118,6 +121,16 @@ async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options:
     case "build-sooner":
       return { ok: true, id: await write((tree) => buildSooner(tree, act.args)) };
   }
+}
+
+/** The AI was not asked, since it can't be kept to the text here. The log has why; a person gets a way on. */
+function asRefusal(args: AppActs["read"]): (err: unknown) => never {
+  return (err) => {
+    if (!(err instanceof CantReadHere)) throw err;
+    console.warn(`[app-read] ${err.ai} was not asked: ${err.message}`);
+    const said = `${err.ai} can't read requests on this computer yet. You can save what you typed as it is, and agree on the details later.`;
+    throw new ActRefused(409, said, [saveAsItIs(args), SEE_PENDING]);
+  };
 }
 
 /**

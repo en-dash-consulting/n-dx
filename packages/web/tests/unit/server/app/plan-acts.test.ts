@@ -35,7 +35,7 @@ const refusal = (act: () => unknown): ActRefused => {
 
 const DRAFT = {
   label: "Gift cards", plain: "Customers can use a gift card.",
-  done: ["A code takes its value off", "A used code is refused"], plan: ["Store the codes", "Accept a code"],
+  done: ["A code takes its value off", "A used code is refused"], plan: ["Store the codes", "Accept a code"], fix: false,
 };
 const SAID = "Add gift cards for the holidays";
 
@@ -69,19 +69,6 @@ describe("saving a draft", () => {
     expect(saved.amends).toMatchObject([{ delta: "added", type: "capability", under: "account", title: "Gift cards" }]);
   });
 
-  it("does not take something new for a fix because it mentions a failure", () => {
-    for (const label of ["Email me when a nightly run fails", "Show a list of known bugs", "Keep a copy of a broken upload"]) {
-      const { tree, id } = saveDraft(plan(), { said: label, draft: { ...DRAFT, label, part: "account" } }, NOW);
-      expect([label, partOf(tree, id)]).toEqual([label, "account"]);
-      const later = saveDraft(plan(), { said: label, draft: { ...DRAFT, label } }, NOW);
-      expect(partOf(sortInto(later.tree, { id: later.id, part: "account" }, NOW).tree, later.id)).toBe("account");
-    }
-    for (const label of ["Fix the login crash", "The login page is broken", "Signing in doesn't work"]) {
-      const { tree, id } = saveDraft(plan(), { said: label, draft: { ...DRAFT, label, part: "account" } }, NOW);
-      expect([label, partOf(tree, id)]).toEqual([label, undefined]);
-    }
-  });
-
   it("puts a fix on what it fixes", () => {
     const draft = { ...DRAFT, label: "Card payment fails", part: "checkout" };
     const { tree, id } = saveDraft(plan(), { said: "When I pay by card it fails", draft }, NOW);
@@ -99,6 +86,81 @@ describe("saving a draft", () => {
     const copy = structuredClone(before);
     saveDraft(before, { said: SAID, draft: { ...DRAFT, part: "checkout" } }, NOW);
     expect(before).toEqual(copy);
+  });
+});
+
+/** What the AI read of each decides, so the words are chosen to point the other way. */
+const NEW = [
+  "Tell me when a payment fails", "Email me when a nightly run fails", "Show a list of known bugs", "Keep a copy of a broken upload",
+  "Fix a price for a whole year", "Let people report what doesn't work", "Repair bookings people can make online",
+];
+const FIXES = [
+  "The total at checkout is wrong", "Signing in sends me to a blank page", "People get the same email twice", "The menu covers the text",
+  "Dates show in the wrong order", "Nothing happens when I press Save", "Add the tax that is missing from the total",
+];
+
+describe("something new or a fix", () => {
+  const save = (said: string, fix?: boolean) => {
+    const { fix: _, ...unsaid } = DRAFT;
+    return saveDraft(plan(), { said, draft: { ...unsaid, label: said, part: "account", ...(fix === undefined ? {} : { fix }) } }, NOW);
+  };
+  const waiting = (said: string) => plan(change("a", { title: said, needsPlacement: true }));
+
+  it.each(NEW)("puts it in the part when the AI read it as new: %s", (said) => {
+    const { tree, id } = save(said, false);
+    expect(partOf(tree, id)).toBe("account");
+    expect(find(tree, id).amends).toMatchObject([{ delta: "added", under: "account" }]);
+    expect(partOf(sortInto(waiting(said), { id: "a", part: "account", fix: false }, NOW).tree, "a")).toBe("account");
+  });
+
+  it.each(FIXES)("never adds it as something new when the AI read it as a fix: %s", (said) => {
+    const { tree, id } = save(said, true);
+    expect(find(tree, id)).toMatchObject({ fix: true, needsPlacement: true });
+    expect(find(tree, id)).not.toHaveProperty("amends");
+    const { status, reply } = refusal(() => sortInto(waiting(said), { id: "a", part: "account", fix: true }, NOW));
+    expect(status).toBe(409);
+    expect(reply.ways).toEqual([
+      { label: "Choose another part", open: "/ask/a" },
+      { label: "It's something new", act: "sort-into", args: { id: "a", part: "account", fix: false } },
+    ]);
+  });
+
+  it.each([...NEW, ...FIXES])("asks the person when nobody said which: %s", (said) => {
+    for (const ask of [() => save(said), () => sortInto(waiting(said), { id: "a", part: "account" }, NOW)]) {
+      const { status, reply } = refusal(ask);
+      expect(status).toBe(409);
+      expect(reply.ways.map((way) => way.label)).toEqual(["It's something new", "It's a fix"]);
+    }
+  });
+
+  it("does not ask when what it works on there is clear either way", () => {
+    const { fix: _, ...unsaid } = DRAFT;
+    const said = "Pay by card in two parts";
+    const { tree, id } = saveDraft(plan(), { said, draft: { ...unsaid, label: said, part: "checkout" } }, NOW);
+    expect(find(tree, id).touches).toEqual(["card"]);
+  });
+
+  it("remembers what was said, so sorting it later does not ask", () => {
+    const { tree, id } = saveDraft(plan(), { said: SAID, draft: DRAFT }, NOW);
+    expect(partOf(sortInto(tree, { id, part: "account" }, NOW).tree, id)).toBe("account");
+  });
+
+  it("does not ask of a request that already says what it adds, and does not let it be a fix", () => {
+    const added = { target: "new", delta: "added", type: "capability", under: "checkout", title: "Gift cards", proposed: "A card pays." };
+    const adds = plan(change("a", { amends: [added] }));
+    expect(partOf(sortInto(adds, { id: "a", part: "account" }, NOW).tree, "a")).toBe("account");
+    expect(refusal(() => sortInto(adds, { id: "a", part: "account", fix: true }, NOW)).status).toBe(409);
+  });
+});
+
+describe("saving what was typed without a draft", () => {
+  it("keeps the words as an idea with nothing agreed, to be sorted", () => {
+    const { tree, id } = saveDraft(plan(), { said: SAID, question: "Which cards?", answer: "Only ours" }, NOW);
+    const saved = find(tree, id);
+    expect(saved).toMatchObject({ title: SAID, intent: `${SAID}\n\nWhich cards?\nOnly ours`, needsPlacement: true });
+    for (const nobodySaid of ["summary", "acceptanceCriteria", "children", "fix", "shortTitle"]) {
+      expect(saved).not.toHaveProperty(nobodySaid);
+    }
   });
 });
 
@@ -129,7 +191,7 @@ describe("agreeing", () => {
 describe("sorting into a part", () => {
   it("always leaves the request in the part that was chosen", () => {
     for (const fields of [{ needsPlacement: true }, { touches: ["card"] }]) {
-      const { tree } = sortInto(plan(change("a", fields)), { id: "a", part: "account" }, NOW);
+      const { tree } = sortInto(plan(change("a", fields)), { id: "a", part: "account", fix: false }, NOW);
       expect(partOf(tree, "a")).toBe("account");
       expect(find(tree, "a").needsPlacement).toBeUndefined();
     }
