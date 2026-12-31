@@ -147,6 +147,27 @@ describe("PrepareTaskModal", () => {
     expect(document.querySelector(".prep-changed")).toBeNull();
   });
 
+  it("offers quick review on the cli provider, and disables it with the reason on api", async () => {
+    await open();
+    const select = () => $<HTMLSelectElement>("#prep-quickReview");
+    // The fixture runs on api.
+    expect(select().disabled).toBe(true);
+    expect(select().value).toBe("off");
+    expect(fieldOf("prep-quickReview").textContent).toContain("Needs the cli provider; this run uses api");
+    expect(fieldOf("prep-quickReview").textContent).not.toContain("from ");
+
+    await change("prep-provider", "cli");
+    expect(select().disabled).toBe(false);
+    expect(fieldOf("prep-quickReview").textContent).toContain("from built-in");
+    await change("prep-quickReview", "on");
+    expect($(".prep-command-line").textContent).toBe("ndx work --task=task-1 --auto --provider=cli --quick-review /repo");
+    expect(fieldOf("prep-quickReview").textContent).toContain("changed for this run");
+
+    await change("prep-provider", "api");
+    expect(select().value).toBe("off");
+    expect($(".prep-command-line").textContent).toBe("ndx work --task=task-1 --auto /repo");
+  });
+
   it("marks a changed field, counts it, puts it in the command, and resets it", async () => {
     await open();
     expect($(".prep-command-line").textContent).toBe("ndx work --task=task-1 --auto /repo");

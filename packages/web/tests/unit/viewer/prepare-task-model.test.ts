@@ -23,12 +23,15 @@ import {
   savedCount,
   optionsProblem,
   queuedReason,
+  quickReviewApplies,
   reviewModelField,
   runOptionsOf,
   setField,
+  sourceOf,
   standingRefusals,
   workspaceWarnings,
 } from "../../../src/viewer/components/prepare-task-model.js";
+import type { PrepResolved } from "../../../src/viewer/components/prepare-task-model.js";
 import { workCommandArgs } from "../../../src/shared/index.js";
 import { prepFixture } from "../../helpers/prep-fixture.js";
 
@@ -293,6 +296,68 @@ function savedFixture(): ReturnType<typeof prepFixture> {
   return prep;
 }
 
+const OFF = { value: false, source: "built-in" };
+const CONFIGURED_ON = { value: true, source: "hench.quickReview.enabled" };
+
+/** What `--resolve` reports for a quick review setting: on the api provider an On is skipped. */
+function quickReviewFixture(
+  provider: string,
+  setting: PrepResolved<boolean>,
+  saved: Record<string, unknown> | null = null,
+): ReturnType<typeof prepFixture> {
+  const prep = prepFixture({ saved });
+  prep.resolved.provider = { value: provider, source: "hench.provider" };
+  prep.resolved.quickReview = provider === "api" && setting.value
+    ? { value: false, source: "vendor-unsupported", skipped: setting }
+    : setting;
+  return prep;
+}
+
+describe("quick review", () => {
+  it("sends --quick-review and --no-quick-review only for a change", () => {
+    const off = quickReviewFixture("cli", OFF);
+    const od = defaultsOf(off);
+    expect(commandLine(off, "task-1", od, setField(od, {}, "quickReview", true))).toContain(" --quick-review ");
+    expect(commandLine(off, "task-1", od, {})).not.toContain("quick-review");
+
+    const on = quickReviewFixture("cli", CONFIGURED_ON);
+    const d = defaultsOf(on);
+    expect(commandLine(on, "task-1", d, setField(d, {}, "quickReview", false))).toContain(" --no-quick-review ");
+    expect(commandLine(on, "task-1", d, {})).not.toContain("quick-review");
+  });
+
+  it("never reaches an api run, where hench refuses it", () => {
+    const prep = quickReviewFixture("cli", OFF);
+    const d = defaultsOf(prep);
+    const edits = setField(d, setField(d, {}, "quickReview", true), "provider", "api");
+    expect(quickReviewApplies(d, edits)).toBe(false);
+    expect(runOptionsOf(d, edits)).toEqual({ provider: "api" });
+  });
+
+  it("shows the skipped setting once the run moves to the cli provider", () => {
+    const prep = quickReviewFixture("api", { value: true, source: "task.run", fallback: OFF }, { quickReview: true });
+    const d = defaultsOf(prep);
+    expect(d.quickReview).toBe(true);
+    expect(sourceOf(prep, "quickReview")).toBe("task.run");
+    expect(isSavedOnTask(prep, "quickReview")).toBe(true);
+    expect(fallbackOf(prep, "quickReview")).toEqual(OFF);
+
+    const edits = setField(d, setField(d, {}, "provider", "cli"), "quickReview", false);
+    expect(runOptionsOf(d, edits)).toEqual({ provider: "cli", quickReview: false });
+  });
+
+  it("drops hench's skipped warning once the run moves to the cli provider", () => {
+    const prep = prepFixture({ warnings: [{ code: "configured-quick-review-unsupported", message: "skipped" }] });
+    expect(workspaceWarnings(prep)).toEqual(["skipped"]);
+    expect(workspaceWarnings(prep, "cli")).toEqual([]);
+  });
+
+  it("is written down by Start Working on a cli run, and left out on an api one", () => {
+    expect(defaultsRunBlockOf(quickReviewFixture("cli", CONFIGURED_ON))).toMatchObject({ quickReview: true });
+    expect(defaultsRunBlockOf(quickReviewFixture("api", CONFIGURED_ON))).not.toHaveProperty("quickReview");
+  });
+});
+
 describe("settings saved on the task", () => {
   it("tells a saved field from a project one, and names what it would fall back to", () => {
     const prep = savedFixture();
@@ -324,12 +389,31 @@ describe("settings saved on the task", () => {
       expect(saveCount(prep, defaultsOf(prep), {})).toBe(2);
     });
 
-    it("keeps the task's saved quick review choice, which the modal does not show", () => {
+    it("keeps the task's saved quick review choice through an unrelated save, on either provider", () => {
       for (const quickReview of [true, false]) {
-        const prep = prepFixture({ saved: { quickReview } });
-        const d = defaultsOf(prep);
-        expect(saveBodyOf(prep, d, setField(d, {}, "tokenBudget", 1000))).toEqual({ tokenBudget: 1000, quickReview });
+        for (const provider of ["cli", "api"]) {
+          const prep = quickReviewFixture(provider, { value: quickReview, source: "task.run", fallback: OFF }, { quickReview });
+          const d = defaultsOf(prep);
+          expect(saveBodyOf(prep, d, setField(d, {}, "tokenBudget", 1000))).toEqual({ tokenBudget: 1000, quickReview });
+        }
       }
+    });
+
+    it("saves an edited quick review, and stops overriding the project when set back to its value", () => {
+      const plain = quickReviewFixture("cli", OFF);
+      const d = defaultsOf(plain);
+      expect(saveBodyOf(plain, d, setField(d, {}, "quickReview", true))).toEqual({ quickReview: true });
+
+      const saved = quickReviewFixture("cli", { value: true, source: "task.run", fallback: OFF }, { quickReview: true });
+      const sd = defaultsOf(saved);
+      expect(saveBodyOf(saved, sd, setField(sd, {}, "quickReview", false))).toBeNull();
+    });
+
+    it("does not save a quick review edit the api provider cannot run", () => {
+      const prep = quickReviewFixture("cli", OFF);
+      const d = defaultsOf(prep);
+      const edits = setField(d, setField(d, {}, "quickReview", true), "provider", "api");
+      expect(saveBodyOf(prep, d, edits)).toEqual({ provider: "api" });
     });
 
     it("keeps a pin for a vendor this project is not on", () => {

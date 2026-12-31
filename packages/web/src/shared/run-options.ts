@@ -50,6 +50,8 @@ export interface RunOptions {
   reviewVendor?: "claude" | "codex";
   reviewModel?: string;
   reviewOptional?: boolean;
+  /** The experimental quick review step; needs the CLI provider. */
+  quickReview?: boolean;
   skipTestGate?: boolean;
   maxTurns?: number;
   tokenBudget?: number;
@@ -82,6 +84,7 @@ export const RUN_OPTION_SPECS: readonly RunOptionSpec[] = [
   { key: "reviewVendor", flag: "reviewer", type: "enum", values: ["claude", "codex"] },
   { key: "reviewModel", flag: "review-model", type: "string", maxBytes: MODEL_ID_MAX_BYTES },
   { key: "reviewOptional", flag: "review-optional", type: "boolean" },
+  { key: "quickReview", flag: "quick-review", negatedFlag: "no-quick-review", type: "boolean" },
   { key: "skipTestGate", flag: "skip-test-gate", negatedFlag: "no-skip-test-gate", type: "boolean" },
   { key: "maxTurns", flag: "max-turns", type: "integer", min: 1, max: 500 },
   { key: "tokenBudget", flag: "token-budget", type: "integer", min: 0, max: Number.MAX_SAFE_INTEGER },
@@ -184,8 +187,8 @@ export function checkRunOptions(input: unknown): RunOptionsCheck {
  *
  * A `false` boolean emits the option's `negatedFlag` when it has one, and
  * nothing when it does not. The distinction matters because a task can save
- * `review` and `skipTestGate`: for those, an explicit `false` from the
- * dashboard means "off for this run even though the task saved it on", which
+ * `review`, `quickReview` and `skipTestGate`: for those, an explicit `false`
+ * from the dashboard means "off for this run even though the task saved it on", which
  * only a negation flag can say. An absent key still emits nothing — that is
  * how a request leaves the decision to the task and the config.
  *

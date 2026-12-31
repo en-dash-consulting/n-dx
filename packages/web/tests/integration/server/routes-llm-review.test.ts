@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, type Server } from "node:http";
 import { handleLlmRoute } from "../../../src/server/routes-llm.js";
-import type { ReviewInfo } from "../../../src/server/llm-review.js";
+import type { QuickReviewInfo, ReviewInfo } from "../../../src/server/llm-review.js";
 
 let projectDir: string;
 let server: Server;
@@ -109,6 +109,74 @@ describe("GET /api/llm/config — review block", () => {
     const info = await review();
     expect(info.available).toBe(false);
     expect(info.unavailableReason).toMatch(/API/);
+  });
+});
+
+describe("GET /api/llm/config — quickReview block", () => {
+  async function quickReview(): Promise<QuickReviewInfo> {
+    return (await (await fetch(`${baseUrl}/api/llm/config`)).json()).quickReview;
+  }
+
+  it("is off with three reviewers by default, and available on the CLI", async () => {
+    expect(await quickReview()).toEqual({
+      enabled: { value: false, source: "default" },
+      reviews: { value: 3, source: "default", min: 1, max: 5 },
+      available: true,
+    });
+  });
+
+  it("names the file each setting came from, and treats a refused value as unset", async () => {
+    await writeHenchConfig({ quickReview: { enabled: false, reviews: 5 } });
+    await writeNdxConfig({ hench: { quickReview: { enabled: true, reviews: 9 } } });
+    const info = await quickReview();
+    expect(info.enabled).toEqual({ value: true, source: "project-config" });
+    expect(info.reviews).toMatchObject({ value: 5, source: "hench-config" });
+  });
+
+  it("says why it cannot run without the CLI provider", async () => {
+    await writeHenchConfig({ provider: "api", quickReview: { enabled: true } });
+    expect(await quickReview()).toMatchObject({
+      enabled: { value: true },
+      available: false,
+      unavailableReason: "Quick review needs the CLI connection, and claude runs on the API connection.",
+    });
+    await writeNdxConfig({ llm: { vendor: "google" } });
+    expect((await quickReview()).unavailableReason).toBe("Quick review needs the CLI connection, and google has no CLI.");
+  });
+});
+
+describe("PUT /api/llm/config — quick review keys", () => {
+  it("saves both keys, whatever the review mode, and clears them without residue", async () => {
+    const res = await put({ "hench.quickReview.enabled": true, "hench.quickReview.reviews": "5" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).config.quickReview).toMatchObject({ enabled: { value: true }, reviews: { value: 5 } });
+    const path = join(projectDir, ".n-dx.json");
+    expect(JSON.parse(await readFile(path, "utf-8")).hench).toEqual({ quickReview: { enabled: true, reviews: 5 } });
+
+    expect((await put({ "hench.quickReview.enabled": null, "hench.quickReview.reviews": null })).status).toBe(200);
+    expect(JSON.parse(await readFile(path, "utf-8")).hench).toBeUndefined();
+  });
+
+  // The words are compared with ndx config's own in tests/e2e/hench-config-gate-contract.test.js.
+  it.each([
+    ["hench.quickReview.reviews", 0, 'Invalid quickReview.reviews "0". Expected a whole number from 1 to 5.'],
+    ["hench.quickReview.reviews", 6, 'Invalid quickReview.reviews "6". Expected a whole number from 1 to 5.'],
+    ["hench.quickReview.reviews", 2.5, 'Invalid quickReview.reviews "2.5". Expected a whole number from 1 to 5.'],
+    ["hench.quickReview.reviews", "many", 'Invalid quickReview.reviews "many". Expected a whole number from 1 to 5.'],
+    ["hench.quickReview.enabled", "yes", 'Expected "true" or "false", got "yes"'],
+  ])("refuses %s %s and writes nothing", async (path, value, message) => {
+    const res = await put({ "hench.review.mode": "self", [path]: value });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(message);
+    await expect(readFile(join(projectDir, ".n-dx.json"), "utf-8")).rejects.toThrow();
+  });
+
+  it.each([
+    ["hench.quickReview.reviews", true],
+    ["hench.quickReview.enabled", "true"],
+    ["hench.quickReview.enabled", 1],
+  ])("refuses %s given as %j", async (path, value) => {
+    expect((await put({ [path]: value })).status).toBe(400);
   });
 });
 

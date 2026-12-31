@@ -1,6 +1,6 @@
 /**
- * The `review` block of `GET /api/llm/config`, and the write-time checks for
- * the keys that feed it.
+ * The `review` and `quickReview` blocks of `GET /api/llm/config`, and the
+ * write-time checks for the keys that feed them.
  *
  * The page renders what this resolves and applies no rule of its own, so the
  * rules — which reviewer is allowed, whether review can run at all — live here.
@@ -12,7 +12,13 @@
 import { DEFAULT_LLM_VENDOR, LLM_VENDOR, resolveReviewModel } from "@n-dx/llm-client";
 import type { LLMConfig, LLMVendor } from "@n-dx/llm-client";
 import { VENDOR_PROVIDERS } from "./hench-config-fields.js";
-import type { EffectiveAgentConfig, HenchReviewSettings, ReviewSettingSource } from "./effective-agent-config.js";
+import { DEFAULT_QUICK_REVIEWS, MAX_QUICK_REVIEWS, MIN_QUICK_REVIEWS, isQuickReviewCount } from "./effective-agent-config.js";
+import type {
+  EffectiveAgentConfig,
+  HenchQuickReviewSettings,
+  HenchReviewSettings,
+  ReviewSettingSource,
+} from "./effective-agent-config.js";
 
 /** Vendors that can review: the ones with a CLI. */
 export const REVIEWER_VENDORS = ["claude", "codex"] as const;
@@ -97,6 +103,41 @@ export function buildReviewInfo(
   };
 }
 
+/** The experimental quick review step: its settings and whether it can run. */
+export interface QuickReviewInfo {
+  enabled: { value: boolean; source: ReviewSettingSource };
+  /** Reviewers started at once, with the bounds a write is held to. */
+  reviews: { value: number; source: ReviewSettingSource; min: number; max: number };
+  /** Whether the step can run: it needs the CLI provider. */
+  available: boolean;
+  /** A sentence for the page; present only when `available` is false. */
+  unavailableReason?: string;
+}
+
+function quickReviewUnavailableReason(effective: EffectiveAgentConfig): string | undefined {
+  if (effective.provider === "cli") return undefined;
+  return VENDOR_PROVIDERS[effective.vendor].includes("cli")
+    ? `Quick review needs the CLI connection, and ${effective.vendor} runs on the API connection.`
+    : `Quick review needs the CLI connection, and ${effective.vendor} has no CLI.`;
+}
+
+export function buildQuickReviewInfo(
+  effective: EffectiveAgentConfig,
+  settings: HenchQuickReviewSettings,
+): QuickReviewInfo {
+  const reason = quickReviewUnavailableReason(effective);
+  return {
+    enabled: settings.enabled ?? { value: false, source: "default" },
+    reviews: {
+      ...(settings.reviews ?? { value: DEFAULT_QUICK_REVIEWS, source: "default" }),
+      min: MIN_QUICK_REVIEWS,
+      max: MAX_QUICK_REVIEWS,
+    },
+    available: reason === undefined,
+    ...(reason ? { unavailableReason: reason } : {}),
+  };
+}
+
 /** `llm.<vendor>.reviewModel` for a vendor that can review. */
 export const REVIEW_MODEL_PATH = /^llm\.(claude|codex)\.reviewModel$/;
 
@@ -105,7 +146,29 @@ export const HENCH_REVIEW_PATHS: ReadonlySet<string> = new Set([
   "hench.review.mode",
   "hench.review.vendor",
   "hench.review.rounds",
+  "hench.quickReview.enabled",
+  "hench.quickReview.reviews",
 ]);
+
+/**
+ * Refuse a `hench.quickReview.*` value in the words `ndx config` uses. Null
+ * when acceptable (including a delete), or when only the value's JSON type is
+ * wrong, which the route's own type check reports.
+ */
+export function validateQuickReviewChange(path: string, value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (value === "") return null;
+  if (path === "hench.quickReview.enabled") {
+    return value === "true" || value === "false" ? null : `Expected "true" or "false", got "${value}"`;
+  }
+  if (path === "hench.quickReview.reviews") {
+    const count = typeof value === "string" && value.trim() === "" ? Number.NaN : Number(value);
+    return isQuickReviewCount(count)
+      ? null
+      : `Invalid quickReview.reviews "${value}". Expected a whole number from ${MIN_QUICK_REVIEWS} to ${MAX_QUICK_REVIEWS}.`;
+  }
+  return null;
+}
 
 /**
  * Refuse a `hench.review.*` value `ndx config` would refuse. `activeVendor` is

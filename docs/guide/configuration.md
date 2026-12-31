@@ -115,7 +115,7 @@ The dashboard's **Robot Wrangler** settings page (the cog in the bottom bar) edi
 2. **Connection** (**Server** for Local) — CLI or API per provider; for Local, the server profiles, host and port, and a connection test.
 3. **Models** — the model for each tier (Primary, Standard, Light).
 4. **If a run fails** — the failover chain.
-5. **Review** — Off, Self review or Pair review. Pair review has the other vendor's CLI read the diff in a fresh session and report findings without editing any file.
+5. **Review** — Off, Self review or Pair review. Pair review has the other vendor's CLI read the diff in a fresh session and report findings without editing any file. Below them, the [quick review](#quick-review-experimental) switch and its number of reviewers.
 
 A run card beside the sections shows what a command will use and whether its credentials check out. The save bar at the bottom lists what will change; **Discard** reverts it and **Save** stays disabled until something has. At widths under 768px the vendor cards drop from four columns to two; under 640px tier rows and review cards stack.
 
@@ -433,7 +433,9 @@ ndx config hench.quickReview.enabled true .   # true or false (default false)
 ndx config hench.quickReview.reviews 3 .      # reviewers at once, 1-5 (default 3)
 ```
 
-`--quick-review` and `--no-quick-review` turn it on or off for one run; passing both is refused. A task can save its own choice as `quickReview` (true or false) in its `run` block; it outranks the project setting and loses to a flag. The reviewers use the review model: `llm.<vendor>.reviewModel`, then `llm.reviewModel`, then the vendor default. Quick review needs the CLI provider: on the API provider `--quick-review` is refused, and a saved or configured `true` is skipped with a warning. `ndx work --task=<id> --resolve .` reports both settings under `quickReview`, with the key that supplied each.
+`--quick-review` and `--no-quick-review` turn it on or off for one run; passing both is refused. A task can save its own choice as `quickReview` (true or false) in its `run` block; it outranks the project setting and loses to a flag. The reviewers use the review model: `llm.<vendor>.reviewModel`, then `llm.reviewModel`, then the vendor default. Quick review needs the CLI provider: on the API provider `--quick-review` is refused, and a saved or configured `true` is skipped with a warning. `ndx work --task=<id> --resolve .` reports whether the step runs in `resolved.quickReview`, with a `skipped` value when the API provider turned it off, and the number of reviewers in `quickReview.reviews`.
+
+In the dashboard, Robot Wrangler's Review section has the switch and the number of reviewers, and Prepare task turns quick review on or off for one run or saves the choice on the task. On the API provider both show it disabled, with the reason.
 
 ### Agent prompt file
 

@@ -191,19 +191,15 @@ describe("ndx work --resolve reports the quick review settings and their sources
 
   it("names built-in for each, then the hench.quickReview.* key once the project sets it", async () => {
     const before = await resolveRun(projectDir, { task: "t-plain" });
-    expect(before.quickReview).toEqual({
-      enabled: { value: false, source: "built-in" },
-      reviews: { value: 3, source: "built-in" },
-    });
+    expect(before.resolved.quickReview).toEqual({ value: false, source: "built-in" });
+    expect(before.quickReview).toEqual({ reviews: { value: 3, source: "built-in" } });
 
     await setConfig(withQuickReview({ enabled: true, reviews: 2 }));
     const after = await resolveRun(projectDir, { task: "t-plain" });
-    expect(after.quickReview).toEqual({
-      enabled: { value: true, source: "hench.quickReview.enabled" },
-      reviews: { value: 2, source: "hench.quickReview.reviews" },
-    });
+    expect(after.resolved.quickReview).toEqual({ value: true, source: "hench.quickReview.enabled" });
+    expect(after.quickReview).toEqual({ reviews: { value: 2, source: "hench.quickReview.reviews" } });
     // No setting moved but these two (the workspace differs: the config edit is uncommitted).
-    const settingsOf = (r: typeof before) => ({ saved: r.saved, resolved: r.resolved, review: r.review, options: r.options, command: r.command });
+    const settingsOf = (r: typeof before) => ({ saved: r.saved, resolved: { ...r.resolved, quickReview: null }, review: r.review, options: r.options, command: r.command });
     expect(settingsOf(after)).toEqual(settingsOf(before));
   });
 
@@ -211,7 +207,7 @@ describe("ndx work --resolve reports the quick review settings and their sources
     await setConfig(withQuickReview({ enabled: true }));
     const r = await resolveRun(projectDir, { task: "t-off" });
     expect(r.saved).toEqual({ quickReview: false });
-    expect(r.quickReview.enabled).toEqual({
+    expect(r.resolved.quickReview).toEqual({
       value: false,
       source: "task.run",
       fallback: { value: true, source: "hench.quickReview.enabled" },
@@ -221,7 +217,7 @@ describe("ndx work --resolve reports the quick review settings and their sources
   it("names the flag and keeps it on the printed command", async () => {
     await setConfig(withQuickReview({ enabled: true }));
     const r = await resolveRun(projectDir, { task: "t-plain", "no-quick-review": "true" });
-    expect(r.quickReview.enabled).toEqual({ value: false, source: "cli-flag" });
+    expect(r.resolved.quickReview).toEqual({ value: false, source: "cli-flag" });
     expect(r.command).toContain("--no-quick-review");
   });
 
@@ -229,6 +225,21 @@ describe("ndx work --resolve reports the quick review settings and their sources
     await setConfig({ provider: "api" });
     const r = await resolveRun(projectDir, { task: "t-plain", "quick-review": "true" });
     expect(r.refusals.map((x) => x.message)).toContainEqual(expect.stringMatching(/--quick-review requires the CLI provider/));
+  });
+
+  it("names the setting the API provider skipped, so a switch to the CLI can show it", async () => {
+    await setConfig({ provider: "api", ...withQuickReview({ enabled: true }) });
+    expect((await resolveRun(projectDir, { task: "t-plain" })).resolved.quickReview).toEqual({
+      value: false,
+      source: "vendor-unsupported",
+      skipped: { value: true, source: "hench.quickReview.enabled" },
+    });
+    // The project default behind a saved choice is the config's, not the provider's refusal.
+    expect((await resolveRun(projectDir, { task: "t-off" })).resolved.quickReview).toEqual({
+      value: false,
+      source: "task.run",
+      fallback: { value: true, source: "hench.quickReview.enabled" },
+    });
   });
 
   it("rejects both flags as a malformed request", async () => {

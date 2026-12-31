@@ -68,6 +68,11 @@ export interface PrepResolvedSettings {
   /** `vendorDefault` is the vendor's built-in reviewer, the target of the modal's "Vendor default" choice. */
   reviewModel: PrepResolved<string> & { vendorDefault: string };
   reviewOptional: PrepResolved<boolean>;
+  /**
+   * The experimental quick review step. `skipped` is the saved or configured
+   * value the api provider turned off: what a run on the cli provider would use.
+   */
+  quickReview: PrepResolved<boolean> & { skipped?: PrepResolved<boolean> };
   skipTestGate: PrepResolved<boolean>;
   maxTurns: PrepResolved<number>;
   tokenBudget: PrepResolved<number>;
@@ -146,6 +151,8 @@ export interface PrepDefaults {
   reviewVendor: string;
   reviewModel: string;
   reviewOptional: boolean;
+  /** What a cli run would use; see {@link quickReviewApplies}. */
+  quickReview: boolean;
   skipTestGate: boolean;
   maxTurns: number;
   tokenBudget: number;
@@ -153,6 +160,15 @@ export interface PrepDefaults {
   allowDirty: boolean;
   requireUnblocked: boolean;
   contextNotes: string;
+}
+
+/**
+ * One field's resolved entry. For quick review it is the value the provider
+ * skipped, when there is one: the modal can switch provider, and the field then
+ * has to show what the task or the config really says.
+ */
+function settingOf(prep: PrepResponse, key: Exclude<RunOptionKey, "contextNotes">): PrepResolved<unknown> {
+  return key === "quickReview" ? prep.resolved.quickReview.skipped ?? prep.resolved.quickReview : prep.resolved[key];
 }
 
 export function defaultsOf(prep: PrepResponse): PrepDefaults {
@@ -166,6 +182,7 @@ export function defaultsOf(prep: PrepResponse): PrepDefaults {
     reviewVendor: r.reviewVendor.value ?? "",
     reviewModel: r.reviewModel.value,
     reviewOptional: r.reviewOptional.value,
+    quickReview: settingOf(prep, "quickReview").value === true,
     skipTestGate: r.skipTestGate.value,
     maxTurns: r.maxTurns.value,
     tokenBudget: r.tokenBudget.value,
@@ -188,7 +205,7 @@ export function savedNotesOf(prep: PrepResponse): string {
 /** Where a field's default came from, as the resolve JSON names it. Notes have no default. */
 export function sourceOf(prep: PrepResponse, key: RunOptionKey): string | null {
   if (key === "contextNotes") return null;
-  return prep.resolved[key].source;
+  return settingOf(prep, key).source;
 }
 
 /**
@@ -215,7 +232,7 @@ export function fallbackOf(
   key: RunOptionKey,
 ): { value: unknown; source: string } | null {
   if (key === "contextNotes") return null;
-  return prep.resolved[key].fallback ?? null;
+  return settingOf(prep, key).fallback ?? null;
 }
 
 /** How many settings the task carries. `contextNotes` counts like any other. */
@@ -335,9 +352,14 @@ export function maxTurnsApplies(defaults: PrepDefaults, edits: PrepEdits): boole
   return effective(defaults, edits, "provider") !== "cli";
 }
 
+/** Quick review runs only on the cli provider; hench refuses `--quick-review` on the api one. */
+export function quickReviewApplies(defaults: PrepDefaults, edits: PrepEdits): boolean {
+  return effective(defaults, edits, "provider") !== "api";
+}
+
 /**
  * Booleans a task or the config can turn ON, and whose OFF the command line can
- * express — `--no-review`, `--no-skip-test-gate`. For these a `false` edit is a
+ * express — `--no-review`, `--no-quick-review`, `--no-skip-test-gate`. For these a `false` edit is a
  * real instruction ("not for this run") and must travel; for every other
  * boolean, `false` is just the default and says nothing.
  *
@@ -351,7 +373,7 @@ const NEGATABLE: ReadonlySet<string> = new Set(
 /**
  * The options an execute sends: the changed fields only, minus edits the
  * current state makes meaningless — a review model with review off, max turns
- * on a CLI run, a `false` that no flag can express.
+ * on a CLI run, a quick review on an API run, a `false` that no flag can express.
  *
  * A `false` is kept only when the field is negatable AND its resolved value is
  * true: the reader is then switching off something the task or the config
@@ -378,6 +400,7 @@ export function runOptionsOf(defaults: PrepDefaults, edits: PrepEdits): RunOptio
   // The reviewer vendor belongs to a pair review; it is not sent for another mode.
   if (reviewModeOf(defaults, edits) !== "pair") delete options.reviewVendor;
   if (!maxTurnsApplies(defaults, edits)) delete options.maxTurns;
+  if (!quickReviewApplies(defaults, edits)) delete options.quickReview;
   // Notes cleared by hand: a Save drops them, but there is no "no notes" a
   // run can be told, so an empty context file is not sent.
   if (options.contextNotes === "") delete options.contextNotes;
@@ -467,6 +490,11 @@ export function saveBodyOf(
       if (saved["reviewMode"] !== undefined) block[key] = saved["reviewMode"];
       continue;
     }
+    // Not edited, or not editable on this provider: the task keeps its own choice.
+    if (key === "quickReview" && (edits.quickReview === undefined || !quickReviewApplies(defaults, edits))) {
+      if (saved[key] !== undefined) block[key] = saved[key];
+      continue;
+    }
     // `effective` reads the edit, else what is resolved now — which already
     // includes whatever the task had saved, so an untouched saved field is
     // carried forward rather than dropped.
@@ -496,10 +524,6 @@ export function saveBodyOf(
     if (edited !== (review ? review.projectDefault : projectValue(key))) map[pinVendor] = edited;
     if (Object.keys(map).length > 0) block[pins] = map;
   }
-
-  // The modal has no quick review field, and a save replaces the whole block, so
-  // the task's own choice goes back as it was.
-  if (saved["quickReview"] !== undefined) block["quickReview"] = saved["quickReview"];
 
   // A reviewer pinned with no review to run is not a setting, it is a leftover.
   // Judged on whether a review would run — a `review: true` the config
@@ -547,6 +571,7 @@ const SAVEABLE_MAX_TURNS = { min: 1, max: 500 } as const;
  * - `permissionMode: bypassPermissions`, which rex refuses on an item, and a
  *   mode the vendor has none of (`null`);
  * - `maxTurns` on a CLI run, which ignores it, or outside rex's bounds;
+ * - `quickReview` on an API run, which cannot run it;
  * - a reviewer model or reviewer vendor when no review / no pair review runs.
  *
  * Models are written as pins for the vendor that resolves them — the agent
@@ -574,6 +599,7 @@ export function defaultsRunBlockOf(prep: PrepResponse): Record<string, unknown> 
     block["reviewOptional"] = d.reviewOptional;
   }
 
+  if (quickReviewApplies(d, {})) block["quickReview"] = d.quickReview;
   block["skipTestGate"] = d.skipTestGate;
   if (
     maxTurnsApplies(d, {})
@@ -614,14 +640,26 @@ export function standingRefusals(prep: PrepResponse, defaults: PrepDefaults, edi
   return prep.refusals.filter((r) => !(r.code === "dirty-tree" && allowDirty));
 }
 
-/** The workspace facts worth a warning before a run starts. */
-export function workspaceWarnings(prep: PrepResponse): string[] {
+/** hench's warnings that a quick review is dropped for the api provider. */
+const QUICK_REVIEW_WARNINGS: ReadonlySet<string> = new Set([
+  "configured-quick-review-unsupported",
+  "saved-quick-review-unsupported",
+]);
+
+/**
+ * The facts worth a warning before a run starts. `provider` is the one this run
+ * would use: moved off api, hench's quick review warning no longer holds.
+ */
+export function workspaceWarnings(prep: PrepResponse, provider: string = prep.resolved.provider.value): string[] {
   const warnings: string[] = [];
   if (prep.workspace.isAnchor) warnings.push(`Commits land on ${prep.workspace.branch ?? "the default branch"}`);
   if (prep.workspace.liveRun) {
     warnings.push("A run is already live in this worktree — two runs would share one working tree");
   }
-  for (const w of prep.warnings ?? []) warnings.push(w.message);
+  for (const w of prep.warnings ?? []) {
+    if (provider !== "api" && QUICK_REVIEW_WARNINGS.has(w.code)) continue;
+    warnings.push(w.message);
+  }
   return warnings;
 }
 

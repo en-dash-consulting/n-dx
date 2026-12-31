@@ -60,11 +60,19 @@ import {
   resolveEffectiveAgentModel,
   resolveEffectiveProvider,
   readHenchAgentSettings,
+  readHenchQuickReviewSettings,
   readHenchReviewSettings,
 } from "./effective-agent-config.js";
 import type { ConfigSnapshot } from "./effective-agent-config.js";
-import { HENCH_REVIEW_PATHS, REVIEW_MODEL_PATH, buildReviewInfo, validateReviewChange } from "./llm-review.js";
-import type { ReviewInfo } from "./llm-review.js";
+import {
+  HENCH_REVIEW_PATHS,
+  REVIEW_MODEL_PATH,
+  buildQuickReviewInfo,
+  buildReviewInfo,
+  validateQuickReviewChange,
+  validateReviewChange,
+} from "./llm-review.js";
+import type { QuickReviewInfo, ReviewInfo } from "./llm-review.js";
 import {
   getLiveVendorProbe,
   clearLlmCatalogCache,
@@ -197,6 +205,8 @@ export interface LlmConfigResponse {
    * `llm-review.ts`.
    */
   review: ReviewInfo;
+  /** The experimental quick review step's settings, and whether it can run. */
+  quickReview: QuickReviewInfo;
 }
 
 /** Failover information for the active vendor/provider combination. */
@@ -435,6 +445,7 @@ const NUMERIC_PATHS = new Set([
   "llm.local.verifier.maxCycles",
   "llm.escalation.maxSteps",
   "hench.review.rounds",
+  "hench.quickReview.reviews",
 ]);
 
 /** Numeric paths validated as a TCP port (1–65535) rather than a plain positive integer. */
@@ -447,7 +458,7 @@ const HOST_PATHS = new Set(["llm.local.host", "llm.local.verifier.host"]);
 const NON_NEGATIVE_PATHS = new Set<string>(["llm.local.timeoutMs", ...LOCAL_RETRY_PATHS]);
 
 /** Paths that accept boolean values. */
-const BOOLEAN_PATHS = new Set(["llm.autoFailover", "llm.escalation.enabled"]);
+const BOOLEAN_PATHS = new Set(["llm.autoFailover", "llm.escalation.enabled", "hench.quickReview.enabled"]);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -506,15 +517,15 @@ function deleteByPath(obj: Record<string, unknown>, path: string): void {
 }
 
 /**
- * Drop `hench.models` / `hench.review` once their last key is cleared, and
- * `hench` once that leaves it empty, so "Use project default" leaves no residue
- * in `.n-dx.json`. Only ever removes objects this route emptied itself.
+ * Drop `hench.models` / `hench.review` / `hench.quickReview` once their last
+ * key is cleared, and `hench` once that leaves it empty, so "Use project
+ * default" leaves no residue in `.n-dx.json`. Only ever removes objects this route emptied itself.
  */
 function pruneEmptyHenchSections(config: Record<string, unknown>): void {
   const hench = config["hench"];
   if (!hench || typeof hench !== "object") return;
   const henchObj = hench as Record<string, unknown>;
-  for (const section of ["models", "review"]) {
+  for (const section of ["models", "review", "quickReview"]) {
     const value = henchObj[section];
     if (value && typeof value === "object" && Object.keys(value).length === 0) {
       delete henchObj[section];
@@ -698,7 +709,7 @@ function buildFailoverInfo(
 /** The answers a config adds up to, as opposed to the keys it holds. What the preview returns. */
 export type LlmResolution = Pick<
   LlmConfigResponse,
-  "effective" | "effectiveProblems" | "tiers" | "failover" | "review"
+  "effective" | "effectiveProblems" | "tiers" | "failover" | "review" | "quickReview"
 >;
 
 /**
@@ -716,6 +727,7 @@ function resolveLlmConfig(snapshot: ConfigSnapshot): LlmResolution {
     tiers: buildTierTable(effective.vendor, llmConfig, effective),
     failover: buildFailoverInfo(effective, llmConfig, effectiveProblems),
     review: buildReviewInfo(effective, llmConfig, readHenchReviewSettings(snapshot)),
+    quickReview: buildQuickReviewInfo(effective, readHenchQuickReviewSettings(snapshot)),
   };
 }
 
@@ -1248,6 +1260,9 @@ function validateLlmChange(
   if (!isWritablePath(path)) {
     return `Unknown LLM config path: "${path}". Valid paths: ${[...VALID_PATHS].join(", ")}, or llm.tiers.<vendor>.<tier> / llm.routes.<class> / llm.effort.<class>`;
   }
+  // Before the type checks: these two answer in the words `ndx config` uses.
+  const quickReviewError = validateQuickReviewChange(path, value);
+  if (quickReviewError) return quickReviewError;
   if (BOOLEAN_PATHS.has(path)) {
     if (value !== null && typeof value !== "boolean") {
       return `Value for "${path}" must be a boolean or null, got ${typeof value}`;

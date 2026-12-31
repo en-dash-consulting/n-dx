@@ -703,6 +703,8 @@ export interface TaskRunSettings {
    * off with a warning.
    */
   quickReview: Resolved<boolean>;
+  /** The saved or configured value the provider could not honour, when `quickReview` is off because of it. */
+  quickReviewSkipped?: Resolved<boolean>;
   /** `hench.quickReview.reviews`: reviewers a quick review starts at once. */
   quickReviews: Resolved<number>;
   /** Set when `--quick-review` was passed on a provider that cannot run it; a run refuses on it. */
@@ -1249,6 +1251,7 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
           : { value: false, source: "built-in" };
   const quickReviewUnsupported = quickReviewProviderError(vendor, resolvedProvider.provider);
   let quickReviewError: CLIError | undefined;
+  let quickReviewSkipped: Resolved<boolean> | undefined;
   if (quickReview.value && quickReviewUnsupported) {
     if (quickReview.source === "cli-flag") quickReviewError = quickReviewUnsupported;
     else {
@@ -1260,6 +1263,7 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
           `The quick review ${origin} needs the CLI provider, but this task ` +
           `resolved to provider="${resolvedProvider.provider}" — running it without a quick review.`,
       });
+      quickReviewSkipped = quickReview;
       quickReview = { value: false, source: "vendor-unsupported" };
     }
   }
@@ -1301,6 +1305,7 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
     // reviewer left for them to relax.
     reviewOptional,
     quickReview,
+    ...(quickReviewSkipped ? { quickReviewSkipped } : {}),
     quickReviews,
     ...(quickReviewError ? { quickReviewError } : {}),
     // Resolved above: the operator's value, tightened by the saved block when

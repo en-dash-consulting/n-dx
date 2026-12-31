@@ -22,9 +22,6 @@
  * `reviewModels`, plus `contextNotes`. The dashboard's `RunOptions` (what one
  * launch sends to execute) keep an explicit model id, because a launch knows
  * its vendor; a saved task may run on any vendor, so it cannot.
- *
- * `quickReview` is saved on a task but is in neither option table: `--resolve`
- * reports it under its own `quickReview` block until the dashboard edits it.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -48,9 +45,6 @@ const DASHBOARD_ONLY = new Set(["contextNotes"]);
 const LAUNCH_ONLY = new Set(["fresh", "allowDirty", "requireUnblocked"]);
 /** Launch-time model options and the portable keys a saved block holds instead. */
 const SAVED_MODEL_KEYS = { model: ["tier", "models"], reviewModel: ["reviewTier", "reviewModels"] };
-/** Saved on a task, but not yet an option the dashboard edits. */
-const SAVED_ONLY = new Set(["quickReview"]);
-const savedOptionKeys = RUN_SETTING_KEYS.filter((k) => !SAVED_ONLY.has(k));
 const savedKeys =(keys) => keys.flatMap((k) => SAVED_MODEL_KEYS[k] ?? [k]);
 const EXCLUDED_VALUES = { permissionMode: ["plan"] };
 /**
@@ -105,7 +99,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     // task saved it on", and nothing but a negation flag can say that.
     const henchByKey = new Map(henchOptions.map((o) => [o.key, o]));
     const negated = RUN_OPTION_SPECS.filter((s) => s.negatedFlag).map((s) => s.key);
-    expect(negated).toEqual(["review", "skipTestGate"]);
+    expect(negated).toEqual(["review", "quickReview", "skipTestGate"]);
     for (const spec of RUN_OPTION_SPECS.filter((s) => !DASHBOARD_ONLY.has(s.key))) {
       expect({ key: spec.key, negatedFlag: spec.negatedFlag }).toEqual({
         key: spec.key,
@@ -118,6 +112,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     expect(runOptionArgs({})).toEqual([]);
     expect(runOptionArgs({ review: true })).toEqual(["--review"]);
     expect(runOptionArgs({ review: false })).toEqual(["--no-review"]);
+    expect(runOptionArgs({ quickReview: false })).toEqual(["--no-quick-review"]);
     expect(runOptionArgs({ skipTestGate: false })).toEqual(["--no-skip-test-gate"]);
     // A boolean with no negation keeps the old behaviour: false says nothing.
     expect(runOptionArgs({ fresh: false, allowDirty: false })).toEqual([]);
@@ -125,7 +120,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
   });
 
   it("hench reads each negation back as a cli-flag false", () => {
-    for (const [flag, key] of [["no-review", "review"], ["no-skip-test-gate", "skipTestGate"]]) {
+    for (const [flag, key] of [["no-review", "review"], ["no-quick-review", "quickReview"], ["no-skip-test-gate", "skipTestGate"]]) {
       const r = runResult(["work", "--task=task-2", "--resolve", `--${flag}`, repo]);
       expect(r.code, `--${flag}: ${r.stderr}`).toBe(0);
       expect(JSON.parse(r.stdout).resolved[key]).toEqual({ value: false, source: "cli-flag" });
@@ -133,7 +128,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
   });
 
   it("hench refuses a flag and its negation together", () => {
-    for (const [on, off] of [["review", "no-review"], ["skip-test-gate", "no-skip-test-gate"]]) {
+    for (const [on, off] of [["review", "no-review"], ["quick-review", "no-quick-review"], ["skip-test-gate", "no-skip-test-gate"]]) {
       const r = runResult(["work", "--task=task-2", "--resolve", `--${on}`, `--${off}`, repo]);
       expect(r.code, `--${on} --${off} must be refused`).not.toBe(0);
     }
@@ -164,6 +159,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
       reviewMode: "pair",
       reviewVendor: "codex",
       reviewModel: TIER_MODELS.claude.standard,
+      quickReview: true,
       skipTestGate: true,
       maxTurns: 9,
       tokenBudget: 1000,
@@ -184,12 +180,12 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
     it("holds hench's task-scope options (model → tier + models, reviewModel → reviewTier + reviewModels) plus contextNotes", () => {
       const taskScope = henchOptions.filter((o) => o.scope === "task").map((o) => o.key);
       expect(taskScope.length).toBeGreaterThan(0);
-      expect(savedOptionKeys).toEqual([...savedKeys(taskScope), "contextNotes"]);
+      expect(RUN_SETTING_KEYS).toEqual([...savedKeys(taskScope), "contextNotes"]);
     });
 
     it("holds the dashboard's options apart from launch-time ones", () => {
       const dashboard = RUN_OPTION_SPECS.map((s) => s.key).filter((k) => !LAUNCH_ONLY.has(k));
-      expect(savedOptionKeys).toEqual(savedKeys(dashboard));
+      expect(RUN_SETTING_KEYS).toEqual(savedKeys(dashboard));
     });
 
     it("accepts and refuses exactly what the dashboard does at each bound", () => {

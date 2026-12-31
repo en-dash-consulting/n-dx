@@ -1,0 +1,12 @@
+---
+"@n-dx/web": patch
+"@n-dx/hench": patch
+---
+
+The dashboard's `Robot Wrangler` page and `Prepare task` dialog now turn quick review on or off (experimental, off by default).
+
+In `Robot Wrangler`, a switch below the review modes saves `hench.quickReview.enabled`; while it is on, a row of buttons sets `hench.quickReview.reviews` from 1 to 5. It works with review Off, Self or Pair. A value `ndx config` refuses is refused with the same message.
+
+`Prepare task` has a quick review field for one run, sent as `--quick-review` or `--no-quick-review`, and saves it on the task as `quickReview`. On the API provider both screens disable the control and say why. Start Working writes the choice down with a task's other settings when the run uses the CLI provider.
+
+`ndx work --task=<id> --resolve .` lists the step under `resolved.quickReview`, and names the value the API provider skipped in `skipped`.

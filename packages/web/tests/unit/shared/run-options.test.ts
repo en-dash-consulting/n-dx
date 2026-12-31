@@ -36,12 +36,13 @@ describe("run options", () => {
   });
 
   describe("negated booleans", () => {
-    // A task can save `review` and `skipTestGate`, so for those an explicit
-    // `false` means "off for this run even though the task saved it on" —
+    // A task can save `review`, `quickReview` and `skipTestGate`, so for those
+    // an explicit `false` means "off for this run even though the task saved it on" —
     // which only a negation flag can say. An absent key still says nothing, so
     // the decision stays with the task and the config.
     it("emits the negation for an explicit false", () => {
       expect(runOptionArgs({ review: false })).toEqual(["--no-review"]);
+      expect(runOptionArgs({ quickReview: false })).toEqual(["--no-quick-review"]);
       expect(runOptionArgs({ skipTestGate: false })).toEqual(["--no-skip-test-gate"]);
       expect(runOptionArgs({ review: false, skipTestGate: false })).toEqual([
         "--no-review",
@@ -64,6 +65,7 @@ describe("run options", () => {
     it("gives exactly the saveable booleans a negation", () => {
       expect(RUN_OPTION_SPECS.filter((s) => s.negatedFlag).map((s) => s.key)).toEqual([
         "review",
+        "quickReview",
         "skipTestGate",
       ]);
     });

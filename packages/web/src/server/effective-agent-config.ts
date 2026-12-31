@@ -371,12 +371,44 @@ export interface HenchReviewSettings {
   rounds?: { value: number; source: ReviewSettingSource };
 }
 
+/** `hench.quickReview.*` as saved: each field only when it holds a value hench's schema accepts. */
+export interface HenchQuickReviewSettings {
+  enabled?: { value: boolean; source: ReviewSettingSource };
+  reviews?: { value: number; source: ReviewSettingSource };
+}
+
+/**
+ * Bounds and default of `hench.quickReview.reviews`: hench's
+ * `MIN_/MAX_/DEFAULT_QUICK_REVIEWS`, restated because web cannot import hench.
+ * `tests/e2e/hench-config-gate-contract.test.js` keeps them equal.
+ */
+export const MIN_QUICK_REVIEWS = 1;
+export const MAX_QUICK_REVIEWS = 5;
+export const DEFAULT_QUICK_REVIEWS = 3;
+
 const REVIEW_MODES: readonly string[] = ["off", "self", "pair"];
 const REVIEWERS: readonly string[] = ["claude", "codex"];
 
-function reviewSection(config: Record<string, unknown>): Record<string, unknown> {
-  const review = config["review"];
-  return isRecord(review) ? review : {};
+type PickSetting = <T>(
+  key: string,
+  accept: (value: unknown) => value is T,
+) => { value: T; source: ReviewSettingSource } | undefined;
+
+/** Reads one `hench.<section>` object, the `hench` overrides on top of `.hench/config.json`. */
+function sectionReader(snapshot: ConfigSnapshot, section: "review" | "quickReview"): PickSetting {
+  const sectionOf = (config: Record<string, unknown>): Record<string, unknown> => {
+    const value = config[section];
+    return isRecord(value) ? value : {};
+  };
+  const base = sectionOf(snapshot.hench);
+  const overrides = sectionOf(henchOverrides(snapshot));
+  return (key, accept) => {
+    const override = overrides[key];
+    if (accept(override)) return { value: override, source: "project-config" };
+    const saved = base[key];
+    if (accept(saved)) return { value: saved, source: "hench-config" };
+    return undefined;
+  };
 }
 
 /**
@@ -386,20 +418,7 @@ function reviewSection(config: Record<string, unknown>): Record<string, unknown>
  * counts as unset for its field, so the page shows what `ndx work` falls back to.
  */
 export function readHenchReviewSettings(snapshot: ConfigSnapshot): HenchReviewSettings {
-  const base = reviewSection(snapshot.hench);
-  const overrides = reviewSection(henchOverrides(snapshot));
-
-  const pick = <T>(
-    key: string,
-    accept: (value: unknown) => value is T,
-  ): { value: T; source: ReviewSettingSource } | undefined => {
-    const override = overrides[key];
-    if (accept(override)) return { value: override, source: "project-config" };
-    const saved = base[key];
-    if (accept(saved)) return { value: saved, source: "hench-config" };
-    return undefined;
-  };
-
+  const pick = sectionReader(snapshot, "review");
   const mode = pick("mode", (v): v is string => typeof v === "string" && REVIEW_MODES.includes(v));
   const vendor = pick("vendor", (v): v is string => typeof v === "string" && REVIEWERS.includes(v));
   const rounds = pick(
@@ -411,6 +430,19 @@ export function readHenchReviewSettings(snapshot: ConfigSnapshot): HenchReviewSe
     ...(vendor ? { vendor } : {}),
     ...(rounds ? { rounds } : {}),
   };
+}
+
+/** Whether a value is a reviewer count hench accepts. */
+export function isQuickReviewCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MIN_QUICK_REVIEWS && value <= MAX_QUICK_REVIEWS;
+}
+
+/** `hench.quickReview.*`, layered and filtered as {@link readHenchReviewSettings} does. */
+export function readHenchQuickReviewSettings(snapshot: ConfigSnapshot): HenchQuickReviewSettings {
+  const pick = sectionReader(snapshot, "quickReview");
+  const enabled = pick("enabled", (v): v is boolean => typeof v === "boolean");
+  const reviews = pick("reviews", isQuickReviewCount);
+  return { ...(enabled ? { enabled } : {}), ...(reviews ? { reviews } : {}) };
 }
 
 /**

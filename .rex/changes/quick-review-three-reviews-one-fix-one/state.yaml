@@ -81,7 +81,14 @@ items:
     lastModified: "2026-12-31T04:40:19.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dd6614ed-782c-43d8-b86e-c755681035e1":
-    lastModified: "2026-12-31T05:53:36.016Z"
+    status: "completed"
+    startedAt: "2026-12-31T05:54:13.020Z"
+    completedAt: "2026-12-31T06:07:31.783Z"
+    endedAt: "2026-12-31T06:07:31.783Z"
+    activeIntervals: [{"end":"2026-12-31T06:07:31.783Z","start":"2026-12-31T05:54:13.020Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Robot Wrangler sets quick review and 1-5 reviewers; Prepare task turns it on or off for a run or saves it on the task; both disable it with a reason on the API provider."
+    lastModified: "2026-12-31T06:07:31.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
     lastModified: "2026-12-31T00:26:03.766Z"
