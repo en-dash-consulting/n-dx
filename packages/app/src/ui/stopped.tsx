@@ -38,7 +38,9 @@ interface StopButtonProps {
  * still in the folder, and is there only when that can work.
  */
 export function StopButton({ r, named, slot = "stop-build", ...rest }: StopButtonProps) {
-  const { sending } = useStanding(building(r.id)), { again } = useToldOf(r), going = sending?.slot === slot, aside = setsAside(r);
+  const { sending } = useStanding(building(r.id)), { again } = useToldOf(r), aside = setsAside(r);
+  // Only when it was pressed itself: a way on in its refusal says that on its own button.
+  const going = sending?.slot === slot && sending.from === "stop-build";
   const said = aside ? "Set it aside" : "Stop it";
   return (
     <ActButton

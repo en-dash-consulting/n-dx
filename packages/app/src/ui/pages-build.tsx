@@ -3,7 +3,8 @@ import { useState } from "react";
 import { ActButton } from "./act-button.js";
 import { Build, Look } from "./board.js";
 import {
-  actsFor, againLine, endOf, headline, howOf, isGoing, OFFERS, openStep, stepWord, titleOf, wayOn, whyOf, workOf, type How, type Offer,
+  actsFor, againLine, endOf, headline, howOf, isGoing, OFFERS, openStep, setsAside, stepWord, titleOf, wayOn, whyOf, workOf, type How,
+  type Offer,
 } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Go, More, Page, Panel, useFew } from "./kit.js";
@@ -159,6 +160,7 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
       {OFFERS.filter(({ act }) => fit.includes(act) || says(act)).map(({ act, said, busy }) => (
         <ActButton
           key={act} act={act} args={{ id: r.id }} busy={busy} look="primary" disabled={shop.stopped} entry={building(r.id)} slot={act}
+          offered={!setsAside(r)}
         >
           {act === "build-now" && r.runs.length ? "Build it again" : said}
         </ActButton>

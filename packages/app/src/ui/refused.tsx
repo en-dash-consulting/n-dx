@@ -85,7 +85,7 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
         waitsOn(send, unbuilt, { ...reply, ways: reply.ways.filter((w) => "open" in w || w.act !== act) });
       }
       const done: Done = { act, args: sent, ...(reply.ok ? reply : { id: unbuilt!, unbuilt: true as const }) };
-      if (BUILDS.includes(act)) letGoOf(send, String(sent["id"]));
+      if (BUILDS.includes(act)) letGoOf(send, String(sent["id"]), act);
       // The page that is open goes on first, and what was sent is let go of behind it.
       way.done.forEach((tell) => tell(done));
       onDone?.(done);

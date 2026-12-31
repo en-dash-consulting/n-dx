@@ -98,10 +98,14 @@ export function waitsOn(send: Following["send"], id: string, refusal: Refusal): 
   const way = wayFor(send, building(id));
   way.set({ ...way.get(), refused: { ...way.get().refused, "build-now": { about: JSON.stringify({ id }), refusal } } });
 }
-/** A build that starts or stops is an answer to why it didn't start before, wherever it was pressed. */
-export function letGoOf(send: Following["send"], id: string): void {
-  const way = wayFor(send, building(id));
-  if (way.get().refused["build-now"]) way.set({ ...way.get(), refused: { ...way.get().refused, "build-now": undefined } });
+/**
+ * A build that starts or stops is an answer to why it didn't start before, wherever it was pressed. One that was stopped
+ * is an answer to why it couldn't be, on its page and in the corner.
+ */
+export function letGoOf(send: Following["send"], id: string, act: AppActName): void {
+  const way = wayFor(send, building(id)), { refused } = way.get();
+  const over = ["build-now", ...(act === "stop-build" ? ["stop-build", "corner stop-build"] : [])].filter((slot) => refused[slot]);
+  if (over.length) way.set({ ...way.get(), refused: { ...refused, ...Object.fromEntries(over.map((slot) => [slot, undefined])) } });
 }
 
 /** Tells the page that is open of every act that was done for an entry, also of one that was sent before it opened. */
