@@ -28,12 +28,15 @@ export interface AssistantsHere {
   builds: string;
 }
 
+/** Somebody may have signed in since, and only a build would show it, so after this long it is not said anymore. */
+const SIGNED_OUT_MS = 24 * 3_600_000;
+
 /** What a build ran into, unless the same AI got work done since. */
-export type Trouble = { of: "signed out" } | { of: "limit"; at: number; ends?: number; latest: number };
+export type Trouble = { of: "signed out"; ends: number } | { of: "limit"; at: number; ends?: number; latest: number };
 
 export interface AssistantFacts {
   assistants: AssistantsHere | null;
-  /** Why `assistants` is null. */
+  /** Why `assistants` is null, or `failed` when it is from before the last look. */
   missing: Missing;
   /** `figure` is null when none was recorded. */
   plans: Partial<Record<AssistantId, { figure: PlanFigure | null; missing: Missing }>>;
@@ -76,7 +79,7 @@ export function troublesOf(runs: readonly JudgedRun[]): AssistantFacts["troubles
       // A sandbox that could not see the sign-in is not a person who signed out.
       if (run.planLimit) troubles[id] = { of: "limit", at, ...run.planLimit };
       else if (run.diagnosis?.class === "vendor-transient" && run.diagnosis.action === "re-authenticate") {
-        troubles[id] = { of: "signed out" };
+        troubles[id] = { of: "signed out", ends: at + SIGNED_OUT_MS };
       }
       // One that saved a change before it failed did get work done.
       if (troubles[id] || run.commits.length > 0) break;
@@ -98,7 +101,7 @@ export function momentsOf({ plans, troubles }: AssistantFacts): number[] {
   return [
     ...Object.values(plans).flatMap(({ figure }) => (figure ? [figure.resets, figure.window?.resets, figure.fullUntil] : []))
       .flatMap((iso) => (iso ? [Date.parse(iso)] : [])),
-    ...Object.values(troubles).flatMap((t) => (t.of === "limit" ? [t.ends ?? t.latest] : [])),
+    ...Object.values(troubles).map((t) => (t.of === "limit" ? t.ends ?? t.latest : t.ends)),
   ];
 }
 
@@ -118,8 +121,8 @@ export function composeAssistants(facts: AssistantFacts, now: number): GroupReco
     };
   });
   const gaps = ASSISTANTS.flatMap(([id, label]) => usageGap(facts, id, label, now));
-  if (!assistants) return { nodes, edges: [], gaps: [notLookedFor(facts.missing), ...gaps] };
-  return { nodes, edges: edgesTo(assistants, facts.runs), gaps };
+  const looked = assistants && !facts.missing ? [] : [notLookedFor(facts.missing)];
+  return { nodes, edges: assistants ? edgesTo(assistants, facts.runs) : [], gaps: [...looked, ...gaps] };
 }
 
 /** One n-dx has no record of, such as a model of the person's own, is left out. */
@@ -138,7 +141,7 @@ function stateOf(
   // A full plan stops nobody who pays for more, so one that worked since is not stopped.
   const full = figure?.fullUntil && worked <= Date.parse(figure.usedAt) ? Date.parse(figure.fullUntil) : 0;
   if (full > now) return { state: "at its limit", until: momentSaid(full, Date.parse(figure!.usedAt)) };
-  if (trouble?.of === "signed out") return { state: "signed out" };
+  if (trouble?.of === "signed out" && trouble.ends > now) return { state: "signed out" };
   if (trouble?.of === "limit" && limitOver(trouble, figure, full) > now) {
     return { state: "at its limit", ...(trouble.ends ? { until: momentSaid(trouble.ends, trouble.at) } : {}) };
   }
@@ -164,10 +167,13 @@ function notLookedFor(missing: Missing): AppGap {
   };
 }
 
-/** What a person is told when there is no share. */
+/** What a person is told when there is no share, or there may be a newer one. */
 function usageGap({ assistants, plans }: AssistantFacts, id: AssistantId, label: string, now: number): AppGap[] {
   const plan = plans[id];
-  if (plan?.figure && Date.parse(plan.figure.resets) > now) return [];
+  if (plan?.figure && Date.parse(plan.figure.resets) > now) {
+    return plan.missing === "failed"
+      ? [{ about: "usage", said: `The newest record of how much of your ${label} plan is used could not be read.` }] : [];
+  }
   const said = plan?.missing === "not yet" ? `How much of your ${label} plan is used has not been read yet.`
     : plan?.missing === "failed" ? `How much of your ${label} plan is used could not be read.`
       : plan?.figure ? `${label} has not said how much of its plan is used since its week started again.`

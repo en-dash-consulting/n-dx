@@ -12,15 +12,15 @@
  * @module web/server/app/requests
  */
 
-import { findActionableWork, isAppliedChange, isOpenChange } from "../rex-gateway.js";
+import { awaitsPlacement, changeWorkShape, findActionableWork, isAppliedChange, isOpenChange } from "../rex-gateway.js";
 import type { ChangeNode, RuleNode } from "../rex-gateway.js";
 import { shownTitle } from "../prd-io.js";
 import { identityKey, parseIdentity } from "../../shared/index.js";
-import type { AppEdge, AppNode, WhereItIs } from "../../shared/index.js";
-import { agreedLines } from "./agreed-lines.js";
+import type { AgreedLine, AppEdge, AppNode, WhereItIs } from "../../shared/index.js";
 import {
   buildRecords, buildsByRequest, isLive, makersOf, stepProgress, troubleWith, type JudgedRun, type Owner, type RequestBuilds,
 } from "./builds.js";
+import { dayHere } from "./day-here.js";
 import { areaOf, clip, textOf, type Composed, type Plan } from "./plan.js";
 import { addedAbilities } from "./product.js";
 import { stageOf, type RequestStage } from "./request-stage.js";
@@ -31,6 +31,15 @@ export const CLOSED_REQUESTS_SENT = 200;
 /** Rex's priorities, first to last. A change without one is selected as medium. */
 export const PRIORITIES = ["critical", "high", "medium", "low"] as const;
 const PRIORITY_WORD = { critical: "High", high: "High", medium: "Medium", low: "Low" } as const;
+
+/** Why an open request would not be started now. The first that applies is said. */
+const HOLDS = ["put off", "blocked", "waits", "no part"] as const;
+
+interface Hold {
+  why: (typeof HOLDS)[number];
+  /** The request or step it is about. */
+  id: string;
+}
 
 /** A request as the plan alone tells it. */
 export interface PlanRequest {
@@ -46,6 +55,8 @@ export interface PlanRequest {
   innerOpen: boolean;
   /** The day it closed, as `YYYY-MM-DD`; nothing when that was not recorded. */
   closedOn?: string;
+  /** What keeps it from being started. Empty when it has a turn, and when nothing in it is left to start. */
+  holds: Hold[];
 }
 
 export interface PlanRequests {
@@ -66,7 +77,7 @@ export interface Building {
 }
 
 export interface ComposedRequests extends Composed {
-  /** Closed requests left out. */
+  /** Kept requests left out. */
   leftOut: number;
   /** The day the first result was kept, those left out included. */
   firstKept?: string;
@@ -75,7 +86,10 @@ export interface ComposedRequests extends Composed {
 /** `me` is the current git user: a request of their own names no holder. */
 export function readRequests(plan: Plan, me: string | null): PlanRequests {
   const changes = plan.index.entries.map((e) => e.node).filter((n) => n.type === "change");
-  const pending = pendingInOrder(plan);
+  // Several steps of one request can be started; its turn is that of the first.
+  const startable = startableIn(plan);
+  const turns = new Map(startable.map((change, i) => [change, i + 1]));
+  const pending = pendingInOrder(plan, startable);
   const closed = changes.filter(isClosed).sort((a, b) => closedTime(b) - closedTime(a));
   const owners = new Map<string, Owner>();
   const requests = [...pending, ...closed].map((change): PlanRequest => {
@@ -83,19 +97,21 @@ export function readRequests(plan: Plan, me: string | null): PlanRequests {
     const done = finishLine(change);
     const applied = isAppliedChange(change);
     const completed = change.status === "completed";
-    const closedOn = closedAt(change)?.slice(0, 10);
+    const closedOn = dayHere(closedAt(change) ?? "");
+    const turn = turns.get(change);
     owners.set(change.id, { request: change.id });
     for (const child of change.children ?? []) {
       if (child.type !== "change") own(owners, child, change.id, isStep(child) ? child.id : undefined);
     }
     return {
-      node: requestNode(change, done, steps.length, me),
+      node: { ...requestNode(change, done, steps.length, me), ...(turn ? { turn } : {}) },
       steps: steps.map(stepNode),
       edges: requestEdges(plan, change),
       done, applied, completed,
       calledOff: !applied && !completed && isClosed(change),
       innerOpen: (change.children ?? []).some((c) => c.type === "change" && !isClosed(c)),
       ...(closedOn ? { closedOn } : {}),
+      holds: turn || isClosed(change) ? [] : holdsOf(plan, change, steps),
     };
   });
   return { requests, owners };
@@ -139,7 +155,8 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   });
 
   const firstKept = shut.flatMap((s) => (s.stage === "kept" && s.request.closedOn) || []).sort()[0];
-  return { nodes, edges, leftOut: Math.max(0, shut.length - CLOSED_REQUESTS_SENT), ...(firstKept ? { firstKept } : {}) };
+  const leftOut = shut.slice(CLOSED_REQUESTS_SENT).filter((s) => s.stage === "kept").length;
+  return { nodes, edges, leftOut, ...(firstKept ? { firstKept } : {}) };
 }
 
 function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, today: string): RequestStage {
@@ -153,20 +170,30 @@ function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, t
   }, today);
 }
 
-/** What a request only has once something was built for it. */
+/** What a request has from its builds, and what holds it: that can be a build that failed. */
 function builtFields(
-  { steps, done, completed, closedOn }: PlanRequest, builds: RequestBuilds | undefined, stage: RequestStage, building: Building,
+  { steps, done, completed, closedOn, holds }: PlanRequest, builds: RequestBuilds | undefined, stage: RequestStage, building: Building,
 ): Partial<AppNode> {
   const built = stage === "trying" || stage === "kept";
-  const passed = [...(builds?.newest.values() ?? [])].filter((r) => r.status === "completed").flatMap((r) => r.passedTests);
+  const held = heldBy(holds, builds);
   const isDone = (id: string | null): boolean => completed || steps.some((s) => s.id === id && s.state === "done");
   const trouble = builds && !built && stage !== "out" ? troubleWith(builds, isDone, building.stuckAfter) : undefined;
   return {
     ...trouble,
-    ...((built || stage === "building") && done.length > 0 ? { lines: agreedLines(done, passed) } : {}),
+    ...(held ? { held } : {}),
+    // No run records that a test checks a certain line, so each is the person's to check.
+    ...((built || stage === "building") && done.length > 0 ? { lines: done.map((said): AgreedLine => ({ said, by: "you" })) } : {}),
     ...(built ? { where: building.whereIs(builds?.runs.flatMap((r) => r.commits.map((c) => c.sha)) ?? []) } : {}),
     ...(stage === "kept" && closedOn ? { keptOn: closedOn } : {}),
   };
+}
+
+/** Hench puts off what it built when that failed or ran out of time. After any other end it stays in line. */
+const PUTS_OFF = new Set(["failed", "timeout"]);
+
+function heldBy(holds: readonly Hold[], builds: RequestBuilds | undefined): string | undefined {
+  const failed = holds.some(({ why, id }) => why === "put off" && PUTS_OFF.has(builds?.runs.find((r) => r.taskId === id)?.status ?? ""));
+  return failed ? "failed" : HOLDS.find((why) => holds.some((h) => h.why === why));
 }
 
 /**
@@ -187,8 +214,13 @@ export function isClosed(change: RuleNode): boolean {
 }
 
 /** The requests still open, in the order they would be built. */
-export function pendingInOrder(plan: Plan): RuleNode[] {
-  return inQueueOrder(plan, plan.index.entries.map((e) => e.node).filter((n) => n.type === "change" && !isClosed(n)));
+export function pendingInOrder(plan: Plan, startable: readonly RuleNode[] = startableIn(plan)): RuleNode[] {
+  return inQueueOrder(plan, startable, plan.index.entries.map((e) => e.node).filter((n) => n.type === "change" && !isClosed(n)));
+}
+
+/** The requests rex would start, the next one first. */
+function startableIn(plan: Plan): RuleNode[] {
+  return [...new Set<RuleNode>(findActionableWork(plan.tree).map((unit) => unit.change))];
 }
 
 /** Steps as they are built: one that waits on another comes after it. The plan's files list them by name. */
@@ -223,17 +255,42 @@ function closedTime(change: RuleNode): number {
  * would not start yet (waiting on another, or not sorted into the plan), by
  * priority and then as the plan lists them.
  */
-function inQueueOrder(plan: Plan, open: RuleNode[]): RuleNode[] {
+function inQueueOrder(plan: Plan, startable: readonly RuleNode[], open: RuleNode[]): RuleNode[] {
   const rank = new Map<RuleNode, number>();
-  for (const unit of findActionableWork(plan.tree)) {
-    for (let node: RuleNode | undefined = unit.change; node; node = plan.parentOf.get(node)) {
-      if (!rank.has(node)) rank.set(node, rank.size);
-    }
+  for (const change of startable) {
+    for (const node of withEnclosing(plan, change)) if (!rank.has(node)) rank.set(node, rank.size);
   }
   const last = rank.size;
   const priority = (node: RuleNode): number => PRIORITIES.indexOf((node as ChangeNode).priority ?? "medium");
   const place = (node: RuleNode): number => rank.get(node) ?? last + priority(node);
   return [...open].sort((a, b) => place(a) - place(b));
+}
+
+/** A change and those it is inside, from the inside out. */
+function withEnclosing(plan: Plan, change: RuleNode): RuleNode[] {
+  const parent = plan.parentOf.get(change);
+  return [change, ...(parent ? withEnclosing(plan, parent) : [])];
+}
+
+/**
+ * Why rex would not start it: what holds the change or one it is inside, else
+ * what holds its open steps. One that only holds other changes is never started itself.
+ */
+function holdsOf(plan: Plan, change: RuleNode, steps: readonly RuleNode[]): Hold[] {
+  if (steps.length === 0 && changeWorkShape(change) === "container") return [];
+  const holds = withEnclosing(plan, change).flatMap((node) => holdsOn(plan, node));
+  return holds.length > 0 ? holds : steps.filter((s) => s.status !== "completed").flatMap((step) => holdsOn(plan, step));
+}
+
+function holdsOn({ index }: Plan, node: RuleNode): Hold[] {
+  const { id, status, blockedBy = [] } = node as ChangeNode;
+  const why: Array<Hold["why"] | false> = [
+    status === "deferred" && "put off",
+    status === "blocked" && "blocked",
+    blockedBy.some((ref) => index.resolve(ref)?.status !== "completed") && "waits",
+    awaitsPlacement(index, node) && "no part",
+  ];
+  return why.flatMap((w) => (w ? [{ why: w, id }] : []));
 }
 
 /**

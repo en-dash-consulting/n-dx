@@ -85,6 +85,11 @@ describe("what is raised", () => {
     expect(raised(answer([request("a", {})]), answer([away]))).toEqual([[], []]);
   });
 
+  it("says that a build went wrong here after the same request failed on another computer", () => {
+    const away = request("a", { stage: "building", elsewhere: true, trouble: "It was started on another computer." });
+    expect(raised(answer([away]), answer([FAILED]), answer([FAILED]))).toEqual([[], ["trouble a"], []]);
+  });
+
   it.each(["plan", "runs"])("raises nothing and settles nothing with a gap about %s", (gap) => {
     // Gone from the incomplete answer and back in the next one: that is no news.
     expect(raised(answer([TRYING]), answer([], [gap]), answer([TRYING]))).toEqual([[], [], []]);

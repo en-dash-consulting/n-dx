@@ -10,7 +10,10 @@ import { pressKey, write } from "./keyboard.js";
 const REAL: AppState = { ...fixture, can: ["read", "save", "agree", "sort-into", "build-sooner"] };
 const QUESTION = "Should a link stop working after a while?";
 /** The invented project with "search" in no part. */
-const unsorted = (state: AppState): AppState => ({ ...state, edges: state.edges.filter((e) => e.from !== "search" || e.kind !== "about") });
+const unsorted = (state: AppState): AppState => {
+  const loose = changed("search", { turn: undefined, held: "no part" }, state);
+  return { ...loose, edges: loose.edges.filter((e) => e.from !== "search" || e.kind !== "about") };
+};
 
 let drawn: Drawn;
 afterEach(async () => {

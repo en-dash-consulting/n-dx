@@ -115,7 +115,9 @@ describe("what a saved request still lacks", () => {
   });
 
   it("keeps the part that was picked in a row of pending work, on both pages", async () => {
-    const loose = { id: "loose", kind: "request" as const, label: "A loose one", stage: "ready", done: "It works", order: 9 };
+    const loose = {
+      id: "loose", kind: "request" as const, label: "A loose one", stage: "ready", held: "no part", done: "It works", order: 9,
+    };
     await at("/pending", fakeServer({ ...fixture, nodes: [...fixture.nodes, loose] }));
     await write("The part A loose one belongs to", "routes");
     expect(await listed()).toContain("A loose one");

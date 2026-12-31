@@ -59,7 +59,7 @@ describe("Reading", () => {
     expect(await reading.get("k", 62_000, () => "one")).toMatchObject({ value: "one", missing: null });
   });
 
-  it("keeps what it read when a later reading is slow, and when it fails", async () => {
+  it("keeps what it read when a later reading is slow, and says so while the last one failed", async () => {
     const reading = new Reading<string>("it", { limitMs: 500, staleMs: 60_000 });
     const before = await reading.get("k", 0, () => "one");
     const { read, ends } = slow<string>();
@@ -67,8 +67,14 @@ describe("Reading", () => {
     expect(await reading.get("k", 60_000, read)).toEqual(before);
     ends[0]!.reject(new Error("no"));
     await reading.settled();
-    expect(await reading.get("k", 62_000, read)).toEqual(before);
+    const after = await reading.get("k", 62_000, read);
+    expect(after).toMatchObject({ value: "one", missing: "failed" });
+    expect(after.id).not.toBe(before.id);
     expect(read).toHaveBeenCalledTimes(1);
+    expect(await reading.get("k", 92_000, read)).toEqual(after);
+    ends[1]!.resolve("two");
+    await reading.settled();
+    expect(await reading.get("k", 93_000, read)).toMatchObject({ value: "two", missing: null });
   });
 
   it("reads again only when a file it opened changed, and not sooner than it may", async () => {

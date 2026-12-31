@@ -58,6 +58,10 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
     stages.add(at);
     lines.push({ at: String(event.at ?? ""), stage: at, said });
   };
+  /** About tests that did not run: the build did not get to them. */
+  const sayNotTested = (event: Event, said: string): void => {
+    lines.push({ at: String(event.at ?? ""), stage: "testing", said });
+  };
   const count = (event: Event, at: Stage, what: "read" | "changed", files: number, path?: string): void => {
     const last = lines.at(-1);
     if (last?.counting?.what !== what || last.stage !== at) {
@@ -88,7 +92,8 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
         count(event, stage === "looking" ? "building" : stage, "changed", 1, String(event.detail ?? ""));
         break;
       case "tests_run":
-        say(event, "testing", event.ok === true ? "The tests passed" : "The tests did not pass");
+        if (event.ok !== true && summary.includes("did not run")) sayNotTested(event, "The tests were not run");
+        else say(event, "testing", event.ok === true ? "The tests passed" : "The tests did not pass");
         break;
       case "retry":
         if (summary.startsWith("Re-running the test gate")) say(event, "testing", "Ran the tests again");
@@ -104,8 +109,13 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
           // It also counts files left over, but those are nearly always n-dx's own notes and it does not say which.
           if ((countOf(event, "commits") ?? 0) > 0) say(event, "saving", "Saved the change");
           else if (changed) say(event, stage, "The work was not saved");
+        } else if (event.ok !== true) {
+          say(event, "testing", "The tests did not pass");
+        } else if (countOf(event, "checks") === 0 || summary.endsWith("guards skipped")) {
+          // An older record says that these passed.
+          sayNotTested(event, "Some checks were skipped");
         } else {
-          say(event, "testing", event.ok === true ? "The tests passed" : "The tests did not pass");
+          say(event, "testing", (countOf(event, "skipped") ?? 0) > 0 ? "Some checks were skipped" : "The tests passed");
         }
         break;
       case "review_started":

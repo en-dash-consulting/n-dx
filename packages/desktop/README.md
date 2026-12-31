@@ -34,7 +34,8 @@ opens on the dashboard, and the app says so once.
 While it is on, the app also calls you back:
 
 - One notification when a build is ready to try, when one goes wrong or quiet,
-  and when an AI is signed out. Pressing it opens that request's page. None
+  and when an AI is signed out. Pressing it opens that request's page, or, while
+  its project is away, as soon as that is back. None
   comes for the page you are looking at, for what was already waiting when the
   app opened, or for a build on another computer. **View > Notifications**
   turns them off.

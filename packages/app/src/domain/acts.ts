@@ -1,4 +1,5 @@
 import { ActRefusal, bindSchema, nodeRef, z } from "@graview/core";
+import { dayHere } from "./day.js";
 import { schema } from "./schema.js";
 
 /*
@@ -209,7 +210,7 @@ const keep = defineMutation("keep", {
   describe: (args, graph) => `Keep ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
     mustBe(ctx, id, ["trying"], "Only a finished result can be kept.");
-    ctx.patchNode(id, { stage: "kept", ...(ctx.now ? { keptOn: ctx.now.slice(0, 10) } : {}) });
+    ctx.patchNode(id, { stage: "kept", ...(ctx.now ? { keptOn: dayHere(ctx.now) } : {}) });
     abilities(ctx, id, "works");
   },
 });

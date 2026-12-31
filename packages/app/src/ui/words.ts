@@ -1,12 +1,14 @@
+import { dayHere } from "../domain/day.js";
 import type { Week } from "../domain/usage.js";
-import { isWrong, type Req, type Shop, type Standing } from "./model.js";
+import { isBarred, isWrong, type Req, type Shop, type Standing } from "./model.js";
 
 /* The sentences more than one page says, so they are said the same way. */
 
 const DAY = 86_400_000;
-const noon = (iso: string) => Date.parse(`${iso.slice(0, 10)}T12:00:00Z`);
+/** Noon in Greenwich of the day it was here, so that every day is as long as the next, also when the clocks change. */
+const noon = (iso: string) => Date.parse(`${dayHere(iso)}T12:00:00Z`);
 
-/** "yesterday", "on Tuesday", "3 weeks ago", counted from the server's clock and not this computer's. */
+/** "yesterday", "on Tuesday", "3 weeks ago", in the person's own days and from the server's clock. */
 export function ago(iso: string, now: string): string {
   const days = Math.round((noon(now) - noon(iso)) / DAY), then = new Date(noon(iso));
   if (days <= 0) return "today";
@@ -20,11 +22,9 @@ export function ago(iso: string, now: string): string {
   return `in ${then.toLocaleDateString("en-US", { month: "long", ...(months < 12 ? {} : { year: "numeric" }), timeZone: "UTC" })}`;
 }
 
-/** The day it was on this computer, which is where a time of day is read. */
-const dayHere = (iso: string) => new Date(iso).toLocaleDateString("en-CA");
 /** "today at 9:21 AM" */
 export const momentOf = (iso: string, now: string) =>
-  `${ago(dayHere(iso), dayHere(now))} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+  `${ago(iso, now)} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 /** "9 minutes so far", for a build that is going on. */
 export function soFar(seconds: number): string {
   const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60), rest = minutes % 60;
@@ -40,13 +40,13 @@ export function lasted(seconds: number): string {
 
 /** A day as it is written, with the year when that is not this one. */
 const written = (iso: string, now: string, how: Intl.DateTimeFormatOptions) => new Date(noon(iso)).toLocaleDateString(
-  "en-US", { ...how, timeZone: "UTC", ...(iso.slice(0, 4) === now.slice(0, 4) ? {} : { year: "numeric" }) },
+  "en-US", { ...how, timeZone: "UTC", ...(dayHere(iso).slice(0, 4) === dayHere(now).slice(0, 4) ? {} : { year: "numeric" }) },
 );
 /** "tomorrow at 9:21 AM", "on Wednesday, January 6 at 9:21 AM", for a moment that is still to come. */
 export function comesAt(iso: string, now: string): string {
-  const day = dayHere(iso), days = Math.round((noon(day) - noon(dayHere(now))) / DAY);
+  const days = Math.round((noon(iso) - noon(now)) / DAY);
   // A day this close needs no year, though it may be in the next one.
-  const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${weekdayOf(day, days < 14 ? day : dayHere(now))}`;
+  const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${weekdayOf(iso, days < 14 ? iso : now)}`;
   return `${when} at ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 /** When an AI at its limit can work again. Empty when nobody said. */
@@ -159,12 +159,31 @@ export const noAiLine = (shop: Shop) => (shop.missing("computer") ? "AI connecti
 export const whereItIs = ({ where }: Req) =>
   ({ here: "It is only on this computer.", pushed: "It is on your project's shared copy.", unknown: "" }[where ?? "unknown"]);
 
+const NOT_IN_LINE: Record<NonNullable<Req["held"]>, string> = {
+  failed: "It won't start on its own again.",
+  "put off": "It was put off, so it won't start on its own.",
+  blocked: "It is marked as blocked, so it can't be built yet.",
+  waits: "It waits for something that isn't finished yet.",
+  "no part": "It isn't in a part of the project yet, so it can't be built yet.",
+};
+/** Why a request that was agreed on has no number in line. Empty when it has one, or when its page says all there is to say already. */
+export function whyNotInLine({ standing, held, stuck }: Pick<Req, "standing" | "held" | "stuck">): string {
+  // One that waits for another starts after it, unless it failed too often or something else holds it too.
+  const waitsAlone = standing === "waiting" && !stuck && (!held || held === "waits"), loose = standing === "sort" && held === "no part";
+  if (waitsAlone || !(standing === "parked" || standing === "waiting" || loose)) return "";
+  if (!stuck) return held ? NOT_IN_LINE[held] : "It has no place in line.";
+  // One that failed too often can still have a turn in the plan. What keeps a person from building it is said too.
+  if (held && (isBarred({ held }) || (held === "waits" && standing === "parked"))) return `${NOT_IN_LINE.failed} ${NOT_IN_LINE[held]}`;
+  return NOT_IN_LINE.failed;
+}
+
 /** What a request's chip says. A build says where it is instead (`whereOf`). */
 export const STANDING: Record<Standing, { said: string; tone: "" | "go" | "ask" | "stop" }> = {
   sort: { said: "not sorted yet", tone: "ask" },
   question: { said: "needs an answer", tone: "ask" },
   shape: { said: "needs a finish line", tone: "ask" },
   ready: { said: "ready to build", tone: "" },
+  parked: { said: "not in line", tone: "" },
   held: { said: "taken", tone: "" },
   waiting: { said: "waits for another", tone: "" },
   building: { said: "being built", tone: "go" },

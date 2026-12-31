@@ -302,6 +302,18 @@ describe("the builds of one request", () => {
     ]);
   });
 
+  it.each([
+    ["Claude built it in one step", [{ by: "claude" }, { by: "claude" }]],
+    ["It was built in one step", [{ by: "claude" }, { by: "codex" }]],
+    ["It was built in one step", [{ by: "claude" }, {}]],
+    ["It was built in one step", [{}, { by: "claude" }]],
+  ])("say %j by what every one of them recorded: %j", async (said, by) => {
+    // The first one here is the newest.
+    const runs = by.map((run, i) => ({ ...run, startedAt: `2026-06-1${6 - i}T09:00:00Z` }));
+    await open(buildOf({ request: { stage: "kept" }, steps: [{ state: "done" }], runs }));
+    expect(all("[data-moment] p")).toEqual([`${said}. “Piece number 1”.`]);
+  });
+
   it("leave out of the story what nobody recorded", async () => {
     await open(buildOf({ request: { stage: "kept" }, steps: [{ state: "done" }], runs: [{}] }));
     expect(all("[data-moment] p")).toEqual(["It was built in one step. “Piece number 1”."]);
