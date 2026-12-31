@@ -44,7 +44,14 @@ items:
     lastModified: "2026-12-31T01:03:22.911Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
-    lastModified: "2026-12-31T04:30:59.167Z"
+    status: "completed"
+    startedAt: "2026-12-31T04:31:42.896Z"
+    completedAt: "2026-12-31T04:40:19.931Z"
+    endedAt: "2026-12-31T04:40:19.931Z"
+    activeIntervals: [{"end":"2026-12-31T04:40:19.931Z","start":"2026-12-31T04:31:42.896Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Quick review step re-validates after a fix that changed files, resumes the fix session once with the failing output, and on a second failure restores pre-fix copies (working tree only) and defers the findings."
+    lastModified: "2026-12-31T04:40:19.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dd6614ed-782c-43d8-b86e-c755681035e1":
     lastModified: "2026-12-31T00:26:00.661Z"

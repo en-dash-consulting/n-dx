@@ -86,7 +86,9 @@ import type {
   ReviewReport,
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
-import { snapshotDirtyState, diffDirtyState } from "../analysis/review-repairs.js";
+import { snapshotDirtyState, diffDirtyState, committedPaths } from "../analysis/review-repairs.js";
+import { copyDirtyFiles, restoreFiles } from "../analysis/file-copies.js";
+import type { FileCopies } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
 import { ensureWarmParent, ORIENTATION_LIFT_NOTICE } from "./orientation.js";
@@ -2088,6 +2090,9 @@ export interface QuickFixSessionContext {
  * only on a tree that was clean before the run; its answer is its final
  * message.
  *
+ * Every file it may change is copied first, so a fix that fails validation
+ * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
+ *
  * Never throws: whatever goes wrong is in the result, and any file the
  * session changed is still reported, so it is still handled as a fix.
  */
@@ -2104,11 +2109,62 @@ async function runQuickFixSession(
     return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
   }
 
+  let copies: FileCopies;
+  try {
+    copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
+  } catch (err) {
+    return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
+  }
+
+  stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
+  emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
+  const first = await spawnQuickFix(ctx, run, message);
+  if (first.result.notStarted) return first.result;
+
+  // Every file the fix or its repair touched, for the undo.
+  const touched = new Set(first.result.changedFiles);
+  const undo = async (): Promise<string[]> => {
+    const paths = [...touched];
+    await restoreFiles(copies, paths);
+    // The session committed: the files put back differ from HEAD now, and are
+    // committed again so the broken fix does not stay in HEAD.
+    return captureStartingHead(ctx.projectDir) !== copies.head ? paths : [];
+  };
+  const sessionId = first.sessionId;
+  let resumed = false;
+  const resume = sessionId
+    ? async (repairMessage: string): Promise<QuickFixSessionResult> => {
+        if (resumed) throw new Error("the fix session was already resumed once");
+        resumed = true;
+        stream("Fix", `Resuming the fix session with the failing validation output...`);
+        emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
+        const repair = await spawnQuickFix(ctx, run, repairMessage, sessionId);
+        for (const path of repair.result.changedFiles) touched.add(path);
+        return repair.result;
+      }
+    : undefined;
+  return { ...first.result, undo, ...(resume ? { resume } : {}) };
+}
+
+/**
+ * One fix session spawn: fresh, or the fix session resumed with `resumeSessionId`
+ * for its repair, with the same tools. What it changed is read from snapshots
+ * taken around it, plus what it committed when HEAD moved.
+ */
+async function spawnQuickFix(
+  ctx: QuickFixSessionContext,
+  run: RunRecord,
+  message: string,
+  resumeSessionId?: string,
+): Promise<{ result: QuickFixSessionResult; sessionId?: string }> {
+  const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
+  const abort = ctx.spawnBounds?.abortSignal;
+  if (abort?.aborted) return { result: { ...base, notStarted: describeAbortReason(abort.reason) } };
   let before: DirtySnapshot;
   try {
     before = await snapshotDirtyState(ctx.projectDir);
   } catch (err) {
-    return { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` };
+    return { result: { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` } };
   }
   const headBefore = captureStartingHead(ctx.projectDir);
 
@@ -2122,9 +2178,8 @@ async function runQuickFixSession(
     // The session has to edit; `plan` would leave it able to describe a fix only.
     permissionMode: "acceptEdits",
     onlyTools: QUICK_FIX_TOOLS,
+    ...(resumeSessionId ? { resumeSessionId } : {}),
   });
-  stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
-  emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
 
   let spawned: SpawnResult | undefined;
   let thrown: string | undefined;
@@ -2147,21 +2202,26 @@ async function runQuickFixSession(
   } catch (err) {
     thrown = (err as Error).message;
   }
-  if (spawned?.budgetExceeded) return { ...base, notStarted: spawned.budgetExceeded.message };
+  if (spawned?.budgetExceeded) return { result: { ...base, notStarted: spawned.budgetExceeded.message } };
 
   // What changed, whatever became of the session: a fix that died halfway
-  // still left its edits, and they need an owner.
+  // still left its edits, and they need an owner. A file it committed is
+  // clean again, so the commits it made are read too.
+  const headAfter = captureStartingHead(ctx.projectDir);
+  const moved = headBefore !== undefined && headAfter !== undefined && headAfter !== headBefore;
   let changed: string[] = [];
   let snapshotError: string | undefined;
   try {
     // Snapshot keys are repository-relative; the bookkeeping paths are the project's.
     const repoPrefix = await repoRelativePrefix(ctx.projectDir);
-    changed = diffDirtyState(before, await snapshotDirtyState(ctx.projectDir))
+    const dirty = diffDirtyState(before, await snapshotDirtyState(ctx.projectDir));
+    const committed = moved ? await committedPaths(ctx.projectDir, headBefore, headAfter) : [];
+    changed = [...new Set([...dirty, ...committed])]
       .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix));
   } catch (err) {
     snapshotError = `could not tell which files it changed: ${(err as Error).message}`;
   }
-  if (thrown !== undefined && changed.length === 0) return { ...base, notStarted: thrown };
+  if (thrown !== undefined && changed.length === 0) return { result: { ...base, notStarted: thrown } };
   // An error before any sign of a session (no session id, no vendor turn, no
   // tool call, no edit) is a CLI that never got going: a startup failure, not
   // a session that lost its answer. A turn counted only for plain output is a
@@ -2172,7 +2232,7 @@ async function runQuickFixSession(
   ) {
     chargeSpawnToRun(run, spawned, ctx.model);
     const said = spawned.plainOutputOnly ? spawned.summary?.trim() : undefined;
-    return { ...base, notStarted: said && !spawned.error.includes(said) ? `${spawned.error}: ${said}` : spawned.error };
+    return { result: { ...base, notStarted: said && !spawned.error.includes(said) ? `${spawned.error}: ${said}` : spawned.error } };
   }
 
   const errors: string[] = [];
@@ -2190,8 +2250,7 @@ async function runQuickFixSession(
   }
   if (snapshotError) errors.push(snapshotError);
   // Only a shell can commit: on Codex, which always has one.
-  const headAfter = captureStartingHead(ctx.projectDir);
-  if (headBefore && headAfter && headAfter !== headBefore) {
+  if (moved) {
     errors.push(`it committed (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`);
   }
 
@@ -2203,11 +2262,14 @@ async function runQuickFixSession(
     !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly && !spawned.backgroundWait && spawned.completed === true;
   const answer = endedCleanly ? spawned?.finalText : undefined;
   return {
-    ...base,
-    changedFiles: changed,
-    ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
-    ...(answer !== undefined ? { answer } : {}),
-    ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
+    result: {
+      ...base,
+      changedFiles: changed,
+      ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
+      ...(answer !== undefined ? { answer } : {}),
+      ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
+    },
+    sessionId: spawned?.sessionId ?? resumeSessionId,
   };
 }
 
@@ -2675,8 +2737,11 @@ interface SuccessContext {
   readOnlyRetryAvailable?: boolean;
   /** Task files earlier attempts already committed to the branch (#539). */
   priorAttemptWork?: PriorAttemptWork;
-  /** The quick review step, or undefined when it is off. Runs before the review pass. */
-  quickReview?: (run: RunRecord) => Promise<void>;
+  /**
+   * The quick review step, or undefined when it is off. Runs before the
+   * review pass; `validate` is the task's validation, run again after its fix.
+   */
+  quickReview?: (run: RunRecord, validate: () => Promise<{ valid: boolean; reason?: string }>) => Promise<void>;
 }
 
 /**
@@ -2739,9 +2804,21 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
   }
 
   if (validation.valid) {
+    // The same validation again, on the tree a fix or repair changed.
+    const revalidate = () =>
+      validateCompletion(projectDir, {
+        testCommand: ctx.testCommand,
+        startingHead: ctx.startingHead,
+        selfHeal: ctx.selfHeal,
+        testMaxWorkers: ctx.testMaxWorkers,
+        validationSlot: ctx.validationSlot,
+        baselineUntracked: ctx.baselineUntracked,
+        finalizeReadyParent,
+      });
+
     // Quick review first: fresh reviewers read the validated diff. It never
     // fails the task; what it found is recorded on the run.
-    if (ctx.quickReview) await ctx.quickReview(run);
+    if (ctx.quickReview) await ctx.quickReview(run, revalidate);
 
     // Adversarial review pass — runs BEFORE the diff gate and before the
     // commit prompt, so any must-fix repairs it makes are part of what the
@@ -2755,16 +2832,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         sessionId: result.sessionId,
         inheritedBackgroundWait:
           run.backgroundResume !== undefined || result.backgroundWait !== undefined,
-        validate: () =>
-          validateCompletion(projectDir, {
-            testCommand: ctx.testCommand,
-            startingHead: ctx.startingHead,
-            selfHeal: ctx.selfHeal,
-            testMaxWorkers: ctx.testMaxWorkers,
-            validationSlot: ctx.validationSlot,
-            baselineUntracked: ctx.baselineUntracked,
-            finalizeReadyParent,
-          }),
+        validate: revalidate,
       });
     }
 
@@ -3307,8 +3375,9 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           spawnBounds,
           configBackstop: opts.configBackstop,
         };
-        return async (run: RunRecord) => {
+        return async (run: RunRecord, validate: () => Promise<{ valid: boolean; reason?: string }>) => {
           await runQuickReviewStep({
+            validate,
             run, reviews: quickReviewOpts.reviews, model,
             taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base: startingHead,
             preflight: async () => {

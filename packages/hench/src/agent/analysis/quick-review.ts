@@ -451,6 +451,15 @@ export function buildQuickFixMessage(findings: readonly RunQuickReviewFinding[])
   return `${parts.join("\n\n")}\n`;
 }
 
+/**
+ * The repair: the fix session resumed with the failing validation output and
+ * nothing else.
+ */
+export function buildQuickRepairMessage(failure: string): string {
+  return `The task's validation failed after your fix:\n\n${failure.trim()}\n\n` +
+    "Fix your change so it passes. Answer as before, with one JSON object.\n";
+}
+
 /** One result from the fix session's answer. */
 export interface QuickFixResult {
   action: "fixed" | "skipped";
@@ -605,10 +614,19 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
     return [`⚠ The fix session (${who}) could not start: ${fix.notStarted}. Its ${fix.findings.length} finding(s) are deferred.`];
   }
   const lines = [
-    fix.changedFiles.length > 0
-      ? `Fix session (${who}) changed ${fix.changedFiles.length} file(s): ${fix.changedFiles.join(", ")}`
-      : `Fix session (${who}) changed no file.`,
+    fix.undone
+      ? `Fix session (${who}): its changes were put back.`
+      : fix.changedFiles.length > 0
+        ? `Fix session (${who}) changed ${fix.changedFiles.length} file(s): ${fix.changedFiles.join(", ")}`
+        : `Fix session (${who}) changed no file.`,
   ];
+  if (fix.repair) {
+    lines.push(
+      `Repair after failed validation changed ${fix.repair.changedFiles.length} file(s)` +
+        (fix.repair.error ? ` — ⚠ ${fix.repair.error}` : ""),
+    );
+  }
+  if (fix.undone) lines.push(`⚠ Fix undone, its findings deferred: ${fix.undone}`);
   if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
   return lines;
 }

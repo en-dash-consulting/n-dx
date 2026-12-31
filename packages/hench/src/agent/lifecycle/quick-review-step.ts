@@ -5,8 +5,9 @@
  * Must-fix and should-fix findings, from every reviewer, numbered and not
  * merged, go to one fresh fix session, which settles each as fixed or skipped
  * with a reason. The rest are dropped. A finding the session's answer does not
- * vouch for stays deferred. The re-validation and the check of the fix come
- * later.
+ * vouch for stays deferred. A fix that changed a file is validated again; a
+ * failure goes back to the session once, and a second failure undoes the fix
+ * and defers its findings. The check of the fix comes later.
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -20,6 +21,7 @@
 
 import {
   buildQuickFixMessage,
+  buildQuickRepairMessage,
   buildQuickReviewMessage,
   countQuickReviewers,
   formatQuickReviewFindings,
@@ -62,6 +64,17 @@ export interface QuickFixSessionResult {
   tokenUsage?: TokenUsage;
   /** Turns those tokens were spent over. */
   turns?: number;
+  /**
+   * Resume this session with `message` (the repair). Absent when it cannot be
+   * resumed. Resolves to what the resumed session did, on its own.
+   */
+  resume?: (message: string) => Promise<QuickFixSessionResult>;
+  /**
+   * Put back every file this session and its resume touched, as they were
+   * before it started. Resolves to the files that now differ from HEAD and so
+   * still have to be committed (HEAD moved under the session); otherwise none.
+   */
+  undo?: () => Promise<string[]>;
 }
 
 export interface QuickReviewStepDeps {
@@ -101,6 +114,11 @@ export interface QuickReviewStepDeps {
    * A throw is recorded as the session not starting.
    */
   fix?: (message: string, findings: readonly RunQuickReviewFinding[]) => Promise<QuickFixSessionResult>;
+  /**
+   * The task's validation, as the pair rounds run it. Run after a fix that
+   * changed a file; a failure gets one repair, then the fix is undone.
+   */
+  validate?: () => Promise<{ valid: boolean; reason?: string }>;
   /**
    * Write the findings in full (`.hench/reviews/<run-id>-quick.json`) and
    * return the path. A throw is printed; the findings stay on the run.
@@ -273,16 +291,7 @@ async function runFix(
   };
   // On the run before anything else is awaited, so the spend gate prices it.
   record.fix = fix;
-  if (result.tokenUsage) {
-    const t = result.tokenUsage;
-    fix.spend = {
-      turns: result.turns ?? 1,
-      input: t.input ?? 0,
-      output: t.output ?? 0,
-      cacheCreationInput: t.cacheCreationInput ?? 0,
-      cacheReadInput: t.cacheReadInput ?? 0,
-    };
-  }
+  addFixSpend(fix, result);
 
   if (result.notStarted) {
     fix.notStarted = result.notStarted;
@@ -304,6 +313,92 @@ async function runFix(
   if (answer === null && unreadable !== result.error) problems.push(`its answer could not be read: ${unreadable}`);
   if (problems.length > 0) fix.error = problems.join("; ");
   settleQuickFix({ given, answer, unreadable, changedFiles: result.changedFiles });
+  if (result.changedFiles.length > 0 && deps.validate) await testFix(deps.validate, fix, given, result);
+}
+
+/** Add a session's tokens to the fix's spend, as the step's cost counts them. */
+function addFixSpend(fix: RunQuickFixRecord, result: QuickFixSessionResult): void {
+  if (!result.tokenUsage) return;
+  const t = result.tokenUsage;
+  const s = fix.spend ?? { turns: 0, input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  fix.spend = {
+    turns: s.turns + (result.turns ?? 1),
+    input: s.input + (t.input ?? 0),
+    output: s.output + (t.output ?? 0),
+    cacheCreationInput: s.cacheCreationInput + (t.cacheCreationInput ?? 0),
+    cacheReadInput: s.cacheReadInput + (t.cacheReadInput ?? 0),
+  };
+}
+
+/** Why validation failed, or undefined when it passed. A throw is a failure. */
+async function validationFailure(validate: NonNullable<QuickReviewStepDeps["validate"]>): Promise<string | undefined> {
+  try {
+    const result = await validate();
+    return result.valid ? undefined : result.reason ?? "validation failed and gave no reason";
+  } catch (err) {
+    return `validation could not run: ${(err as Error).message}`;
+  }
+}
+
+/**
+ * Run the task's validation on the fix. A failure goes back to the fix
+ * session once, with the failing output; if validation still fails, every
+ * file the fix touched is put back and its findings are deferred.
+ */
+async function testFix(
+  validate: NonNullable<QuickReviewStepDeps["validate"]>,
+  fix: RunQuickFixRecord,
+  given: RunQuickReviewFinding[],
+  session: QuickFixSessionResult,
+): Promise<void> {
+  let failure = await validationFailure(validate);
+  if (failure === undefined) return;
+  warn(`Validation failed after the quick review fix: ${failure}`);
+
+  if (session.resume) {
+    subsection("Quick review fix: repair");
+    let repair: QuickFixSessionResult;
+    try {
+      repair = await session.resume(buildQuickRepairMessage(failure));
+    } catch (err) {
+      repair = { vendor: fix.vendor, model: fix.model, notStarted: (err as Error).message, changedFiles: [] };
+    }
+    addFixSpend(fix, repair);
+    fix.repair = { changedFiles: repair.changedFiles };
+    const problem = repair.notStarted ?? repair.error;
+    if (problem) fix.repair.error = problem;
+    fix.changedFiles = [...new Set([...fix.changedFiles, ...repair.changedFiles])];
+    if (repair.changedFiles.length > 0) failure = await validationFailure(validate);
+    if (failure === undefined) return;
+  }
+
+  const why = `validation failed after the fix${session.resume ? " and its repair" : ""}: ${clip(failure)}`;
+  let undoFailed: string | undefined;
+  if (!session.undo) {
+    undoFailed = "its files were not copied";
+  } else {
+    try {
+      fix.changedFiles = await session.undo();
+    } catch (err) {
+      undoFailed = (err as Error).message;
+    }
+  }
+  if (undoFailed) {
+    fix.error = [fix.error, `${why}, and the fix could not be undone: ${undoFailed}`].filter(Boolean).join("; ");
+  } else {
+    fix.undone = why;
+  }
+  for (const f of given) {
+    f.outcome = "deferred";
+    f.reason = undoFailed ? `the fix failed and could not be undone: ${why}` : `the fix was undone: ${why}`;
+  }
+  warn(undoFailed ? `Quick review fix failed and could not be undone: ${undoFailed}` : `Quick review fix undone: ${why}`);
+}
+
+/** Keep a recorded reason short; the whole output was printed and given to the repair. */
+function clip(text: string, max = 1_000): string {
+  const one = text.trim();
+  return one.length > max ? `${one.slice(0, max)}…` : one;
 }
 
 /** Save an unusable reply, so its cause can be found; returns what to add to the failure line. */

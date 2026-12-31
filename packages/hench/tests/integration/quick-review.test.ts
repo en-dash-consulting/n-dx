@@ -266,6 +266,82 @@ describe("cliLoop — quick review", () => {
   });
 
 
+  describe("when the fix fails validation", () => {
+    const WORK = "export const feature = 'quick';\n";
+    /** The task's validation (rex `test`): fails while feature.ts says BROKEN. */
+    beforeEach(async () => {
+      writeFileSync(
+        join(projectDir, "validate.js"),
+        'const fs = require("node:fs");\n' +
+          'if (fs.readFileSync("feature.ts", "utf-8").includes("BROKEN")) { console.error("feature.ts is BROKEN"); process.exit(1); }\n',
+        "utf-8",
+      );
+      writeFileSync(join(projectDir, "old.ts"), "old\n", "utf-8");
+      const rexConfigPath = join(rexDir, "config.json");
+      const rexConfig = JSON.parse(readFileSync(rexConfigPath, "utf-8")) as Record<string, unknown>;
+      writeFileSync(rexConfigPath, JSON.stringify({ ...rexConfig, test: "node validate.js" }), "utf-8");
+      const config = await loadConfig(henchDir);
+      await saveConfig(henchDir, { ...config, autoCommit: false });
+      execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "test: validation"], { cwd: projectDir, stdio: "ignore" });
+    });
+
+    const workLeavesItUncommitted: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), WORK, "utf-8");
+      writeFileSync(join(projectDir, ".hench-commit-msg.txt"), "feat: the feature\n", "utf-8");
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Done.")] };
+    };
+    const breaks = fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "BROKEN\n", "extra.ts": "new\n" });
+    const removesOld: ScriptedTurn = () => {
+      rmSync(join(projectDir, "old.ts"));
+      return breaks();
+    };
+
+    it("resumes the fix session once with the failing output, then puts back every file the fix touched", async () => {
+      cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), removesOld, fixSession([{ n: 1, action: "fixed", reason: "again" }]));
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      expect(cli.invocations).toHaveLength(4);
+      const repair = cli.invocations[3]!;
+      expect(repair.args).toEqual(expect.arrayContaining(["--resume", FIX_SESSION]));
+      expect(repair.args[repair.args.indexOf("--tools") + 1]).toBe("Read,Edit,Grep,Glob");
+      expect(repair.stdin).toContain("feature.ts is BROKEN");
+      expect(repair.stdin).not.toContain("feature is a string");
+
+      expect([run.status, run.error]).toEqual(["completed", undefined]);
+      const fix = run.quickReview!.fix!;
+      expect(fix.undone).toMatch(/^validation failed after the fix and its repair: Tests failed: feature\.ts is BROKEN/);
+      expect(fix.repair).toEqual({ changedFiles: [] });
+      expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+      expect(run.quickReview!.findings[0]!.reason).toMatch(/^the fix was undone: /);
+
+      // The task's work is what was committed; the fix left nothing behind.
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      expect(git("show", "HEAD:feature.ts")).toBe(WORK);
+      expect(git("show", "HEAD:old.ts")).toBe("old\n");
+      expect(readFileSync(join(projectDir, "old.ts"), "utf-8")).toBe("old\n");
+      expect(git("status", "--porcelain", "--", "feature.ts", "old.ts", "extra.ts")).toBe("");
+    });
+
+    it("keeps a repair that passes", async () => {
+      cli.script(
+        workLeavesItUncommitted, reviewerSays(FINDINGS), breaks,
+        fixSession([{ n: 1, action: "fixed", reason: "again" }], { "feature.ts": "export const feature = 1;\n" }),
+      );
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      const fix = run.quickReview!.fix!;
+      expect(fix.undone).toBeUndefined();
+      expect(fix.repair).toEqual({ changedFiles: ["feature.ts"] });
+      expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "fixed" });
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      expect(git("show", "HEAD:feature.ts")).toBe("export const feature = 1;\n");
+      expect(git("show", "HEAD:extra.ts")).toBe("new\n");
+    });
+  });
+
   it("says the fix session could not start, with the wrapper's reason, when the CLI printed only a diagnostic", async () => {
     const preflightFails: ScriptedTurn = () => ({ lines: ["Authentication preflight failed"], code: 1 });
     cli.script(workWritesNewFile, reviewerSays(FINDINGS), preflightFails);

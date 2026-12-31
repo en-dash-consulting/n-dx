@@ -400,3 +400,118 @@ describe("runQuickReviewStep: the fix session", () => {
     expect(record.costUsd).toBeCloseTo(3);
   });
 });
+
+describe("runQuickReviewStep: testing the fix", () => {
+  const answer = JSON.stringify({ results: [{ n: 1, action: "fixed", reason: "guarded" }] });
+  const one = { reviews: 1, review: async () => reply([finding("A", "must-fix")]) };
+  const failed = (reason: string) => ({ valid: false, reason });
+
+  it("validates once after a fix that changed a file, and not after one that changed none", async () => {
+    const validate = vi.fn(async () => ({ valid: true }));
+    const { record } = await runQuickReviewStep(deps({
+      ...one, validate,
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer }),
+    }));
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(record.findings[0]).toMatchObject({ outcome: "fixed" });
+    expect(record.fix?.repair).toBeUndefined();
+    expect(record.fix?.undone).toBeUndefined();
+
+    const notRun = vi.fn(async () => ({ valid: true }));
+    await runQuickReviewStep(deps({
+      ...one, validate: notRun,
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: [], answer }),
+    }));
+    expect(notRun).not.toHaveBeenCalled();
+  });
+
+  it("sends a failure to the fix session once, with the failing output, and keeps a repair that passes", async () => {
+    const validate = vi.fn()
+      .mockResolvedValueOnce(failed("Tests failed: expected 1, got 2"))
+      .mockResolvedValueOnce({ valid: true });
+    const resume = vi.fn(async () => ({
+      vendor: "claude", model: "m", changedFiles: ["src/b.ts"], tokenUsage: { input: 10, output: 1 }, turns: 2,
+    }));
+    const undo = vi.fn(async () => [] as string[]);
+    const { record } = await runQuickReviewStep(deps({
+      ...one, validate,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        tokenUsage: { input: 100, output: 10 }, turns: 3, resume, undo,
+      }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(1);
+    const [message] = resume.mock.calls[0] as unknown as [string];
+    expect(message).toContain("Tests failed: expected 1, got 2");
+    expect(message).not.toMatch(/must-fix|Add a/);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(undo).not.toHaveBeenCalled();
+    expect(record.findings[0]).toMatchObject({ outcome: "fixed" });
+    expect(record.fix).toMatchObject({ changedFiles: ["src/a.ts", "src/b.ts"], repair: { changedFiles: ["src/b.ts"] } });
+    expect(record.fix?.spend).toMatchObject({ turns: 5, input: 110, output: 11 });
+  });
+
+  it("undoes the fix after a second failure, defers its findings and records why", async () => {
+    const validate = vi.fn(async () => failed("Tests failed: still broken"));
+    const resume = vi.fn(async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"] }));
+    const undo = vi.fn(async () => [] as string[]);
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix"), finding("B", "should-fix")]),
+      validate,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], resume, undo,
+        answer: JSON.stringify({ results: [{ n: 1, action: "fixed", reason: "r" }, { n: 2, action: "skipped", reason: "s" }] }),
+      }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(record.notRun).toBeUndefined();
+    expect(record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed: still broken");
+    expect(record.fix?.changedFiles).toEqual([]);
+    expect(record.findings.map((f) => [f.outcome, f.reason])).toEqual([
+      ["deferred", `the fix was undone: ${record.fix?.undone}`],
+      ["deferred", `the fix was undone: ${record.fix?.undone}`],
+    ]);
+  });
+
+  it("does not validate again after a repair that changed nothing, and hands on the files the undo says to commit", async () => {
+    const validate = vi.fn(async () => failed("Tests failed"));
+    const { record } = await runQuickReviewStep(deps({
+      ...one, validate,
+      fix: async () => ({
+        vendor: "codex", model: "m", changedFiles: ["src/a.ts"], answer,
+        resume: async () => ({ vendor: "codex", model: "m", changedFiles: [], error: "it ended without a final result" }),
+        undo: async () => ["src/a.ts"],
+      }),
+    }));
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(record.fix?.repair).toEqual({ changedFiles: [], error: "it ended without a final result" });
+    expect(record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed");
+    expect(record.fix?.changedFiles).toEqual(["src/a.ts"]);
+  });
+
+  it("undoes at once when the session cannot be resumed, and says so when the undo fails", async () => {
+    const undone = await runQuickReviewStep(deps({
+      ...one,
+      validate: async () => failed("Tests failed"),
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo: async () => [] }),
+    }));
+    expect(undone.record.fix?.undone).toBe("validation failed after the fix: Tests failed");
+    expect(undone.record.fix?.repair).toBeUndefined();
+
+    const stuck = await runQuickReviewStep(deps({
+      ...one,
+      validate: async () => { throw new Error("slot lost"); },
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        undo: async () => { throw new Error("EACCES"); },
+      }),
+    }));
+    expect(stuck.record.fix?.undone).toBeUndefined();
+    expect(stuck.record.fix?.error).toMatch(/validation could not run: slot lost, and the fix could not be undone: EACCES$/);
+    expect(stuck.record.findings[0]).toMatchObject({ outcome: "deferred" });
+    expect(stuck.record.findings[0]!.reason).toMatch(/^the fix failed and could not be undone: /);
+  });
+});

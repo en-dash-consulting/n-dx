@@ -75,6 +75,17 @@ export async function snapshotDirtyState(
   return snapshot;
 }
 
+/** Repository-relative paths the commits from `from` to `to` changed. */
+export async function committedPaths(
+  projectDir: string,
+  from: string,
+  to: string,
+  timeout = GIT_TIMEOUT,
+): Promise<string[]> {
+  const out = await execCheckedGit(projectDir, ["diff", "--name-only", "-z", "--no-renames", from, to], timeout);
+  return out.stdout.split("\0").filter(Boolean);
+}
+
 /** A repository-relative path as a pathspec git reads from the root, as itself, from any cwd. */
 export function repoPathspec(path: string): string {
   return `:(top,literal)${path}`;

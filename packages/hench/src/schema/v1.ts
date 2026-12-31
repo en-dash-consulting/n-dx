@@ -1753,6 +1753,18 @@ export interface RunQuickFixRecord {
    * when the executor had already committed.
    */
   changedFiles: string[];
+  /**
+   * The one repair: the session resumed with the failing validation output,
+   * after the fix failed validation. Its files are in {@link changedFiles}.
+   */
+  repair?: { changedFiles: string[]; error?: string };
+  /**
+   * Why the fix was undone: validation still failed after the repair. Every
+   * file it touched was put back as it was before the fix, and its findings
+   * are deferred. {@link changedFiles} then holds only files still to commit,
+   * because the session moved HEAD.
+   */
+  undone?: string;
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
   commit?: string;
   /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */
