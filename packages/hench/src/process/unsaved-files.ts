@@ -15,12 +15,12 @@
  * @module hench/process/unsaved-files
  */
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { copyFile, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../store/artifacts.js";
-import { getCurrentHead } from "./exec.js";
+import { exec, execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation } from "./git-mutation.js";
 import { hashEntry, readTreeFacts, repairPathspecs, repoPathspec } from "./tree-files.js";
 
@@ -51,7 +51,7 @@ function splitFields(text: string, count: number): string[] {
 }
 
 /**
- * Every dirty path with its index entry, hench's runtime artifacts left out.
+ * Every dirty path, once, with its index entry, hench's runtime artifacts left out.
  * Throws when git cannot answer: "nothing is dirty" would be a guess.
  */
 export async function listDirtyEntries(projectDir: string): Promise<DirtyEntry[]> {
@@ -62,19 +62,26 @@ export async function listDirtyEntries(projectDir: string): Promise<DirtyEntry[]
   );
   const prefix = await repoRelativePrefix(projectDir);
   const entries: DirtyEntry[] = [];
+  const tracked = new Map<string, DirtyEntry>();
   for (const line of stdout.split("\0")) {
     if (line.startsWith("? ")) {
-      entries.push({ path: line.slice(2), staged: false, unstaged: true, index: "" });
+      const path = line.slice(2);
+      // A file removed from the index but still on disk is listed twice, first as a staged deletion.
+      const deletion = tracked.get(path);
+      if (deletion) deletion.unstaged = true;
+      else entries.push({ path, staged: false, unstaged: true, index: "" });
     } else if (line.startsWith("1 ")) {
       // 1 XY sub mH mI mW hH hI path
       const [, xy, sub, , mode, , , object, path] = splitFields(line, 8);
-      entries.push({
+      const entry: DirtyEntry = {
         path: path!,
         staged: xy![0] !== ".",
         unstaged: xy![1] !== ".",
         // A submodule's own state is all git says about its content.
         index: `${mode} ${object}${sub!.startsWith("S") ? ` ${sub}` : ""}`,
-      });
+      };
+      entries.push(entry);
+      tracked.set(entry.path, entry);
     } else if (line.startsWith("u ")) {
       // u XY sub m1 m2 m3 mW h1 h2 h3 path
       const fields = splitFields(line, 10);
@@ -90,6 +97,38 @@ export async function listDirtyEntries(projectDir: string): Promise<DirtyEntry[]
 }
 
 /**
+ * {@link hashEntry}, and for a repository inside this one (a submodule, or an
+ * untracked folder git lists as a single path) its HEAD, its index and every
+ * file git does not ignore in it.
+ *
+ * Not `git status` there: that runs programs the inner repository's own config
+ * names, and the agent can write that config. `ls-files` with the file system
+ * monitor off runs none.
+ */
+async function hashUnsaved(absPath: string, trackMode: boolean): Promise<string> {
+  const isDirectory = await lstat(absPath).then((entry) => entry.isDirectory(), () => false);
+  if (!isDirectory) return hashEntry(absPath, trackMode);
+  const inner = await readTreeFacts(absPath, GIT_TIMEOUT);
+  // A prefix means git answered for the repository around it.
+  if (!inner.inRepository || (await repoRelativePrefix(absPath)) !== "") return hashEntry(absPath, trackMode);
+
+  const listed = await exec(
+    "git",
+    ["-c", "core.fsmonitor=false", "ls-files", "-z", "--stage", "--others", "--exclude-standard"],
+    { cwd: absPath, timeout: GIT_TIMEOUT, maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (!listed.launched || listed.exitCode !== 0) {
+    throw listed.error ?? new Error(`git could not list the files in ${absPath}`);
+  }
+  const hash = createHash("sha256").update(`${getCurrentHead(absPath) ?? ""}\0`);
+  for (const line of listed.stdout.split("\0").filter(Boolean)) {
+    const path = line.replace(/^\d{6} [0-9a-f]+ \d\t/, "");
+    hash.update(`${line}\0${await hashUnsaved(join(absPath, path), inner.trackMode)}\0`);
+  }
+  return `repo:${hash.digest("hex")}`;
+}
+
+/**
  * Record every unsaved file. Taken before the run's first write, so nothing of
  * the run's own is in it. Empty outside a repository, where no commit follows.
  */
@@ -98,7 +137,7 @@ export async function recordUnsavedFiles(projectDir: string): Promise<UnsavedFil
   if (!inRepository) return [];
   const recorded: UnsavedFile[] = [];
   for (const { path, index } of await listDirtyEntries(projectDir)) {
-    recorded.push({ path, file: await hashEntry(join(root, path), trackMode), index });
+    recorded.push({ path, file: await hashUnsaved(join(root, path), trackMode), index });
   }
   return recorded;
 }
@@ -119,7 +158,7 @@ export async function changedUnsavedFiles(
   const changed: string[] = [];
   for (const { path, file, index } of recorded) {
     const entry = now.get(path);
-    if (!entry || entry.index !== index || (await hashEntry(join(root, path), trackMode)) !== file) changed.push(path);
+    if (!entry || entry.index !== index || (await hashUnsaved(join(root, path), trackMode)) !== file) changed.push(path);
   }
   return changed;
 }
@@ -162,8 +201,10 @@ export async function stagedPathsExcept(
  * Commit what the run staged, with the message in `messageFile`.
  *
  * Without a record this is the plain `git commit -F` it always was, which takes
- * the whole index. With one, the commit names its paths, so git leaves what the
- * person had staged both staged and out of it.
+ * the whole index. With one, it takes a copy of the index in which the recorded
+ * paths are as in HEAD, so what the person had staged is left out and stays
+ * staged in the real one. Naming paths to `git commit` instead would commit
+ * them as they are on disk, not as staged: a `git rm --cached` would be undone.
  */
 export async function commitStagedWork(
   projectDir: string,
@@ -174,14 +215,26 @@ export async function commitStagedWork(
   if (!recorded?.length) return execGitMutation(projectDir, args, GIT_TIMEOUT);
 
   const paths = await stagedPathsExcept(projectDir, recorded);
-  // An empty list would make git commit the whole index after all.
   if (paths.length === 0) throw new Error("nothing is staged besides the files that were unsaved before the run");
-  // A file, not arguments: a long list would pass the command-line limit.
-  const scratch = await mkdtemp(join(tmpdir(), "hench-commit-"));
+  // A commit now would conclude the operation without the recorded paths' side of it.
+  for (const ref of ["MERGE_HEAD", "CHERRY_PICK_HEAD"]) {
+    const found = await execStdout("git", ["rev-parse", "-q", "--verify", ref], { cwd: projectDir, timeout: GIT_TIMEOUT });
+    if (found.trim()) throw new Error(`cannot leave the files that were unsaved before the run out of a commit while ${ref} is set`);
+  }
+  const indexPath = (await execStdout("git", ["rev-parse", "--git-path", "index"], { cwd: projectDir, timeout: GIT_TIMEOUT })).trim();
+  if (!indexPath) throw new Error("git could not say where its index is");
+  const realIndex = resolve(projectDir, indexPath);
+  // Beside the real index: a confined commit hook may write there, not in the temp directory.
+  const scratch = await mkdtemp(join(dirname(realIndex), "hench-commit-"));
   try {
+    const index = join(scratch, "index");
+    await copyFile(realIndex, index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    // A file, not arguments: a long list would pass the command-line limit.
     const list = join(scratch, "paths");
-    await writeFile(list, paths.map((path) => `${repoPathspec(path)}\0`).join(""));
-    await execGitMutation(projectDir, [...args, `--pathspec-from-file=${list}`, "--pathspec-file-nul"], GIT_TIMEOUT);
+    await writeFile(list, recorded.map(({ path }) => `${repoPathspec(path)}\0`).join(""));
+    await execGitMutation(projectDir, ["reset", "-q", `--pathspec-from-file=${list}`, "--pathspec-file-nul"], GIT_TIMEOUT, env);
+    await execGitMutation(projectDir, args, GIT_TIMEOUT, env);
   } finally {
     await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   }

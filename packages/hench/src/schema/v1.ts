@@ -1976,7 +1976,7 @@ export interface RunPlanUsage {
 export interface UnsavedFile {
   /** Repository-relative; a rename is recorded as both of its paths. */
   path: string;
-  /** Hash of the bytes plus the execute bit, a link's hashed target, or a marker for a missing file. */
+  /** Hash of the bytes plus the execute bit, a link's hashed target, a nested repository's hashed state, or a marker for a missing file. */
   file: string;
   /** Mode and object id git's index held; empty when git did not track it. */
   index: string;

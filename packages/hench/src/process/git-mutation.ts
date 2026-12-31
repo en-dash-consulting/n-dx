@@ -42,11 +42,12 @@ export async function execCheckedGit(
   projectDir: string,
   args: string[],
   timeout: number,
+  env?: NodeJS.ProcessEnv,
 ): Promise<ExecResult> {
   const hooks = await prepareConfinedHooks(projectDir);
   try {
     const argv = hooks ? ["-c", `core.hooksPath=${hooks.hooksPath}`, ...args] : args;
-    const result = await exec("git", argv, { cwd: projectDir, timeout });
+    const result = await exec("git", argv, { cwd: projectDir, timeout, env });
     if (!result.launched || result.exitCode !== 0) {
       throw gitMutationError(result);
     }
@@ -61,6 +62,7 @@ export async function execGitMutation(
   projectDir: string,
   args: string[],
   timeout: number,
+  env?: NodeJS.ProcessEnv,
 ): Promise<void> {
-  await execCheckedGit(projectDir, args, timeout);
+  await execCheckedGit(projectDir, args, timeout, env);
 }
