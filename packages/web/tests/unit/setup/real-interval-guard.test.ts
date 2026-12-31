@@ -1,10 +1,14 @@
-/** Tests for tests/setup/real-interval-guard.ts. */
+/**
+ * Tests for tests/setup/real-interval-guard.ts. Never import that file here:
+ * importing it runs the check, so the first test would pass with the guard
+ * missing from `setupFiles`.
+ */
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   checkSetIntervalIsReal,
   intervalHistory,
   type IntervalHistory,
-} from "../../setup/real-interval-guard.js";
+} from "../../helpers/interval-history.js";
 
 const realSetInterval = globalThis.setInterval;
 
