@@ -23,6 +23,11 @@ afterEach(async () => { await p.dispose(); });
 const blobsOfHistory = (): string[] => p.git("log", "--all", "-m", "--raw", "--no-abbrev", "--format=").split("\n")
   .filter(Boolean).map((line) => line.split(" ")[3]!);
 const idOf = (path: string): string => p.git("hash-object", "--", path).trim();
+const attributes = (text: string): void => {
+  p.put(".gitattributes", text);
+  p.git("add", ".gitattributes");
+  p.git("commit", "-qm", "attributes");
+};
 const mode = (path: string): number => statSync(join(p.projectDir, path)).mode & 0o7777;
 const chmod = (path: string, to: number): void => chmodSync(join(p.projectDir, path), to);
 
@@ -79,9 +84,7 @@ describe("a commit hook and a file git ignores", () => {
   });
 
   it("copies a large one a filter changes: no commit holds the filtered form", async () => {
-    p.put(".gitattributes", "*.env filter=upper\n");
-    p.git("add", ".gitattributes");
-    p.git("commit", "-qm", "attributes");
+    attributes("*.env filter=upper\n");
     p.git("config", "filter.upper.clean", "tr a-z A-Z");
     p.put("secret.env", "password\n".repeat(200_000));
     p.hook("pre-commit", "cp secret.env copied.env", "git add copied.env");
@@ -104,6 +107,55 @@ describe("a commit hook and a file git ignores", () => {
     expect(p.committedSince(from)).toEqual(["app.txt", "new.txt"]);
     expect(p.output()).toMatch(/took copied\.env \(it holds the same as secret\.env\) out of it/);
     expect(blobsOfHistory()).not.toContain(idOf("secret.env"));
+  });
+
+  describe.each([
+    ["core.autocrlf=input", () => { p.git("config", "core.autocrlf", "input"); }],
+    ["text=auto", () => attributes("* text=auto\n")],
+    // Only the copy's name has it: git says nothing of it for the file it was made from.
+    ["text=auto for the copy alone", () => attributes("copied.env text=auto\n")],
+  ])("whose line ends git changes, by %s", (_how, setUp) => {
+    it.each([
+      ["a small one", "USER=me\r\nPASSWORD=1\r\n"],
+      ["a large one", "PASSWORD=1\r\n".repeat(200_000)],
+    ])("copies %s: no commit holds it either way", async (_size, content) => {
+      setUp();
+      p.put("secret.env", content);
+      const from = p.head();
+      p.hook("pre-commit", IN_WORK_COMMIT, "cp secret.env copied.env; git add copied.env; fi");
+      p.cli.script(p.agent());
+
+      const run = await p.run({ keepUnsaved: true });
+
+      const asCommitted = idOf("copied.env");
+      const asItIs = p.git("hash-object", "--no-filters", "copied.env").trim();
+      expect(asCommitted).not.toBe(asItIs);
+      expect([run.status, run.error]).toEqual(["completed", undefined]);
+      expect(p.committedSince(from)).toEqual(["app.txt", "new.txt"]);
+      expect(p.output()).toMatch(/took copied\.env \(it holds the same as secret\.env\) out of it/);
+      expect(blobsOfHistory()).not.toContain(asCommitted);
+      expect(blobsOfHistory()).not.toContain(asItIs);
+    });
+  });
+
+  it.each([
+    ["only an earlier commit held: no new commit holds it", false],
+    ["the last commit holds in another file: that is no copy", true],
+  ])("copies one whose content %s", async (_what, stillThere) => {
+    p.put("sample.env", SECRET);
+    p.git("add", "sample.env");
+    p.git("commit", "-qm", "sample");
+    if (!stillThere) p.git("rm", "-q", "sample.env");
+    if (!stillThere) p.git("commit", "-qm", "no sample");
+    const from = p.head();
+    p.hook("pre-commit", IN_WORK_COMMIT, "cp secret.env copied.env; git add copied.env; fi");
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    expect(p.committedSince(from)).toEqual(["app.txt", ...(stillThere ? ["copied.env"] : []), "new.txt"]);
+    expect(p.output().includes("took copied.env (it holds the same as secret.env) out of it")).toBe(!stillThere);
   });
 });
 
