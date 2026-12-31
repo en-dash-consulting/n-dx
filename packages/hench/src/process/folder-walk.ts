@@ -453,5 +453,10 @@ export async function walk(
 
 /** Remove the half-written file a killed walk of the save point `id` left beside one of `paths`. */
 export async function clearBeside(root: string, paths: readonly string[], id: string): Promise<void> {
-  for (const beside of new Set(paths.map((path) => besideName(join(root, path), id)))) await rm(beside, { force: true });
+  for (const beside of new Set(paths.map((path) => besideName(join(root, path), id)))) {
+    await rm(beside, { force: true }).catch((err: NodeJS.ErrnoException) => {
+      // Below a file, where the step had a folder or the other way round, there is nothing.
+      if (err.code !== "ENOTDIR") throw err;
+    });
+  }
 }

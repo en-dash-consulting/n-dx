@@ -21,11 +21,15 @@ afterEach(() => { for (const dir of cleanup) rmSync(dir, { recursive: true, forc
 const save = (dir = r.dir): Promise<BeforePoint> => makeSavePoint(dir, REQUEST);
 const refusalOf = (act: Promise<unknown>): Promise<any> => act.then((done) => ({ done }), (err) => err);
 
-/** Stop `act` for ever by one of its hooks, as a killed process leaves it. */
+/** `act` stopped for ever by one of its hooks, as a killed process leaves it. */
 async function killed(act: (forever: () => Promise<void>) => Promise<unknown>): Promise<void> {
-  await new Promise<void>((stopped) => { void act(() => new Promise<void>(() => { stopped(); })); });
+  await new Promise<void>((stopped, fail) => {
+    act(() => new Promise<void>(() => { stopped(); })).then(() => { fail(new Error("it was not stopped")); }, fail);
+  });
   writeFileSync(join(r.savePointsDir(), ".lock-main"), String(spawnSync(process.execPath, ["-e", ""]).pid));
 }
+
+const createdAt = (id: string): number => Date.parse(JSON.parse(r.saved(id, "list.json").toString()).createdAt);
 
 it("a step that is half brought back is not taken for the next step's work", async () => {
   leaveUnsavedWork(r);
@@ -274,4 +278,42 @@ it("bringing back names a file of the person's whose staging they changed since"
   expect((await bringBack(r.dir, aside)).kept).toEqual(["notes.txt"]);
   expect((await bringBack(r.dir, aside)).kept).toEqual(["notes.txt"]);
   expect(r.read("notes.txt")).toBe("more notes\n");
+});
+
+describe.each([
+  ["a file became a folder", "conf", "conf/a.txt"], ["a folder became a file", "conf/a.txt", "conf"],
+])("killed anywhere in a step in which %s", (_, was, is) => {
+  it.each([
+    ["setting aside", "the same command"], ["setting aside", "the opposite one"],
+    ["bringing back", "the same command"], ["bringing back", "the opposite one"],
+  ])("%s is finished by %s", async (act, by) => {
+    r.put(was, "before\n");
+    r.commit("conf");
+    leaveUnsavedWork(r);
+    const before = r.snapshot();
+    const { id } = await save();
+    r.remove("conf");
+    r.put(is, "the step's\n");
+    r.put("app.txt", "the step's\n");
+    const stopped = r.snapshot();
+    const isOut = act === "setting aside";
+
+    // Each has moved one more of the three files. Every file is where it goes to at the last.
+    for (const moved of [1, 2, 3]) {
+      const last = (): string => r.savedIds().filter((one) => one !== id).sort((a, b) => createdAt(a) - createdAt(b)).at(-1)!;
+      if (!isOut) await setAside(r.dir, id);
+      let seen = 0;
+      await killed((forever) => {
+        const options = { beforeFile: () => (seen++ === moved ? forever() : undefined), beforeIndex: forever };
+        return isOut ? setAside(r.dir, id, options) : bringBack(r.dir, last(), options);
+      });
+      expect(seen).toBe(Math.min(moved + 1, 3));
+      if (isOut === (by === "the same command")) {
+        await setAside(r.dir, id);
+        expect(asSeen(r.snapshot())).toEqual(asSeen(before));
+      }
+      await bringBack(r.dir, last());
+      expect(asSeen(r.snapshot())).toEqual(asSeen(stopped));
+    }
+  });
 });
