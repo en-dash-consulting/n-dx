@@ -54,6 +54,15 @@ describe("saving a draft", () => {
     for (const saidNothing of [saved, first!, second!]) expect(saidNothing).not.toHaveProperty("run");
   });
 
+  it("keeps every answer under its question, oldest first, and what was taken for granted", () => {
+    const before = [{ question: "Which cards?", answer: "The usual ones" }, { answer: "No, it's something else." }];
+    const args = { said: SAID, before, question: "Which are usual?", answer: "Ours", draft: { ...DRAFT, assumed: "Only cards you sell." } };
+    const { tree, id } = saveDraft(plan(), args, NOW);
+    expect(find(tree, id).intent).toBe([
+      SAID, "Which cards?\nThe usual ones", "No, it's something else.", "Which are usual?\nOurs", "Taken for granted, unless what was agreed on says otherwise: Only cards you sell.",
+    ].join("\n\n"));
+  });
+
   it("leaves it to be sorted when no part is clear", () => {
     for (const part of [undefined, "gone", "card"]) {
       const { tree, id } = saveDraft(plan(), { said: SAID, draft: { ...DRAFT, ...(part ? { part } : {}) } }, NOW);
@@ -228,12 +237,23 @@ describe("sorting a fix", () => {
     expect(find(sort({ fixes: "m1" }, wrong({ needsPlacement: undefined, touches: ["m0"] })).tree, "a").touches).toEqual(["m1"]);
   });
 
-  it("refuses to call one a fix that says what it adds, in the same part too", () => {
-    const amends = [{ target: "new", delta: "added", type: "capability", under: "members", title: "Gift cards", proposed: "A card pays." }];
+  it.each([
+    ["adds", { target: "new", delta: "added", type: "capability", under: "members", title: "Gift cards", proposed: "A card pays." }],
+    ["takes out", { target: "m1", delta: "removed", summary: "It goes." }],
+  ])("refuses to call one a fix that says what it %s, in the same part too", (_, amendment) => {
     for (const args of [{ fix: true }, { fixes: "m0" }]) {
-      const { status, reply } = refusal(() => sort(args, wrong({ needsPlacement: undefined, amends })));
+      const { status, reply } = refusal(() => sort(args, wrong({ needsPlacement: undefined, amends: [amendment] })));
       expect(status).toBe(409);
-      expect(reply.said).toBe("This request already says what it adds, so it is not a fix.");
+      expect(reply.said).toBe("This request already says what it adds or takes out, so it is not a fix.");
+    }
+  });
+
+  it("puts something to find out in no part, and offers nothing that would fail", () => {
+    for (const args of [{}, { fix: true }, { fix: false }, { fixes: "m0" }]) {
+      const { status, reply } = refusal(() => sort(args, wrong({ needsPlacement: undefined, spike: true })));
+      expect(status).toBe(409);
+      expect(reply.said).toBe("This request is something to find out. It changes nothing in the product, so it has no part.");
+      expect(reply.ways).toEqual([{ label: "See pending work", open: "/pending" }]);
     }
   });
 });
@@ -258,10 +278,16 @@ describe("saving the same thing twice", () => {
 
   it("keeps both when anything differs, when the first is closed, and when it was a while ago", () => {
     const { tree } = saved({ said: SAID, draft: DRAFT }, 5);
-    for (const draft of [{ ...DRAFT, done: ["Something else"] }, { ...DRAFT, plan: [] }, { ...DRAFT, fix: true }, { ...DRAFT, part: "account" }]) {
+    for (const draft of [
+      { ...DRAFT, done: ["Something else"] }, { ...DRAFT, plan: [] }, { ...DRAFT, fix: true }, { ...DRAFT, part: "account" },
+      { ...DRAFT, label: "Holiday cards" }, { ...DRAFT, plan: [...DRAFT.plan].reverse() },
+    ]) {
       expect(saveDraft(tree, { said: SAID, draft }, NOW).tree.changes).toHaveLength(2);
     }
-    expect(saveDraft(saved({ said: SAID, draft: DRAFT }, 120).tree, { said: SAID, draft: DRAFT }, NOW).tree.changes).toHaveLength(2);
+    // One dated two minutes from now was written by another clock, not a moment ago.
+    for (const secondsAgo of [120, -120]) {
+      expect(saveDraft(saved({ said: SAID, draft: DRAFT }, secondsAgo).tree, { said: SAID, draft: DRAFT }, NOW).tree.changes).toHaveLength(2);
+    }
     const closed = saved({ said: SAID }, 5);
     find(closed.tree, closed.id).status = "completed";
     expect(saveDraft(closed.tree, { said: SAID }, NOW).tree.changes).toHaveLength(2);
