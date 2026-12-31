@@ -9,6 +9,8 @@ export const OWN_WALKS: Walk[] = [
   {
     name: "Putting back files of one's own that a build changed", from: "/result/distance",
     async go({ page, server }) {
+      // One server answers every look, so what it was asked before this walk is not counted.
+      const asks = () => server.asked.filter((one) => one.path.endsWith("/act/files-back")).length, before = asks();
       ownFiles("distance")(server);
       const panel = page.locator("main section").filter({ has: page.getByRole("heading", { name: "Your own files", exact: true }) });
       await panel.getByText("notes.txt", { exact: true }).waitFor();
@@ -18,7 +20,7 @@ export const OWN_WALKS: Walk[] = [
       await panel.waitFor({ state: "detached" });
       await holds(page, page.locator("h1 .nx-heading"), TITLE);
       await headed(page, TITLE);
-      if (server.asked.filter((one) => one.path.endsWith("/act/files-back")).length !== 1) throw new Error("it wasn't asked for once");
+      if (asks() !== before + 1) throw new Error("it wasn't asked for once");
     },
   },
   {
