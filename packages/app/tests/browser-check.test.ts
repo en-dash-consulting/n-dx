@@ -3,7 +3,7 @@ import "./browser.js";
 import { pluralSlug } from "@graview/pages";
 import { join } from "node:path";
 import type { Browser } from "playwright";
-import { afterEach, beforeEach,describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOOKS, PAGES } from "../scripts/browser/pages.js";
 import { lookAt, noteControls, stillUnreached } from "../scripts/browser/probe.js";
 import { named, verdict, wrongIn, wrongWith, type Seen } from "../scripts/browser/problems.js";
