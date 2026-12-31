@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "0cc2269c-1040-4184-b669-601aff34778c":
-    lastModified: "2026-12-31T21:41:58.898Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:42:37.051Z"
+    completedAt: "2026-12-31T21:46:43.454Z"
+    endedAt: "2026-12-31T21:46:43.454Z"
+    activeIntervals: [{"end":"2026-12-31T21:46:43.454Z","start":"2026-12-31T21:42:37.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "When a file from before the run is gone after it, quick reviewers get the names of the files the run added, not their contents."
+    lastModified: "2026-12-31T21:46:43.454Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     lastModified: "2026-12-31T00:25:57.569Z"

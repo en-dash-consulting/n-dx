@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
@@ -137,6 +137,20 @@ describe("cliLoop — quick review", () => {
     expect(message).toContain("+export const feature = 'quick';");
     expect(message).not.toMatch(/OPERATOR EDIT|export const moved|rewritten by the run/);
     expect(run.quickReview!.preRunFiles).toEqual(["mine.ts", "new.ts", "old.ts"]);
+  });
+
+  it("shows no file the run added when it moved one of the operator's from before the run", async () => {
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    cli.script((...args) => {
+      renameSync(join(projectDir, "mine.ts"), join(projectDir, "moved.ts"));
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.preRunFiles).toEqual(["feature.ts", "moved.ts", "tests/feature.test.ts"]);
+    expect(run.quickReview!.notRun).toMatch(/^every changed file may hold changes from before the run/);
   });
 
   it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {

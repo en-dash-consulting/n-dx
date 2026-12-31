@@ -71,7 +71,7 @@ import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
-import { collectQuickReviewDiff, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
+import { collectQuickReviewDiff, pathsOnDisk, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -3035,7 +3035,11 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
   const quickReviewBaseline = quickReviewOpts
-    ? { baselineUntracked, baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)] }
+    ? {
+        baselineUntracked,
+        baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)],
+        baselineOnDisk: await pathsOnDisk(projectDir, [...new Set([...baselineUntracked, ...baselineDirty])]),
+      }
     : undefined;
   const quickReview = quickReviewOpts
     ? (() => {

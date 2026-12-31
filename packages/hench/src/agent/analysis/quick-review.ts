@@ -7,7 +7,7 @@
  * added to the diff with their contents, because a reviewer with no tools
  * cannot open them. A symlink is shown as its own text, never its target.
  * Changed test files are named, not shown, as in the trials; so are files that
- * already held changes when the run started, which are not the run's to show.
+ * hold, or may hold, changes from before the run, which are not the run's to show.
  * An over-long diff is cut between files, and the files left out are named.
  *
  * The sequencing (starting the reviewers together, settling what they found)
@@ -70,7 +70,7 @@ export interface QuickReviewDiffEntry {
   text?: string;
   /** Git listed the file, but its diff could not be told apart from the others'. */
   unread?: boolean;
-  /** The file already held changes when the run started: named, never shown. */
+  /** The file holds, or may hold, changes from before the run: named, never shown. */
   preRun?: boolean;
 }
 
@@ -86,7 +86,7 @@ export interface QuickReviewDiff {
   omittedFiles: string[];
   /** Files git listed as changed whose diff could not be read. */
   unreadFiles?: string[];
-  /** Files that already held changes before the run, named and left out. */
+  /** Files that hold, or may hold, changes from before the run, named and left out. */
   preRunFiles?: string[];
 }
 
@@ -191,17 +191,18 @@ export function pairDiffWithNames(texts: readonly string[], names: readonly stri
 
 /**
  * Read `git diff --name-status -z`: a status, then one path, or two (source,
- * target) for a rename or copy. `path` is the name the patch is listed under.
+ * target) for a rename or copy. `path` is the name the patch is listed under;
+ * `added` marks a new file git did not pair with an old name.
  */
-export function parseNameStatus(output: string): Array<{ path: string; from?: string }> {
+export function parseNameStatus(output: string): Array<{ path: string; from?: string; added?: boolean }> {
   const fields = output.split("\0");
-  const files: Array<{ path: string; from?: string }> = [];
+  const files: Array<{ path: string; from?: string; added?: boolean }> = [];
   for (let i = 0; i + 1 < fields.length;) {
     if (/^[RC]/.test(fields[i]!)) {
       files.push({ from: fields[i + 1]!, path: fields[i + 2]! });
       i += 3;
     } else {
-      files.push({ path: fields[i + 1]! });
+      files.push({ path: fields[i + 1]!, ...(fields[i] === "A" ? { added: true } : {}) });
       i += 2;
     }
   }
@@ -248,7 +249,29 @@ export interface CollectQuickReviewDiffOptions {
    * cannot be told apart.
    */
   baselineDirty?: readonly string[];
+  /** Those of both lists that were on disk when the run started, from {@link pathsOnDisk}. */
+  baselineOnDisk?: readonly string[];
   limit?: number;
+}
+
+/** The repository-relative `paths` that are on disk now; a link counts, whatever it points to. */
+export async function pathsOnDisk(projectDir: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout: GIT_TIMEOUT_MS });
+  const root = top.stdout.trim();
+  const found = await Promise.all(paths.map((path) => isOnDisk(join(root, path))));
+  return paths.filter((_, index) => found[index]);
+}
+
+async function isOnDisk(abs: string): Promise<boolean> {
+  try {
+    await lstat(abs);
+    return true;
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    // Any other error does not say the path is gone.
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
 }
 
 /**
@@ -256,6 +279,10 @@ export interface CollectQuickReviewDiffOptions {
  * `HEAD`): tracked files from `git diff`, and the run's untracked files with
  * their contents. Files that held changes before the run are named when git
  * tracks them and left out in silence when they were untracked.
+ *
+ * When one of them was on disk at the start and is gone now, any file the run
+ * added may be that one moved, so all of those are named and none is shown.
+ * A file the task copies is not covered: its source stays where it was.
  *
  * @throws when git fails, so the caller can name why the reviewers saw nothing.
  */
@@ -290,11 +317,20 @@ export async function collectQuickReviewDiff(
   const bare = (path: string): string => path.replace(/\/$/, "");
   const preRun = new Set([...(opts.baselineDirty ?? []), ...baseline].map(bare));
 
+  // hench's and rex's own files come and go during a run; they are nobody's edits.
+  const onDiskAtStart = (opts.baselineOnDisk ?? [])
+    .filter((path) => !matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix));
+  const someGone = (await pathsOnDisk(projectDir, onDiskAtStart)).length < onDiskAtStart.length;
+  // Where case does not count, a file renamed only in case is still found under its old name.
+  const fold = (path: string): string => bare(path).toLowerCase();
+  const foldedAtStart = new Set(onDiskAtStart.map(fold));
+  const mayBeMoved = (path: string): boolean => someGone || foldedAtStart.has(fold(path));
+
   const changed = parseNameStatus(nameStatus);
   const entries = pairDiffWithNames(splitGitDiff(diff), changed.map((file) => file.path)).map((entry, index) => {
     // A file the run moved carries its earlier edits to the new name.
-    const { path, from } = changed[index]!;
-    return preRun.has(path) || (from !== undefined && preRun.has(from))
+    const { path, from, added } = changed[index]!;
+    return preRun.has(path) || (from !== undefined && preRun.has(from)) || (added && mayBeMoved(path))
       ? { path, test: entry.test, preRun: true }
       : entry;
   });
@@ -304,6 +340,10 @@ export async function collectQuickReviewDiff(
     if (preRun.has(bare(path))) {
       // Tracked before the run, untracked now (`git rm --cached`).
       if (!listed.has(path)) entries.push({ path, test: isTestFilePath(path), preRun: true });
+      continue;
+    }
+    if (mayBeMoved(path)) {
+      entries.push({ path, test: isTestFilePath(path), preRun: true });
       continue;
     }
     if (isTestFilePath(path)) {
@@ -402,7 +442,7 @@ export function buildQuickReviewMessage(input: QuickReviewMessageInput): string 
   if (scope.preRunFiles?.length) {
     parts.push(
       "",
-      "Changed files that already held changes before the run, so their contents are left out (you cannot see them; do not guess at their contents):",
+      "Changed files that may hold changes from before the run, so their contents are left out (you cannot see them; do not guess at their contents):",
       ...scope.preRunFiles.map((p) => `- ${p}`),
     );
   }
@@ -474,7 +514,7 @@ export function describeUnusableReply(text: string): string {
     : "the reply held no usable report (expected one JSON object with a findings array)";
 }
 
-function settleQuickFinding(f:ReviewFinding, reviewer: number): UnnumberedQuickFinding {
+function settleQuickFinding(f: ReviewFinding, reviewer: number): UnnumberedQuickFinding {
   const report = f.verdict === "must-fix" || f.verdict === "should-fix";
   return {
     reviewer,
@@ -597,7 +637,7 @@ function countOutcomes(record: RunQuickReviewRecord): { deferred: number; droppe
 }
 
 function formatPreRunFiles(files: readonly string[]): string {
-  return `${files.length} file(s) left out of the diff, which already held changes before the run: ${files.join(", ")}`;
+  return `${files.length} file(s) left out of the diff, which may hold changes from before the run: ${files.join(", ")}`;
 }
 
 /**

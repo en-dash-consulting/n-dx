@@ -215,12 +215,12 @@ describe("runQuickReviewStep", () => {
       review: async (prompt) => { prompts.push(prompt); return reply([]); },
     }));
     expect(record.preRunFiles).toEqual(["src/mine.ts"]);
-    expect(prompts[0]).toMatch(/already held changes before the run[\s\S]*- src\/mine\.ts/);
+    expect(prompts[0]).toMatch(/may hold changes from before the run[\s\S]*- src\/mine\.ts/);
   });
 
   it.each([
-    [[], "every changed file already held changes before the run, and quick reviewers are shown no contents of such files"],
-    [["a.test.ts"], "every changed file is a test file or already held changes before the run, and quick reviewers are shown no contents of such files"],
+    [[], "every changed file may hold changes from before the run, and quick reviewers are shown no contents of such files"],
+    [["a.test.ts"], "every changed file is a test file or may hold changes from before the run, and quick reviewers are shown no contents of such files"],
   ])("does not run when only files from before the run changed (test files: %j)", async (testFiles, reason) => {
     const review = vi.fn();
     const { record } = await runQuickReviewStep(deps({

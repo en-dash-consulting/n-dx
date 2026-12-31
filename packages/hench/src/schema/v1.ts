@@ -1742,7 +1742,7 @@ export interface RunQuickReviewRecord {
   omittedFiles?: string[];
   /**
    * Changed files whose contents the reviewers were not shown, because they
-   * already held changes before the run.
+   * hold, or may hold, changes from before the run.
    */
   preRunFiles?: string[];
   /** Set when no quick review ran at all: no reviewer started, or none reported. */

@@ -75,7 +75,7 @@ describe("show command diagnostics display", () => {
     const allOutput = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
     expect(allOutput).toContain("Quick review: 0 finding(s) from 3 of 3 reviewer(s)");
     expect(allOutput).toContain("1 file(s) left out of the diff: big.ts");
-    expect(allOutput).toContain("already held changes before the run: mine.ts");
+    expect(allOutput).toContain("may hold changes from before the run: mine.ts");
   });
 
   it("omits optional fields when not present", async () => {

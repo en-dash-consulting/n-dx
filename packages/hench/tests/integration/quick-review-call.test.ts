@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import {
   QUICK_REVIEW_PROMPT,
   buildQuickReviewMessage,
   collectQuickReviewDiff,
+  pathsOnDisk,
   untrackedFileDiff,
   writeQuickReviewReply,
 } from "../../src/agent/analysis/quick-review.js";
@@ -196,10 +197,15 @@ describe("what the reviewers must not see", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   /** Snapshot what is dirty now, as cli-loop does before the agent starts. */
-  const snapshot = async () => ({
-    baselineUntracked: await captureBaselineUntracked(repo),
-    baselineDirty: [...await captureBaselineDirty(repo), ...await captureBaselineRenameSources(repo)],
-  });
+  const snapshot = async () => {
+    const baselineUntracked = await captureBaselineUntracked(repo);
+    const dirty = await captureBaselineDirty(repo);
+    return {
+      baselineUntracked,
+      baselineDirty: [...dirty, ...await captureBaselineRenameSources(repo)],
+      baselineOnDisk: await pathsOnDisk(repo, [...new Set([...baselineUntracked, ...dirty])]),
+    };
+  };
 
   async function collect(baseline: Partial<Awaited<ReturnType<typeof snapshot>>> = {}) {
     const scope = await collectQuickReviewDiff(repo, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...baseline });
@@ -313,6 +319,54 @@ describe("what the reviewers must not see", () => {
     const { scope, message } = await collect(baseline);
 
     expect(scope.preRunFiles).toEqual(["unstaged.ts"]);
+    expect(message).not.toContain(PRIVATE);
+  });
+
+  it.each([["left untracked", false], ["added", true]])(
+    "names every new file when the task moves a tracked file edited before the run with a plain mv, %s", async (_label, added) => {
+      writeFileSync(join(repo, "unstaged.ts"), `${PRIVATE}\n`);
+      const baseline = await snapshot();
+      renameSync(join(repo, "unstaged.ts"), join(repo, "moved.ts"));
+      writeFileSync(join(repo, "extra.ts"), "export const extra = 1;\n");
+      writeFileSync(join(repo, "task.ts"), "export const task = 'done';\n");
+      if (added) git(repo, "add", "-A");
+
+      const { scope, message } = await collect(baseline);
+
+      expect(scope.files).toEqual(["task.ts"]);
+      expect(scope.preRunFiles).toEqual(["extra.ts", "moved.ts", "unstaged.ts"]);
+      expect(message).toContain("may hold changes from before the run");
+      expect(message).not.toContain(PRIVATE);
+    });
+
+  // A name changed only in case is still found under the old one on macOS and Windows.
+  it.each(["moved.txt", "Notes.txt"])("does not show an untracked file from before the run moved to %s", async (name) => {
+    writeFileSync(join(repo, "notes.txt"), PRIVATE);
+    const baseline = await snapshot();
+    renameSync(join(repo, "notes.txt"), join(repo, name));
+
+    const { scope, message } = await collect(baseline);
+
+    expect(scope.files).toEqual([]);
+    expect(scope.preRunFiles).toEqual([name]);
+    expect(message).not.toContain(PRIVATE);
+  });
+
+  it("still shows new files when the missing ones were gone before the run, or are hench's own", async () => {
+    rmSync(join(repo, "unstaged.ts"));
+    git(repo, "mv", "old.ts", "new.ts");
+    mkdirSync(join(repo, ".hench", "locks"), { recursive: true });
+    writeFileSync(join(repo, ".hench", "locks", "run.lock"), "1\n");
+    writeFileSync(join(repo, "notes.txt"), PRIVATE);
+    const baseline = await snapshot();
+    expect(baseline.baselineOnDisk).toContain(".hench/locks/run.lock");
+    rmSync(join(repo, ".hench"), { recursive: true, maxRetries: 10, retryDelay: 100 });
+    writeFileSync(join(repo, "added.ts"), "export const added = 'shown';\n");
+
+    const { scope, message } = await collect(baseline);
+
+    expect(scope.files).toEqual(["added.ts"]);
+    expect(message).toContain("+export const added = 'shown';");
     expect(message).not.toContain(PRIVATE);
   });
 });

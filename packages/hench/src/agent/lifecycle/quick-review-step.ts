@@ -161,7 +161,7 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     record.notRun = unread.length > 0
       ? `git reported ${unread.length} changed file(s), but none could be read from its diff`
       : preRun.length > 0
-        ? `every changed file ${scope.testFiles.length > 0 ? "is a test file or " : ""}already held changes before the run, ` +
+        ? `every changed file ${scope.testFiles.length > 0 ? "is a test file or " : ""}may hold changes from before the run, ` +
           "and quick reviewers are shown no contents of such files"
         : scope.testFiles.length > 0
           ? "only test files changed, and quick reviewers are shown no test file contents"

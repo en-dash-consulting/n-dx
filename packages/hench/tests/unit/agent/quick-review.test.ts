@@ -147,11 +147,11 @@ describe("formatRunQuickReviewStatus", () => {
       .toEqual(["Quick review: ⚠ DID NOT RUN — none of the 3 reviewer(s) returned a usable report"]);
   });
 
-  it.each([["that ran", {}], ["that did not run", { notRun: "every changed file already held changes" }]])(
+  it.each([["that ran", {}], ["that did not run", { notRun: "every changed file may hold changes from before the run" }]])(
     "names the files from before the run in a step %s", (_label, extra) => {
       const lines = formatRunQuickReviewStatus({ ...base, ...extra, preRunFiles: ["src/mine.ts", "b.ts"] });
       expect(lines).toContain(
-        "        2 file(s) left out of the diff, which already held changes before the run: src/mine.ts, b.ts",
+        "        2 file(s) left out of the diff, which may hold changes from before the run: src/mine.ts, b.ts",
       );
     });
 
