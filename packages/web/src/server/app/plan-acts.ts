@@ -12,6 +12,7 @@
 import { addChangeNode, findNameCollision, recordPlacement, recordProposal, suggestPlacements } from "../rex-gateway.js";
 import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
 import type { AppActName, AppActs, Draft, WayOn } from "../../shared/index.js";
+import { answersIn } from "./act-args.js";
 import { areaOf, clip, planOf, textOf, type Plan } from "./plan.js";
 import { ActRefused } from "./refusal.js";
 import { isClosed, isStep, partOfRequest, pendingInOrder, PRIORITIES } from "./requests.js";
@@ -42,7 +43,7 @@ const MOST_OFFERED = 6;
  * twice in a row, it is the one that is there already.
  */
 export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanEdit {
-  const { said, question, answer, draft } = args;
+  const { said, draft } = args;
   const title = clip(said, TITLE_LENGTH);
   // Two open requests cannot show one name. The new one then shows what was typed.
   const named = draft && draft.label !== title && !findNameCollision(tree.changes, draft.label);
@@ -51,7 +52,7 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
     title,
     ...(named ? { shortTitle: draft.label } : {}),
     ...(draft ? { summary: draft.plain, acceptanceCriteria: draft.done } : {}),
-    description: answer ? `${said}\n\n${question ? `${question}\n` : ""}${answer}` : said,
+    description: wordsOf(args),
     source: "app",
   }, { now });
   const { id } = added.node;
@@ -80,6 +81,13 @@ export function saveDraft(tree: V2Tree, args: AppActs["save"], now: Date): PlanE
   const twin = savedJustNow(planOf(next), id, draft?.label, now);
   if (twin) return { tree, id: twin, log: { event: "item_edited", detail: "Already saved (via app)" } };
   return { tree: next, id, log: { event: "item_added", detail: `Added change: ${title} (via app)` } };
+}
+
+/** What was typed, each answer under what was asked, and what the plan took for granted. */
+function wordsOf(args: AppActs["save"]): string {
+  const answers = answersIn(args).map(({ question, answer }) => (question ? `${question}\n${answer}` : answer));
+  const assumed = args.draft?.assumed;
+  return [args.said, ...answers, ...(assumed ? [`Taken for granted: ${assumed}`] : [])].join("\n\n");
 }
 
 /**

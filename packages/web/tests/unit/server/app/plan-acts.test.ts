@@ -54,6 +54,15 @@ describe("saving a draft", () => {
     for (const saidNothing of [saved, first!, second!]) expect(saidNothing).not.toHaveProperty("run");
   });
 
+  it("keeps every answer under its question, oldest first, and what was taken for granted", () => {
+    const before = [{ question: "Which cards?", answer: "The usual ones" }, { answer: "No, it's something else." }];
+    const args = { said: SAID, before, question: "Which are usual?", answer: "Ours", draft: { ...DRAFT, assumed: "Only cards you sell." } };
+    const { tree, id } = saveDraft(plan(), args, NOW);
+    expect(find(tree, id).intent).toBe([
+      SAID, "Which cards?\nThe usual ones", "No, it's something else.", "Which are usual?\nOurs", "Taken for granted: Only cards you sell.",
+    ].join("\n\n"));
+  });
+
   it("leaves it to be sorted when no part is clear", () => {
     for (const part of [undefined, "gone", "card"]) {
       const { tree, id } = saveDraft(plan(), { said: SAID, draft: { ...DRAFT, ...(part ? { part } : {}) } }, NOW);
