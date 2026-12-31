@@ -12,6 +12,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyDirtyFiles, restoreFiles } from "../../src/agent/analysis/file-copies.js";
+import { collectQuickFixDiff } from "../../src/agent/analysis/quick-review.js";
 import { diffDirtyState, snapshotDirtyState } from "../../src/agent/analysis/review-repairs.js";
 
 const BINARY = Buffer.from([0, 255, 1, 254, 0x80, 0x0a, 0x0d]);
@@ -86,6 +87,39 @@ describe("file copies and restore", () => {
     expect(state(all)).toEqual(expected);
     expect(git("diff", "--cached", "--name-status")).toBe(index);
     expect(git("show", ":staged.ts")).toBe("task's staged edit\n");
+  });
+
+  it("diffs only what changed since the copies: not the task's own uncommitted work, whatever git is configured to print", async () => {
+    git("config", "diff.noprefix", "true");
+    const copies = await copyDirtyFiles(repo, await snapshotDirtyState(repo));
+    writeFileSync(at("staged.ts"), "the fix\n");
+    writeFileSync(at("src/new file.ts"), "new\n");
+    rmSync(at("src/deep/gone.ts"));
+    chmodSync(at("run.sh"), 0o644);
+    writeFileSync(at("src/clean.ts"), "export const clean = 2;\n");
+    git("commit", "-qm", "the session's commit", "--", "src/clean.ts");
+    mkdirSync(at("tests"));
+    writeFileSync(at("tests/a.test.ts"), "expect(2)\n");
+
+    const paths = ["staged.ts", "src/new file.ts", "src/deep/gone.ts", "src/clean.ts", "tests/a.test.ts", "src/work.ts"];
+    const scope = await collectQuickFixDiff(copies, paths);
+
+    // src/work.ts was touched but ended as it was.
+    expect(scope.files).toEqual(["src/clean.ts", "src/deep/gone.ts", "src/new file.ts", "staged.ts", "tests/a.test.ts"]);
+    expect(scope.diff).toContain("diff --git a/staged.ts b/staged.ts\n");
+    expect(scope.diff).toContain("-task's staged edit\n+the fix\n");
+    expect(scope.diff).not.toContain("base");
+    expect(scope.diff).toContain("-export const clean = 1;\n+export const clean = 2;\n");
+    expect(scope.diff).toMatch(/deleted file mode 100644[\s\S]*-gone\n/);
+    // A test the fix changed is shown to the check.
+    expect(scope.diff).toContain("+expect(2)\n");
+
+    if (process.platform !== "win32") {
+      expect((await collectQuickFixDiff(copies, ["run.sh"])).diff).toMatch(/old mode 100755\nnew mode 100644/);
+    }
+    const cut = await collectQuickFixDiff(copies, paths, 250);
+    expect(cut.omittedFiles.length).toBeGreaterThan(0);
+    expect([...cut.files, ...cut.omittedFiles].sort()).toEqual([...scope.files].sort());
   });
 
   it("reads a clean file back from the HEAD the copies were taken at, after the session committed", async () => {

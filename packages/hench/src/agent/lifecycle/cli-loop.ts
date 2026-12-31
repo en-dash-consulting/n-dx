@@ -34,6 +34,7 @@ import { checkTokenBudget, formatBudgetExceeded } from "./token-budget.js";
 import { mapCodexUsageToTokenUsage, parseTokenUsageWithDiagnostic, parseStreamTokenUsage } from "./token-usage.js";
 import { parseCodexCliTokenUsage } from "./codex-cli-token-parser.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { saveRun } from "../../store/runs.js";
 import { emitRunEvent, recordFileWork } from "../../store/run-events.js";
 import { section, subsection, stream, info, detail, withHeartbeat } from "../../types/output.js";
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
@@ -73,9 +74,11 @@ import { runQuickReviewStep } from "./quick-review-step.js";
 import type { QuickFixSessionResult } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
 import {
+  QUICK_CHECK_PROMPT,
   QUICK_FIX_PRE_RUN_WORK,
   QUICK_FIX_PROMPT,
   QUICK_FIX_TOOLS,
+  collectQuickFixDiff,
   collectQuickReviewDiff,
   writeQuickReviewReply,
   writeQuickReviewReport,
@@ -2090,7 +2093,8 @@ export interface QuickFixSessionContext {
  * only on a tree that was clean before the run; its answer is its final
  * message.
  *
- * Every file it may change is copied first, so a fix that fails validation
+ * Every file it may change is copied first, so its own diff can be shown to
+ * the check ({@link QuickFixSessionResult.diff}) and a fix that still fails
  * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
  *
  * Never throws: whatever goes wrong is in the result, and any file the
@@ -2121,8 +2125,9 @@ async function runQuickFixSession(
   const first = await spawnQuickFix(ctx, run, message);
   if (first.result.notStarted) return first.result;
 
-  // Every file the fix or its repair touched, for the undo.
+  // Every file the fix or its repair touched, for its diff and the undo.
   const touched = new Set(first.result.changedFiles);
+  const diff = () => collectQuickFixDiff(copies, [...touched]);
   const undo = async (): Promise<string[]> => {
     const paths = [...touched];
     await restoreFiles(copies, paths);
@@ -2136,14 +2141,14 @@ async function runQuickFixSession(
     ? async (repairMessage: string): Promise<QuickFixSessionResult> => {
         if (resumed) throw new Error("the fix session was already resumed once");
         resumed = true;
-        stream("Fix", `Resuming the fix session with the failing validation output...`);
+        stream("Fix", "Resuming the fix session for its one repair...");
         emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
         const repair = await spawnQuickFix(ctx, run, repairMessage, sessionId);
         for (const path of repair.result.changedFiles) touched.add(path);
         return repair.result;
       }
     : undefined;
-  return { ...first.result, undo, ...(resume ? { resume } : {}) };
+  return { ...first.result, diff, undo,...(resume ? { resume } : {}) };
 }
 
 /**
@@ -3354,14 +3359,15 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const quickReview = quickReviewOpts
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
-        const reviewer = quickReviewSupported(vendor)
-          ? createQuickReviewer({
-              vendor, llmConfig, cliBinary, cliEnv, model,
-              effort: resolveTaskModel("agent.review", llmConfig, { vendor }).effort,
-              timeoutMs: sessionTimeout,
-              ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-            })
-          : undefined;
+        const reviewerOptions = {
+          vendor, llmConfig, cliBinary, cliEnv, model,
+          effort: resolveTaskModel("agent.review", llmConfig, { vendor }).effort,
+          timeoutMs: sessionTimeout,
+          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+        };
+        const reviewer = quickReviewSupported(vendor) ? createQuickReviewer(reviewerOptions) : undefined;
+        // The check of the fix: the same call on the same model, with its own instructions.
+        const checker = reviewer && createQuickReviewer({ ...reviewerOptions, systemPrompt: QUICK_CHECK_PROMPT });
         // The fix session is the executor's vendor, binary, model and
         // environment, started fresh.
         const fixContext: QuickFixSessionContext = {
@@ -3387,12 +3393,14 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             },
             collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
             review: (prompt) => reviewer!(prompt),
+            ...(checker ? { check: checker } : {}),
+            save: () => saveRun(henchDir, run),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
             price: (spend, priceModel) => priceRunUsd({ tokenUsage: spend, model: priceModel }),
             fix: (message, findings) => runQuickFixSession(fixContext, run, message, findings.length),
             writeReport: (findings) =>
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
-            saveReply: (reviewerNumber, text) => writeQuickReviewReply(henchDir, run.id, reviewerNumber, text),
+            saveReply: (source, text) => writeQuickReviewReply(henchDir, run.id, source, text),
           });
         };
       })()

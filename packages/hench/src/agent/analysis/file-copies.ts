@@ -1,6 +1,7 @@
 /**
- * Copies of working-tree files taken before a session edits them, and the
- * restore that puts them back: the quick review's undo of a fix that failed.
+ * Copies of working-tree files taken before a session edits them, the restore
+ * that puts them back (the quick review's undo of a fix that failed), and the
+ * diff from them to the tree now (what the check of that fix is shown).
  *
  * Not `git checkout` or `git clean`: the task's own work may not be committed
  * yet, and the index is the executor's. Every dirty file is copied as it is
@@ -19,6 +20,8 @@ import { exec, execStdout } from "../../process/exec.js";
 import type { DirtySnapshot } from "./review-repairs.js";
 
 const GIT_TIMEOUT = 30_000;
+/** A longer diff of one file fails rather than arriving cut. */
+const DIFF_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** One working-tree entry as it was. */
 export type FileCopy =
@@ -115,16 +118,57 @@ async function copiesFromHead(copies: FileCopies, paths: string[]): Promise<Map<
 export async function restoreFiles(copies: FileCopies, paths: readonly string[]): Promise<void> {
   const fromHead = await copiesFromHead(copies, paths.filter((path) => !copies.files.has(path)));
   for (const path of paths) {
-    const copy = copies.files.get(path) ?? fromHead.get(path)!;
     const abs = join(copies.root, path);
     await rm(abs, { force: true });
-    if (copy.kind === "absent") continue;
-    await mkdir(dirname(abs), { recursive: true });
-    if (copy.kind === "link") {
-      await symlink(copy.target, abs);
-    } else {
-      await writeFile(abs, copy.bytes, { mode: copy.mode });
-      await chmod(abs, copy.mode);
-    }
+    await writeEntry(abs, copies.files.get(path) ?? fromHead.get(path)!);
   }
+}
+
+/** Write one entry where nothing is; an absent one writes nothing. */
+async function writeEntry(abs: string, copy: FileCopy): Promise<void> {
+  if (copy.kind === "absent") return;
+  await mkdir(dirname(abs), { recursive: true });
+  if (copy.kind === "link") {
+    await symlink(copy.target, abs);
+  } else {
+    await writeFile(abs, copy.bytes, { mode: copy.mode });
+    await chmod(abs, copy.mode);
+  }
+}
+
+/**
+ * Each path's diff from its copy to the tree now, as `git diff` prints it with
+ * `diffArgs`. A path that ended as it was is left out. Each is compared on its
+ * own in a scratch folder, so the text and its name cannot be mismatched, and
+ * neither the index nor what is committed plays a part.
+ *
+ * @throws when a file cannot be read or git fails.
+ */
+export async function diffSinceCopies(
+  copies: FileCopies,
+  paths: readonly string[],
+  diffArgs: readonly string[],
+): Promise<Array<{ path: string; text: string }>> {
+  const fromHead = await copiesFromHead(copies, paths.filter((path) => !copies.files.has(path)));
+  const out: Array<{ path: string; text: string }> = [];
+  const scratch = await mkdtemp(join(tmpdir(), "hench-file-diff-"));
+  try {
+    for (const [index, path] of paths.entries()) {
+      const pair = join(scratch, String(index));
+      await mkdir(join(pair, "a"), { recursive: true });
+      await mkdir(join(pair, "b"));
+      await writeEntry(join(pair, "a", path), copies.files.get(path) ?? fromHead.get(path)!);
+      await writeEntry(join(pair, "b", path), await readEntry(join(copies.root, path)));
+      // The folders are named a and b, so they are the prefixes. Exit code 1 means "they differ".
+      const args = ["-c", "core.quotePath=false", "diff", ...diffArgs, "--no-index", "--src-prefix=", "--dst-prefix=", "--", "a", "b"];
+      const result = await exec("git", args, { cwd: pair, timeout: GIT_TIMEOUT, maxBuffer: DIFF_MAX_BUFFER });
+      if (!result.launched || (result.exitCode !== 0 && result.exitCode !== 1)) {
+        throw new Error(`git diff of ${path} failed: ${result.stderr.trim() || result.error?.message || `exit ${result.exitCode}`}`);
+      }
+      if (result.stdout) out.push({ path, text: result.stdout });
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+  return out;
 }

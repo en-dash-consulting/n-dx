@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
@@ -266,7 +266,7 @@ describe("cliLoop — quick review", () => {
   });
 
 
-  describe("when the fix fails validation", () => {
+  describe("validating and checking the fix", () => {
     const WORK = "export const feature = 'quick';\n";
     /** The task's validation (rex `test`): fails while feature.ts says BROKEN. */
     beforeEach(async () => {
@@ -312,7 +312,7 @@ describe("cliLoop — quick review", () => {
       expect([run.status, run.error]).toEqual(["completed", undefined]);
       const fix = run.quickReview!.fix!;
       expect(fix.undone).toMatch(/^validation failed after the fix and its repair: Tests failed: feature\.ts is BROKEN/);
-      expect(fix.repair).toEqual({ changedFiles: [] });
+      expect(fix.repair).toEqual({ after: "validation", changedFiles: [] });
       expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
       expect(run.quickReview!.findings[0]!.reason).toMatch(/^the fix was undone: /);
 
@@ -334,11 +334,83 @@ describe("cliLoop — quick review", () => {
 
       const fix = run.quickReview!.fix!;
       expect(fix.undone).toBeUndefined();
-      expect(fix.repair).toEqual({ changedFiles: ["feature.ts"] });
+      expect(fix.repair).toEqual({ after: "validation", changedFiles: ["feature.ts"] });
       expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "fixed" });
       const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
       expect(git("show", "HEAD:feature.ts")).toBe("export const feature = 1;\n");
       expect(git("show", "HEAD:extra.ts")).toBe("new\n");
+      // The check's CLI was not scripted and failed: the fix is kept, and the
+      // record and the summary say it was not checked.
+      expect(fix.checks).toEqual([{ findings: [], notRun: expect.any(String) }]);
+      const { formatRunQuickReviewStatus } = await import("../../src/agent/analysis/quick-review.js");
+      expect(formatRunQuickReviewStatus(run.quickReview, run.id).join("\n")).toContain("⚠ The fix was not checked: ");
+    });
+
+    /** The stage the saved run record names right now, as a dashboard would read it. */
+    const savedStage = (): unknown => {
+      const runs = join(henchDir, "runs");
+      const file = readdirSync(runs).find((name) => /^[^.]+\.json$/.test(name))!;
+      return (JSON.parse(readFileSync(join(runs, file), "utf-8")) as { quickReview?: { stage?: string } }).quickReview?.stage;
+    };
+
+    it("fixes a planted should-fix bug, has the fix alone checked, and names each stage on the saved run", async () => {
+      const stages: unknown[] = [];
+      const noting = (turn: ScriptedTurn): ScriptedTurn => (call) => {
+        stages.push(savedStage());
+        return turn(call);
+      };
+      cli.script(
+        workLeavesItUncommitted, noting(reviewerSays(FINDINGS)),
+        noting(fixSession([{ n: 1, action: "fixed", reason: "a number now" }], { "feature.ts": "export const feature = 1;\n" })),
+        noting(reviewerSays('{"findings":[],"summary":"checked"}')),
+      );
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      expect(cli.invocations).toHaveLength(4);
+      const check = cli.invocations[3]!;
+      expect(check.args[check.args.indexOf("--tools") + 1]).toBe("");
+      expect(check.args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--setting-sources=", "--no-session-persistence"]));
+      expect(check.args).not.toContain("--resume");
+      expect(check.args.join("\n")).toContain("You are checking a fix.");
+      expect(check.args[check.args.indexOf("--model") + 1]).toBe(run.quickReview!.model);
+      expect(check.stdin).toContain("1. [medium/should-fix] feature is a string");
+      // The work is not committed, and still only the fix's own change is shown.
+      expect(check.stdin).toContain("-export const feature = 'quick';\n+export const feature = 1;");
+      expect(check.stdin).not.toContain("/dev/null");
+
+      expect([run.status, run.error]).toEqual(["completed", undefined]);
+      expect(run.quickReview!.findings.map((f) => f.outcome)).toEqual(["fixed"]);
+      expect(run.quickReview!.fix!.checks).toEqual([{ findings: [], passed: true }]);
+      expect(run.quickReview!.spend).toMatchObject({ turns: 2, input: 100, output: 10 });
+      expect(stages).toEqual(["reviewing", "fixing", "checking"]);
+      expect(savedStage()).toBeUndefined();
+      expect(execFileSync("git", ["show", "HEAD:feature.ts"], { cwd: projectDir, encoding: "utf-8" })).toBe("export const feature = 1;\n");
+    });
+
+    it("repairs once what the check calls must-fix, and undoes the fix when the second check still does", async () => {
+      const mustFix = reviewerSays(JSON.stringify({ findings: [{ title: "feature lost its export", location: "feature.ts",
+        severity: "high", verdict: "must-fix", scenario: "import { feature } -> undefined" }], summary: "s" }));
+      cli.script(
+        workLeavesItUncommitted, reviewerSays(FINDINGS),
+        fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "const feature = 1;\n" }), mustFix,
+        fixSession([{ n: 1, action: "fixed", reason: "r2" }], { "feature.ts": "const feature = 2;\n" }), mustFix,
+      );
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      expect(cli.invocations).toHaveLength(6);
+      const repair = cli.invocations[4]!;
+      expect(repair.args).toEqual(expect.arrayContaining(["--resume", FIX_SESSION]));
+      expect(repair.stdin).toContain("1. [high/must-fix] feature lost its export");
+      expect(repair.stdin).not.toContain("feature is a string");
+      // The second check sees the fix and its repair as one change.
+      expect(cli.invocations[5]!.stdin).toContain("-export const feature = 'quick';\n+const feature = 2;");
+
+      expect([run.status, run.error]).toEqual(["completed", undefined]);
+      expect(run.quickReview!.fix!.undone).toMatch(/^the check of the fix and its repair found 1 must-fix/);
+      expect(run.quickReview!.findings.map((f) => f.outcome)).toEqual(["deferred", "dropped", "dropped"]);
+      expect(execFileSync("git", ["show", "HEAD:feature.ts"], { cwd: projectDir, encoding: "utf-8" })).toBe(WORK);
     });
   });
 
@@ -500,6 +572,7 @@ describe("cliLoop — quick review", () => {
     cli.script(
       workWritesNewFile, reviewerSays(FINDINGS),
       fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "export const feature = 1;\n" }),
+      reviewerSays('{"findings":[],"summary":"checked"}'),
       selfReviewWritesReport,
     );
 

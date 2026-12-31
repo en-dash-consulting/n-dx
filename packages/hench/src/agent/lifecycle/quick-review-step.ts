@@ -5,9 +5,14 @@
  * Must-fix and should-fix findings, from every reviewer, numbered and not
  * merged, go to one fresh fix session, which settles each as fixed or skipped
  * with a reason. The rest are dropped. A finding the session's answer does not
- * vouch for stays deferred. A fix that changed a file is validated again; a
- * failure goes back to the session once, and a second failure undoes the fix
- * and defers its findings. The check of the fix comes later.
+ * vouch for stays deferred.
+ *
+ * A fix that changed a file is validated again, and once that passes one fresh
+ * reviewer checks the fix's own diff. A failed validation, or a must-fix
+ * finding of the check, goes back to the session as its one repair, after
+ * which validation and the check run again. What still fails undoes the fix
+ * and defers the findings it had fixed. So a step starts at most the
+ * reviewers, two fix sessions and two checks.
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -20,6 +25,8 @@
  */
 
 import {
+  buildQuickCheckMessage,
+  buildQuickCheckRepairMessage,
   buildQuickFixMessage,
   buildQuickRepairMessage,
   buildQuickReviewMessage,
@@ -31,8 +38,10 @@ import {
   readQuickReviewReply,
   settleQuickFix,
 } from "../analysis/quick-review.js";
-import type { QuickReviewDiff, UnnumberedQuickFinding } from "../analysis/quick-review.js";
+import type { QuickReplySource, QuickReviewDiff, UnnumberedQuickFinding } from "../analysis/quick-review.js";
 import type {
+  QuickReviewStage,
+  RunQuickCheckRecord,
   RunQuickFixRecord,
   RunQuickReviewFinding,
   RunQuickReviewRecord,
@@ -69,6 +78,8 @@ export interface QuickFixSessionResult {
    * resumed. Resolves to what the resumed session did, on its own.
    */
   resume?: (message: string) => Promise<QuickFixSessionResult>;
+  /** This session's own diff, its resume included: from before it started to the tree now. */
+  diff?: () => Promise<QuickReviewDiff>;
   /**
    * Put back every file this session and its resume touched, as they were
    * before it started. Resolves to the files that now differ from HEAD and so
@@ -90,7 +101,8 @@ export interface QuickReviewStepDeps {
   base?: string;
   /**
    * Why no reviewer may start (the run was interrupted, a cost limit is
-   * reached), or undefined to go ahead. Checked once, before any reviewer.
+   * reached), or undefined to go ahead. Checked before the first reviewers and
+   * again before each check of the fix.
    */
   preflight?: () => Promise<string | undefined>;
   /** What the reviewers are shown. A throw is recorded as the step not running. */
@@ -120,6 +132,13 @@ export interface QuickReviewStepDeps {
    */
   validate?: () => Promise<{ valid: boolean; reason?: string }>;
   /**
+   * The check's model call: a reviewer's, with the check's instructions.
+   * Rejects when the call fails, which leaves the fix unchecked.
+   */
+  check?: (prompt: string) => Promise<QuickReviewReply>;
+  /** Save the run record, at each change of stage and when the step ends. A throw is printed. */
+  save?: () => Promise<void>;
+  /**
    * Write the findings in full (`.hench/reviews/<run-id>-quick.json`) and
    * return the path. A throw is printed; the findings stay on the run.
    */
@@ -128,14 +147,14 @@ export interface QuickReviewStepDeps {
    * Save the text of a reply that held no usable report and return the path,
    * which the failure line names. A throw is named in the failure line instead.
    */
-  saveReply?: (reviewer: number, text: string) => Promise<string>;
+  saveReply?: (source: QuickReplySource, text: string) => Promise<string>;
   /** Clock for the step's duration. */
   now?: () => number;
 }
 
 export interface QuickReviewStepResult {
   record: RunQuickReviewRecord;
-  /** Token usage of each reviewer call that returned, for the run's accounting. */
+  /** Token usage of each reviewer and check call that returned, for the run's accounting. */
   usage: TokenUsage[];
 }
 
@@ -144,14 +163,43 @@ export interface QuickReviewStepResult {
  * on `run.quickReview` and prints it.
  */
 export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<QuickReviewStepResult> {
-  const { run, reviews, model } = deps;
+  const record: RunQuickReviewRecord = { model: deps.model, reviews: deps.reviews, usable: 0, findings: [] };
+  // On the run from the start, so the spend gate prices the reviewers' tokens
+  // as they are charged.
+  deps.run.quickReview = record;
+  try {
+    return await runStages(deps, record);
+  } finally {
+    // However the step ended, it is not doing anything any more.
+    delete record.stage;
+    await saveRecord(deps);
+  }
+}
+
+/** Save the run, or say why not: a screen that lags never stops the step. */
+async function saveRecord(deps: QuickReviewStepDeps): Promise<void> {
+  try {
+    await deps.save?.();
+  } catch (err) {
+    warn(`Could not save the run during the quick review: ${(err as Error).message}`);
+  }
+}
+
+/** What the parts of one step share. */
+interface StepContext {
+  deps: QuickReviewStepDeps;
+  record: RunQuickReviewRecord;
+  /** Name what the step does next on the saved record. */
+  enter: (stage: QuickReviewStage) => Promise<void>;
+  /** Add one returned call to the step's spend, and to the run. */
+  chargeCall: (tokens: TokenUsage) => void;
+}
+
+async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord): Promise<QuickReviewStepResult> {
+  const { reviews, model } = deps;
   const now = deps.now ?? Date.now;
   const startedAt = now();
   subsection(`Quick review (${reviews} reviewer${reviews === 1 ? "" : "s"}, ${model || "the loaded model"})`);
-  const record: RunQuickReviewRecord = { model, reviews, usable: 0, findings: [] };
-  // On the run from the start, so the spend gate prices the reviewers' tokens
-  // as they are charged.
-  run.quickReview = record;
   const usage: TokenUsage[] = [];
   const done = async (): Promise<QuickReviewStepResult> => {
     if (record.findings.length > 0 && deps.writeReport) {
@@ -184,12 +232,18 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     deps.charge?.(tokens);
   };
 
-  let refused: string | undefined;
-  try {
-    refused = await deps.preflight?.();
-  } catch (err) {
-    refused = `its pre-check failed: ${(err as Error).message}`;
-  }
+  const step: StepContext = {
+    deps,
+    record,
+    enter: async (stage) => {
+      record.stage = stage;
+      await saveRecord(deps);
+    },
+    chargeCall,
+  };
+
+  await step.enter("reviewing");
+  const refused = await refusal(deps);
   if (refused) {
     record.notRun = refused;
     return done();
@@ -246,7 +300,7 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     if (!read) {
       failures.push(
         `reviewer ${reviewer}: the reply held no usable report (expected one JSON object with a findings array)` +
-          await keepReply(deps, reviewer, outcome.value.text),
+          await keepReply(deps, `reviewer-${reviewer}`, outcome.value.text),
       );
       continue;
     }
@@ -263,19 +317,26 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
   if (record.usable === 0) record.notRun = `none of the ${reviews} reviewer(s) returned a usable report`;
 
   const fixable = record.findings.filter(isQuickFixable);
-  if (fixable.length > 0 && deps.fix) await runFix(deps, record, fixable);
+  if (fixable.length > 0 && deps.fix) await runFix(step, fixable);
   return done();
+}
+
+/** Why no model call may start now, or undefined to go ahead. */
+async function refusal(deps: QuickReviewStepDeps): Promise<string | undefined> {
+  try {
+    return await deps.preflight?.();
+  } catch (err) {
+    return `its pre-check failed: ${(err as Error).message}`;
+  }
 }
 
 /**
  * Hand the fixable findings to one fix session and settle each from what it
  * did. The findings' outcomes and `record.fix` are written in place.
  */
-async function runFix(
-  deps: QuickReviewStepDeps,
-  record: RunQuickReviewRecord,
-  given: RunQuickReviewFinding[],
-): Promise<void> {
+async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promise<void> {
+  const { deps, record } = step;
+  await step.enter("fixing");
   subsection(`Quick review fix (${given.length} finding${given.length === 1 ? "" : "s"})`);
   let result: QuickFixSessionResult;
   try {
@@ -302,18 +363,24 @@ async function runFix(
     return;
   }
 
+  const unreadable = settleFromAnswer(given, result);
+  const problems: string[] = [];
+  if (result.error) problems.push(result.error);
+  if (unreadable !== undefined && unreadable !== result.error) problems.push(`its answer could not be read: ${unreadable}`);
+  if (problems.length > 0) fix.error = problems.join("; ");
+  if (result.changedFiles.length > 0 && deps.validate) await testFix(step, deps.validate, fix, given, result);
+}
+
+/** Settle the findings a session was given from its answer. Returns why the answer could not be read, if so. */
+function settleFromAnswer(given: readonly RunQuickReviewFinding[], result: QuickFixSessionResult): string | undefined {
   const answer = result.answer === undefined ? null : readQuickFixAnswer(result.answer);
   const unreadable = answer !== null
     ? undefined
     : result.answer === undefined || !result.answer.trim()
       ? result.error ?? "it gave none"
       : "it held no JSON object with a results array";
-  const problems: string[] = [];
-  if (result.error) problems.push(result.error);
-  if (answer === null && unreadable !== result.error) problems.push(`its answer could not be read: ${unreadable}`);
-  if (problems.length > 0) fix.error = problems.join("; ");
   settleQuickFix({ given, answer, unreadable, changedFiles: result.changedFiles });
-  if (result.changedFiles.length > 0 && deps.validate) await testFix(deps.validate, fix, given, result);
+  return unreadable;
 }
 
 /** Add a session's tokens to the fix's spend, as the step's cost counts them. */
@@ -341,38 +408,158 @@ async function validationFailure(validate: NonNullable<QuickReviewStepDeps["vali
 }
 
 /**
- * Run the task's validation on the fix. A failure goes back to the fix
- * session once, with the failing output; if validation still fails, every
- * file the fix touched is put back and its findings are deferred.
+ * Validate the fix, then have it checked. The first failure of either goes
+ * back to the fix session, which gets one repair for both; then validation and
+ * the check run again. What still fails undoes the fix.
  */
 async function testFix(
+  step: StepContext,
   validate: NonNullable<QuickReviewStepDeps["validate"]>,
   fix: RunQuickFixRecord,
-  given: RunQuickReviewFinding[],
+  given: readonly RunQuickReviewFinding[],
   session: QuickFixSessionResult,
 ): Promise<void> {
-  let failure = await validationFailure(validate);
-  if (failure === undefined) return;
-  warn(`Validation failed after the quick review fix: ${failure}`);
-
-  if (session.resume) {
-    subsection("Quick review fix: repair");
-    let repair: QuickFixSessionResult;
-    try {
-      repair = await session.resume(buildQuickRepairMessage(failure));
-    } catch (err) {
-      repair = { vendor: fix.vendor, model: fix.model, notStarted: (err as Error).message, changedFiles: [] };
+  // Grows by the check's must-fix findings once a repair was asked to handle them.
+  const asked = [...given];
+  // At most twice round: the second time `fix.repair` is set, and a failure undoes.
+  for (;;) {
+    await step.enter("testing");
+    const failure = await validationFailure(validate);
+    let mustFix: RunQuickReviewFinding[] = [];
+    if (failure === undefined) {
+      mustFix = await checkFix(step, fix, asked, session);
+      if (mustFix.length === 0) return;
+      warn(`The check of the quick review fix found ${mustFix.length} must-fix problem(s)`);
+    } else {
+      warn(`Validation failed after the quick review fix: ${failure}`);
     }
-    addFixSpend(fix, repair);
-    fix.repair = { changedFiles: repair.changedFiles };
-    const problem = repair.notStarted ?? repair.error;
-    if (problem) fix.repair.error = problem;
-    fix.changedFiles = [...new Set([...fix.changedFiles, ...repair.changedFiles])];
-    if (repair.changedFiles.length > 0) failure = await validationFailure(validate);
-    if (failure === undefined) return;
+
+    let repaired = false;
+    if (!fix.repair && session.resume) {
+      const repair = failure === undefined
+        ? await repairFix(step, fix, session.resume, "check", buildQuickCheckRepairMessage(mustFix))
+        : await repairFix(step, fix, session.resume, "validation", buildQuickRepairMessage(failure));
+      if (mustFix.length > 0) {
+        settleFromAnswer(mustFix, repair);
+        asked.push(...mustFix);
+      }
+      repaired = repair.changedFiles.length > 0;
+    }
+    // A repair that changed nothing leaves the same failure standing.
+    if (repaired) continue;
+
+    const after = fix.repair ? " and its repair" : "";
+    await undoFix(step, fix, session, failure === undefined
+      ? `the check of the fix${after} found ${mustFix.length} must-fix problem(s): ${clip(mustFix.map((f) => f.title).join("; "))}`
+      : `validation failed after the fix${after}: ${clip(failure)}`);
+    return;
+  }
+}
+
+/** Resume the fix session for its one repair and record what it did. */
+async function repairFix(
+  step: StepContext,
+  fix: RunQuickFixRecord,
+  resume: NonNullable<QuickFixSessionResult["resume"]>,
+  after: "validation" | "check",
+  message: string,
+): Promise<QuickFixSessionResult> {
+  await step.enter("fixing");
+  subsection("Quick review fix: repair");
+  let repair: QuickFixSessionResult;
+  try {
+    repair = await resume(message);
+  } catch (err) {
+    repair = { vendor: fix.vendor, model: fix.model, notStarted: (err as Error).message, changedFiles: [] };
+  }
+  addFixSpend(fix, repair);
+  const problem = repair.notStarted ?? repair.error;
+  fix.repair = { after, changedFiles: repair.changedFiles, ...(problem ? { error: problem } : {}) };
+  fix.changedFiles = [...new Set([...fix.changedFiles, ...repair.changedFiles])];
+  return repair;
+}
+
+/**
+ * Have one fresh reviewer check the fix's own diff against the findings it was
+ * asked to handle. What it reports joins the record's findings: should-fix
+ * ones deferred, lesser ones dropped. A check that cannot run is recorded and
+ * leaves the fix in place, because validation passed.
+ *
+ * @returns the must-fix findings: none means the fix stands.
+ */
+async function checkFix(
+  step: StepContext,
+  fix: RunQuickFixRecord,
+  asked: readonly RunQuickReviewFinding[],
+  session: QuickFixSessionResult,
+): Promise<RunQuickReviewFinding[]> {
+  const { deps, record } = step;
+  const check: RunQuickCheckRecord = { findings: [] };
+  fix.checks = [...(fix.checks ?? []), check];
+  const number = fix.checks.length;
+  const notRun = (why: string): RunQuickReviewFinding[] => {
+    check.notRun = why;
+    return [];
+  };
+  await step.enter("checking");
+  subsection("Quick review: check of the fix");
+
+  const refused = await refusal(deps);
+  if (refused) return notRun(refused);
+  if (!deps.check) return notRun("no reviewer can run it");
+  if (!session.diff) return notRun("its own diff is not available");
+
+  let scope: QuickReviewDiff;
+  try {
+    scope = await session.diff();
+  } catch (err) {
+    return notRun(`could not collect the fix's diff: ${(err as Error).message}`);
+  }
+  if (scope.omittedFiles.length > 0) check.omittedFiles = scope.omittedFiles;
+  if (scope.files.length === 0) {
+    if (scope.omittedFiles.length > 0) return notRun("its diff is too long to show a reviewer");
+    // A repair can take the fix back out; nothing is fixed then.
+    for (const f of asked) {
+      if (f.outcome !== "fixed") continue;
+      f.outcome = "deferred";
+      f.reason = "the fix session said it fixed it, but left every file as it was before";
+    }
+    return notRun("it left every file as it was before");
   }
 
-  const why = `validation failed after the fix${session.resume ? " and its repair" : ""}: ${clip(failure)}`;
+  let reply: QuickReviewReply;
+  try {
+    reply = await deps.check(buildQuickCheckMessage({
+      taskTitle: deps.taskTitle, taskBrief: deps.taskBrief, findings: asked, scope,
+    }));
+  } catch (err) {
+    return notRun((err as Error).message);
+  }
+  if (reply.tokenUsage) step.chargeCall(reply.tokenUsage);
+  const read = readQuickReviewReply(reply.text);
+  if (!read) {
+    return notRun("the reply held no usable report (expected one JSON object with a findings array)" +
+      await keepReply(deps, `check-${number}`, reply.text));
+  }
+
+  const found = numberQuickFindings(read.map((f) => ({
+    ...f,
+    check: number,
+    ...(isQuickFixable(f) ? { reason: "the check of the fix reported it" } : {}),
+  })), record.findings.length);
+  record.findings.push(...found);
+  check.findings = found.map((f) => f.id);
+  const mustFix = found.filter((f) => f.verdict === "must-fix");
+  check.passed = mustFix.length === 0;
+  return mustFix;
+}
+
+/**
+ * Put back every file the fix touched. The findings it had fixed are deferred;
+ * one it skipped with a reason stays dropped. What the check said about the
+ * fix goes with it.
+ */
+async function undoFix(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, why: string): Promise<void> {
   let undoFailed: string | undefined;
   if (!session.undo) {
     undoFailed = "its files were not copied";
@@ -388,9 +575,14 @@ async function testFix(
   } else {
     fix.undone = why;
   }
-  for (const f of given) {
-    f.outcome = "deferred";
-    f.reason = undoFailed ? `the fix failed and could not be undone: ${why}` : `the fix was undone: ${why}`;
+  for (const f of step.record.findings) {
+    if (f.check !== undefined && !undoFailed) {
+      f.outcome = "dropped";
+      f.reason = "it was about the fix, which was undone";
+    } else if (f.outcome === "fixed") {
+      f.outcome = "deferred";
+      f.reason = undoFailed ? `the fix failed and could not be undone: ${why}` : `the fix was undone: ${why}`;
+    }
   }
   warn(undoFailed ? `Quick review fix failed and could not be undone: ${undoFailed}` : `Quick review fix undone: ${why}`);
 }
@@ -402,10 +594,10 @@ function clip(text: string, max = 1_000): string {
 }
 
 /** Save an unusable reply, so its cause can be found; returns what to add to the failure line. */
-async function keepReply(deps: QuickReviewStepDeps, reviewer: number, text: string): Promise<string> {
+async function keepReply(deps: QuickReviewStepDeps, source: QuickReplySource, text: string): Promise<string> {
   if (!deps.saveReply) return "";
   try {
-    return `; the reply is saved at ${await deps.saveReply(reviewer, text)}`;
+    return `; the reply is saved at ${await deps.saveReply(source, text)}`;
   } catch (err) {
     return `; the reply could not be saved: ${(err as Error).message}`;
   }

@@ -70,6 +70,8 @@ export type {
   RunReviewRound,
   RunReviewSpend,
   QuickReviewOutcome,
+  QuickReviewStage,
+  RunQuickCheckRecord,
   RunQuickFixRecord,
   RunQuickReviewFinding,
   RunQuickReviewRecord,

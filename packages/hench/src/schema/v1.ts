@@ -1715,8 +1715,10 @@ export interface RunQuickReviewFinding {
    * under, apart from the review pass's `f` ids.
    */
   id: string;
-  /** 1-based reviewer that reported it. */
-  reviewer: number;
+  /** 1-based reviewer that reported it. Absent on a finding of the check. */
+  reviewer?: number;
+  /** 1-based check of the fix that reported it. See {@link RunQuickFixRecord.checks}. */
+  check?: number;
   title: string;
   location?: string;
   severity: string;
@@ -1726,6 +1728,21 @@ export interface RunQuickReviewFinding {
   /** Set by hench: the reviewer's reply carries no action. */
   outcome: QuickReviewOutcome;
   reason: string;
+}
+
+/** What the quick review step is doing. See {@link RunQuickReviewRecord.stage}. */
+export type QuickReviewStage = "reviewing" | "fixing" | "testing" | "checking";
+
+/** One check of the fix. See {@link RunQuickFixRecord.checks}. */
+export interface RunQuickCheckRecord {
+  /** True when the check reported no must-fix finding. Absent when it did not run. */
+  passed?: boolean;
+  /** Why the fix was not checked. It is kept all the same: validation passed with it. */
+  notRun?: string;
+  /** What it reported, by `q` id; the findings are in {@link RunQuickReviewRecord.findings}. */
+  findings: string[];
+  /** Files left out of the check's diff because it was too long. */
+  omittedFiles?: string[];
 }
 
 /**
@@ -1754,14 +1771,21 @@ export interface RunQuickFixRecord {
    */
   changedFiles: string[];
   /**
-   * The one repair: the session resumed with the failing validation output,
-   * after the fix failed validation. Its files are in {@link changedFiles}.
+   * The one repair: the session resumed after the fix failed validation, with
+   * the failing output, or after its check, with the must-fix findings. Its
+   * files are in {@link changedFiles}.
    */
-  repair?: { changedFiles: string[]; error?: string };
+  repair?: { after: "validation" | "check"; changedFiles: string[]; error?: string };
   /**
-   * Why the fix was undone: validation still failed after the repair. Every
-   * file it touched was put back as it was before the fix, and its findings
-   * are deferred. {@link changedFiles} then holds only files still to commit,
+   * One fresh reviewer per entry, shown only what the fix changed: after
+   * validation passed, and again after a repair the check asked for. Two at
+   * most. Absent when no validated fix changed a file.
+   */
+  checks?: RunQuickCheckRecord[];
+  /**
+   * Why the fix was undone: validation or the check still failed with no
+   * repair left. Every file it touched was put back as it was before the fix,
+   * and the findings it had fixed are deferred. {@link changedFiles} then holds only files still to commit,
    * because the session moved HEAD.
    */
   undone?: string;
@@ -1800,17 +1824,18 @@ export interface RunQuickReviewRecord {
    */
   reviewersByFile?: Record<string, number>;
   reviewersByTitle?: Record<string, number>;
+  /** What the step is doing, saved at each change. Absent once the step has ended. */
+  stage?: QuickReviewStage;
   /** Wall-clock time of the step, from its start to its record. */
   durationMs?: number;
   /**
-   * The reviewers' tokens, one turn per call that returned. Already charged
-   * to the run's `tokenUsage` and `turnTokenUsage`; kept apart so the step's
+   * The reviewers' and the check's tokens, one turn per call that returned.
+   * Already charged to the run's `tokenUsage` and `turnTokenUsage`; kept apart so the step's
    * share can be shown and the spend gate can price it at the review model.
    */
   spend?: RunReviewSpend;
   /**
-   * The step's cost in USD: the reviewers' {@link spend} priced at
-   * {@link model}, plus the fix session's {@link RunQuickFixRecord.costUsd}.
+   * The step's cost in USD: {@link spend} priced at {@link model}, plus the fix session's {@link RunQuickFixRecord.costUsd}.
    */
   costUsd?: number;
   /** `.hench/reviews/<run-id>-quick.json`: every finding in full. Absent when no finding was written. */

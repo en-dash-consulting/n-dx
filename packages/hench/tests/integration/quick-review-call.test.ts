@@ -162,7 +162,7 @@ describe("writeQuickReviewReply", () => {
   it("saves the reply as it came, beside the report", async () => {
     const henchDir = mkdtempSync(join(tmpdir(), "hench-quick-reply-"));
     try {
-      const path = await writeQuickReviewReply(henchDir, "run-1", 2, "$ ls\nno report");
+      const path = await writeQuickReviewReply(henchDir, "run-1", "reviewer-2", "$ ls\nno report");
       expect(path).toBe(join(henchDir, "reviews", "run-1-quick-reviewer-2.txt"));
       expect(readFileSync(path, "utf-8")).toBe("$ ls\nno report");
     } finally {

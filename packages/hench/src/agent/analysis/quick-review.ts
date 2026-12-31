@@ -10,7 +10,8 @@
  *
  * The fix session's prompt and message, and how its answer settles each
  * finding, are here too; the session itself is `runQuickFixSession` in
- * `agent/lifecycle/cli-loop.ts`.
+ * `agent/lifecycle/cli-loop.ts`. So are the prompt, message and diff of the
+ * check: one more tool-free reviewer, shown only what the fix changed.
  *
  * The sequencing (starting the reviewers together, settling what they found)
  * is `agent/lifecycle/quick-review-step.ts`.
@@ -23,9 +24,11 @@ import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
-import type { RunQuickReviewFinding, RunQuickReviewRecord, RunReviewSpend } from "../../schema/index.js";
+import type { RunQuickCheckRecord, RunQuickReviewFinding, RunQuickReviewRecord, RunReviewSpend } from "../../schema/index.js";
 import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
+import { diffSinceCopies } from "./file-copies.js";
+import type { FileCopies } from "./file-copies.js";
 import { listUntrackedPaths } from "./review.js";
 
 /**
@@ -286,13 +289,7 @@ export function buildQuickReviewMessage(input: QuickReviewMessageInput): string 
   if (scope.testFiles.length > 0) {
     parts.push("", "Changed test files (contents left out):", ...scope.testFiles.map((p) => `- ${p}`));
   }
-  if (scope.omittedFiles.length > 0) {
-    parts.push(
-      "",
-      "Changed files left out because the diff is too long (you cannot see them; do not guess at their contents):",
-      ...scope.omittedFiles.map((p) => `- ${p}`),
-    );
-  }
+  parts.push(...omittedFileLines(scope));
   if (scope.unreadFiles?.length) {
     parts.push(
       "",
@@ -302,6 +299,16 @@ export function buildQuickReviewMessage(input: QuickReviewMessageInput): string 
   }
   parts.push("", scope.diff.trim() || "(no changes to show)");
   return `${parts.join("\n")}\n`;
+}
+
+/** Names the files left out of an over-long diff; empty when none was. */
+function omittedFileLines(scope: QuickReviewDiff): string[] {
+  if (scope.omittedFiles.length === 0) return [];
+  return [
+    "",
+    "Changed files left out because the diff is too long (you cannot see them; do not guess at their contents):",
+    ...scope.omittedFiles.map((p) => `- ${p}`),
+  ];
 }
 
 // ── The reply ────────────────────────────────────────────────────────────
@@ -339,19 +346,21 @@ export type UnnumberedQuickFinding = Omit<RunQuickReviewFinding, "id">;
  * The reply has no `action`, so the parser's reading of it is discarded:
  * must-fix and should-fix findings are deferred, the rest dropped.
  *
+ * `reviewer` is left out for the check of the fix, which is not one of them.
+ *
  * @returns null when the reply holds no usable report.
  */
-export function readQuickReviewReply(text: string, reviewer: number): UnnumberedQuickFinding[] | null {
+export function readQuickReviewReply(text: string, reviewer?: number): UnnumberedQuickFinding[] | null {
   const json = extractReplyJson(text);
   const report = json === null ? null : parseReviewReport(json);
   if (!report) return null;
   return report.findings.map((f) => settleQuickFinding(f, reviewer));
 }
 
-function settleQuickFinding(f: ReviewFinding, reviewer: number): UnnumberedQuickFinding {
+function settleQuickFinding(f: ReviewFinding, reviewer: number | undefined): UnnumberedQuickFinding {
   const report = isQuickFixable(f);
   return {
-    reviewer,
+    ...(reviewer !== undefined ? { reviewer } : {}),
     title: f.title,
     ...(f.location ? { location: f.location } : {}),
     severity: f.severity,
@@ -368,9 +377,9 @@ export function isQuickFixable(f: Pick<RunQuickReviewFinding, "verdict">): boole
   return f.verdict === "must-fix" || f.verdict === "should-fix";
 }
 
-/** Give the findings their `q` ids, in order. */
-export function numberQuickFindings(findings: readonly UnnumberedQuickFinding[]): RunQuickReviewFinding[] {
-  return findings.map((f, index) => ({ id: `q${index + 1}`, ...f }));
+/** Give the findings their `q` ids, in order, after the `already` numbered. */
+export function numberQuickFindings(findings: readonly UnnumberedQuickFinding[], already = 0): RunQuickReviewFinding[] {
+  return findings.map((f, index) => ({ id: `q${already + index + 1}`, ...f }));
 }
 
 /** The file part of a finding's location: what comes before `:`, trimmed. */
@@ -401,6 +410,7 @@ export function countQuickReviewers(findings: readonly UnnumberedQuickFinding[])
   const byFile: Array<[string, number]> = [];
   const byTitle: Array<[string, number]> = [];
   for (const f of findings) {
+    if (f.reviewer === undefined) continue;
     const file = locationFile(f.location);
     if (file) byFile.push([file, f.reviewer]);
     const title = f.title.trim().toLowerCase();
@@ -442,22 +452,35 @@ export const QUICK_FIX_TOOLS: readonly string[] = ["Read", "Edit", "Grep", "Glob
  * look alike; the session fixes a shared problem once.
  */
 export function buildQuickFixMessage(findings: readonly RunQuickReviewFinding[]): string {
-  const parts = findings.map((f, index) => [
+  return `${findings.map((f, index) => findingLines(f, index).join("\n")).join("\n\n")}\n`;
+}
+
+/** One finding as the fix session and the check read it. */
+function findingLines(f: RunQuickReviewFinding, index: number): string[] {
+  return [
     `${index + 1}. [${f.severity}/${f.verdict}] ${f.title}`,
     ...(f.location ? [`   Location: ${f.location}`] : []),
     `   Scenario: ${f.scenario}`,
     ...(f.expected ? [`   Expected: ${f.expected}`] : []),
-  ].join("\n"));
-  return `${parts.join("\n\n")}\n`;
+  ];
 }
 
 /**
- * The repair: the fix session resumed with the failing validation output and
- * nothing else.
+ * The repair after a failed validation: the fix session resumed with the
+ * failing output and nothing else.
  */
 export function buildQuickRepairMessage(failure: string): string {
   return `The task's validation failed after your fix:\n\n${failure.trim()}\n\n` +
     "Fix your change so it passes. Answer as before, with one JSON object.\n";
+}
+
+/**
+ * The repair after a failed check: the fix session resumed with the check's
+ * must-fix findings and nothing else, numbered from 1 again.
+ */
+export function buildQuickCheckRepairMessage(findings: readonly RunQuickReviewFinding[]): string {
+  return `A reviewer checked your fix and found:\n\n${buildQuickFixMessage(findings)}\n` +
+    "Fix your change so these are gone. Answer as before, with one JSON object, using the numbers above.\n";
 }
 
 /** One result from the fix session's answer. */
@@ -534,6 +557,75 @@ export function settleQuickFix(input: SettleQuickFixInput): void {
   });
 }
 
+// ── The check of the fix ─────────────────────────────────────────────────
+
+/**
+ * The check's system prompt. It was not in the trials: it is the reviewer
+ * prompt with another job, and the trial replay measures it.
+ */
+export const QUICK_CHECK_PROMPT = `You are checking a fix. You are a fresh reviewer: you wrote neither the fix nor the change it repairs.
+
+Reviewers reported findings on a change, and a fix session was asked to fix the ones that are right. You are shown the task, those findings with what became of each, and the diff of the fix alone. The rest of the change is not shown.
+
+Your job is to answer two questions. Is each finding the fix session says it fixed really fixed? Did the fix break anything? You are not summarizing the fix or confirming it looks reasonable. Treat every claim that something is fixed as an assertion under test.
+
+Three rules keep this pass honest:
+1. Every finding needs a concrete failure trigger: specific inputs or state, and the specific wrong output, crash or corruption that results. If you cannot construct one, drop the finding.
+2. Before writing a finding down, look for the guard, caller-side check or type that makes your scenario impossible. If you find it, drop the finding.
+3. Report only what the fix got wrong. A finding the fix session skipped is not a defect of the fix, and neither is a problem the change already had. Do not guess at code you are not shown.
+
+Use the verdict must-fix when the fix should not be kept as it is: it breaks something, or a must-fix finding it claims is fixed still happens. A list with no findings is the right answer for a good fix.
+
+Answer with one JSON object and nothing else:
+{"findings":[{"title":"the defect, stated as a defect","location":"path or path:function","severity":"critical|high|medium|low","verdict":"must-fix|should-fix|not-worth-fixing","scenario":"concrete trigger -> wrong result","expected":"what the code should do"}],"summary":"what you checked"}`;
+
+/**
+ * The fix's own diff: from the copies taken before it to the tree now, for the
+ * files it and its repair touched. Not a diff against HEAD, which would also
+ * show the task's uncommitted work. Test files are shown, unlike to the first
+ * reviewers: a fix that changed a test's expectation is what a check is for.
+ */
+export async function collectQuickFixDiff(
+  copies: FileCopies,
+  paths: readonly string[],
+  limit = QUICK_REVIEW_DIFF_CHAR_LIMIT,
+): Promise<QuickReviewDiff> {
+  const changed = await diffSinceCopies(copies, paths, QUICK_REVIEW_GIT_DIFF_ARGS);
+  return assembleQuickReviewDiff(changed.map((entry) => ({ ...entry, test: false })), limit);
+}
+
+export interface QuickCheckMessageInput {
+  taskTitle: string;
+  /** The task's description and acceptance criteria. */
+  taskBrief: string;
+  /** What the fix session was asked to handle, already settled from its answers. */
+  findings: readonly RunQuickReviewFinding[];
+  /** The fix's own diff. */
+  scope: QuickReviewDiff;
+}
+
+/** The message the check gets: the task, the findings with what became of each, and the fix's diff. */
+export function buildQuickCheckMessage(input: QuickCheckMessageInput): string {
+  const findings = input.findings.map((f, index) => [
+    ...findingLines(f, index),
+    `   Result: ${f.outcome === "fixed" ? "the fix session says it fixed it" : f.reason}`,
+  ].join("\n"));
+  return `${[
+    `## Task: ${input.taskTitle}`,
+    "",
+    input.taskBrief.trim() || "(no description)",
+    "",
+    "## The findings the fix was asked to handle",
+    "",
+    findings.join("\n\n"),
+    "",
+    "## The fix (its own diff, not the whole change)",
+    ...omittedFileLines(input.scope),
+    "",
+    input.scope.diff.trim(),
+  ].join("\n")}\n`;
+}
+
 // ── The report file ──────────────────────────────────────────────────────
 
 /** `.hench/reviews/<run-id>-quick.json`, beside the review pass's reports. */
@@ -557,14 +649,17 @@ export async function writeQuickReviewReport(henchDir: string, report: QuickRevi
   return path;
 }
 
-/** `.hench/reviews/<run-id>-quick-reviewer-<n>.txt`: a reply that held no usable report. */
-export function quickReviewReplyPath(henchDir: string, runId: string, reviewer: number): string {
-  return join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick-reviewer-${reviewer}.txt`);
+/** Whose reply it is: the nth first reviewer, or the nth check of the fix. */
+export type QuickReplySource = `reviewer-${number}` | `check-${number}`;
+
+/** `.hench/reviews/<run-id>-quick-<source>.txt`: a reply that held no usable report. */
+export function quickReviewReplyPath(henchDir: string, runId: string, source: QuickReplySource): string {
+  return join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick-${source}.txt`);
 }
 
-/** Save one reviewer's unusable reply as it came. Returns the path written. */
-export async function writeQuickReviewReply(henchDir: string, runId: string, reviewer: number, text: string): Promise<string> {
-  const path = quickReviewReplyPath(henchDir, runId, reviewer);
+/** Save an unusable reply as it came. Returns the path written. */
+export async function writeQuickReviewReply(henchDir: string, runId: string, source: QuickReplySource, text: string): Promise<string> {
+  const path = quickReviewReplyPath(henchDir, runId, source);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text, "utf-8");
   return path;
@@ -622,13 +717,34 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
   ];
   if (fix.repair) {
     lines.push(
-      `Repair after failed validation changed ${fix.repair.changedFiles.length} file(s)` +
-        (fix.repair.error ? ` — ⚠ ${fix.repair.error}` : ""),
+      `Repair after ${fix.repair.after === "check" ? "the check" : "failed validation"} changed ` +
+        `${fix.repair.changedFiles.length} file(s)` + (fix.repair.error ? ` — ⚠ ${fix.repair.error}` : ""),
     );
   }
+  for (const check of fix.checks ?? []) lines.push(...formatQuickCheck(check));
   if (fix.undone) lines.push(`⚠ Fix undone, its findings deferred: ${fix.undone}`);
   if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
   return lines;
+}
+
+/** What one check of the fix said. */
+function formatQuickCheck(check: RunQuickCheckRecord): string[] {
+  if (check.notRun) return [`⚠ The fix was not checked: ${check.notRun}. Validation passed with it.`];
+  const reported = check.findings.length > 0 ? ` (reported ${check.findings.join(", ")})` : "";
+  const lines = [
+    check.passed ? `Check of the fix: passed${reported}` : `⚠ Check of the fix: must-fix problems found${reported}`,
+  ];
+  if (check.omittedFiles?.length) {
+    lines.push(`⚠ ${check.omittedFiles.length} file(s) left out of the check's diff, which was too long: ${check.omittedFiles.join(", ")}`);
+  }
+  return lines;
+}
+
+/** `N finding(s) from X of Y reviewer(s)`, and how many more the check of the fix reported. */
+function findingCounts(record: RunQuickReviewRecord): string {
+  const fromChecks = record.findings.filter((f) => f.check !== undefined).length;
+  return `${record.findings.length - fromChecks} finding(s) from ${record.usable} of ${record.reviews} reviewer(s)` +
+    (fromChecks > 0 ? `, ${fromChecks} from the check of the fix` : "");
 }
 
 /**
@@ -650,12 +766,11 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
     lines.push("  The task's own validation still passed — continuing without quick review findings.");
     return lines;
   }
-  lines.push(
-    `${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s): ${outcomeCounts(record)}`,
-  );
+  lines.push(`${findingCounts(record)}: ${outcomeCounts(record)}`);
   for (const f of record.findings) {
     const where = f.location ? ` (${f.location})` : "";
-    lines.push(`• ${f.id} [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — reviewer ${f.reviewer}`);
+    const who = f.check === undefined ? `reviewer ${f.reviewer}` : "check of the fix";
+    lines.push(`• ${f.id} [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — ${who}`);
     lines.push(`    ${f.scenario}`);
     lines.push(`    ${f.outcome}: ${f.reason}`);
   }
@@ -679,8 +794,7 @@ export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefi
   }
   const { deferred } = countOutcomes(record);
   const lines = [
-    `Quick review: ${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s) ` +
-      `(${record.model || "the loaded model"}) — ${outcomeCounts(record)}`,
+    `Quick review: ${findingCounts(record)} (${record.model || "the loaded model"}) — ${outcomeCounts(record)}`,
   ];
   for (const line of formatQuickFix(record)) lines.push(`        ${line}`);
   if (cost) lines.push(`        ${cost}`);

@@ -183,6 +183,28 @@ describe("formatRunQuickReviewStatus", () => {
     ]);
   });
 
+  it("prints the repair and each check of the fix, and counts the check's findings apart", () => {
+    const lines = formatRunQuickReviewStatus({
+      ...base,
+      findings: [
+        { id: "q1", reviewer: 1, title: "A", severity: "high", verdict: "must-fix", scenario: "s", outcome: "fixed", reason: "r" },
+        { id: "q2", check: 1, title: "B", severity: "high", verdict: "must-fix", scenario: "s", outcome: "fixed", reason: "r" },
+      ],
+      fix: {
+        vendor: "claude", model: "fx", findings: ["q1"], changedFiles: ["src/a.ts"],
+        repair: { after: "check", changedFiles: ["src/a.ts"] },
+        checks: [{ findings: ["q2"], passed: false }, { findings: [], notRun: "a cost limit was reached" }],
+      },
+    }, "run-9");
+    expect(lines).toEqual([
+      "Quick review: 1 finding(s) from 3 of 3 reviewer(s), 1 from the check of the fix (m) — 2 fixed, 0 deferred, 0 dropped",
+      "        Fix session (claude, fx) changed 1 file(s): src/a.ts",
+      "        Repair after the check changed 1 file(s)",
+      "        ⚠ Check of the fix: must-fix problems found (reported q2)",
+      "        ⚠ The fix was not checked: a cost limit was reached. Validation passed with it.",
+    ]);
+  });
+
   it("says when the fix session could not start", () => {
     const lines = formatRunQuickReviewStatus({
       ...base,
