@@ -1,0 +1,22 @@
+---
+id: "4b2add16-3c45-4087-8904-b012de663aa9"
+type: "task"
+title: "Fix what trying and reviewing the quick review screens found"
+slug: "fix-what-trying-and-reviewing-the"
+summary: "The quick review screens never hide the worst rating of a problem, never say a stopped run is still working, and stay right after a settings change."
+description: "Each item is small. Fix the cause in the place named and add one test for it; do not restructure.\n\n- **Worst rating shown.** A problem several findings report shows its first finding, so a high or must-fix repeat can sit under a low one. In `quickProblems` (packages/web/src/viewer/views/live-quick-review-model.ts) and `deferredQuickProblems` (packages/hench/src/agent/analysis/quick-review.ts), the finding shown for a problem is the one with the highest severity, then the strongest verdict, then the first reported. Problems keep the order they were first reported in. On the live run page each repeat also shows its own severity. In `hench review pending` the \"also reported as\" line gives each repeat's title beside its id. Counts do not change, and neither does the record.\n- **A stopped run.** When the process behind a run has died, the record still says \"running\". The page's header reads \"Not running\" from the live feed's verdict, while the quick review still shows a stage as current and the tab says \"running\". Give the quick review the same verdict, so it reads as cut short everywhere it appears: the tab's marker, the section and the \"After the run\" line. A run nobody can verify keeps showing its stage.\n- **After a connection change is saved.** In Robot Wrangler, saving a change from the API connection to CLI leaves the quick review switch disabled until the page is reloaded, because the settings fetched before the save are used again. Read them again after the provider is saved (packages/web/src/viewer/views/robot-wrangler.ts, handleSave).\n- **One-run \"On\" with a task's own provider.** With the project on the API provider and the task saved with `provider: \"cli\"`, turning quick review on in Prepare task sends `--quick-review` alone. Hench checks that flag against the project's provider and refuses the run. When runOptionsOf (packages/web/src/viewer/components/prepare-task-model.ts) sends `quickReview: true`, it also sends the provider the window shows. The count of changes in the footer stays the number of fields the person changed.\n- **Paths inside messages.** The live task API makes `reportPath` and `fix.undonePatch` relative to the repository, but messages in the same block, such as a failure ending \"the reply is saved at /…/.hench/reviews/…\", still carry the full path. Make any path under the repository relative in every text of the block (packages/web/src/server/routes-live-task.ts, quickReviewOf). The saved record keeps what it has.\n- **Missing is not empty.** A fix recorded without `changedFiles` reads \"The fix session changed no file.\" Say \"What the fix changed was not recorded.\" when the field is absent and no check passed; with a passed check it was kept.\n- **Narrow labels.** On the Summary tab a long outcome squeezes the severity label until \"MEDIUM\" breaks over two lines. Labels keep to one line.\n- **The browser spec.** packages/web/tests/e2e-ui/live-quick-review.spec.ts puts both runs on one task and picks one with `?run=`. The dashboard drops that from the address on load (an older fault, on main too, and not for this task), so both cases show the running run. Give each run its own task or its own fixture project. The spec cannot run in this sandbox and will be run after the task."
+acceptanceCriteria:
+  - "A critical repeat of a low finding shows as critical on the live run page and in hench review pending, with the low one listed under it"
+  - "A run whose process has died shows its quick review as cut short, not as running"
+  - "Saving a change from API to CLI in Robot Wrangler enables the quick review switch without a reload"
+  - "Turning quick review on for one run of a task saved with provider cli in an API project sends the provider too"
+  - "No text in the live task API's quickReview block holds the repository's absolute path"
+  - "The browser spec does not depend on the run in the address"
+  - "The existing PR 4 changesets describe the result, or a patch changeset covers what they do not"
+priority: "high"
+tags:
+  - "quick-review"
+  - "pr-4"
+blockedBy:
+  - "bb9d4e92-14f2-4c0d-915d-36bb8f477cff"
+---
