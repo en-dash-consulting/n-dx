@@ -882,20 +882,31 @@ export class Desktop {
     this.#publish();
   }
 
-  async #loadDashboard(selection: Selection, view?: string): Promise<void> {
+  /**
+   * @param refusedAt the history index of a new page that just answered 404: only an older
+   *   project moves on to its dashboard, since a worktree that is gone is a 404 too.
+   */
+  async #loadDashboard(selection: Selection, view?: string, refusedAt?: number): Promise<void> {
     const client = this.#client;
     if (!client) return;
     const load = ++this.#loads;
     this.#loaded = selection;
     const replaced = () => client !== this.#client || load !== this.#loads || !sameSelection(selection, this.#loaded);
     if (this.#newLook && view === undefined) {
-      view = await this.#look.viewFor(client, selection.projectId);
+      view = await this.#look.viewFor(client, selection.projectId, replaced);
       if (replaced()) return;
+      if (refusedAt !== undefined && view !== undefined) return;
     }
     const nonce = await client.mintNonce();
     if (replaced()) return;
     try {
       await this.#view.webContents.loadURL(dashboardUrl(client.port, selection, nonce, view));
+      const history = this.#view.webContents.navigationHistory;
+      if (refusedAt !== undefined && history.getActiveIndex() > refusedAt) {
+        // Back would land on the refused page and be sent here again.
+        history.removeEntryAtIndex(refusedAt);
+        this.#update();
+      }
     } catch (err) {
       // The error text quotes the URL, nonce included: report the code only.
       console.warn(`n-dx desktop: dashboard load failed (${errorCode(err)})`);
@@ -922,8 +933,16 @@ export class Desktop {
         wc.navigationHistory.clear();
       }
       // The hub's "starting" page and a refusal have no bar of their own, so they stay inside the shell.
-      this.#appShown = isAppPage(url, this.#origin()) && status < 400;
+      const appPage = isAppPage(url, this.#origin());
+      this.#appShown = appPage && status < 400;
       onNavigated(url);
+      const shown = appPage ? selectionFromUrl(url, this.#origin()) : null;
+      if (!shown) return;
+      if (this.#appShown) this.#look.forget(shown.projectId);
+      // A link between the new pages, or a server that was starting, can end at an older project unasked.
+      else if (status === 404 && this.#newLook && this.#projects.some((p) => p.id === shown.projectId)) {
+        void this.#loadDashboard(shown, undefined, wc.navigationHistory.getActiveIndex());
+      }
     });
     wc.on("did-navigate-in-page", (_event, url, isMainFrame) => {
       if (isMainFrame) onNavigated(url);

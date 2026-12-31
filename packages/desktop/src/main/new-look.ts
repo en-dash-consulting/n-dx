@@ -27,14 +27,19 @@ export class NewLook {
     this.#sayOlder = sayOlder;
   }
 
-  /** The view to load for a project, or undefined for the dashboard's own landing page. */
-  async viewFor(client: Pick<HubClient, "appPages">, projectId: string): Promise<string | undefined> {
+  /**
+   * The view to load for a project, or undefined for the dashboard's own landing page.
+   *
+   * @param replaced whether another load took over while the server was asked: then nothing is said or marked.
+   */
+  async viewFor(client: Pick<HubClient, "appPages">, projectId: string, replaced: () => boolean = () => false): Promise<string | undefined> {
     const { status } = await client.appPages(projectId);
     if (status !== 404) {
-      this.#older.delete(projectId);
+      // Only an answer with the pages proves they exist; a server that is starting or gone keeps its mark.
+      if (status >= 200 && status < 300) this.#older.delete(projectId);
       return this.#view;
     }
-    if (!this.#older.has(projectId)) {
+    if (!this.#older.has(projectId) && !replaced()) {
       this.#older.add(projectId);
       this.#sayOlder();
     }
@@ -46,7 +51,7 @@ export class NewLook {
     return this.#older.has(projectId);
   }
 
-  /** The user asked for the new pages by name: say it again if there are still none. */
+  /** The user asked for the new pages by name, or they were just shown: say it again if there are none later. */
   forget(projectId: string): void {
     this.#older.delete(projectId);
   }
