@@ -238,16 +238,20 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   });
 
   const prefix = await repoRelativePrefix(projectDir);
+  const isPlanFile = (path: string): boolean => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix);
   const start: KeepUnsavedStart = {
     runId,
     runIdTaken: false,
     copied: copy?.files.map((file) => file.path) ?? [],
-    ignored: await readIgnored(projectDir, (path) => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix)),
+    ignored: await readIgnored(projectDir, isPlanFile),
     theirs: objects,
     history,
     stash: await readStash(projectDir),
     told: new Set(),
     toldElsewhere: new Set(),
+    leftStaged: new Set(),
+    isPlanFile,
+    stagedOver: new Map(),
   };
   setKeepUnsavedStart(projectDir, start);
 

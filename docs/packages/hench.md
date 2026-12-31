@@ -264,7 +264,9 @@ passwords.
   a commit hook changed it during a commit that went through. A loop ends there.
 - A file whose permissions alone changed gets its old ones back. The run says so
   and stays completed.
-- A run that ends without its commit unstages its own work; its files stay.
+- A run that ends without its commit unstages its own work; its files stay. A
+  version that was staged while it ran and is neither in the last commit nor in
+  the file stays staged: the run names the file, and a loop ends there.
 - A new file that holds the same as one that was unsaved is part of the build's
   work: it is committed, and the run names it and stays completed. Content git
   had before the run does not count. One a commit hook adds is taken out of the

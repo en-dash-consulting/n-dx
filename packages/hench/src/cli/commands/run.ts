@@ -2809,7 +2809,8 @@ export async function shouldStopForUncommittedWork(
   /** `--keep-unsaved`: files that were unsaved when the invocation started. */
   unsavedBefore?: readonly UnsavedFile[],
 ): Promise<boolean> {
-  if (!autonomous) return false;
+  // --keep-unsaved: the next task would commit a file that was left staged for the person.
+  if (!autonomous && !keepUnsavedStart(projectDir)?.leftStaged.size) return false;
   const leftover = await findUncommittedWork({
     projectDir,
     discountPaths: PRD_COMMIT_PATHS,
@@ -2828,7 +2829,9 @@ export async function shouldStopForUncommittedWork(
       info(`\n${colorWarn(withPutBackHint(projectDir, note))}`);
     }
     for (const path of touched) keepUnsavedStart(projectDir)?.told.add(path);
-    leftover.paths = leftover.paths.filter((path) => !touched.includes(path));
+    // Nor one that was left staged: `git add` would drop that version.
+    const leftStaged = keepUnsavedStart(projectDir)?.leftStaged;
+    leftover.paths = leftover.paths.filter((path) => !touched.includes(path) && !leftStaged?.has(path));
     if (leftover.paths.length === 0) {
       info(colorWarn("Stopping before the next task."));
       process.exitCode = 1;

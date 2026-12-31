@@ -34,6 +34,12 @@ export interface KeepUnsavedStart {
   told: Set<string>;
   /** Commits on other branches that were named, so the next run of a loop does not fail for them again. */
   toldElsewhere: Set<string>;
+  /** Files left staged at the end of a run, because only the index holds that version. Each is named once. */
+  leftStaged: Set<string>;
+  /** The plan's files, which n-dx itself stages and goes on writing while a run works. */
+  isPlanFile: (path: string) => boolean;
+  /** Index entries n-dx staged a newer version over, by path, for when no commit follows. */
+  stagedOver: Map<string, string>;
 }
 
 const DEFAULT_COMMIT_TIMEOUT = 30_000;

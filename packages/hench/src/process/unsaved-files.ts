@@ -186,6 +186,22 @@ async function listHiddenEntries(projectDir: string, root: string, marked: Reado
   });
 }
 
+/** Every entry `git status` lists and the hidden ones, and the marks of those git was told not to look at. */
+export async function listAllEntries(
+  projectDir: string, root: string,
+): Promise<{ entries: DirtyEntry[]; marked: ReadonlyMap<string, IndexEntry> }> {
+  const entries = await listDirtyEntries(projectDir);
+  const marked = new Map([...await readIndexEntries(root)].filter(([, entry]) => entry.flag));
+  const listed = new Map(entries.map((entry) => [entry.path, entry]));
+  for (const hidden of await listHiddenEntries(projectDir, root, marked)) {
+    // One that is staged is listed, without a word of its edits in the folder.
+    const entry = listed.get(hidden.path);
+    if (entry) entry.unstaged = true;
+    else entries.push(hidden);
+  }
+  return { entries, marked };
+}
+
 const isMissing = (err: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "");
 
 /**
@@ -307,16 +323,7 @@ export async function recordUnsavedEntries(projectDir: string): Promise<Recorded
     refuseUnansweredRepository(projectDir);
     return [];
   }
-  const entries = await listDirtyEntries(projectDir);
-  const marked = new Map([...await readIndexEntries(root)].filter(([, entry]) => entry.flag));
-  const listed = new Map(entries.map((entry) => [entry.path, entry]));
-  for (const hidden of await listHiddenEntries(projectDir, root, marked)) {
-    // One that is staged is listed, without a word of its edits in the folder.
-    const entry = listed.get(hidden.path);
-    if (entry) entry.unstaged = true;
-    else entries.push(hidden);
-  }
-
+  const { entries, marked } = await listAllEntries(projectDir, root);
   const recorded: RecordedEntry[] = [];
   const unreadable: string[] = [];
   let cause: unknown;

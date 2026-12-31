@@ -102,6 +102,11 @@ export function formatDraftCopies(names: readonly string[]): string {
     `${list(names)}\nThey count as the build's work, so its commit takes them along. Look at them before you share it.`;
 }
 
+/** Files that stay staged at the end, because what is staged of them is nowhere else. */
+export function formatLeftStaged(paths: readonly string[]): string {
+  return `⚠ These files were staged while the build was running and changed after that, so n-dx left them staged:\n${list(paths)}`;
+}
+
 /** What a commit on another branch or a tag holds that was the person's alone before. */
 export function formatCommittedElsewhere(names: readonly string[]): string {
   return "⚠ These were unsaved before the build, or ignored by git, and they were committed on another branch while it was running:\n" +
