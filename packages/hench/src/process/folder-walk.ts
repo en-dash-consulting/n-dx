@@ -305,6 +305,8 @@ async function swapIndex(
       file: { path, ...(to.flag ? { flag: to.flag } : {}), ...(objects ? { objects } : {}) }, index: to.index,
     })), env);
     await look(env);
+    // Git writes no index when there was none and no entry to set, and then there is none to swap.
+    if (!existsSync(index)) return refuseGitMoved(root, was);
     // The way git takes the index for itself: whoever makes this file has it, and renaming it is the change.
     // A link, so that clearScratchLeftovers knows it for ours when this process is killed; a copy where the disk
     // has none.
@@ -324,6 +326,12 @@ async function swapIndex(
       throw err;
     }
   });
+}
+
+/** A file that is gone and could not be put back, and whether the save point holds it. */
+export interface LostFile {
+  path: string;
+  isHeld: boolean;
 }
 
 export interface Walk {
@@ -351,7 +359,7 @@ export interface Walk {
    */
   look: (env: NodeJS.ProcessEnv) => Promise<void>;
   /** Called after undoing: put back what is gone that no move is about, and give what could not be. */
-  mend?: () => Promise<string[]>;
+  mend?: () => Promise<LostFile[]>;
 }
 
 export const UNTOUCHED = ", so nothing was changed.";
@@ -400,11 +408,15 @@ export async function walk(
     // What could not be put back is found by looking, below.
     for (const move of done.reverse()) await makeMove(making, turned(move), to, from).catch(() => undefined);
     await made.finish(from.folderModes);
-    const stuck = [...await findOff(place, done.map((move) => move.from)), ...await mend?.() ?? []];
+    const off = await findOff(place, done.map((move) => move.from));
+    const lost = await mend?.() ?? [];
+    const stuck = [...off, ...lost.map(({ path }) => path)];
     if (stuck.length === 0) throw withOutcome(err, `, so everything was put back as it was.${besides}`);
+    const notHeld = lost.filter(({ isHeld }) => !isHeld).map(({ path }) => path);
     throw new SavePointRefused(
       "not-undone",
-      `${reasonOf(asRefusal(err))}. Some files could not be put back as they were. n-dx still has a copy of each in its save points.`,
+      `${reasonOf(asRefusal(err))}. Some files could not be put back as they were. n-dx still has a copy of each in its save points`
+        + `${notHeld.length > 0 ? `, except of ${notHeld.join(", ")}` : ""}.`,
       stuck, err,
     );
   }

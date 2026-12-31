@@ -73,7 +73,14 @@ items:
     lastModified: "2026-12-31T12:33:30.319Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bb64df4c-3325-4905-923e-e0eb5ad5496b":
-    lastModified: "2026-12-31T15:36:46.036Z"
+    status: "completed"
+    startedAt: "2026-12-31T15:37:49.561Z"
+    completedAt: "2026-12-31T16:06:15.678Z"
+    endedAt: "2026-12-31T16:06:15.678Z"
+    activeIntervals: [{"end":"2026-12-31T16:06:15.678Z","start":"2026-12-31T15:37:49.561Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Every unsaved file of the person's is compared with the save point before the walk and again before it is final; any difference brings everything back and names the file."
+    lastModified: "2026-12-31T16:06:15.678Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ca886ac0-8d00-4218-aeb1-13f5300fabdd":
     status: "completed"
