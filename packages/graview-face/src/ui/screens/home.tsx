@@ -1,6 +1,5 @@
 import { placesOf } from "@graview/core/seat";
-import { pluralSlug, useStoreTick } from "@graview/pages";
-import { Link } from "react-router-dom";
+import { Link, pluralSlug, useStoreTick } from "@graview/pages";
 import type { App } from "../../app.js";
 import { BASE } from "../../base.js";
 import { tokens } from "../../model/graph.js";

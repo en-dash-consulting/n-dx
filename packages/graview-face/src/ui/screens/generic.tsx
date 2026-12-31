@@ -1,7 +1,6 @@
 import type { Violation } from "@graview/core";
-import { recordFacts, recordPath, useStoreTick } from "@graview/pages";
+import { Link, recordFacts, recordPath, useParams, useSearchParams, useStoreTick } from "@graview/pages";
 import { useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
 import type { App } from "../../app.js";
 import { asKind, current, label, node as nodeOf, nodesOf, noun, out, plural, type Node } from "../../model/graph.js";
 import { DeclaredBlocks, declaredPage, opening } from "../declared.js";

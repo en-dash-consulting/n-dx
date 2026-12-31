@@ -52,11 +52,24 @@ only when graview.allowNpx is true or $NDX_GRAVIEW_NPX=1. Nothing is downloaded 
 `;
 
 /**
- * Flags that take the next token as their value, when it is not a flag: the
- * value flags of the graview subcommands this CLI passes on — check,
- * describe, serve and mcp (graview 0.1.67).
+ * Flags that take the next token as their value: every flag graview 0.4.14
+ * reads a value for in the subcommands this CLI passes on, from its source
+ * (`flag(argv, …)` in @graview/core's check and describe, @graview/ship's
+ * serve, @graview/tools' mcp). preview's and apply's flags are not here:
+ * this CLI runs neither.
  */
-const VALUE_FLAGS = ["--place", "--as", "--port", "--host", "--roles", "--header", "--data", "--sqlite", "--allow-origin", "--remote-url", "--views", "--face", "--previous", "--width", "--id", "--seed"];
+export const VALUE_FLAGS: readonly string[] = [
+  // every command that takes an entry
+  "--document", "--seed",
+  // check
+  "--system", "--previous", "--views", "--face",
+  // describe
+  "--as", "--place", "--width", "--id",
+  // serve
+  "--port", "--host", "--data", "--sqlite", "--site", "--allow-origin", "--defer-long-text",
+  // mcp
+  "--roles", "--header", "--remote-url", "--friction",
+];
 
 interface ParsedArgs {
   sub: Subcommand | "help";
