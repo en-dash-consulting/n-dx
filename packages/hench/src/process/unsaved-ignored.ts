@@ -17,12 +17,13 @@ import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import { readCommitEntries, readIndexEntries } from "./unsaved-files.js";
-import { isTelling, objectId, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
+import { isTelling, objectId, objectsOfConverted, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
 
 const GIT_TIMEOUT = 60_000;
 const LIST_BUFFER = 64 * 1024 * 1024;
 /** Files up to this size are told apart by their bytes, larger ones by size and time. */
 const HASH_LIMIT = 1024 * 1024;
+const PIECE = 4 * 1024 * 1024;
 
 export interface IgnoredAtStart {
   /** Ignored files outside ignored folders, each with a print of what it held. */
@@ -69,11 +70,14 @@ function objectsOf(content: Buffer, format: ObjectFormat): string[] {
   return [...new Set([objectId(content, format), objectId(plain, format)])];
 }
 
-/** A file piece by piece, with plain line ends. */
+/** A file piece by piece. Large pieces: a very large file is read before the build starts. */
+const readPieces = (absPath: string): AsyncIterable<Buffer> => createReadStream(absPath, { highWaterMark: PIECE });
+
+/** The same with plain line ends. */
 async function* readPlain(absPath: string): AsyncGenerator<Buffer> {
   let rest = "";
-  for await (const chunk of createReadStream(absPath) as AsyncIterable<Buffer>) {
-    const text = rest + chunk.toString("latin1");
+  for await (const piece of readPieces(absPath)) {
+    const text = rest + piece.toString("latin1");
     // The line feed that belongs to it can be the first byte of the next piece.
     rest = text.endsWith("\r") ? "\r" : "";
     yield Buffer.from(text.slice(0, text.length - rest.length).replaceAll("\r\n", "\n"), "latin1");
@@ -83,18 +87,28 @@ async function* readPlain(absPath: string): AsyncGenerator<Buffer> {
 
 /** {@link objectsOf} for a file too large to hold in memory; empty for what is no file or cannot be read. */
 async function objectsOfLarge(absPath: string, format: ObjectFormat): Promise<string[]> {
-  const idOf = async (size: number, chunks: AsyncIterable<Buffer>): Promise<string> => {
-    const hash = createHash(format).update(`blob ${size}\0`);
-    for await (const chunk of chunks) hash.update(chunk);
-    return hash.digest("hex");
-  };
   try {
     const entry = await lstat(absPath);
     if (!entry.isFile()) return [];
-    const objects = [await idOf(entry.size, createReadStream(absPath) as AsyncIterable<Buffer>)];
-    let plainSize = 0;
-    for await (const chunk of readPlain(absPath)) plainSize += chunk.length;
-    if (plainSize !== entry.size) objects.push(await idOf(plainSize, readPlain(absPath)));
+    const hash = createHash(format).update(`blob ${entry.size}\0`);
+    let lineEnds = 0;
+    let isText: boolean | undefined;
+    let last: number | undefined;
+    for await (const piece of readPieces(absPath)) {
+      hash.update(piece);
+      // Git leaves the line ends of a file with a zero byte near its start alone.
+      isText ??= !piece.subarray(0, 8000).includes(0);
+      if (!isText) continue;
+      if (last === 0x0d && piece[0] === 0x0a) lineEnds++;
+      for (let at = piece.indexOf("\r\n"); at !== -1; at = piece.indexOf("\r\n", at + 2)) lineEnds++;
+      last = piece.at(-1);
+    }
+    const objects = [hash.digest("hex")];
+    if (lineEnds > 0) {
+      const plain = createHash(format).update(`blob ${entry.size - lineEnds}\0`);
+      for await (const piece of readPlain(absPath)) plain.update(piece);
+      objects.push(plain.digest("hex"));
+    }
     return objects;
   } catch {
     return [];
@@ -139,7 +153,7 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
   const filtered = [
     ...await objectsWhenCommitted(root, known, ignored.format),
     // Git can run out of time on very large ones, and that is no reason not to start.
-    ...await objectsWhenCommitted(root, large, ignored.format).catch(() => new Map<string, string>()),
+    ...await objectsOfConverted(root, large, ignored.format).catch(() => new Map<string, string>()),
   ];
   for (const [object, path] of filtered) {
     if (!held.has(object) && !committed.has(object)) held.set(object, path);

@@ -186,7 +186,7 @@ export async function wasCommitted(root: string, object: string, tips: readonly 
   return (await readList(root, args, undefined, tips.map((id) => `${id}\n`).join(""))).length > 0;
 }
 
-export type ObjectFormat ="sha1" | "sha256";
+export type ObjectFormat = "sha1" | "sha256";
 
 /** How git names objects in this repository. */
 export async function readObjectFormat(root: string): Promise<ObjectFormat> {
@@ -230,6 +230,31 @@ export async function objectsWhenCommitted(root: string, paths: readonly string[
   await hash(others).catch(() => hash(others, "--no-filters"));
   await hash([...lfs], "--no-filters");
   for (const path of lfs) objects.set(objectId(await lfsPointer(join(root, path)), format), path);
+  return objects;
+}
+
+/** What git changes a file by when it commits it, besides the line ends of a text it recognizes. */
+const CONVERSIONS = ["filter", "ident", "working-tree-encoding", "text", "eol"];
+
+/**
+ * {@link objectsWhenCommitted} for files so large that git takes a minute to
+ * read them. The caller knows the objects of their own bytes and of plain line
+ * ends, so git reads only those `.gitattributes` has it change otherwise.
+ */
+export async function objectsOfConverted(root: string, paths: readonly string[], format: ObjectFormat): Promise<Map<string, string>> {
+  const objects = new Map<string, string>();
+  if (paths.length === 0) return objects;
+  const listed = await readList(
+    root, ["check-attr", "-z", "--stdin", ...CONVERSIONS], undefined, paths.map((path) => `${path}\0`).join(""),
+  );
+  const converted = new Set<string>();
+  for (let i = 0; i < listed.length; i += 3) {
+    const [path, name, value] = listed.slice(i, i + 3);
+    if (name === "filter" && value === "lfs") objects.set(objectId(await lfsPointer(join(root, path!)), format), path!);
+    else if (!["unspecified", "unset", "auto"].includes(value!)) converted.add(path!);
+  }
+  for (const path of objects.values()) converted.delete(path);
+  for (const [object, path] of await objectsWhenCommitted(root, [...converted], format)) objects.set(object, path);
   return objects;
 }
 

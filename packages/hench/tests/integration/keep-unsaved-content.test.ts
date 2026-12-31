@@ -63,6 +63,36 @@ describe("a commit hook and a file git ignores", () => {
     expect(p.staged().filter((path) => path !== "keep.txt")).toEqual([]);
   });
 
+  it.each([
+    ["with bytes that are no text", `${"\0"}${"x\r\n".repeat(500_000)}`, "cp"],
+    // The first line ends right where one piece that is read stops and the next begins.
+    ["with other line ends", `${"x".repeat(4 * 1024 * 1024 - 1)}\r\nend\r\n`, "tr -d '\\r' <"],
+  ])("copies a large one, %s: no commit holds it", async (_what, content, copy) => {
+    p.put("secret.env", content);
+    p.hook("pre-commit", copy === "cp" ? "cp secret.env copied.env" : `${copy} secret.env > copied.env`, "git add copied.env");
+    p.cli.script(p.agent());
+
+    await p.run({ keepUnsaved: true });
+
+    expect(p.output()).toMatch(/took copied\.env \(it holds the same as secret\.env\) out of it/);
+    expect(blobsOfHistory()).not.toContain(p.git("hash-object", "--no-filters", "copied.env").trim());
+  });
+
+  it("copies a large one a filter changes: no commit holds the filtered form", async () => {
+    p.put(".gitattributes", "*.env filter=upper\n");
+    p.git("add", ".gitattributes");
+    p.git("commit", "-qm", "attributes");
+    p.git("config", "filter.upper.clean", "tr a-z A-Z");
+    p.put("secret.env", "password\n".repeat(200_000));
+    p.hook("pre-commit", "cp secret.env copied.env", "git add copied.env");
+    p.cli.script(p.agent());
+
+    await p.run({ keepUnsaved: true });
+
+    expect(p.output()).toMatch(/took copied\.env \(it holds the same as secret\.env\) out of it/);
+    expect(blobsOfHistory()).not.toContain(idOf("secret.env"));
+  });
+
   it("copies it during the work commit only: the commit goes through without it", async () => {
     p.hook("pre-commit", IN_WORK_COMMIT, "cp secret.env copied.env; git add copied.env; fi");
     const from = p.head();
