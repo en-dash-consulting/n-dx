@@ -85,8 +85,9 @@ export function troublesOf(runs: readonly JudgedRun[]): AssistantFacts["troubles
   return troubles;
 }
 
-function endOf(run: RunFacts): number {
-  return Date.parse(run.finishedAt ?? run.lastActivityAt ?? run.startedAt ?? "") || 0;
+/** When a build ended, as far as its record says: never before the last thing it did. */
+function endOf(run: JudgedRun): number {
+  return Math.max(Date.parse(run.finishedAt ?? run.lastActivityAt ?? run.startedAt ?? "") || 0, Date.parse(run.log.workedAt ?? "") || 0);
 }
 
 /**

@@ -1,5 +1,6 @@
 /**
- * What each AI is told so that a call reaches nothing but the text it is given.
+ * What each AI is told so that a call reaches nothing but the text it is given
+ * and goes to nobody but the AI's own company.
  *
  * A vendor's command turns on its tools, the MCP servers, hooks, instructions
  * and reports in the person's settings, and the project's settings, unless told
@@ -10,8 +11,14 @@
  * Tried on 2026-12-31 against Claude Code 2.1.336 and codex-cli 0.180.0, each
  * with a stand-in for its API and traps for all of it. With `gpt-5.5` alone
  * Codex still offers `apply_patch`, which can write nothing and shows no file,
- * but does say whether a guessed line is in one. Rules a company sets from its
- * account or in the Windows registry can't be seen from here.
+ * but does say whether a guessed line is in one.
+ *
+ * What is left, and can't be turned off: both add what the computer is and the
+ * empty folder they run in, and Claude Code adds the email address of whoever
+ * is signed in, which goes to the company that has the account. Rules a company
+ * sends with that account are known here once Claude Code or Codex has kept
+ * them, so the first call after they were set is made with them. Rules in the
+ * Windows registry can't be seen from here.
  *
  * @module web/server/app/closed-call
  */

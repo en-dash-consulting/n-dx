@@ -43,6 +43,7 @@ import { diagnoseCliInvocation, diagnoseCliNotFound, spawnCli } from "./exec.js"
 import { printRateLimitRetryLine } from "./progress-reporter.js";
 import { CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS } from "./rate-limit.js";
 import { resolveVendorCliEnv } from "./child-env.js";
+import { terminateProcessTree } from "./process-tree.js";
 import { isLlmDebugEnabled } from "./output.js";
 
 const AUTH_PATTERNS = /unauthorized|invalid api key|api key was rejected|forbidden|not logged in|login required|auth failed|\b401\b/i;
@@ -506,8 +507,9 @@ async function spawnOnce(
       let aborted = false;
       const kill = () => {
         proc.kill("SIGTERM");
-        // One that ignores that would go on after its caller gave up on it.
-        setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
+        // One that ignores that would go on after its caller gave up on it. npm
+        // starts Codex through a script, so what that started has to end too.
+        setTimeout(() => void terminateProcessTree(proc, { forceKillTimeoutMs: 500 }), 2000).unref();
       };
       const timeoutMs = request.timeoutMs;
       if (timeoutMs && timeoutMs > 0) {
