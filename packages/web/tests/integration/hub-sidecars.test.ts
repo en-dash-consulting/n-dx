@@ -11,11 +11,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { createServer as createHttpServer } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as createTcpServer } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { SIDECAR_PORT_ATTEMPTS, SIDECAR_START_TIMEOUT_MS, SidecarManager, isPidAlive, ndxCliPlanner, startHub } from "../../src/hub/index.js";
-import type { HubHandle, PlanResult, SidecarManagerOptions, SidecarPlan } from "../../src/hub/index.js";
+import { SIDECAR_PORT_ATTEMPTS, SIDECAR_SETTLE_MS, SIDECAR_START_TIMEOUT_MS, SidecarManager, isPidAlive, ndxCliPlanner, startHub } from "../../src/hub/index.js";
+import type { EnsureResult, HubHandle, PlanResult, SidecarManagerOptions, SidecarPlan } from "../../src/hub/index.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
 
 const FIXTURE = [
@@ -25,6 +26,8 @@ const FIXTURE = [
   `const admitted = (req) => req.headers["x-ndx-sidecar-secret"] === process.env.NDX_SIDECAR_SECRET;`,
   // With SIDECAR_EXITED, records its pid there as it exits on its own: proof of the exit that a reused pid cannot fake.
   `if (process.env.SIDECAR_EXITED) process.on("exit", () => require("node:fs").appendFileSync(process.env.SIDECAR_EXITED, process.pid + "\\n"));`,
+  // With SIDECAR_LIFELINE, holds a connection to that port until the process ends, however it ends (see `openLifeline`).
+  `if (process.env.SIDECAR_LIFELINE) require("node:net").connect(Number(process.env.SIDECAR_LIFELINE), "127.0.0.1").on("error", () => {});`,
   // Ignores the stop request: only the force kill after the grace ends it.
   `if (mode === "stubborn") process.on("SIGTERM", () => console.log("ignoring SIGTERM"));`,
   `if (mode === "crash") { console.log("crashing"); process.exit(3); }`,
@@ -62,7 +65,9 @@ const FIXTURE = [
   `else {`,
   `  const serve = () => {`,
   `  const server = http.createServer((req, res) => {`,
-  `    if (!admitted(req)) { res.writeHead(403).end("Forbidden"); return; }`,
+  // Breaks the contract: answers health 200 whatever the secret.
+  `    if (mode === "unchecked" && req.url === "/healthz") { console.log("health asked"); res.writeHead(200); res.end("ok"); return; }`,
+  `    if (!admitted(req)) { res.writeHead(Number(process.env.SIDECAR_REJECT || 403)).end("Rejected"); return; }`,
   `    if (req.url === "/healthz") { res.writeHead(200); res.end("ok"); return; }`,
   `    if (req.url === "/die") { res.writeHead(200); res.end("bye", () => process.exit(1)); return; }`,
   `    console.log("request " + req.url);`,
@@ -77,8 +82,11 @@ const FIXTURE = [
   `    if (req.url === "/ws-hold") { socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n"); socket.on("end", () => socket.end()); return; }`,
   `    socket.end("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n\\r\\n" + JSON.stringify({ path: req.url, headers: req.headers }));`,
   `  });`,
-  `  server.on("error", (err) => { console.log("listen failed: " + err.message); process.exit(1); });`,
-  `  server.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("listening on " + process.env.PORT));`,
+  // Reports the host it asked for and what the OS answered, before the line that says it listens or failed (see `bindReport`).
+  `  const host = process.env.SIDECAR_HOST || "127.0.0.1";`,
+  `  const report = (outcome) => console.log("bind " + JSON.stringify({ host, ...outcome }));`,
+  `  server.on("error", (err) => { report({ error: err.code, address: err.address }); console.log("listen failed: " + err.message); process.exit(1); });`,
+  `  server.listen(Number(process.env.PORT), host, () => { report({ address: server.address().address }); console.log("listening on " + process.env.PORT); });`,
   `  };`,
   // With SIDECAR_GO, binds only once that file exists, so a test can take the port first.
   `  const go = process.env.SIDECAR_GO;`,
@@ -93,6 +101,7 @@ const managers: SidecarManager[] = [];
 /** `/x/recon/~<key>/`: the mount a browser reaches a sidecar under when the token is on. */
 const KEYED_MOUNT = /^[/]x[/]recon[/]~[A-Za-z0-9_-]{16,}[/]$/;
 const hubs: HubHandle[] = [];
+const lifelines: Lifeline[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ndx-hub-sidecars-"));
@@ -104,6 +113,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   while (hubs.length) await hubs.pop()!.close({ stopChildren: true });
   while (managers.length) await managers.pop()!.stopAll();
+  while (lifelines.length) await lifelines.pop()!.close();
   await removeTempDir(dir);
 });
 
@@ -167,6 +177,150 @@ function logGate(text: string): { log: (message: string) => void; seen: Promise<
 function startedPorts(logFile: string): number[] {
   if (!existsSync(logFile)) return [];
   return Array.from(readFileSync(logFile, "utf-8").matchAll(/starting .* on port (\d+)/g), (match) => Number(match[1]));
+}
+
+/** What the fixture's one bind asked for and got: the address it listens on, or the bind error's code and address. */
+function bindReport(logFile: string): { host: string; address: string; error?: string } {
+  const reports = Array.from(readFileSync(logFile, "utf-8").matchAll(/^bind (.*)$/gm), (match) => match[1]);
+  expect(reports).toHaveLength(1);
+  return JSON.parse(reports[0]);
+}
+
+/** Resolves once `done` holds, looking every 10 ms. */
+async function until(done: () => boolean): Promise<void> {
+  while (!done()) await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+/** How long a stopped sidecar's lifeline may take to close: far under the test timeout, so a sidecar left running fails the assertion. */
+const LIFELINE_CLOSE_MS = 5_000;
+
+interface Lifeline {
+  /** The fixture's environment: makes it hold the connection. */
+  env: Record<string, string>;
+  /** Whether a sidecar has connected. */
+  opened: () => boolean;
+  /** "closed" once every connection made has closed; "never opened" when none was made, which proves no exit. */
+  outcome: () => Promise<"closed" | "still open" | "never opened">;
+  close: () => Promise<void>;
+}
+
+/**
+ * A server the sidecar stays connected to for its whole life. The OS closes
+ * the connection when the process ends, even by a signal, which runs no exit
+ * handler; and a reused pid cannot fake it. The suite's afterEach closes it.
+ */
+async function openLifeline(): Promise<Lifeline> {
+  const sockets: Socket[] = [];
+  const closes: Promise<void>[] = [];
+  const server = createTcpServer((socket) => {
+    sockets.push(socket);
+    closes.push(new Promise((resolve) => socket.once("close", () => resolve())));
+    // Windows resets the connection of a terminated process; "close" follows.
+    socket.on("error", () => {});
+    // Unread, the socket would never see its end.
+    socket.resume();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const lifeline: Lifeline = {
+    env: { SIDECAR_LIFELINE: String((server.address() as AddressInfo).port) },
+    opened: () => sockets.length > 0,
+    outcome: async () => {
+      if (!sockets.length) return "never opened";
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<"still open">((resolve) => {
+        timer = setTimeout(() => resolve("still open"), LIFELINE_CLOSE_MS);
+      });
+      try {
+        return await Promise.race([Promise.all(closes).then(() => "closed" as const), limit]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    close: async () => {
+      const closed = once(server, "close");
+      server.close();
+      for (const socket of sockets) socket.destroy();
+      await closed;
+    },
+  };
+  lifelines.push(lifeline);
+  return lifeline;
+}
+
+interface Squat {
+  m: SidecarManager;
+  pending: Promise<EnsureResult>;
+  /** Whether `pending` has answered: no wait on the squatter may outlast it. */
+  settled: () => boolean;
+  port: number;
+  /** The launch secret of the sidecar whose port is held. */
+  secret: string;
+  /** The secret header of each request the squatter received. */
+  received: string[];
+  /** Lets the sidecar bind. */
+  go: () => void;
+  /** Whether the hub ever marked the sidecar running. */
+  everRunning: () => boolean;
+  /** Asks the squatter itself, so any request sent to it earlier is in `received` first; adds {@link MARKER} to it. */
+  mark: () => Promise<void>;
+}
+
+/** The secret header of {@link Squat.mark}'s request. */
+const MARKER = "marker";
+
+/**
+ * Starts a sidecar and holds its port with another server before the sidecar
+ * may bind; `status` is that server's answer to its nth request, held until it
+ * resolves.
+ */
+async function withSquatter(
+  status: (nth: number) => number | Promise<number>,
+  env: Record<string, string>,
+  body: (squat: Squat) => Promise<void>,
+  overrides: Partial<SidecarManagerOptions> = {},
+): Promise<void> {
+  const goFile = join(dir, "go");
+  const logs: string[] = [];
+  const { m } = manager("ok", {
+    healthPollMs: 20,
+    log: (message) => logs.push(message),
+    plan: async (name) => ({ ok: true, plan: planFor(name, "ok", 15, { SIDECAR_GO: goFile, ...env }) }),
+    ...overrides,
+  });
+  let settled = false;
+  const pending = m.ensure("recon").finally(() => { settled = true; });
+  const logFile = planFor("recon").logFile;
+  await until(() => startedPorts(logFile).length > 0);
+  const [port] = startedPorts(logFile);
+  const received: string[] = [];
+  const squatter = createHttpServer((req, res) => {
+    received.push(String(req.headers["x-ndx-sidecar-secret"]));
+    void Promise.resolve(status(received.length)).then((code) => {
+      res.writeHead(code);
+      res.end("not recon");
+    });
+  });
+  squatter.listen(port, "127.0.0.1");
+  await once(squatter, "listening");
+  try {
+    await body({
+      m,
+      pending,
+      settled: () => settled,
+      port,
+      secret: m.secret("recon")!,
+      received,
+      go: () => writeFileSync(goFile, ""),
+      everRunning: () => logs.some((line) => line.includes("sidecar recon up")),
+      mark: async () => {
+        await (await fetch(`http://127.0.0.1:${port}/`, { headers: { "X-Ndx-Sidecar-Secret": MARKER } })).text();
+      },
+    });
+  } finally {
+    squatter.closeAllConnections();
+    squatter.close();
+  }
 }
 
 describe("SidecarManager", () => {
@@ -261,6 +415,189 @@ describe("SidecarManager", () => {
       squatter.closeAllConnections();
       squatter.close();
     }
+  });
+
+  it("never marks running a sidecar slower to bind than the settle time, nor sends its secret to the server on its port", async () => {
+    await withSquatter(() => 200, {}, async (squat) => {
+      // Several probes, over longer than the settle time, before the sidecar may bind.
+      await until(() => squat.settled() || squat.received.length > 0);
+      const first = performance.now();
+      await until(() => squat.settled() || (squat.received.length >= 5 && performance.now() - first > 2 * SIDECAR_SETTLE_MS));
+      squat.go();
+      const logFile = planFor("recon").logFile;
+      expect(await squat.pending).toMatchObject({
+        ok: false,
+        status: 503,
+        error: `The recon sidecar exited with code 1 right after a 200 from /healthz. See ${logFile}`,
+      });
+      expect(squat.everRunning()).toBe(false);
+      expect(squat.m.list()[0]).toMatchObject({ state: "stopped", port: null, recentCrashes: 1 });
+      expect(startedPorts(logFile)).toEqual([squat.port]);
+      // One wrong secret for the whole launch, of the real one's shape.
+      expect(squat.secret).toMatch(/^[0-9a-f]{64}$/);
+      expect(squat.received).not.toContain(squat.secret);
+      expect(new Set(squat.received).size).toBe(1);
+      expect(squat.received[0]).toMatch(/^[0-9a-f]{64}$/);
+    });
+  });
+
+  // Where the OS lets the two share the port, the sidecar never exits; elsewhere its bind fails.
+  it.each(["0.0.0.0", "::"])("never marks running a sidecar bound to %s while another server holds 127.0.0.1 on its port", async (host) => {
+    const lifeline = await openLifeline();
+    await withSquatter(() => 200, { SIDECAR_HOST: host, ...lifeline.env }, async (squat) => {
+      await until(() => squat.settled() || lifeline.opened());
+      // A second probe means the hub has judged the first answer: a bind failure is then no lost port to retry.
+      await until(() => squat.settled() || squat.received.length >= 2);
+      squat.go();
+      const logFile = planFor("recon").logFile;
+      await until(() => squat.settled() || readFileSync(logFile, "utf-8").includes(`listening on ${squat.port}`));
+      if (!squat.settled()) {
+        const probes = squat.received.length;
+        await until(() => squat.settled() || squat.received.length >= probes + 3);
+        advanceClock(START_TIMEOUT_MS + 1);
+      }
+      const result = await squat.pending;
+      expect(result).toMatchObject({ ok: false, status: 503 });
+      const bind = bindReport(logFile);
+      expect(bind.host).toBe(host);
+      expect(bind.address).toBe(host);
+      if (bind.error === undefined) {
+        expect((result as { error: string }).error).toContain(`something on port ${squat.port} answered /healthz with 200 to a wrong X-Ndx-Sidecar-Secret`);
+      } else {
+        expect(bind.error).toBe("EADDRINUSE");
+        expect((result as { error: string }).error).toBe(`The recon sidecar exited with code 1 right after a 200 from /healthz. See ${logFile}`);
+      }
+      expect(squat.everRunning()).toBe(false);
+      expect(squat.received).not.toContain(squat.secret);
+      expect(squat.m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+      expect(await lifeline.outcome()).toBe("closed");
+    });
+  });
+
+  it.each([401, 403])("starts a sidecar that rejects a wrong secret with %i", async (status) => {
+    const { m } = manager("ok", { plan: async (name) => ({ ok: true, plan: planFor(name, "ok", 15, { SIDECAR_REJECT: String(status) }) }) });
+    const started = await m.ensure("recon");
+    expect(started).toMatchObject({ ok: true });
+    expect((await fetch(`http://127.0.0.1:${(started as { port: number }).port}/healthz`)).status).toBe(status);
+    expect(m.list()[0]).toMatchObject({ state: "running", recentCrashes: 0 });
+  });
+
+  it("never marks running, nor sends the secret to, a server on the port alternating 503 and 200", async () => {
+    await withSquatter((nth) => (nth % 2 ? 503 : 200), {}, async (squat) => {
+      await until(() => squat.settled() || squat.received.length > 0);
+      const first = performance.now();
+      await until(() => squat.settled() || (squat.received.length >= 6 && performance.now() - first > 2 * SIDECAR_SETTLE_MS));
+      // The sidecar has not bound, and is alive past the settle time.
+      const [status] = squat.m.list();
+      expect(status.state).toBe("starting");
+      expect(isPidAlive(status.pid!)).toBe(true);
+      advanceClock(START_TIMEOUT_MS + 1);
+      const result = await squat.pending;
+      expect(result).toMatchObject({ ok: false, status: 503 });
+      // The 200 is what the answer names, not the 503s.
+      expect((result as { error: string }).error).toContain(`something on port ${squat.port} answered /healthz with 200 to a wrong X-Ndx-Sidecar-Secret`);
+      expect(squat.everRunning()).toBe(false);
+      expect(squat.received).not.toContain(squat.secret);
+      expect(squat.m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+    });
+  });
+
+  it("never sends the secret to a server answering a wrong one with 404, and answers 503 naming that status", async () => {
+    await withSquatter(() => 404, {}, async (squat) => {
+      await until(() => squat.settled() || squat.received.length >= 4);
+      advanceClock(START_TIMEOUT_MS + 1);
+      expect(await squat.pending).toMatchObject({
+        ok: false,
+        status: 503,
+        error: `The recon sidecar did not start within ${START_TIMEOUT_MS / 1000}s: something on port ${squat.port} answered /healthz with 404 to a wrong X-Ndx-Sidecar-Secret; a sidecar must answer 401 or 403 to one. Either another server holds the port, or the sidecar does not reject the secret that way on its health path. See ${planFor("recon").logFile}`,
+      });
+      expect(squat.received).not.toContain(squat.secret);
+      expect(squat.m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+    });
+  });
+
+  it("never marks running a server that rejects the first wrong secret and answers the last with 404", async () => {
+    // Each poll asks wrong, real, wrong.
+    await withSquatter((nth) => [403, 200, 404][(nth - 1) % 3], {}, async (squat) => {
+      await until(() => squat.settled() || squat.received.length >= 7);
+      advanceClock(START_TIMEOUT_MS + 1);
+      const result = await squat.pending;
+      expect(result).toMatchObject({ ok: false, status: 503 });
+      expect((result as { error: string }).error).toContain("answered /healthz with 404 to a wrong X-Ndx-Sidecar-Secret");
+      expect(squat.everRunning()).toBe(false);
+    });
+  });
+
+  it("answers a stop during a held first probe at once, and sends nothing more to the port", async () => {
+    let release!: (status: number) => void;
+    const held = new Promise<number>((resolve) => { release = resolve; });
+    // healthTimeoutMs is past the start time: only the stop can end the probe.
+    await withSquatter(() => held, {}, async (squat) => {
+      await until(() => squat.settled() || squat.received.length > 0);
+      expect(await squat.m.stop("recon")).toBe(true);
+      const answeredBeforeRelease = squat.settled();
+      release(403);
+      const logFile = planFor("recon").logFile;
+      expect(await squat.pending).toMatchObject({ ok: false, status: 503, error: `The recon sidecar was stopped before answering /healthz. See ${logFile}` });
+      await squat.mark();
+      expect(squat.received).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), MARKER]);
+      expect(squat.received).not.toContain(squat.secret);
+      expect(answeredBeforeRelease).toBe(true);
+      expect(squat.m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 0 });
+    }, { healthTimeoutMs: 60_000 });
+  });
+
+  it("sends nothing more to the port of a sidecar that exits during a held first probe, and starts it on another", async () => {
+    let release!: (status: number) => void;
+    const held = new Promise<number>((resolve) => { release = resolve; });
+    // healthTimeoutMs is past the start time: only the exit can end the probe.
+    await withSquatter(() => held, {}, async (squat) => {
+      await until(() => squat.settled() || squat.received.length > 0);
+      const { pid } = squat.m.list()[0];
+      // Its port is held, so it fails to bind and exits.
+      squat.go();
+      await until(() => squat.settled() || squat.m.list()[0].pid !== pid);
+      release(403);
+      const result = await squat.pending;
+      await squat.mark();
+      expect(squat.received).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), MARKER]);
+      expect(squat.received).not.toContain(squat.secret);
+      expect(result).toMatchObject({ ok: true });
+      expect(startedPorts(planFor("recon").logFile)).toEqual([squat.port, (result as { port: number }).port]);
+      expect(squat.m.list()[0]).toMatchObject({ state: "running", recentCrashes: 0 });
+    }, { healthTimeoutMs: 60_000 });
+  });
+
+  it("never takes for the sidecar a server that refuses the first probe and answers 200 to every later one", async () => {
+    await withSquatter((nth) => (nth === 1 ? 503 : 200), {}, async (squat) => {
+      await until(() => squat.settled() || squat.received.length >= 6);
+      squat.go();
+      expect(await squat.pending).toMatchObject({ ok: false, status: 503 });
+      expect(squat.everRunning()).toBe(false);
+      expect(squat.m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+    });
+  });
+
+  it("answers 503 saying so when a sidecar answers health 200 to a wrong secret, with one crash and no process left", async () => {
+    const lifeline = await openLifeline();
+    const { m } = manager("unchecked", {
+      healthPollMs: 20,
+      plan: async (name) => ({ ok: true, plan: planFor(name, "unchecked", 15, lifeline.env) }),
+    });
+    const logFile = planFor("recon").logFile;
+    let settled = false;
+    const pending = m.ensure("recon").finally(() => { settled = true; });
+    await until(() => settled || (lifeline.opened() && existsSync(logFile) && readFileSync(logFile, "utf-8").split("health asked").length > 3));
+    const { port } = m.list()[0];
+    advanceClock(START_TIMEOUT_MS + 1);
+
+    expect(await pending).toMatchObject({
+      ok: false,
+      status: 503,
+      error: `The recon sidecar did not start within ${START_TIMEOUT_MS / 1000}s: something on port ${port} answered /healthz with 200 to a wrong X-Ndx-Sidecar-Secret. Either another server holds the port, or the sidecar does not check the secret on its health path. See ${logFile}`,
+    });
+    expect(m.list()[0]).toMatchObject({ state: "stopped", pid: null, recentCrashes: 1 });
+    expect(await lifeline.outcome()).toBe("closed");
   });
 
   it("starts a sidecar again on another port when a holder that does not answer health takes its port first", async () => {
