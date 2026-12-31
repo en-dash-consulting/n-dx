@@ -59,7 +59,7 @@ describe("saving a draft", () => {
     const args = { said: SAID, before, question: "Which are usual?", answer: "Ours", draft: { ...DRAFT, assumed: "Only cards you sell." } };
     const { tree, id } = saveDraft(plan(), args, NOW);
     expect(find(tree, id).intent).toBe([
-      SAID, "Which cards?\nThe usual ones", "No, it's something else.", "Which are usual?\nOurs", "Taken for granted: Only cards you sell.",
+      SAID, "Which cards?\nThe usual ones", "No, it's something else.", "Which are usual?\nOurs", "Taken for granted, unless what was agreed on says otherwise: Only cards you sell.",
     ].join("\n\n"));
   });
 
