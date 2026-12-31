@@ -5,45 +5,107 @@
 <zone>
 
 Zone: Tests Web E2e Ui (`tests-web-e2e-ui`)
-Files: 9, Cohesion: 1.00, Coupling: 0.00
+Files: 24, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
-Description: Non-source files in packages: console-errors.ts, fixture-project.ts, hench-runs-workflow.spec.ts (+6 more)
-Lines: 1393
+Description: Non-source files in packages: bottombar-width.spec.ts, density.spec.ts, click-policy.ts (+21 more)
+Entry points: packages/web/tests/e2e-ui/happy-click/helpers/click-policy.ts, packages/web/tests/e2e-ui/helpers/console-errors.ts, packages/web/tests/e2e-ui/helpers/fixture-project.ts
+Lines: 3732
 
 </zone>
 
 <files>
 
+packages/web/tests/e2e-ui/bottombar-width.spec.ts (TypeScript, 84 lines, test)
+packages/web/tests/e2e-ui/density.spec.ts (TypeScript, 125 lines, test)
+packages/web/tests/e2e-ui/happy-click/helpers/click-policy.ts (TypeScript, 154 lines, test)
+packages/web/tests/e2e-ui/happy-click/helpers/settings.ts (TypeScript, 55 lines, test)
+packages/web/tests/e2e-ui/happy-click/helpers/sweep.ts (TypeScript, 106 lines, test)
+packages/web/tests/e2e-ui/happy-click/hench.spec.ts (TypeScript, 201 lines, test)
+packages/web/tests/e2e-ui/happy-click/live.spec.ts (TypeScript, 107 lines, test)
+packages/web/tests/e2e-ui/happy-click/rex.spec.ts (TypeScript, 288 lines, test)
+packages/web/tests/e2e-ui/happy-click/settings.spec.ts (TypeScript, 270 lines, test)
+packages/web/tests/e2e-ui/happy-click/shell.spec.ts (TypeScript, 424 lines, test)
+packages/web/tests/e2e-ui/happy-click/sourcevision.spec.ts (TypeScript, 264 lines, test)
+packages/web/tests/e2e-ui/happy-click/sweep.spec.ts (TypeScript, 64 lines, test)
 packages/web/tests/e2e-ui/helpers/console-errors.ts (TypeScript, 48 lines, test)
-packages/web/tests/e2e-ui/helpers/fixture-project.ts (TypeScript, 155 lines, test)
-packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts (TypeScript, 58 lines, test)
-packages/web/tests/e2e-ui/navigation.spec.ts (TypeScript, 210 lines, test)
+packages/web/tests/e2e-ui/helpers/fixture-project.ts (TypeScript, 300 lines, test)
+packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts (TypeScript, 68 lines, test)
+packages/web/tests/e2e-ui/navigation.spec.ts (TypeScript, 219 lines, test)
+packages/web/tests/e2e-ui/phone-width.spec.ts (TypeScript, 116 lines, test)
+packages/web/tests/e2e-ui/plan-area-scan.spec.ts (TypeScript, 100 lines, test)
+packages/web/tests/e2e-ui/plan-preview-layout.spec.ts (TypeScript, 124 lines, test)
 packages/web/tests/e2e-ui/prd-workflow.spec.ts (TypeScript, 120 lines, test)
-packages/web/tests/e2e-ui/preview-demo.spec.ts (TypeScript, 301 lines, test)
-packages/web/tests/e2e-ui/preview-editor.spec.ts (TypeScript, 326 lines, test)
-packages/web/tests/e2e-ui/preview-export.spec.ts (TypeScript, 120 lines, test)
 packages/web/tests/e2e-ui/setup-wizard.spec.ts (TypeScript, 55 lines, test)
+packages/web/tests/e2e-ui/topnav-width.spec.ts (TypeScript, 166 lines, test)
+packages/web/tests/e2e-ui/work-dashboard-layout.spec.ts (TypeScript, 159 lines, test)
+packages/web/tests/e2e-ui/workflow-layout.spec.ts (TypeScript, 115 lines, test)
 
 </files>
 
 <imports>
 
 Internal:
+  packages/web/tests/e2e-ui/bottombar-width.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/bottombar-width.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/density.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/density.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/helpers/sweep.ts → packages/web/tests/e2e-ui/happy-click/helpers/click-policy.ts {identify, isDenied}
+  packages/web/tests/e2e-ui/happy-click/hench.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/hench.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/hench.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/live.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/live.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/live.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/rex.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/rex.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/rex.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/settings.spec.ts → packages/web/tests/e2e-ui/happy-click/helpers/settings.ts {openSettings, closeSettings, discardIfDirty, dirtyIndicator, saveAndExpectClean, settingsOverlay}
+  packages/web/tests/e2e-ui/happy-click/settings.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/settings.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/settings.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/shell.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/shell.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/shell.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/sourcevision.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/sourcevision.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/sourcevision.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/happy-click/sweep.spec.ts → packages/web/tests/e2e-ui/happy-click/helpers/sweep.ts {clickSweep}
+  packages/web/tests/e2e-ui/happy-click/sweep.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/happy-click/sweep.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/happy-click/sweep.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
   packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
-  packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboard}
+  packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
   packages/web/tests/e2e-ui/hench-runs-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
   packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
-  packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboard}
+  packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
   packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/phone-width.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/phone-width.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/plan-area-scan.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/plan-area-scan.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/plan-preview-layout.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/plan-preview-layout.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
   packages/web/tests/e2e-ui/prd-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
-  packages/web/tests/e2e-ui/prd-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboard}
+  packages/web/tests/e2e-ui/prd-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
   packages/web/tests/e2e-ui/prd-workflow.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
   packages/web/tests/e2e-ui/setup-wizard.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
-  packages/web/tests/e2e-ui/setup-wizard.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createUninitializedFixtureProject, cleanupFixtureProject, startDashboard, stopDashboard}
+  packages/web/tests/e2e-ui/setup-wizard.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createUninitializedFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
   packages/web/tests/e2e-ui/setup-wizard.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {RunningDashboard}
+  packages/web/tests/e2e-ui/topnav-width.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait, REX_BIN}
+  packages/web/tests/e2e-ui/topnav-width.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/work-dashboard-layout.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts {trackConsoleErrors}
+  packages/web/tests/e2e-ui/work-dashboard-layout.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait, REX_BIN}
+  packages/web/tests/e2e-ui/work-dashboard-layout.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
+  packages/web/tests/e2e-ui/workflow-layout.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {createFixtureProject, cleanupFixtureProject, startDashboard, stopDashboardAndWait}
+  packages/web/tests/e2e-ui/workflow-layout.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts {FixtureProject, RunningDashboard}
 
 Outgoing (this zone → other zones):
-  → web-viewer: packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/src/viewer/views/view-meta.ts
+  → web-viewer: packages/web/tests/e2e-ui/happy-click/sweep.spec.ts → packages/web/src/viewer/views/view-meta.ts; packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/src/viewer/views/stages.ts; packages/web/tests/e2e-ui/navigation.spec.ts → packages/web/src/viewer/views/view-meta.ts
+
+Incoming (other zones → this zone):
+  ← tests-web-e2e-ui-manual: packages/web/tests/e2e-ui-manual/analyze-add-complete.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts; packages/web/tests/e2e-ui-manual/analyze-add-complete.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/analyze-add-complete.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/helpers/real-vendor-project.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/helpers/real-vendor-project.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/helpers/stop-dashboard.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/helpers/stop-dashboard.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/prompt-to-completion.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts; packages/web/tests/e2e-ui-manual/prompt-to-completion.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/prompt-to-completion.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/vendor-switch-iterations.spec.ts → packages/web/tests/e2e-ui/helpers/console-errors.ts; packages/web/tests/e2e-ui-manual/vendor-switch-iterations.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/e2e-ui-manual/vendor-switch-iterations.spec.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts
+  ← tests-web-integration: packages/web/tests/integration/manual-dashboard-cleanup.test.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts
+  ← tests-web-unit: packages/web/tests/unit/helpers/happy-click-policy.test.ts → packages/web/tests/e2e-ui/happy-click/helpers/click-policy.ts; packages/web/tests/unit/helpers/manual-dashboard-cleanup.test.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts; packages/web/tests/unit/helpers/stop-dashboard-and-wait.test.ts → packages/web/tests/e2e-ui/helpers/fixture-project.ts
 
 </imports>
 
@@ -56,6 +118,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 77 internal calls, 0 outgoing, 0 incoming (cohesion: 1, coupling: 0)
+- [call graph] 287 internal calls, 0 outgoing, 20 incoming (cohesion: 1, coupling: 0)
 
 </insights>

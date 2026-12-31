@@ -1,0 +1,27 @@
+{
+  "id": "hench/hench/lifecycle",
+  "name": "Lifecycle",
+  "description": "7 files, primarily TypeScript",
+  "files": [
+    "packages/hench/src/agent/lifecycle/gate-only-retry.ts",
+    "packages/hench/src/agent/lifecycle/plan-mode-prompt.ts",
+    "packages/hench/src/agent/lifecycle/prompt-diagnostics.ts",
+    "packages/hench/src/agent/lifecycle/task-display.ts",
+    "packages/hench/src/cli/commands/validate-tokens.ts",
+    "packages/hench/src/quota/token-validation-hook.ts",
+    "packages/hench/src/types/output.ts"
+  ],
+  "entryPoints": [
+    "packages/hench/src/agent/lifecycle/gate-only-retry.ts",
+    "packages/hench/src/agent/lifecycle/plan-mode-prompt.ts",
+    "packages/hench/src/agent/lifecycle/prompt-diagnostics.ts",
+    "packages/hench/src/agent/lifecycle/task-display.ts",
+    "packages/hench/src/cli/commands/validate-tokens.ts",
+    "packages/hench/src/quota/token-validation-hook.ts",
+    "packages/hench/src/types/output.ts"
+  ],
+  "cohesion": 0.5,
+  "coupling": 0.5,
+  "fileCount": 7,
+  "lineCount": 1257
+}

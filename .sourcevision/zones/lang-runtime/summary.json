@@ -1,6 +1,6 @@
 {
   "id": "lang-runtime",
-  "name": "Language Pack Runtime",
+  "name": "Lang Runtime",
   "description": "13 files, mostly utilities and entry points; entry points build-grammars.mjs, index.ts, pack-calls.ts; imports Tests; imported by Packages and Packages.",
   "files": [
     "packages/lang-runtime/scripts/build-grammars.mjs",
@@ -32,7 +32,7 @@
   "cohesion": 1,
   "coupling": 0,
   "fileCount": 13,
-  "lineCount": 1789,
+  "lineCount": 2143,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

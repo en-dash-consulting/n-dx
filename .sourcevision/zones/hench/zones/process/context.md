@@ -5,97 +5,104 @@
 <zone>
 
 Zone: Process (`hench/process`)
-Files: 25, Cohesion: 0.51, Coupling: 0.49
-Description: 25 files, primarily TypeScript
-Entry points: packages/hench/src/agent/lifecycle/task-completion-gate.ts, packages/hench/src/cli/commands/config.ts, packages/hench/src/cli/commands/task-lookup.ts, packages/hench/src/guard/commands.ts, packages/hench/src/guard/env.ts, packages/hench/src/guard/index.ts, packages/hench/src/guard/paths.ts, packages/hench/src/guard/policy.ts, packages/hench/src/process/concurrent-execution-metrics.ts, packages/hench/src/process/lifecycle.ts, packages/hench/src/process/limiter.ts, packages/hench/src/process/memory-monitor.ts, packages/hench/src/process/memory-throttle.ts, packages/hench/src/process/pool.ts, packages/hench/src/process/process-memory-tracker.ts, packages/hench/src/schema/v1.ts, packages/hench/src/schema/validate.ts, packages/hench/src/store/config.ts, packages/hench/src/store/file-classifier.ts, packages/hench/src/store/run-archiver.ts, packages/hench/src/store/run-change-detector.ts, packages/hench/src/store/run-retention-scheduler.ts, packages/hench/src/store/run-retention.ts
-Lines: 9915
+Files: 28, Cohesion: 0.41, Coupling: 0.59
+Description: 28 files, primarily TypeScript
+Entry points: packages/hench/src/agent/completion.ts, packages/hench/src/agent/lifecycle/uncommitted-work-gate.ts, packages/hench/src/cli/commands/plan-queue.ts, packages/hench/src/guard/git-config-roots.ts, packages/hench/src/guard/git-hooks.ts, packages/hench/src/guard/sandbox.ts, packages/hench/src/guard/validation-git.ts, packages/hench/src/process/exec.ts, packages/hench/src/process/git-ancestry.ts, packages/hench/src/process/lifecycle.ts, packages/hench/src/process/limiter.ts, packages/hench/src/process/test-workers.ts, packages/hench/src/process/validation-run.ts, packages/hench/src/process/validation-slot-dir.ts, packages/hench/src/process/validation-slot.ts, packages/hench/src/queue/plan-queue.ts, packages/hench/src/queue/run-queue.ts, packages/hench/src/store/artifacts.ts, packages/hench/src/store/paths.ts, packages/hench/src/store/run-retention-scheduler.ts, packages/hench/src/store/run-retention.ts, packages/hench/src/tools/cleanup-transformations.ts, packages/hench/src/tools/dead-code-analyzer.ts, packages/hench/src/tools/exec-shell.ts, packages/hench/src/tools/test-gate-template.ts, packages/hench/src/tools/test-runner.ts, packages/hench/src/validation/changed-files.ts, packages/hench/src/validation/completion.ts
+Lines: 11487
 
 </zone>
 
 <files>
 
-packages/hench/src/agent/lifecycle/task-completion-gate.ts (TypeScript, 112 lines, source)
-packages/hench/src/cli/commands/config.ts (TypeScript, 1071 lines, source)
-packages/hench/src/cli/commands/task-lookup.ts (TypeScript, 80 lines, source)
-packages/hench/src/guard/commands.ts (TypeScript, 238 lines, source)
-packages/hench/src/guard/contracts.ts (TypeScript, 47 lines, source)
-packages/hench/src/guard/env.ts (TypeScript, 10 lines, source)
-packages/hench/src/guard/index.ts (TypeScript, 204 lines, source)
-packages/hench/src/guard/paths.ts (TypeScript, 127 lines, source)
-packages/hench/src/guard/policy.ts (TypeScript, 252 lines, source)
-packages/hench/src/process/concurrent-execution-metrics.ts (TypeScript, 534 lines, source)
-packages/hench/src/process/lifecycle.ts (TypeScript, 534 lines, source)
-packages/hench/src/process/limiter.ts (TypeScript, 257 lines, source)
-packages/hench/src/process/memory-monitor.ts (TypeScript, 322 lines, source)
-packages/hench/src/process/memory-throttle.ts (TypeScript, 395 lines, source)
-packages/hench/src/process/pool.ts (TypeScript, 503 lines, source)
-packages/hench/src/process/process-memory-tracker.ts (TypeScript, 416 lines, source)
-packages/hench/src/public.ts (TypeScript, 314 lines, source)
-packages/hench/src/schema/v1.ts (TypeScript, 2189 lines, source)
-packages/hench/src/schema/validate.ts (TypeScript, 634 lines, source)
-packages/hench/src/store/config.ts (TypeScript, 191 lines, source)
-packages/hench/src/store/file-classifier.ts (TypeScript, 130 lines, source)
-packages/hench/src/store/run-archiver.ts (TypeScript, 286 lines, source)
-packages/hench/src/store/run-change-detector.ts (TypeScript, 364 lines, source)
-packages/hench/src/store/run-retention-scheduler.ts (TypeScript, 208 lines, source)
+packages/hench/src/agent/completion.ts (TypeScript, 15 lines, source)
+packages/hench/src/agent/lifecycle/uncommitted-work-gate.ts (TypeScript, 1168 lines, source)
+packages/hench/src/cli/commands/plan-queue.ts (TypeScript, 381 lines, source)
+packages/hench/src/guard/git-config-roots.ts (TypeScript, 84 lines, source)
+packages/hench/src/guard/git-hooks.ts (TypeScript, 184 lines, source)
+packages/hench/src/guard/sandbox.ts (TypeScript, 473 lines, source)
+packages/hench/src/guard/validation-git.ts (TypeScript, 137 lines, source)
+packages/hench/src/process/exec.ts (TypeScript, 34 lines, source)
+packages/hench/src/process/git-ancestry.ts (TypeScript, 24 lines, source)
+packages/hench/src/process/lifecycle.ts (TypeScript, 533 lines, source)
+packages/hench/src/process/limiter.ts (TypeScript, 277 lines, source)
+packages/hench/src/process/test-workers.ts (TypeScript, 53 lines, source)
+packages/hench/src/process/validation-run.ts (TypeScript, 434 lines, source)
+packages/hench/src/process/validation-slot-dir.ts (TypeScript, 316 lines, source)
+packages/hench/src/process/validation-slot.ts (TypeScript, 1094 lines, source)
+packages/hench/src/queue/plan-queue.ts (TypeScript, 317 lines, source)
+packages/hench/src/queue/run-queue.ts (TypeScript, 183 lines, source)
+packages/hench/src/store/artifacts.ts (TypeScript, 448 lines, source)
+packages/hench/src/store/paths.ts (TypeScript, 301 lines, source)
+packages/hench/src/store/run-retention-scheduler.ts (TypeScript, 207 lines, source)
 packages/hench/src/store/run-retention.ts (TypeScript, 497 lines, source)
+packages/hench/src/tools/cleanup-transformations.ts (TypeScript, 611 lines, source)
+packages/hench/src/tools/dead-code-analyzer.ts (TypeScript, 1217 lines, source)
+packages/hench/src/tools/exec-shell.ts (TypeScript, 165 lines, source)
+packages/hench/src/tools/test-gate-template.ts (TypeScript, 136 lines, source)
+packages/hench/src/tools/test-runner.ts (TypeScript, 1724 lines, source)
+packages/hench/src/validation/changed-files.ts (TypeScript, 242 lines, source)
+packages/hench/src/validation/completion.ts (TypeScript, 232 lines, source)
 
 </files>
 
 <imports>
 
 Internal:
-  packages/hench/src/agent/lifecycle/task-completion-gate.ts → packages/hench/src/store/file-classifier.ts {classifyChangedFiles, getCodeFiles}
-  packages/hench/src/cli/commands/config.ts → packages/hench/src/schema/v1.ts {DEFAULT_HENCH_CONFIG}
-  packages/hench/src/cli/commands/config.ts → packages/hench/src/schema/v1.ts {HenchConfig, Provider}
-  packages/hench/src/cli/commands/config.ts → packages/hench/src/store/config.ts {loadConfig, saveConfig}
-  packages/hench/src/cli/commands/task-lookup.ts → packages/hench/src/store/config.ts {loadConfig}
-  packages/hench/src/guard/commands.ts → packages/hench/src/guard/paths.ts {GuardError}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/commands.ts {validateCommand, resolveShellKind}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/commands.ts {validateCommand, resolveShellKind}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/commands.ts {ShellKind}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/contracts.ts {GuardConfig, EnvPolicyConfig, PolicyLimitsConfig}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/env.ts {DEFAULT_ENV_DENY, DEFAULT_ENV_ALLOW, compileEnvPolicy, envNameAllowed, sanitizeChildEnv, strippedEnvNames}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/env.ts {compileEnvPolicy, sanitizeChildEnv}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/env.ts {EnvPolicy}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/paths.ts {GuardError, validatePath, simpleGlobMatch}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/paths.ts {validatePath, simpleGlobMatch, GuardError}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/policy.ts {PolicyEngine}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/policy.ts {PolicyEngine}
-  packages/hench/src/guard/index.ts → packages/hench/src/guard/policy.ts {AuditEntry, SessionCounters, PolicyLimits, OperationType, AuditVerdict}
-  packages/hench/src/guard/policy.ts → packages/hench/src/guard/paths.ts {GuardError}
-  packages/hench/src/public.ts → packages/hench/src/agent/lifecycle/task-completion-gate.ts {TaskCompletionGateResult}
-  packages/hench/src/public.ts → packages/hench/src/process/concurrent-execution-metrics.ts {ConcurrentExecutionMetrics, DEFAULT_CONCURRENT_EXECUTION_METRICS_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/process/concurrent-execution-metrics.ts {ConcurrentExecutionMetricsConfig, ExecutionMetricsSnapshot, TaskResourceMetrics, UtilizationPatterns, ExecutionMetricsSummary}
-  packages/hench/src/public.ts → packages/hench/src/process/lifecycle.ts {ProcessLifecycleValidator, LifecycleAuditTrail}
-  packages/hench/src/public.ts → packages/hench/src/process/lifecycle.ts {LifecycleEvent, TerminationReport, OrphanReport, ResourceSnapshot, ResourceThresholds, ProcessLifecycleValidatorOptions}
-  packages/hench/src/public.ts → packages/hench/src/process/limiter.ts {ProcessLimiter, ProcessLimitReachedError}
-  packages/hench/src/public.ts → packages/hench/src/process/memory-monitor.ts {SystemMemoryMonitor, DEFAULT_MEMORY_MONITOR_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/process/memory-monitor.ts {SystemMemorySnapshot, SpawnMemoryCheck}
-  packages/hench/src/public.ts → packages/hench/src/process/memory-throttle.ts {MemoryThrottle, MemoryThrottleRejectError, DEFAULT_MEMORY_THROTTLE_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/process/memory-throttle.ts {MemoryThrottleStatus, ThrottleDecision}
-  packages/hench/src/public.ts → packages/hench/src/process/pool.ts {RuntimePool, PoolExhaustedError, DEFAULT_RUNTIME_POOL_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/process/pool.ts {WorkerHandle, WorkerFactory, WorkerState, PooledRuntime, PooledRuntimeInfo, RuntimePoolStatus}
-  packages/hench/src/public.ts → packages/hench/src/process/process-memory-tracker.ts {ProcessMemoryTracker, DEFAULT_PROCESS_MEMORY_TRACKER_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/process/process-memory-tracker.ts {ProcessMemoryTrackerConfig, ProcessMemorySample, MemoryTrend, ProcessMemoryHistory, LeakReport, LeakDetectionSummary}
-  packages/hench/src/public.ts → packages/hench/src/schema/v1.ts {HENCH_SCHEMA_VERSION, DEFAULT_HENCH_CONFIG, guardDefaultsForLanguage, normalizeRunTokens}
-  packages/hench/src/public.ts → packages/hench/src/schema/v1.ts {HenchAgentModels, HenchConfig, GuardConfig, PolicyLimitsConfig, MemoryThrottleConfig, MemoryMonitorConfig, RuntimePoolConfig, RetryConfig, Provider, ProjectLanguage, RunRecord, RunStatus, ToolCallRecord, TokenUsage, RunTokens, TurnTokenUsage, CommandRecord, TestRecord, SummaryCounts, PostRunTestRecord, TestGateResult, TestPackageResult, RunSummaryData, RunDiagnostics, PromptSectionDiagnostic, PersistedRuntimeEvent, TaskBrief, TaskBriefTask, TaskBriefParent, TaskBriefSibling, TaskBriefProject, TaskBriefLogEntry}
-  packages/hench/src/public.ts → packages/hench/src/store/file-classifier.ts {classifyFile, classifyChangedFiles, getCodeFiles, hasCodeFiles}
-  packages/hench/src/public.ts → packages/hench/src/store/file-classifier.ts {FileCategory}
-  packages/hench/src/public.ts → packages/hench/src/store/run-archiver.ts {archiveOldRuns, identifyArchivableRuns, compressRunFile, readCompressedJSON, loadArchivalConfig, DEFAULT_ARCHIVAL_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/store/run-archiver.ts {ArchivalConfig, ArchivalResult, CompressedFileResult}
-  packages/hench/src/public.ts → packages/hench/src/store/run-change-detector.ts {RunChangeDetector}
-  packages/hench/src/public.ts → packages/hench/src/store/run-change-detector.ts {FileSnapshot, AggregationCheckpoint, RunFileChange, DeltaResult}
-  packages/hench/src/public.ts → packages/hench/src/store/run-retention-scheduler.ts {startRetentionScheduler, runRetentionCycle, loadRetentionIntervalMs, DEFAULT_RETENTION_INTERVAL_MS}
-  packages/hench/src/public.ts → packages/hench/src/store/run-retention-scheduler.ts {WarningCallback, RetentionSchedulerOptions}
-  packages/hench/src/public.ts → packages/hench/src/store/run-retention.ts {enforceRetentionPolicy, identifyRetainableRuns, identifyWarningRuns, extractUsageStats, loadRetentionConfig, DEFAULT_RETENTION_CONFIG}
-  packages/hench/src/public.ts → packages/hench/src/store/run-retention.ts {RetentionConfig, RetentionResult, PreservedUsageStats, RetentionLogEntry}
-  packages/hench/src/schema/v1.ts → packages/hench/src/process/memory-monitor.ts {MemoryMonitorConfig}
-  packages/hench/src/schema/v1.ts → packages/hench/src/process/memory-throttle.ts {MemoryThrottleConfig}
-  packages/hench/src/schema/v1.ts → packages/hench/src/process/pool.ts {RuntimePoolConfig}
-  packages/hench/src/schema/validate.ts → packages/hench/src/schema/v1.ts {DEFAULT_HENCH_CONFIG, DEFAULT_PROMPT_AGENT_TO_MARK_IN_PROGRESS, DEFAULT_PRUNE_CONFIG, DEFAULT_RETRY_CONFIG, MAX_REVIEW_ROUNDS, MIN_PRUNE_PAIRS, MIN_REVIEW_ROUNDS}
-  packages/hench/src/schema/validate.ts → packages/hench/src/schema/v1.ts {HenchConfig}
+  packages/hench/src/agent/completion.ts → packages/hench/src/validation/completion.ts {validateCompletion, formatValidationResult}
+  packages/hench/src/agent/completion.ts → packages/hench/src/validation/completion.ts {CompletionValidationResult, CompletionValidationOptions}
+  packages/hench/src/agent/lifecycle/uncommitted-work-gate.ts → packages/hench/src/process/exec.ts {exec, execStdout}
+  packages/hench/src/agent/lifecycle/uncommitted-work-gate.ts → packages/hench/src/store/artifacts.ts {excludeHenchRuntimeArtifacts, matchesPorcelainLine, matchesProjectPath, parsePorcelainPath, porcelainSourcePath, repoRelativePrefix, splitPorcelainLines}
+  packages/hench/src/agent/lifecycle/uncommitted-work-gate.ts → packages/hench/src/store/paths.ts {V2_CHANGES_DIRNAME, V2_INBOX_DIRNAME, V2_PRODUCT_DIRNAME, resolveHenchPaths, stateDirNameUnder}
+  packages/hench/src/cli/commands/plan-queue.ts → packages/hench/src/process/limiter.ts {countActiveLocksReadOnly}
+  packages/hench/src/cli/commands/plan-queue.ts → packages/hench/src/queue/plan-queue.ts {OWN_WORKTREE_NOTE, WORKTREE_LANE_NOTE, planQueue}
+  packages/hench/src/cli/commands/plan-queue.ts → packages/hench/src/queue/plan-queue.ts {ActiveRunCount, LaneWorktree, QueueChange, QueuePlan, QueueTask}
+  packages/hench/src/cli/commands/plan-queue.ts → packages/hench/src/store/paths.ts {resolveHenchPaths, resolveHenchRexDir}
+  packages/hench/src/guard/git-hooks.ts → packages/hench/src/guard/git-config-roots.ts {gitConfigReadRoots}
+  packages/hench/src/guard/git-hooks.ts → packages/hench/src/guard/sandbox.ts {resolveSandboxPosture}
+  packages/hench/src/guard/git-hooks.ts → packages/hench/src/guard/sandbox.ts {CreateToolSandboxOptions}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/guard/git-config-roots.ts {gitConfigReadRoots}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/guard/validation-git.ts {validationGitRoots}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/process/exec.ts {exec, execShellCmd}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/process/exec.ts {ExecOptions, ExecResult}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/process/validation-run.ts {reclaimHostValidationSlot, withHostValidationSlotDir}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/process/validation-slot-dir.ts {hostIdentity}
+  packages/hench/src/guard/sandbox.ts → packages/hench/src/process/validation-slot-dir.ts {HostIdentityCache}
+  packages/hench/src/process/git-ancestry.ts → packages/hench/src/process/exec.ts {exec}
+  packages/hench/src/process/lifecycle.ts → packages/hench/src/store/paths.ts {LOCKS_DIRNAME, RUNS_DIRNAME}
+  packages/hench/src/process/limiter.ts → packages/hench/src/store/paths.ts {LOCKS_DIRNAME}
+  packages/hench/src/process/validation-run.ts → packages/hench/src/process/validation-slot-dir.ts {hostIdentity, LOOKUP_TIMEOUT_MS, peekValidationSlotDir, resolveValidationSlotDir, validationSlotDirFromEnv}
+  packages/hench/src/process/validation-run.ts → packages/hench/src/process/validation-slot-dir.ts {HostIdentityCache}
+  packages/hench/src/process/validation-run.ts → packages/hench/src/process/validation-slot.ts {acquireValidationSlot, reclaimIfStale, VALIDATION_SLOT_DIR_ENV, ValidationSlotAbortedError, validationSlotCapacity}
+  packages/hench/src/process/validation-run.ts → packages/hench/src/process/validation-slot.ts {ValidationSlotLaneHolder, ValidationSlotLease, ValidationSlotWait}
+  packages/hench/src/process/validation-slot-dir.ts → packages/hench/src/process/exec.ts {exec}
+  packages/hench/src/process/validation-slot-dir.ts → packages/hench/src/process/validation-slot.ts {VALIDATION_SLOT_DIR_ENV, VALIDATION_SLOT_DIRNAME}
+  packages/hench/src/store/artifacts.ts → packages/hench/src/process/exec.ts {execStdout}
+  packages/hench/src/store/artifacts.ts → packages/hench/src/queue/run-queue.ts {RUN_QUEUE_FILE}
+  packages/hench/src/store/artifacts.ts → packages/hench/src/store/paths.ts {AGENT_MCP_DIRNAME, LOCKS_DIRNAME, PLANNING_PATHS, RECOVERY_DIRNAME, REX_MACHINE_LOCAL_PATHS, REVIEWS_DIRNAME, RUNS_DIRNAME, stateDirNameUnder, USAGE_CURSORS_DIRNAME}
+  packages/hench/src/store/run-retention-scheduler.ts → packages/hench/src/store/paths.ts {resolveHenchPaths}
   packages/hench/src/store/run-retention-scheduler.ts → packages/hench/src/store/run-retention.ts {enforceRetentionPolicy, loadRetentionConfig}
-  packages/hench/src/store/run-retention-scheduler.ts → packages/hench/src/store/run-retention.ts {RetentionConfig, RetentionResult}
+  packages/hench/src/store/run-retention-scheduler.ts → packages/hench/src/store/run-retention.ts {RetentionResult}
+  packages/hench/src/tools/cleanup-transformations.ts → packages/hench/src/guard/sandbox.ts {execRepoShellCmd}
+  packages/hench/src/tools/dead-code-analyzer.ts → packages/hench/src/tools/cleanup-transformations.ts {isTestFilePath}
+  packages/hench/src/tools/dead-code-analyzer.ts → packages/hench/src/tools/cleanup-transformations.ts {AnalyzerOutput, DeadExport, UnusedImport, DuplicateUtility}
+  packages/hench/src/tools/exec-shell.ts → packages/hench/src/guard/sandbox.ts {ToolSandbox}
+  packages/hench/src/tools/exec-shell.ts → packages/hench/src/process/exec.ts {exec, execShellCmd}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/guard/sandbox.ts {execRepoShellCmd}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/process/exec.ts {execShellCmd}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/process/exec.ts {ExecOptions, ExecResult}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/process/test-workers.ts {withTestMaxWorkers}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/process/validation-run.ts {addValidationSlotTiming, runInValidationSlot}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/process/validation-run.ts {ValidationSlotRunOptions, ValidationSlotTiming}
+  packages/hench/src/tools/test-runner.ts → packages/hench/src/tools/test-gate-template.ts {parseExcludedTests, parseSelectedSuites, planRerun}
+  packages/hench/src/validation/changed-files.ts → packages/hench/src/process/exec.ts {exec}
+  packages/hench/src/validation/changed-files.ts → packages/hench/src/store/artifacts.ts {isHenchRuntimeArtifact, matchesProjectPath, parsePorcelainPath, repoRelativePrefix, splitPorcelainLines}
+  packages/hench/src/validation/changed-files.ts → packages/hench/src/store/paths.ts {BOOKKEEPING_PATHS}
+  packages/hench/src/validation/completion.ts → packages/hench/src/guard/sandbox.ts {execRepoShellCmd}
+  packages/hench/src/validation/completion.ts → packages/hench/src/process/exec.ts {exec}
+  packages/hench/src/validation/completion.ts → packages/hench/src/process/test-workers.ts {withTestMaxWorkers}
+  packages/hench/src/validation/completion.ts → packages/hench/src/process/validation-run.ts {runInValidationSlot}
+  packages/hench/src/validation/completion.ts → packages/hench/src/process/validation-run.ts {ValidationSlotRunOptions}
+  packages/hench/src/validation/completion.ts → packages/hench/src/store/paths.ts {BOOKKEEPING_PATHS}
+  packages/hench/src/validation/completion.ts → packages/hench/src/validation/changed-files.ts {discoverChangedFiles}
 
 </imports>

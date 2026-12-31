@@ -1,0 +1,42 @@
+{
+  "id": "core/core",
+  "name": "Core",
+  "description": "16 files, primarily JavaScript",
+  "files": [
+    "packages/core/assistant-assets.js",
+    "packages/core/assistant-integration.js",
+    "packages/core/claude-integration.js",
+    "packages/core/cli-identity.js",
+    "packages/core/cli-log.js",
+    "packages/core/codex-integration.js",
+    "packages/core/export.js",
+    "packages/core/init-subprocess.js",
+    "packages/core/local-config-status.js",
+    "packages/core/readme-generator.js",
+    "packages/core/win-spawn.js",
+    "packages/web/scripts/codex-hub-probe-evidence.mjs",
+    "packages/web/scripts/probe-codex-hub-candidate.mjs",
+    "scripts/build-exe.mjs",
+    "scripts/probe-codex-hub-read-boundary.mjs",
+    "scripts/soak-under-build-load.mjs"
+  ],
+  "entryPoints": [
+    "packages/core/assistant-assets.js",
+    "packages/core/assistant-integration.js",
+    "packages/core/claude-integration.js",
+    "packages/core/cli-identity.js",
+    "packages/core/cli-log.js",
+    "packages/core/codex-integration.js",
+    "packages/core/export.js",
+    "packages/core/local-config-status.js",
+    "packages/core/readme-generator.js",
+    "packages/core/win-spawn.js",
+    "packages/web/scripts/codex-hub-probe-evidence.mjs",
+    "scripts/build-exe.mjs",
+    "scripts/probe-codex-hub-read-boundary.mjs"
+  ],
+  "cohesion": 0.54,
+  "coupling": 0.46,
+  "fileCount": 16,
+  "lineCount": 5539
+}

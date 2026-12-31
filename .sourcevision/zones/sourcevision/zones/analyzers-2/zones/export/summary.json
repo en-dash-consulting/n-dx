@@ -1,0 +1,34 @@
+{
+  "id": "sourcevision/analyzers-2/export",
+  "name": "Export",
+  "description": "11 files, primarily TypeScript",
+  "files": [
+    "packages/sourcevision/src/analyzers/needs-work.ts",
+    "packages/sourcevision/src/analyzers/next-steps.ts",
+    "packages/sourcevision/src/cli/commands/needs-work.ts",
+    "packages/sourcevision/src/export/iso-map.ts",
+    "packages/sourcevision/src/export/iso-model.ts",
+    "packages/sourcevision/src/export/iso-scan.ts",
+    "packages/sourcevision/src/export/iso-sources.ts",
+    "packages/sourcevision/src/export/iso-standalone.ts",
+    "packages/sourcevision/src/public.ts",
+    "packages/sourcevision/src/util/archetype-overrides.ts",
+    "packages/sourcevision/src/util/git-remote.ts"
+  ],
+  "entryPoints": [
+    "packages/sourcevision/src/analyzers/needs-work.ts",
+    "packages/sourcevision/src/analyzers/next-steps.ts",
+    "packages/sourcevision/src/cli/commands/needs-work.ts",
+    "packages/sourcevision/src/export/iso-map.ts",
+    "packages/sourcevision/src/export/iso-model.ts",
+    "packages/sourcevision/src/export/iso-scan.ts",
+    "packages/sourcevision/src/export/iso-sources.ts",
+    "packages/sourcevision/src/public.ts",
+    "packages/sourcevision/src/util/archetype-overrides.ts",
+    "packages/sourcevision/src/util/git-remote.ts"
+  ],
+  "cohesion": 0.61,
+  "coupling": 0.39,
+  "fileCount": 11,
+  "lineCount": 5437
+}

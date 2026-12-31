@@ -5,21 +5,25 @@
 <zone>
 
 Zone: Tests Helpers (`tests-helpers`)
-Files: 5, Cohesion: 1.00, Coupling: 0.00
+Files: 9, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in tests: all-skills.js, posix-shell.js, real-process-tree.js (+2 more)
-Entry points: tests/helpers/all-skills.js, tests/helpers/posix-shell.js, tests/helpers/real-process-tree.js, tests/helpers/slug-drift-message.js, tests/helpers/symlink-support.js
-Lines: 526
+Entry points: tests/helpers/all-skills.js, tests/helpers/github-workflow.js, tests/helpers/hench-mcp-contract.js, tests/helpers/listen-loopback.js, tests/helpers/posix-shell.js, tests/helpers/real-process-tree.js, tests/helpers/slug-drift-message.js, tests/helpers/symlink-support.js, tests/helpers/zone-type.js
+Lines: 979
 
 </zone>
 
 <files>
 
 tests/helpers/all-skills.js (JavaScript, 85 lines, test)
+tests/helpers/github-workflow.js (JavaScript, 162 lines, test)
+tests/helpers/hench-mcp-contract.js (JavaScript, 223 lines, test)
+tests/helpers/listen-loopback.js (JavaScript, 27 lines, test)
 tests/helpers/posix-shell.js (JavaScript, 103 lines, test)
 tests/helpers/real-process-tree.js (JavaScript, 235 lines, test)
 tests/helpers/slug-drift-message.js (JavaScript, 62 lines, test)
 tests/helpers/symlink-support.js (JavaScript, 41 lines, test)
+tests/helpers/zone-type.js (JavaScript, 41 lines, test)
 
 </files>
 
@@ -27,17 +31,18 @@ tests/helpers/symlink-support.js (JavaScript, 41 lines, test)
 
 
 Outgoing (this zone → other zones):
-  → core: tests/helpers/all-skills.js → packages/core/assistant-assets.js; tests/helpers/real-process-tree.js → packages/core/child-lifecycle.js
+  → orchestration-core: tests/helpers/all-skills.js → packages/core/assistant-assets.js; tests/helpers/real-process-tree.js → packages/core/child-lifecycle.js
 
 Incoming (other zones → this zone):
-  ← tests-e2e: tests/e2e/cli-which.test.js → tests/helpers/symlink-support.js; tests/e2e/prd-slug-conformance.test.js → tests/helpers/slug-drift-message.js; tests/e2e/skill-portability.test.js → tests/helpers/all-skills.js; tests/e2e/skill-termination.test.js → tests/helpers/all-skills.js; tests/e2e/stop-orphan-children.test.js → tests/helpers/posix-shell.js
-  ← tests-integration: tests/integration/exec-interrupt-forwarding.test.js → tests/helpers/posix-shell.js; tests/integration/late-arrival-child-cleanup.test.js → tests/helpers/real-process-tree.js; tests/integration/terminate-tree-liveness.test.js → tests/helpers/real-process-tree.js
-  ← tests-unit: tests/unit/release-version-script.test.js → tests/helpers/posix-shell.js; tests/unit/slug-drift-message.test.js → tests/helpers/slug-drift-message.js; tests/unit/web-port-occupant.test.js → tests/helpers/symlink-support.js
+  ← tests-e2e: tests/e2e/architecture-policy.test.js → tests/helpers/zone-type.js; tests/e2e/ci-audit-gate.test.js → tests/helpers/github-workflow.js; tests/e2e/ci-grammar-steps.test.js → tests/helpers/github-workflow.js; tests/e2e/ci-node-versions.test.js → tests/helpers/github-workflow.js; tests/e2e/cli-refresh.test.js → tests/helpers/listen-loopback.js; tests/e2e/cli-which.test.js → tests/helpers/symlink-support.js; tests/e2e/codex-mcp-contract.test.js → tests/helpers/hench-mcp-contract.js; tests/e2e/mcp-transport.test.js → tests/helpers/hench-mcp-contract.js; tests/e2e/prd-slug-conformance.test.js → tests/helpers/slug-drift-message.js; tests/e2e/skill-portability.test.js → tests/helpers/all-skills.js; tests/e2e/skill-termination.test.js → tests/helpers/all-skills.js; tests/e2e/stop-orphan-children.test.js → tests/helpers/posix-shell.js
+  ← tests-integration: tests/integration/command-effects-manifest-contract.test.js → tests/helpers/listen-loopback.js; tests/integration/desktop-preview-workflow.test.js → tests/helpers/github-workflow.js; tests/integration/exec-interrupt-forwarding.test.js → tests/helpers/posix-shell.js; tests/integration/late-arrival-child-cleanup.test.js → tests/helpers/real-process-tree.js; tests/integration/mcp-shim-bridge.test.js → tests/helpers/listen-loopback.js; tests/integration/terminate-tree-liveness.test.js → tests/helpers/real-process-tree.js
+  ← tests-unit: tests/unit/hench-mcp-contract.test.js → tests/helpers/hench-mcp-contract.js; tests/unit/hub-faults.test.js → tests/helpers/listen-loopback.js; tests/unit/listen-loopback.test.js → tests/helpers/listen-loopback.js; tests/unit/release-version-script.test.js → tests/helpers/posix-shell.js; tests/unit/slug-drift-message.test.js → tests/helpers/slug-drift-message.js; tests/unit/web-port-occupant.test.js → tests/helpers/symlink-support.js; tests/unit/web-stop-permission.test.js → tests/helpers/listen-loopback.js; tests/unit/zone-type.test.js → tests/helpers/zone-type.js
 
 </imports>
 
 <findings>
 
+[observation] [info] 9 entry points — wide API surface, consider consolidating exports
 [observation] [info] High cohesion (1) — files are tightly interconnected
 
 </findings>
@@ -45,6 +50,7 @@ Incoming (other zones → this zone):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 22 internal calls, 5 outgoing, 49 incoming (cohesion: 0.81, coupling: 0.19)
+- 9 entry points — wide API surface, consider consolidating exports
+- [call graph] 72 internal calls, 5 outgoing, 199 incoming (cohesion: 0.94, coupling: 0.06)
 
 </insights>

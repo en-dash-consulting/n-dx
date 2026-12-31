@@ -1310,23 +1310,44 @@ not have the same reach:
 | Gate | Input | Runs in CI? |
 |---|---|---|
 | Spawn-only enforcement, intra-package layering, gateway rules, export-count boundaries, dynamic-import declarations, analyzer/test pairing | committed source under `packages/` | ✅ always |
-| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `COHESION_EXCEPTIONS` staleness | `.sourcevision/zones.json`, `.sourcevision/zones/` | ⏭️ skipped — developer machines only |
+| Zone import cycles, non-web family coupling, web zone load order, zone cohesion threshold, `CYCLE_EXCEPTIONS` and `COHESION_EXCEPTIONS` staleness, zone pins naming current zones, zone folders matching zones.json | `.sourcevision/zones.json`, `.sourcevision/zones/` (committed baseline) | ✅ always, against the committed baseline |
 
-The five zone gates depend on analysis output. `.sourcevision/*` is gitignored
-(only `.gitignore` and `hints.md` are tracked) and no CI step runs
-`ndx analyze`, so their input does not exist in CI. They used to `return` on
-missing input, which vitest counts as a **pass** — so they reported green in CI
-while checking nothing, and a `hench-agent` zone sitting at cohesion 0.25 went
-unnoticed. They now call `ctx.skip()`, so the run reports "skipped" rather than
-claiming a check it never made.
+The cycle, coupling and cohesion logic is in `tests/helpers/zone-gates.js`, so
+`tests/unit/zone-gates.test.js` can plant a violation and see each gate fail.
+The cohesion gate judges the top-level zones in zones.json and fails on one
+with no `summary.json`; a pin to a zone zones.json lacks fails, since the gates
+would remap that file to a zone they never judge.
 
-**Why CI does not generate the analysis to enforce them.** Zone IDs and metrics
-are Louvain outputs: they shift between runs as the import graph moves, zones
-merge and split, and the repo's own governance docs tell you to re-read
-`.sourcevision/zones.json` rather than trust a written-down number. Gating CI
-on a threshold over an unstable partition buys flaky failures, not
-architecture. The zone gates are a **local review tool**: run
-`ndx analyze --deep .` and then the suite to exercise them.
+The zone gates read analysis output, and that output is committed:
+`.sourcevision/.gitignore` tracks `zones.json`, `zones/`, `manifest.json` and
+the other files sourcevision reads back, and leaves the rest (`callgraph.json`,
+`history/`, `.cache/`) local. No CI step runs `ndx analyze`; CI judges the
+zones as last committed. `manifest.json` records the commit (`gitSha`) and time
+(`analyzedAt`) of that scan. A checkout without the files — a deleted baseline,
+a partial copy — makes the gates call `ctx.skip()`, never `return`: a bare
+`return` is a vitest **pass**, which is how a `hench-agent` zone at cohesion
+0.25 once went unnoticed.
+
+**Why CI does not generate the analysis itself.** Zone IDs and metrics are
+Louvain outputs: they shift between runs as the import graph moves, and zones
+merge and split. Generating them in CI would let any PR turn a gate red over a
+partition it did not cause. Against a committed baseline the zones CI judges
+change only when someone commits a refresh, so a zone-gate failure appears on
+the refresh PR, where the person who moved the zones can fix it.
+
+**Refreshing the baseline.** Run a full scan, `ndx analyze --deep .`, not
+`--fast`: `--fast` replaces the model-written zone descriptions. Refresh when
+the baseline no longer reflects the code — after a structural change (new or
+moved packages or directories), when changing zone pins or types under
+`sourcevision.zones` in `.n-dx.json`, or when `manifest.json`'s `gitSha` is far
+behind `main`. CI's Build & Validate job warns (never fails) once the baseline
+is more than 30 days or 1,000 commits old: `node scripts/check-analysis-age.mjs`
+runs the same check locally, judging by date alone when the checkout is too
+shallow to count commits. Commit the tracked `.sourcevision/` files in their own PR, then
+run `node_modules/.bin/vitest run tests/e2e/architecture-policy.test.js`. The
+refresh PR must fix any gate it turns red — the code, the zone pins, or a
+justified `COHESION_EXCEPTIONS` entry — before it merges; a refresh never
+lands with a red gate for a later PR to inherit.
 
 The committed-source gates take the opposite treatment. A missing input there
 is not a legitimate absence — it means a declaration has gone stale (a boundary

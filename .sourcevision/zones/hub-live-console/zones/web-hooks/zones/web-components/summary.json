@@ -1,0 +1,23 @@
+{
+  "id": "viewer/web-hooks/web-components",
+  "name": "Web Components",
+  "description": "5 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/action-icon.ts",
+    "packages/web/src/viewer/components/analyze-controls.ts",
+    "packages/web/src/viewer/components/prd-tree/criteria-editor.ts",
+    "packages/web/src/viewer/components/prd-tree/merge-preview.ts",
+    "packages/web/src/viewer/components/prd-tree/prune-confirmation.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/action-icon.ts",
+    "packages/web/src/viewer/components/analyze-controls.ts",
+    "packages/web/src/viewer/components/prd-tree/criteria-editor.ts",
+    "packages/web/src/viewer/components/prd-tree/merge-preview.ts",
+    "packages/web/src/viewer/components/prd-tree/prune-confirmation.ts"
+  ],
+  "cohesion": 0.67,
+  "coupling": 0.33,
+  "fileCount": 5,
+  "lineCount": 1239
+}

@@ -1,0 +1,25 @@
+{
+  "id": "lang-php/src-2",
+  "name": "Src 2",
+  "description": "6 files, primarily TypeScript",
+  "files": [
+    "packages/lang-php/src/php-compat.ts",
+    "packages/lang-php/src/php-docroot.ts",
+    "packages/lang-php/src/php-docroots.ts",
+    "packages/lang-php/src/php-htaccess.ts",
+    "packages/lang-php/src/php-line-cap.ts",
+    "packages/lang-php/src/php-version-sources.ts"
+  ],
+  "entryPoints": [
+    "packages/lang-php/src/php-compat.ts",
+    "packages/lang-php/src/php-docroot.ts",
+    "packages/lang-php/src/php-docroots.ts",
+    "packages/lang-php/src/php-htaccess.ts",
+    "packages/lang-php/src/php-line-cap.ts",
+    "packages/lang-php/src/php-version-sources.ts"
+  ],
+  "cohesion": 0.43,
+  "coupling": 0.57,
+  "fileCount": 6,
+  "lineCount": 1283
+}
