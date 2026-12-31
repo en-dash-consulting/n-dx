@@ -27,7 +27,7 @@ items:
     lastModified: "2026-12-31T11:40:34.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "629baa69-f8e3-450a-b4c4-14ab0de3d256":
-    lastModified: "2026-12-31T07:36:18.439Z"
+    lastModified: "2026-12-31T15:37:12.772Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "65076cdd-b796-4f7f-8f3b-ce3dc1707d77":
     status: "completed"
@@ -72,6 +72,9 @@ items:
     resolutionDetail: "--keep-unsaved commits plan files first, takes a person's files out of its own commits after a hook, refuses while git is mid-operation, and Ctrl-C reverts nothing."
     lastModified: "2026-12-31T12:33:30.319Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bb64df4c-3325-4905-923e-e0eb5ad5496b":
+    lastModified: "2026-12-31T15:36:46.036Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ca886ac0-8d00-4218-aeb1-13f5300fabdd":
     status: "completed"
     startedAt: "2026-12-31T12:10:32.704Z"
@@ -81,6 +84,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "All eight second-round corrections, each with a test that failed on the old source (tests/ask-along, ask-stays, ask-settle-lost). Pieces that go along count only where they went; an open page keeps what it last had; the same words are saved one time at once."
     lastModified: "2026-12-31T13:26:30.772Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "df58ae18-bcac-4581-9944-09b7c86406b8":
+    lastModified: "2026-12-31T15:36:48.177Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f6e7d3e0-c489-4a6e-9a66-18637eea67e7":
     lastModified: "2026-12-31T07:32:30.353Z"
@@ -97,5 +103,5 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"
-    lastModified: "2026-12-31T13:49:10.808Z"
+    lastModified: "2026-12-31T15:36:48.177Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
