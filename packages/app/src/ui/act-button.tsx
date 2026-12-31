@@ -1,9 +1,11 @@
 import { useRef, useState, type ReactNode } from "react";
-import type { ActReply, AppActName, AppActs, WayOn } from "../contract.js";
+import type { AppActName, AppActs, WayOn } from "../contract.js";
+import type { Refusal } from "../source/live.js";
 import { Button, Go, type Look } from "./kit.js";
 import { useLive } from "./live-context.js";
 
-type Refusal = Extract<ActReply, { ok: false }>;
+/** Why a page should keep a button drawn: its act is on its way, or the server refused it and that has to be read. */
+export type Hold = "sending" | "refused";
 
 interface ActButtonProps<Name extends AppActName> {
   act: Name;
@@ -16,8 +18,11 @@ interface ActButtonProps<Name extends AppActName> {
   disabled?: boolean;
   look?: Look;
   small?: boolean;
-  /** Told true when it is pressed and false once the act is done, so a page can keep it, and any refusal, drawn until then. */
-  onHold?: (on: boolean) => void;
+  /**
+   * Told why the page should keep it drawn, and undefined once there is no reason to. An act that got no answer is
+   * no reason: whether it was done is what the next read shows, and offering it again after that could do it twice.
+   */
+  onHold?: (why: Hold | undefined) => void;
 }
 
 /**
@@ -34,13 +39,13 @@ export function ActButton<Name extends AppActName>({ act, args, busy, name, chil
   const ask = async <Asked extends AppActName>(from: string, asked: Asked, its: AppActs[Asked]) => {
     if (sending !== undefined) return;
     setSending(from);
-    onHold?.(true);
+    onHold?.("sending");
     const reply = await send(asked, its);
     // The way on that was pressed goes away with its refusal, so the keyboard goes back to the button.
     if (why.current?.contains(document.activeElement)) button.current?.focus();
     setRefused(reply.ok ? undefined : reply);
     setSending(undefined);
-    if (reply.ok) onHold?.(false);
+    onHold?.(reply.ok || reply.unanswered ? undefined : "refused");
   };
 
   // `aria-disabled` and not `disabled` while it is on its way: a disabled button drops the keyboard's place.

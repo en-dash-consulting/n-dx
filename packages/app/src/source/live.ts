@@ -38,6 +38,10 @@ export interface Door {
   reloadFor: (contract: number) => boolean;
 }
 
+/** What came of an act. When no reply came, nobody knows whether it was done until the next read shows it. */
+export type Refusal = Extract<ActReply, { ok: false }> & { unanswered?: true };
+export type Outcome = Extract<ActReply, { ok: true }> | Refusal;
+
 export interface Live {
   store: AppStore;
   get: () => Seen;
@@ -46,7 +50,7 @@ export interface Live {
   /** Reads the answer now, unless nobody can see the page. */
   look: () => Promise<void>;
   /** Sends one act. A refusal is an answer, so this never throws. Done acts answer once the page shows them. */
-  send: <Name extends AppActName>(name: Name, args: AppActs[Name]) => Promise<ActReply>;
+  send: <Name extends AppActName>(name: Name, args: AppActs[Name]) => Promise<Outcome>;
   start: () => void;
   stop: () => void;
 }
@@ -68,7 +72,7 @@ export function follow({ store, take }: Records, door: Door): Live {
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The read on its way, and the one asked for since it left. */
   let reading: Promise<void> | undefined, next: Promise<void> | undefined;
-  const listeners = new Set<() => void>(), sending = new Map<string, Promise<ActReply>>();
+  const listeners = new Set<() => void>(), sending = new Map<string, Promise<Outcome>>();
   /** Told once a read that left after their act was done has been answered. */
   const owed = new Set<() => void>();
   const settle = (due: (() => void)[]) => due.forEach((tell) => {
@@ -137,8 +141,8 @@ export function follow({ store, take }: Records, door: Door): Live {
     return reading;
   };
 
-  const post = async <Name extends AppActName>(name: Name, args: AppActs[Name]): Promise<ActReply> => {
-    let reply: ActReply;
+  const post = async <Name extends AppActName>(name: Name, args: AppActs[Name]): Promise<Outcome> => {
+    let reply: Outcome;
     try {
       const res = await door.fetch(`${door.project}${APP_ACT_PATH}${name}`, {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args),
@@ -149,7 +153,7 @@ export function follow({ store, take }: Records, door: Door): Live {
     } catch (why) {
       console.warn(`"${name}" got no answer:`, why);
       reply = {
-        ok: false, said: "Your project didn't answer, so this may not have been done.",
+        ok: false, unanswered: true, said: "Your project didn't answer, so this may not have been done.",
         ways: [{ label: "Try again", act: name, args: args as Record<string, unknown> }],
       };
     }

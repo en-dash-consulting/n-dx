@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { AppState } from "../src/contract.js";
 import type { AppStore } from "../src/domain/app.js";
 import { follow, type Live } from "../src/source/live.js";
+import { fixture } from "../src/source/fixture.js";
 import { openRecords } from "../src/source/store.js";
 import { session, START, type Session } from "../src/ui/session.js";
 import { AppWindow } from "../src/ui/window.js";
@@ -59,3 +60,15 @@ export async function draw(state: AppState, path = "/", remembered: Partial<Sess
   await drawn.look();
   return drawn;
 }
+
+/** The fixture with some fields of one record changed. */
+export const changed = (id: string, fields: Record<string, unknown>, state = fixture): AppState => ({
+  ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, ...fields } : n)),
+});
+
+/** A promise a test settles when it is ready. */
+export const gate = () => {
+  let open = () => undefined as void;
+  const opened = new Promise<void>((resolve) => { open = resolve; });
+  return { open, opened };
+};

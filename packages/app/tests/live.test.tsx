@@ -7,13 +7,9 @@ import { fixture } from "../src/source/fixture.js";
 import { follow, LATER, SOON, type Door } from "../src/source/live.js";
 import { reloadFor } from "../src/source/reload.js";
 import { openRecords } from "../src/source/store.js";
-import { draw, drawOver, type Drawn } from "./draw.js";
+import { changed, draw, drawOver, gate, type Drawn } from "./draw.js";
 import { fakeServer, type FakeServer } from "./fake/server.js";
 
-/** The fixture with some fields of one record changed. */
-const changed = (id: string, fields: Record<string, unknown>, state = fixture): AppState => ({
-  ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, ...fields } : n)),
-});
 /** The fixture with nothing being built. */
 const quiet = changed("photos", { stage: "ready" });
 
@@ -22,12 +18,6 @@ Object.defineProperty(document, "visibilityState", { configurable: true, get: ()
 const turn = (to: DocumentVisibilityState) => {
   shown = to;
   document.dispatchEvent(new Event("visibilitychange"));
-};
-/** A promise a test settles when it is ready. */
-const gate = () => {
-  let open = () => undefined as void;
-  const opened = new Promise<void>((resolve) => { open = resolve; });
-  return { open, opened };
 };
 
 let drawn: Drawn | undefined;

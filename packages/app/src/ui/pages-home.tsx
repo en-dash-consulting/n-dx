@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@graview/pages";
-import { useState, type FormEvent, type ReactNode } from "react";
-import { ActButton } from "./act-button.js";
+import { useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { ActButton, type Hold } from "./act-button.js";
 import { Icon } from "./icon.js";
 import { Bar, Button, Chip, Go, More } from "./kit.js";
 import { useShop, type Ctx, type Req, type Shop } from "./model.js";
@@ -53,21 +53,36 @@ function Ask({ shop }: { shop: Shop }) {
 
 function Board({ shop }: { shop: Shop }) {
   const ideas = [...shop.pending.filter((r) => r.standing === "question"), ...shop.pending.filter((r) => r.rank)];
-  /** Requests as they were when their button was pressed, until the act is done or its refusal is dismissed. */
-  const [held, setHeld] = useState<Req[]>([]);
-  const hold = (r: Req, on: boolean) => setHeld((was) => [...was.filter((h) => h.id !== r.id), ...(on ? [r] : [])]);
-  const first = ideas.slice(0, 3), moved = held.filter((h) => !first.some((r) => r.id === h.id && r.rank));
+  /** Requests as they were when their button was pressed, while the act is on its way and until its refusal is dismissed. */
+  const [held, setHeld] = useState<ReadonlyMap<string, { r: Req; why: Hold }>>(new Map());
+  const hold = (r: Req, why: Hold | undefined) => setHeld((was) => {
+    const now = new Map(was);
+    if (why) now.set(r.id, { r, why });
+    else now.delete(r.id);
+    return now;
+  });
+  const first = ideas.slice(0, 3);
+  const moved = [...held.values()].map((h) => h.r).filter((h) => !first.some((r) => r.id === h.id && r.rank));
+  /** The heading takes the keyboard from a card that went away with it. Another card's button would build that one on a second press. */
+  const heading = useRef<HTMLHeadingElement>(null), dropped = useRef(false);
+  useLayoutEffect(() => {
+    if (dropped.current) heading.current?.focus();
+    dropped.current = false;
+  });
   const under = [...shop.inFlight, ...shop.trying], kept = shop.kept.length + shop.more("request");
   const progress = under.length ? under.reduce((n, r) => n + r.progress, 0) / under.length : 0;
   return (
     <div className="nx-board">
       <Column
-        kind="ideas" name="Ideas" said="They wait for you." count={shop.pending.length}
+        kind="ideas" name="Ideas" said="They wait for you." count={shop.pending.length} heading={heading}
         more={<More to="/pending">See all pending work</More>}
       >
         {/* A card that moved on while its button had something to say stays, first, so what it says can be read. */}
         {[...moved, ...first.filter((r) => !moved.some((h) => h.id === r.id))].map((r) => (
-          <Idea key={r.id} shop={shop} r={r} moved={moved.includes(r)} hold={hold} />
+          <Idea
+            key={r.id} shop={shop} r={r} hold={hold} dropped={dropped}
+            dismissible={moved.includes(r) && held.get(r.id)?.why === "refused"}
+          />
         ))}
         {shop.pending.length || moved.length ? null : (
           <None unread={shop.missing("plan") && "The plan can't be read right now."}>Nothing is waiting.</None>
@@ -106,13 +121,22 @@ function Board({ shop }: { shop: Shop }) {
 /** An empty column. It says there is nothing only when that could be read. */
 const None = ({ unread, children }: { unread: string | false; children: string }) => <p className="nx-empty">{unread || children}</p>;
 
-interface ColumnProps { kind: Stage; name: string; said: string; count: number; progress?: number; more?: ReactNode; children: ReactNode }
-function Column({ kind, name, said, count: n, progress, more, children }: ColumnProps) {
+interface ColumnProps {
+  kind: Stage;
+  name: string;
+  said: string;
+  count: number;
+  progress?: number;
+  more?: ReactNode;
+  heading?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}
+function Column({ kind, name, said, count: n, progress, more, heading, children }: ColumnProps) {
   return (
     <section className={`nx-col ${kind}`} aria-label={name}>
       <header>
         <StageIcon kind={kind} count={n} {...(progress === undefined ? {} : { progress })} size={68} />
-        <div><h2>{name}<em>{n}</em></h2><p>{said}</p></div>
+        <div><h2 ref={heading} tabIndex={heading ? -1 : undefined}>{name}<em>{n}</em></h2><p>{said}</p></div>
       </header>
       <div className="cards">{children}</div>
       {more ? <footer>{more}</footer> : null}
@@ -120,10 +144,10 @@ function Column({ kind, name, said, count: n, progress, more, children }: Column
   );
 }
 
-interface CardProps { r: Req; said: string; chip?: ReactNode; action?: ReactNode; hot?: boolean }
-function Card({ r, said, chip, action, hot }: CardProps) {
+interface CardProps { r: Req; said: string; chip?: ReactNode; action?: ReactNode; hot?: boolean; ref?: Ref<HTMLElement> }
+function Card({ r, said, chip, action, hot, ref }: CardProps) {
   return (
-    <article className={`nx-card ${hot ? "hot" : ""}`}>
+    <article ref={ref} className={`nx-card ${hot ? "hot" : ""}`}>
       <h3>{r.label}</h3>
       {said ? <p>{said}</p> : null}
       {chip || action ? <div>{chip}{action}</div> : null}
@@ -131,24 +155,42 @@ function Card({ r, said, chip, action, hot }: CardProps) {
   );
 }
 
-interface IdeaProps { shop: Shop; r: Req; moved: boolean; hold: (r: Req, on: boolean) => void }
-function Idea({ shop, r, moved, hold }: IdeaProps) {
+interface IdeaProps {
+  shop: Shop;
+  r: Req;
+  hold: (r: Req, why: Hold | undefined) => void;
+  /** Whether it is here only for its refusal to be read. */
+  dismissible: boolean;
+  /** Set when the card goes away with the keyboard in it. */
+  dropped: RefObject<boolean>;
+}
+function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const drawn = card.current;
+    return () => { if (drawn?.contains(document.activeElement)) dropped.current = true; };
+  }, [dropped]);
+  const dismiss = (e: MouseEvent<HTMLElement>) => {
+    const next = e.currentTarget.closest("article")?.nextElementSibling;
+    next?.querySelector<HTMLElement>(".nx-btn:not(:disabled)")?.focus();
+    hold(r, undefined);
+  };
   if (r.standing === "question") {
     const answer = <Go small to={`/ask/${r.id}`}>Answer</Go>;
-    return <Card r={r} said={r.question ?? ""} chip={<Chip tone="ask">needs an answer</Chip>} action={answer} />;
+    return <Card ref={card} r={r} said={r.question ?? ""} chip={<Chip tone="ask">needs an answer</Chip>} action={answer} />;
   }
   const build = (
     <>
       <ActButton
         small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={!!shop.stopped}
-        onHold={(on) => hold(r, on)}
+        onHold={(why) => hold(r, why)}
       >
         Build it
       </ActButton>
-      {moved ? <Button small look="quiet" aria-label={`Dismiss ${r.label}`} onClick={() => hold(r, false)}>Dismiss</Button> : null}
+      {dismissible ? <Button small look="quiet" aria-label={`Dismiss ${r.label}`} onClick={dismiss}>Dismiss</Button> : null}
     </>
   );
-  return <Card r={r} said={list(r.done)} chip={r.size ? <Chip>{count(r.size, "step")}</Chip> : null} action={build} />;
+  return <Card ref={card} r={r} said={list(r.done)} chip={r.size ? <Chip>{count(r.size, "step")}</Chip> : null} action={build} />;
 }
 
 /** One build, the same wherever builds are listed. */
