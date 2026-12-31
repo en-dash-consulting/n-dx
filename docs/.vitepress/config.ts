@@ -121,6 +121,7 @@ export default defineConfig({
             { text: "Process Lifecycle", link: "/analysis/process-lifecycle-audit" },
             { text: "Signal Handling", link: "/analysis/signal-handling-audit" },
             { text: "Prompt Token Baseline", link: "/analysis/prompt-token-baseline" },
+            { text: "Quick Review Trials", link: "/analysis/quick-review-trials" },
             { text: "Memory OS Behavior", link: "/process/memory-os-behavior" },
             { text: "Install Path Validation", link: "/process/install-path-validation" },
             { text: "CodeQL Triage (Oct 2026)", link: "/process/codeql-triage-2026-10" },

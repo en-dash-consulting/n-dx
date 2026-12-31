@@ -128,7 +128,14 @@ items:
     lastModified: "2026-12-31T06:07:31.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
-    lastModified: "2026-12-31T16:26:05.627Z"
+    status: "completed"
+    startedAt: "2026-12-31T16:31:41.190Z"
+    completedAt: "2026-12-31T16:34:54.336Z"
+    endedAt: "2026-12-31T16:34:54.336Z"
+    activeIntervals: [{"end":"2026-12-31T16:34:54.336Z","start":"2026-12-31T16:31:41.190Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added the trials page and updated the configuration, hench and dashboard guides and hench AGENTS.md"
+    lastModified: "2026-12-31T16:34:54.336Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "efa337db-724e-4022-9399-2a27327dabc0":
     status: "completed"

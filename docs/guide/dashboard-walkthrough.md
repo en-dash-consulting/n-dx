@@ -152,6 +152,11 @@ Open **Settings** with the gear at the bottom left. **Robot Wrangler** is the fi
 
 ![Choosing the agent model](/walkthrough/10-robot-wrangler-agent-model.png)
 
+Optional: the **Review** section has a **Quick review** switch, experimental and off by default.
+With it on, fresh reviewers read each task's changes and one session fixes what they find;
+**Reviewers** sets how many, from 1 to 5. It adds cost and time to every task: see
+[Quick review](./configuration#quick-review-experimental) before you turn it on.
+
 Click **Save**. The footer reads **All changes saved**, and the top box shows the new model. On
 the right, **Credentials valid** confirms the vendor answered. **Re-check** runs the check again
 after you fix something.
@@ -267,6 +272,9 @@ In the change's detail panel, click **Start**. It runs this change with its save
 the caret next to it opens those settings for just this run. You can also start from
 [Work › Up next](#starting-from-the-up-next-list).
 
+Those settings include **Quick review (experimental)**: choose **On** or **Off** for this run, or
+**Save** to keep the choice on the task.
+
 ![The Start button in the detail panel](/walkthrough/41-change-start-button.png)
 
 ::: warning Windows: turn off the sandbox for this machine first
@@ -289,6 +297,10 @@ while anything runs. The run page shows:
 **Stop** ends the run. The **Work** tab is the feed of what the agent did, and **Log** is the raw
 transcript. The main **Live** page lists every running task, the machine's run slots and memory,
 and today's spend; its **Stop all** stops every run.
+
+If quick review is on, the run page's **Review** tab shows its stage: reviewing, fixing, testing the
+fix or checking it. Afterwards it shows whether the fix was kept, what became of each finding, and
+the cost and time.
 
 ![A run in progress on Live](/walkthrough/49-live-run-in-progress.png)
 

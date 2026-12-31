@@ -85,16 +85,21 @@ and the pair reviewer is `--reviewer` > `reviewVendor` > `hench.review.vendor` >
 the executor's other CLI vendor. A saved `reviewVendor` that is the executor's
 own vendor is skipped with a warning (that would be self review).
 
+Quick review (experimental) is saved as `quickReview`, true or false:
+`--quick-review` / `--no-quick-review` > the task's `quickReview` >
+`hench.quickReview.enabled` > off. See
+[Quick review](../guide/configuration.md#quick-review-experimental).
+
 **A saved value that cannot be honoured never stops a run.** It is skipped with
 a warning naming the task, and resolution continues down the chain — a model the
 active vendor cannot run, a `provider` the vendor has no loop for, a
-`review` the resolved provider cannot spawn a reviewer on, a
+`review` or `quickReview` the resolved provider cannot spawn a reviewer on, a
 `permissionMode` outside Claude. A block that fails rex's validator is ignored
 whole, with one warning. None of these is a refusal: one task's saved value must
 not strand every other task in a loop.
 
-**Turning a saved setting off for one run:** `--no-review` and
-`--no-skip-test-gate`. Both resolve as CLI flags, so they outrank the saved
+**Turning a saved setting off for one run:** `--no-review`, `--no-quick-review`
+and `--no-skip-test-gate`. All resolve as CLI flags, so they outrank the saved
 block and `hench.*` alike, and they apply to every task in a loop. `--no-review`
 carries the saved `reviewModel` and `reviewOptional` with it. Passing a flag
 together with its own negation is an error rather than a guess.
