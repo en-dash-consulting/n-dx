@@ -58,6 +58,9 @@ export function Health({ context }: { context: Ctx }) {
             <CodeMap groups={shop.code} onPick={pick} {...(picked ? { picked } : {})} />
           </Panel>
         </div>
+      ) : shop.findings.length ? (
+        // In a box of its own, so the list doesn't stay in sight over what comes after it.
+        <div><Findings shop={shop} heading={heading} onPick={pick} /></div>
       ) : shop.codeUnread ? null : <p className="nx-empty">No code has been found in this project yet.</p>}
       <Release shop={shop} />
     </Page>

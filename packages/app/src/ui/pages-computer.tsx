@@ -79,8 +79,10 @@ function factsOf({ count: programs, memory, port, since }: Program, now: string)
 
 function Copies({ shop }: { shop: Shop }) {
   const unread = shop.gaps.some(({ about, said }) => about === "computer" && isAboutCopies(said));
+  // The server asks git about them only every ten minutes.
+  const age = shop.leftovers.length ? " What is known about unsaved work in them can be ten minutes old." : "";
   return (
-    <Panel title="Copies of this project" sub="Other folders on this computer that hold this project, each with its own work in it.">
+    <Panel title="Copies of this project" sub={`Other folders on this computer that hold this project, each with its own work in it.${age}`}>
       <Unread shop={shop} about={["computer"]} only={isAboutCopies} />
       {shop.leftovers.length ? <ul className="nx-copies">{shop.leftovers.map((l) => <Copy key={l.id} l={l} />)}</ul>
         : unread ? null : <p className="nx-empty">No other copy was found.</p>}

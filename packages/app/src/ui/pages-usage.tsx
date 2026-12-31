@@ -65,11 +65,12 @@ function Plan({ shop, ai }: { shop: Shop; ai: Rec }) {
 const COLORS = ["var(--works)", "var(--rising)", "var(--new)"];
 const REST = "color-mix(in oklab, var(--dim) 75%, var(--panel))";
 
-/** The whole plan as one bar, with a piece for each project when that is recorded. */
+/** The whole plan as one bar, with a piece for each project when that is recorded. Those past the last color are in the rest. */
 function PlanBar({ name, week, split }: { name: string; week: Week; split: Used[] }) {
   if (!split.length) return <Bar value={week.used} tone={week.used >= 1 ? "stop" : "go"} label={`This week's ${name} plan used`} />;
-  const rest = week.used - split.reduce((n, piece) => n + piece.share, 0);
-  const pieces = split.map((piece, i) => ({ ...piece, fill: COLORS[i % COLORS.length]! }));
+  const sum = (of: Used[]) => of.reduce((n, piece) => n + piece.share, 0), named = split.slice(0, COLORS.length);
+  const rest = Math.max(week.used, sum(split)) - sum(named);
+  const pieces = named.map((piece, i) => ({ ...piece, fill: COLORS[i]! }));
   // Less than a tenth of a percent is only how the figures were rounded.
   if (rest >= 0.001) pieces.push({ id: "rest", label: "Everything else", share: rest, fill: REST });
   return (
@@ -88,7 +89,8 @@ function PlanBar({ name, week, split }: { name: string; week: Week; split: Used[
 function WeekLimit({ shop }: { shop: Shop }) {
   const { project } = shop, most = project?.["atMost"] as number | undefined;
   const set = most === undefined ? "" : String(Math.round(most * 100));
-  const [picked, setPicked] = useState(set);
+  /** Undefined until something else than the recorded limit is chosen, so the control follows what is recorded. */
+  const [chosen, choose] = useState<string>(), picked = chosen ?? set;
   if (!project || !shop.can("limit-week")) return null;
   const choices = [...new Set([...Array.from({ length: 9 }, (_, i) => (i + 1) * 10), ...(set ? [Number(set)] : [])])].sort((a, b) => a - b);
   return (
@@ -98,11 +100,17 @@ function WeekLimit({ shop }: { shop: Shop }) {
     >
       <div className="nx-actions nx-limit">
         <label htmlFor="week-limit">The most it may use in a week</label>
-        <select id="week-limit" className="nx-field" value={picked} onChange={(e) => setPicked(e.target.value)}>
+        <select
+          id="week-limit" className="nx-field" value={picked}
+          onChange={(e) => choose(e.target.value === set ? undefined : e.target.value)}
+        >
           <option value="">No limit</option>
           {choices.map((n) => <option key={n} value={n}>{n}%</option>)}
         </select>
-        <ActButton act="limit-week" args={{ most: picked ? Number(picked) / 100 : null }} busy="Setting it…" disabled={picked === set}>
+        <ActButton
+          act="limit-week" args={{ most: picked ? Number(picked) / 100 : null }} busy="Setting it…" disabled={picked === set}
+          onDone={() => choose(undefined)}
+        >
           Set it
         </ActButton>
       </div>
