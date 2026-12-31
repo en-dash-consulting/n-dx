@@ -202,6 +202,20 @@ describe("a build that went wrong", () => {
     expect(JSON.stringify(compose([failed("r1", 30)], open).nodes)).not.toMatch(/ann|ENOENT|worktree|run\.js/);
   });
 
+  it.each([
+    "You've hit your 5-hour limit · resets 3:40am (America/New_York) · out of usage credits",
+    "You've hit your usage limit. Upgrade your plan or try again in 3 days.",
+    "Claude AI usage limit reached|1767170400",
+  ])("tells a person the plan ran out when the AI said %j", (error) => {
+    const { request } = compose([failed("r1", 30, { error, diagnosis: undefined })], open);
+    expect(request.trouble).toBe("The AI reached its plan's limit, so the build stopped.");
+  });
+
+  it("does not take a limit in a command's output for the plan's", () => {
+    const { request } = compose([failed("r1", 30, { error: `${"x".repeat(300)} hit your rate limit`, diagnosis: undefined })], open);
+    expect(request).toMatchObject({ trouble: "The build stopped before it finished.", troubleWhy: "n-dx could not tell why." });
+  });
+
   it("says a build whose process is gone stopped", () => {
     expect(compose([running("r1", {}, "orphaned")], open).request).toMatchObject({ stage: "ready", trouble: "The build stopped before it finished." });
   });

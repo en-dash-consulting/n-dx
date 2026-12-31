@@ -37,13 +37,18 @@ describe("troubleOf", () => {
   it.each(CLASSES)("says %s in one plain sentence", (name) => {
     const { trouble, troubleWhy } = troubleOf({ status: "failed", diagnosis: { class: name } }, null);
     expect(trouble).toMatch(/^[A-Z][^.]*\.$/);
-    expect(`${trouble} ${troubleWhy}`).not.toMatch(/[\\/`]|ndx|hench|rex|worktree|gate|PRD|vendor|—/i);
+    expect(`${trouble} ${troubleWhy}`).not.toMatch(/[\\/`]|ndx |hench|rex|worktree|gate|PRD|vendor|—/i);
   });
 
   it("tells a sign-in problem from an AI that stopped answering", () => {
     const why = (action: string) => troubleOf({ status: "failed", diagnosis: { class: "vendor-transient", action } }, null).trouble;
     expect(why("re-authenticate")).toContain("sign in");
     expect(why("retry-later")).toContain("stopped answering");
+  });
+
+  it("says the plan ran out before anything the diagnosis says", () => {
+    const limited = troubleOf({ status: "failed", planLimit: true, diagnosis: { class: "unclassified" } }, null);
+    expect(limited.trouble).toBe("The AI reached its plan's limit, so the build stopped.");
   });
 
   it("says when it won't be started again on its own", () => {

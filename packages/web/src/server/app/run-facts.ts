@@ -12,6 +12,11 @@ import { readDiagnosis } from "../run-diagnosis.js";
 import type { RecordedFinding } from "./findings.js";
 import type { RunLog } from "./run-log.js";
 
+/** What an AI says when its plan has no room left. Hench's diagnosis has no class for it. */
+const PLAN_LIMIT = /\bhit your\b.{0,30}\blimit\b|\busage limit reached\b/i;
+/** The AI's own message comes first in an error. What follows can be a command's output. */
+const MESSAGE_CHARS = 200;
+
 export type QuickStage = "reviewing" | "fixing" | "testing" | "checking";
 
 export interface QuickReviewFacts {
@@ -38,6 +43,8 @@ export interface RunFacts extends Pick<
   id: string;
   taskId: string;
   diagnosis?: { class: string; action?: string };
+  /** It failed because the AI's plan had no room left. */
+  planLimit?: true;
   reviewGated: boolean;
   commits: Array<{ sha: string; subject: string }>;
   quick?: QuickReviewFacts;
@@ -59,6 +66,7 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
   return {
     id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot,
     ...(diagnosis ? { diagnosis: { class: diagnosis.class, action: diagnosis.actions[0]?.kind } } : {}),
+    ...(typeof record.error === "string" && PLAN_LIMIT.test(record.error.slice(0, MESSAGE_CHARS)) ? { planLimit: true } : {}),
     reviewGated: recordOf(record.review).gated === true,
     commits: listOf(record.commits).flatMap((c) =>
       typeof c.sha === "string" && typeof c.subject === "string" ? [{ sha: c.sha, subject: c.subject }] : []),

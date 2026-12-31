@@ -59,12 +59,14 @@ export function hasFailed(run: Pick<RunFacts, "status">): boolean {
   return FAILED.has(run.status!);
 }
 
+type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit">;
+
 /**
  * One sentence for what went wrong and one for why, from the diagnosis the run
  * records. The recorded summary names files, commands and other folders, so
  * only its class is read.
  */
-export function troubleOf(run: Pick<RunFacts, "status" | "diagnosis">, stuckAfter: number | null): Trouble {
+export function troubleOf(run: Failed, stuckAfter: number | null): Trouble {
   const { trouble, troubleWhy } = explain(run);
   return {
     trouble,
@@ -74,7 +76,13 @@ export function troubleOf(run: Pick<RunFacts, "status" | "diagnosis">, stuckAfte
   };
 }
 
-function explain({ status, diagnosis }: Pick<RunFacts, "status" | "diagnosis">): Trouble {
+function explain({ status, diagnosis, planLimit }: Failed): Trouble {
+  if (planLimit) {
+    return said(
+      "The AI reached its plan's limit, so the build stopped.",
+      "Nothing is wrong with the request. It can be built again once the plan has room.",
+    );
+  }
   switch (diagnosis?.class) {
     case "claim-lost":
       return said(
@@ -104,7 +112,7 @@ function explain({ status, diagnosis }: Pick<RunFacts, "status" | "diagnosis">):
     return said("The build reached its limit before it finished.", "It may be too much for one step.");
   }
   if (status === "running") return said("The build stopped before it finished.", "Nothing is running it anymore.");
-  return said("The build stopped before it finished.", "The reason was not recorded.");
+  return said("The build stopped before it finished.", "n-dx could not tell why.");
 }
 
 /** A build that is still there but has not recorded anything for some minutes. */

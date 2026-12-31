@@ -59,6 +59,18 @@ describe("readLog", () => {
     expect(furthest(log.stages)).toBe("testing");
   });
 
+  it("says what became of the work, and never that work was lost when a build changed nothing", () => {
+    const gate = (ok: boolean, commits: number) => event(9, "gate", "Commit gate: 1 path(s) left uncommitted", { ok, counts: { commits, uncommitted: ok ? 0 : 1 } });
+    const end = (...events: Record<string, unknown>[]) => {
+      const { stages, lines } = readLog([event(0, "brief_loaded"), ...events], ROOT);
+      return [furthest(stages), lines.at(-1)!.slice("09:38:09 ".length)];
+    };
+    expect(end(gate(false, 0))).toEqual(["looking", "looking: Read the request"]);
+    expect(end(edit(1, "/work/shop/a.ts"), gate(false, 0))).toEqual(["building", "building: The work was not saved"]);
+    expect(end(edit(1, "/work/shop/a.ts"), gate(false, 2))).toEqual(["saving", "saving: Saved some of the work, but not all of it"]);
+    expect(end(edit(1, "/work/shop/a.ts"), gate(true, 2))).toEqual(["saving", "saving: Saved the change"]);
+  });
+
   it("leaves out a file written outside the project", () => {
     expect(readLog([edit(0, "/tmp/notes.txt"), edit(1, "/work/shopping/a.ts")], ROOT)).toEqual({ stages: new Set(), lines: [] });
   });

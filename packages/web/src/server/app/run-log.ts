@@ -48,6 +48,7 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
   const lines: Line[] = [];
   let stage: Stage = "looking";
   let secondOpinion: SecondOpinion | undefined;
+  let changed = false;
 
   const say = (event: Event, at: Stage, said: string): void => {
     stage = at;
@@ -78,6 +79,7 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
         break;
       case "file_edited":
         if (isOutside(event.detail, root)) break;
+        changed = true;
         count(event, stage === "looking" ? "building" : stage, "changed", 1, String(event.detail ?? ""));
         break;
       case "tests_run":
@@ -89,8 +91,13 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
         break;
       case "gate":
         if (summary.startsWith("Commit gate")) {
-          if (event.ok !== true) say(event, "saving", "Some of the work was not saved");
-          else if ((countOf(event, "commits") ?? 0) > 0) say(event, "saving", "Saved the change");
+          // What is left over can be n-dx's own notes, so it is the build's work only when it changed a file.
+          const leftOver = event.ok !== true && changed;
+          if ((countOf(event, "commits") ?? 0) > 0) {
+            say(event, "saving", leftOver ? "Saved some of the work, but not all of it" : "Saved the change");
+          } else if (leftOver) {
+            say(event, stage, "The work was not saved");
+          }
         } else {
           say(event, "testing", event.ok === true ? "The tests passed" : "The tests did not pass");
         }
