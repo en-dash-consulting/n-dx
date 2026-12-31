@@ -24,6 +24,9 @@ import type { PlanRequests } from "./requests.js";
 /** After this long without an address an app counts as running: it may have no page to open. */
 const NO_ADDRESS_MS = 120_000;
 
+/** An app that ended this soon over a taken port never ran, also when it said its address first. */
+const RIGHT_AWAY_MS = 30_000;
+
 /** Asking for the project's trust takes a tenth of a second, and the pages ask for the state every few. */
 const ASK_AGAIN_MS = 10_000;
 
@@ -58,10 +61,11 @@ function commandOf(ctx: ServerContext): DetectedCommand | undefined {
 }
 
 function appOf(status: Readonly<RunCommandStatus>, now: number): TryIt {
-  const { running, startedAt, finishedAt, stopped, url } = status;
+  const { running, startedAt, finishedAt, stopped, url, output } = status;
   if (running && url) return { state: "running", url };
   const ranFor = (running ? now : Date.parse(finishedAt ?? "")) - Date.parse(startedAt ?? "");
-  const ran = url !== null || ranFor >= NO_ADDRESS_MS;
+  const neverBound = ranFor < RIGHT_AWAY_MS && PORT_TAKEN.test(output);
+  const ran = (url !== null && !neverBound) || ranFor >= NO_ADDRESS_MS;
   if (running) return { state: ran ? "running" : "starting" };
   return stopped ? { state: "stopped" } : { state: "failed", said: whyItEnded(status, ran) };
 }

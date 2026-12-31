@@ -139,6 +139,8 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
   const keeper = spawnCli(process.execPath, [KEEPER, command.kind, command.bin, ...command.args], {
     cwd: ctx.projectDir,
     stdio: ["pipe", "pipe", "inherit"],
+    // Out of this server's process group: a signal that kills the whole group must leave it to end the command.
+    treeKill: true,
   });
   slot.keeper = keeper;
 

@@ -118,7 +118,8 @@ describe("what the pages are told", () => {
     ["it only said it moved to another port", { output: "Port 3000 is in use, trying 3001\nTypeError\n" }, 1, EARLY],
     ["it ended at once", { exitCode: 7, output: "at /somewhere/private/app.js\n" }, 1, EARLY],
     ["it ended at once without an error", { exitCode: 0, error: null }, 1, EARLY],
-    ["it had an address", { url: "http://localhost:4000/", output: "EADDRINUSE" }, 1, LATER],
+    ["its port is taken, and it said its address first", { url: "http://localhost:4000/", output: "EADDRINUSE" }, 1, PORT],
+    ["it had an address", { url: "http://localhost:4000/", output: "EADDRINUSE" }, 60, LATER],
     ["it ran for minutes", {}, 200, LATER],
   ])("says in its own words why it isn't running: %s", (_, fields, seconds, said) => {
     ended(fields, seconds);

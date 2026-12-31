@@ -58,6 +58,10 @@ let exitCode: number | null = null;
 let closed = false;
 let serverGone = false;
 let stopping = false;
+/** While the tree is being ended: leaving now would call off the forced kill. */
+let ending = false;
+/** Whether the command's group has to be empty before it is over. */
+let wholeGroup = kind === "run";
 
 function tell(note: KeeperNote, then: () => void = () => {}): void {
   process.stdout.write(JSON.stringify(note) + "\n", () => then());
@@ -83,10 +87,11 @@ child.on("close", (code) => {
  * It is over once the command has ended and nothing holds its output. An app
  * can close its output and go on, so its group has to be empty too. A build is
  * over when it says so: a helper it leaves for the next one is none of ours.
+ * One that is told to stop has to be gone entirely, as an app has.
  */
 function look(): void {
   if (!child.pid) return;
-  if (kind === "run" && groupHasMembers(child.pid)) setTimeout(look, LOOK_MS);
+  if (ending || (wholeGroup && groupHasMembers(child.pid))) setTimeout(look, LOOK_MS);
   else finish({ ended: exitCode });
 }
 
@@ -103,8 +108,9 @@ function groupHasMembers(pid: number): boolean {
 /** {@link look} ends this program when it worked, so what comes after the wait is that it did not. */
 async function stop(): Promise<void> {
   if (stopping) return;
-  stopping = true;
+  stopping = ending = wholeGroup = true;
   await terminateProcessTree(child, { spawnedAsGroupLeader: true, outputStillOpen: !closed });
+  ending = false;
   await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
   stopping = false;
   if (serverGone) process.exit(1);
