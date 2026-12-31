@@ -620,7 +620,8 @@ export function installUnitTierGuard({ aroundAll, beforeEach, afterEach, afterAl
     timers.clearTimeout = guardClear(timers.clearTimeout);
     timers.clearInterval = guardClear(timers.clearInterval);
     globalThis.setTimeout = guardTimer(globalThis.setTimeout, timersPromises.setTimeout);
-    globalThis.setInterval = guardTimer(globalThis.setInterval);
+    // Kept so packages/web/tests/setup/real-interval-guard.ts can tell it from a leaked fake.
+    s.setInterval = globalThis.setInterval = guardTimer(globalThis.setInterval);
     globalThis.clearTimeout = guardClear(globalThis.clearTimeout);
     globalThis.clearInterval = guardClear(globalThis.clearInterval);
     syncBuiltinESMExports();
