@@ -1985,6 +1985,8 @@ export interface UnsavedFile {
    * lower case for assume-unchanged, `S` for skip-worktree, `s` for both.
    */
   flag?: string;
+  /** Permission bits. Absent or null for anything but an ordinary file, and in older records. */
+  mode?: number | null;
 }
 
 export interface RunRecord {
@@ -2418,7 +2420,8 @@ export interface RunRecord {
   /**
    * Those of {@link unsavedBefore} that are no longer as they were when the run
    * ended, paths only. The run is failed, also when a commit hook changed one
-   * during a commit that went through.
+   * during a commit that went through. A new file the build copied one of them
+   * into is here as well, and that alone does not fail the run.
    *
    * v1 additive field — old records without this field load normally.
    */

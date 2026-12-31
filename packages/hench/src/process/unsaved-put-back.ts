@@ -8,19 +8,21 @@
  */
 
 import { constants } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
 import {
-  copyDir, copyTree, entryObjects, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
+  copyDir, copyTree, entryObjects, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
-  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readCommitEntries, readIndexEntries,
+  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readCommitEntries, readIndexEntries, readList,
   UnsavedFilesUnreadableError, type RecordedEntry,
 } from "./unsaved-files.js";
+import { objectId } from "./unsaved-history.js";
+import { otherModes } from "./unsaved-modes.js";
 
 const GIT_TIMEOUT = 30_000;
 const REMOVAL = { recursive: true, force: true, maxRetries: 3, retryDelay: 50 };
@@ -111,6 +113,46 @@ export async function readCopyStates(projectDir: string, files: readonly CopiedF
   });
 }
 
+/** The folders a path is in, outermost first. */
+const foldersOf = (path: string): string[] =>
+  path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
+
+const isAboveOrBelow = (a: string, b: string): boolean => a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+
+/** A staged file without content: nothing of it can be lost, and git may not hold the object. */
+const EMPTY = new Set([objectId(Buffer.alloc(0), "sha1"), objectId(Buffer.alloc(0), "sha256")]);
+
+/**
+ * What is staged where one of `files` goes: in a folder of its name, or as a
+ * file in place of a folder it is in. Git drops those entries when it takes the
+ * file's, and a staged version may be nowhere else. `unsettled`: those a
+ * conflict left with more than one version.
+ */
+async function readStagedAround(
+  projectDir: string, files: readonly CopiedFile[], committed: ReadonlyMap<string, string>,
+): Promise<{ entries: RecordedEntry[]; unsettled: string[] }> {
+  const { root, trackMode } = await readTreeFacts(projectDir);
+  const names = new Set(files.map((file) => file.path));
+  const above = new Set(files.flatMap((file) => foldersOf(file.path)));
+  const isAround = (path: string): boolean =>
+    !names.has(path) && (above.has(path) || foldersOf(path).some((folder) => names.has(folder)));
+  const entries: RecordedEntry[] = [];
+  for (const [path, { index, flag }] of await readIndexEntries(root)) {
+    if (index === committed.get(path) || !isAround(path)) continue;
+    entries.push({
+      path,
+      file: await ifReadable(hashUnsaved(join(root, path), trackMode), UNREAD),
+      index,
+      ...(flag ? { flag } : {}),
+      staged: true,
+      // Its staged version is kept whatever the folder holds.
+      unstaged: !EMPTY.has(index.split(" ")[1]!),
+    });
+  }
+  const unmerged = (await readList(root, ["ls-files", "-u", "-z"])).map((line) => line.slice(line.indexOf("\t") + 1));
+  return { entries, unsettled: [...new Set(unmerged)].filter(isAround) };
+}
+
 /** Whether the parts of the path above a file are folders; the first that is not, project path. */
 async function blockedBy(root: string, path: string): Promise<string | undefined> {
   const parts = path.split("/").slice(0, -1);
@@ -195,16 +237,22 @@ async function putIndexEntry(dir: string, root: string, file: CopiedFile, index:
   });
 }
 
-/** How many files each time of putting back moved into the copy: what stood in the folder, edits made after the build among them. */
+/** How many files each time of putting back kept in the copy: what stood in the folder or was staged, edits made after the build among them. */
 export async function countReplaced(projectDir: string, run: string): Promise<number> {
   const dir = join(copyDir(projectDir, run), "replaced");
-  let count = 0;
+  // By path: one can be there as it was copied, as it was moved out of the way, and as it was staged.
+  const kept = new Set<string>();
   for (const entry of await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])) {
-    // Not the lists, and not the staged versions of files counted already.
-    const [, within] = relative(dir, entry.parentPath).split(sep);
-    if (!entry.isDirectory() && (within === "files" || within === "in-the-way")) count++;
+    const [time, within, ...folders] = relative(dir, entry.parentPath).split(sep);
+    if (!entry.isDirectory() && (within === "files" || within === "in-the-way")) kept.add([time, ...folders, entry.name].join("/"));
   }
-  return count;
+  for (const time of await readdir(dir).catch(() => [])) {
+    // Without a list only the files themselves are counted: putting back was stopped before it was written.
+    const files = await readFile(join(dir, time, "list.json"), "utf-8")
+      .then((text) => (JSON.parse(text) as Pick<CopyList, "files">).files, () => []);
+    for (const file of files) if (file.objects?.length) kept.add(`${time}/${file.path}`);
+  }
+  return kept.size;
 }
 
 /** Set the index entries of `files` of a copy to what they were, where they differ. The files stay as they are. */
@@ -260,8 +308,8 @@ async function readNewer(root: string, list: CopyList, committed: ReadonlyMap<st
 }
 
 /**
- * Put `files` of a copy back. One that fails, or whose present version cannot
- * be kept first, is left as it stands and named, and the others go on.
+ * Put `files` of a copy back. One that fails, or where what stands or is staged
+ * in its place cannot be kept first, is left as it is and named, and the others go on.
  */
 export async function putBack(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<PutBackResult> {
   const dir = copyDir(projectDir, list.run);
@@ -291,7 +339,19 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
     result.failed.push({ path, reason: err.message });
   };
   const readable = differ.map((file) => now.get(file.path)!).filter((entry) => entry.file !== UNREAD);
-  const standing = await writeCopies(projectDir, replaced, readable, fail);
+  /** What is at `path` cannot be kept, so nothing may take its place. */
+  const refuse = (path: string, err: Error): void => {
+    for (const file of differ) {
+      if (failed.has(file.path)) continue;
+      if (file.path === path) fail(path, err);
+      else if (isAboveOrBelow(file.path, path)) {
+        fail(file.path, new Error(`${path} is in its place and could not be kept first: ${err.message}`));
+      }
+    }
+  };
+  const around = await readStagedAround(projectDir, differ, committed);
+  for (const path of around.unsettled) refuse(path, new Error("it has a conflict that is not settled"));
+  const standing = await writeCopies(projectDir, replaced, [...readable, ...around.entries], refuse);
   await writeList(replaced, { version: 1, createdAt: new Date().toISOString(), files: standing });
 
   for (const file of differ) {

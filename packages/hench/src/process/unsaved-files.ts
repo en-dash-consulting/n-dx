@@ -3,7 +3,7 @@
  *
  * A run with the option starts over a person's uncommitted files and must
  * leave them alone. Before the agent starts, each is recorded by what it holds:
- * a hash of the file, its mode or link target, and its index entry. That is
+ * a hash of the file or link target, its mode, and its index entry. That is
  * how the rest of the run tells a file nobody touched from one the run changed,
  * which `git status` alone cannot: both read ` M`. Only paths and hashes are
  * kept here, never content; the copy of the files is unsaved-copy.ts.
@@ -289,6 +289,9 @@ export interface RecordedEntry extends UnsavedFile {
   unstaged: boolean;
 }
 
+/** An entry as it goes onto the run's record. */
+export const asUnsavedFile = ({ staged: _staged, unstaged: _unstaged, ...file }: RecordedEntry): UnsavedFile => file;
+
 /** Throw when `projectDir` is in a repository git refuses to read, which is not the same as none. */
 function refuseUnansweredRepository(projectDir: string): void {
   for (let at = resolve(projectDir), up = dirname(at); ; at = up, up = dirname(at)) {
@@ -320,7 +323,11 @@ export async function recordUnsavedEntries(projectDir: string): Promise<Recorded
   for (const { path, index, staged, unstaged } of entries) {
     const flag = marked.get(path)?.flag;
     try {
-      recorded.push({ path, file: await hashUnsaved(join(root, path), trackMode), index, ...(flag ? { flag } : {}), staged, unstaged });
+      const file = await hashUnsaved(join(root, path), trackMode);
+      const entry = await lstat(join(root, path)).catch(() => undefined);
+      recorded.push({
+        path, file, index, ...(flag ? { flag } : {}), ...(entry?.isFile() ? { mode: entry.mode & 0o7777 } : {}), staged, unstaged,
+      });
     } catch (err) {
       if (!(err instanceof UnsavedFilesUnreadableError)) throw err;
       unreadable.push(path);
@@ -337,8 +344,7 @@ export async function recordUnsavedEntries(projectDir: string): Promise<Recorded
  * Throws when a file or the folder cannot be read.
  */
 export async function recordUnsavedFiles(projectDir: string): Promise<UnsavedFile[]> {
-  return (await recordUnsavedEntries(projectDir))
-    .map(({ path, file, index, flag }) => ({ path, file, index, ...(flag ? { flag } : {}) }));
+  return (await recordUnsavedEntries(projectDir)).map(asUnsavedFile);
 }
 
 /**

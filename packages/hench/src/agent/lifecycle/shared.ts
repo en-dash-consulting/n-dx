@@ -4486,6 +4486,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // committed, and staging more here would hand the next commit files the
   // executor deliberately left out.
   // --keep-unsaved: not what git ignored before the build, which can hold a password.
+  await unsaved.putModesBack();
   await unsaved.refuseIgnored();
   if (run.status === "completed" && opts.autoCommit !== true) {
     const staged = await stageRunWork(projectDir, opts.baselineDirty, run.unsavedBefore);

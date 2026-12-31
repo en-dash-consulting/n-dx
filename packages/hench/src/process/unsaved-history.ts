@@ -178,7 +178,15 @@ export async function committedUnsavedFiles(
   return recorded.map(({ path }) => path).filter((path) => committed.has(path));
 }
 
-export type ObjectFormat = "sha1" | "sha256";
+/** Whether a commit that leads to one of `tips` gave a path this content. */
+export async function wasCommitted(root: string, object: string, tips: readonly string[]): Promise<boolean> {
+  // Without a tip git would start at HEAD.
+  if (tips.length === 0) return false;
+  const args = ["log", "-1", "-m", "--format=%H", `--find-object=${object}`, "--stdin"];
+  return (await readList(root, args, undefined, tips.map((id) => `${id}\n`).join(""))).length > 0;
+}
+
+export type ObjectFormat ="sha1" | "sha256";
 
 /** How git names objects in this repository. */
 export async function readObjectFormat(root: string): Promise<ObjectFormat> {

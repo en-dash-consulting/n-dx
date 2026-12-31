@@ -50,8 +50,8 @@ async function readContent(absPath: string): Promise<Buffer | string> {
   }
 }
 
-/** For telling later whether a file changed: the object id of a small one. */
-async function print(absPath: string, format: ObjectFormat): Promise<string> {
+/** What to know a file by: the object id of a small one, for any other words that are no object's id. */
+export async function print(absPath: string, format: ObjectFormat): Promise<string> {
   const content = await readContent(absPath);
   return typeof content === "string" ? content : objectId(content, format);
 }
@@ -122,11 +122,6 @@ async function listIgnoredInSubmodules(root: string): Promise<string[]> {
 export function wasIgnored(ignored: IgnoredAtStart, path: string): boolean {
   return ignored.files.has(path)
     || ignored.folders.some((folder) => path.startsWith(folder) || path === folder.slice(0, -1));
-}
-
-/** The ignored file whose content `path` holds now, as a rename or a copy of it does; undefined for none. */
-export async function sameAsIgnored(root: string, ignored: IgnoredAtStart, path: string): Promise<string | undefined> {
-  return ignored.held.size === 0 ? undefined : ignored.held.get(await print(join(root, path), ignored.format));
 }
 
 /** The ignored files that are not as they were and the ignored folders that are gone, each told once. */

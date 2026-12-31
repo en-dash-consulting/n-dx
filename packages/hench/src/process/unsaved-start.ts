@@ -12,7 +12,8 @@
  */
 
 import { resolve } from "node:path";
-import type { HistoryAt } from "./unsaved-history.js";
+import { readTreeFacts } from "./tree-files.js";
+import { wasCommitted, type HistoryAt } from "./unsaved-history.js";
 import type { IgnoredAtStart } from "./unsaved-ignored.js";
 
 export interface KeepUnsavedStart {
@@ -51,6 +52,19 @@ export function keepUnsavedStart(projectDir: string): KeepUnsavedStart | undefin
 
 export function clearKeepUnsavedStart(projectDir: string): void {
   starts.delete(resolve(projectDir));
+}
+
+/**
+ * The person's unsaved file a git object holds the content of; undefined for
+ * none, and for content a commit from before the start held.
+ */
+export async function draftOf(projectDir: string, object: string): Promise<string | undefined> {
+  const start = keepUnsavedStart(projectDir);
+  const original = start?.theirs.get(object);
+  if (!start || original === undefined) return undefined;
+  const { root } = await readTreeFacts(projectDir);
+  // When git cannot say, it is named: once too often is better than not at all.
+  return await wasCommitted(root, object, start.history.tips).catch(() => false) ? undefined : original;
 }
 
 /** How long a commit of n-dx's own may take in this folder. */

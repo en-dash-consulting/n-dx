@@ -23,10 +23,11 @@ import {
 import { getCurrentHead } from "../../process/exec.js";
 import { readStash, stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import {
-  recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
+  asUnsavedFile, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
 } from "../../process/unsaved-files.js";
 import { readIgnored } from "../../process/unsaved-ignored.js";
 import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
+import { putModesBack } from "../../process/unsaved-modes.js";
 import { putIndexEntries } from "../../process/unsaved-put-back.js";
 import { committedUnsavedFiles, objectsOfFiles, readHistory, type HistoryAt } from "../../process/unsaved-history.js";
 import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
@@ -197,7 +198,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     throw asRefusal(err) ?? err;
   }
 
-  const unsavedBefore = theirs.map(({ path, file, index, flag }) => ({ path, file, index, ...(flag ? { flag } : {}) }));
+  const unsavedBefore = theirs.map(asUnsavedFile);
 
   /**
    * The plan's files are the person's until a commit holds them: their index
@@ -217,6 +218,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     try {
       await unstageOwnWork(projectDir, [...unsavedBefore, ...await putPlanEntriesBack()]);
       if (!copy || copy.files.length === 0) return;
+      await putModesBack(projectDir, copy.files);
       const changed = await changedCopiedFiles(projectDir, copy.files);
       if (changed.length === 0) {
         await removeCopy(projectDir, runId);
@@ -250,6 +252,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   setKeepUnsavedStart(projectDir, start);
 
   const refuseChanged = async (files: readonly CopiedFile[]): Promise<void> => {
+    await putModesBack(projectDir, files);
     const changed = await changedCopiedFiles(projectDir, files);
     if (changed.length === 0) return;
     for (const path of changed) start.told.add(path);

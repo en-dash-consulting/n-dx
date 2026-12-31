@@ -33,6 +33,7 @@ import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
   changedUnsavedFiles, hashFile, hashUnsaved, INTENT_TO_ADD, type RecordedEntry,
 } from "./unsaved-files.js";
+import { otherModes } from "./unsaved-modes.js";
 
 const GIT_TIMEOUT = 30_000;
 const PARTIAL_PREFIX = ".partial-";
@@ -44,7 +45,7 @@ export type CopiedKind = "file" | "link" | "folder" | "missing";
 export interface CopiedFile extends UnsavedFile {
   /** `folder`: a repository of its own, or a plain folder. `missing`: there was no file, only an index entry. */
   kind: CopiedKind;
-  /** Permission bits; null for a link and a missing file. */
+  /** Permission bits, also of a folder; null for a link and a missing file. */
   mode: number | null;
   /** The person had staged it. One that was not has the index entry of whatever commit the folder is at. */
   staged: boolean;
@@ -225,17 +226,6 @@ export async function copyRefusal(projectDir: string): Promise<string | undefine
   let at = copiesDir(projectDir);
   while (at && !(await lstat(at).then(() => true, () => false)) && dirname(at) !== at) at = dirname(at);
   return at ? access(at, constants.W_OK | constants.X_OK).then(() => undefined, (err: Error) => err.message) : undefined;
-}
-
-/** Copied files whose permission bits are no longer what they were. Their hash holds only the owner's execute bit. */
-export async function otherModes(root: string, files: readonly CopiedFile[]): Promise<Set<string>> {
-  const paths = new Set<string>();
-  for (const { path, kind, mode } of files) {
-    if (kind !== "file") continue;
-    const entry = await lstat(join(root, path)).catch(() => undefined);
-    if (entry?.isFile() && (entry.mode & 0o7777) !== mode) paths.add(path);
-  }
-  return paths;
 }
 
 /** {@link changedUnsavedFiles}, and those with other permission bits. */

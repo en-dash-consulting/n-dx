@@ -37,6 +37,9 @@ export function withPutBackHint(projectDir: string, text: string, isTTY = Boolea
   return text.replace(COPY_KEPT, `${COPY_KEPT}\nTo get them back: ndx hench unsaved put-back ${start.runId}`);
 }
 
+/** A path and the person's file whose content it holds. */
+export const sameAs = (path: string, original: string): string => `${path} (it holds the same as ${original})`;
+
 export interface UnsavedFilesNote {
   /** Recorded files that are not as they were. */
   changed: readonly string[];
@@ -91,6 +94,12 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
     );
   }
   return parts.join("\n");
+}
+
+/** New files that hold what a file held that was unsaved before; the run goes on. */
+export function formatDraftCopies(names: readonly string[]): string {
+  return "⚠ These new files hold the same as files that were unsaved before the build:\n" +
+    `${list(names)}\nThey count as the build's work, so its commit takes them along. Look at them before you share it.`;
 }
 
 /** What a commit on another branch or a tag holds that was the person's alone before. */
