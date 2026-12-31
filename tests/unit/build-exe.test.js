@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertSealedLoaderSupport, extractFromTar, isPrunable, packFiles, parseTargets, hostTarget, seaConfig, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
+import { assertSealedLoaderSupport, extractFromTar, imageForInjection, isPrunable, makeMachoHeaderRoom, packFiles, parseTargets, hostTarget, seaConfig, stripAuthenticode, TARGETS } from "../../scripts/build-exe.mjs";
 
 const { unpack, untrustedCacheRoot, runtimeDirName, sealedRuntimeRoot, sealedRuntime, isInsideReal } = createRequire(import.meta.url)("../../scripts/exe/launcher.cjs");
 
@@ -156,6 +156,47 @@ describe("the Standalone executables workflow", () => {
     expect(step).toMatch(/script -qec/);
     expect(step).toContain('[ ! -f "$proj/CLAUDE.md" ]');
   });
+
+  /** The text of one step, from its `- name:` line to the next step's. */
+  const step = (name) => {
+    const start = build.indexOf(`- name: ${name}\n`);
+    expect(start, `step "${name}"`).toBeGreaterThan(-1);
+    const end = build.indexOf("\n      - name:", start + 1);
+    return build.slice(start, end === -1 ? undefined : end);
+  };
+  const runners = Object.fromEntries([...build.matchAll(/- \{ target: ([\w-]+), runner: ([\w.-]+) \}/g)].map((m) => [m[1], m[2]]));
+
+  it("builds darwin-arm64 on the Intel Mac runner, so no build waits for a scarce Apple silicon runner", () => {
+    expect(Object.keys(runners).sort()).toEqual(["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win-arm64", "win-x64"]);
+    expect(runners["darwin-arm64"]).toBe("macos-15-intel");
+    expect(runners["darwin-x64"]).toBe("macos-15-intel");
+    for (const runner of Object.values(runners)) {
+      expect(runner.startsWith("macos") ? runner.endsWith("-intel") : true, runner).toBe(true);
+    }
+  });
+
+  it("leaves only darwin-arm64 out of the smoke tests, which every other target still runs", () => {
+    expect(step("Smoke test")).toContain("\n        if: matrix.target != 'darwin-arm64'\n");
+    expect(step("Smoke test init in a terminal without Node")).toContain(
+      "\n        if: runner.os != 'Windows' && matrix.target != 'darwin-arm64'\n",
+    );
+  });
+
+  it("fails the darwin-arm64 build unless both copies are arm64 only and validly signed", () => {
+    const check = step("Check the Apple silicon build's architecture and signature");
+    expect(check).toContain("\n        if: matrix.target == 'darwin-arm64'\n");
+    expect(check).toContain("set -euo pipefail");
+    expect(check).toContain("for exe in dist-exe/darwin-arm64/ndx dist-exe/darwin-arm64/app/ndx; do");
+    expect(check).toContain('archs=$(lipo -archs "$exe")');
+    expect(check).toMatch(/\[ "\$archs" = arm64 \] \|\| \{ .*exit 1; \}/);
+    expect(check).toContain('codesign --verify --strict "$exe"');
+  });
+
+  it("archives and uploads every target, darwin-arm64 included, under its usual name", () => {
+    expect(step("Archive")).not.toMatch(/\n        if:/);
+    expect(step("Archive")).toContain('name="ndx-${version}-${TARGET}"');
+    expect(step("Upload artifact")).not.toMatch(/\n        if:/);
+  });
 });
 
 /** A minimal PE32+ image: headers, a body, and optionally an 8-byte-aligned certificate table at the end. */
@@ -206,6 +247,154 @@ describe("stripAuthenticode", () => {
     const out = stripAuthenticode(node);
     expect(out.length).toBeLessThan(node.length);
     expect(stripAuthenticode(out)).toBe(out);
+  });
+});
+
+/** One load command: `cmd`, `cmdsize`, then `body` (filler unless given). */
+function loadCommand(cmd, size, body) {
+  const out = Buffer.alloc(size, cmd & 0xff);
+  out.writeUInt32LE(cmd, 0);
+  out.writeUInt32LE(size, 4);
+  if (body) body.copy(out, 8);
+  return out;
+}
+
+/** An LC_SEGMENT_64 whose sections start at the given file offsets (0: zerofill). */
+function segment(name, offsets) {
+  const out = Buffer.alloc(72 + offsets.length * 80);
+  out.writeUInt32LE(0x19, 0);
+  out.writeUInt32LE(out.length, 4);
+  out.write(name, 8, "latin1");
+  out.writeUInt32LE(offsets.length, 64);
+  offsets.forEach((offset, s) => out.writeUInt32LE(offset, 72 + s * 80 + 48));
+  return out;
+}
+
+const LC_FUNCTION_STARTS = 0x26;
+const LC_DATA_IN_CODE = 0x29;
+const LC_SOURCE_VERSION = 0x2a;
+const LC_MAIN = 0x80000028;
+const LC_CODE_SIGNATURE = 0x1d;
+
+/**
+ * A thin x86_64 Mach-O image: __PAGEZERO, __TEXT with one section, __DATA with
+ * a zerofill section, the three dispensable commands among kept ones, and
+ * `free` bytes between the load commands and the first section.
+ */
+function machoImage({ free, signed = false, dispensable = true }) {
+  const fixed = [
+    segment("__PAGEZERO", []),
+    dispensable && loadCommand(LC_SOURCE_VERSION, 16),
+    loadCommand(LC_MAIN, 24),
+    segment("__DATA", [0]),
+    dispensable && loadCommand(LC_FUNCTION_STARTS, 16),
+    dispensable && loadCommand(LC_DATA_IN_CODE, 16),
+    signed && loadCommand(LC_CODE_SIGNATURE, 16),
+  ].filter(Boolean);
+  const textSize = 72 + 80;
+  const sizeofcmds = textSize + fixed.reduce((n, c) => n + c.length, 0);
+  const firstSection = 32 + sizeofcmds + free;
+  const commands = [fixed[0], segment("__TEXT", [firstSection]), ...fixed.slice(1)];
+  const header = Buffer.alloc(32);
+  header.writeUInt32LE(0xfeedfacf, 0);
+  header.writeUInt32LE(0x01000007, 4); // CPU_TYPE_X86_64
+  header.writeUInt32LE(2, 12); // MH_EXECUTE
+  header.writeUInt32LE(commands.length, 16);
+  header.writeUInt32LE(sizeofcmds, 20);
+  const body = Buffer.alloc(256);
+  for (let i = 0; i < body.length; i += 1) body[i] = (i * 7 + 1) & 0xff;
+  const image = Buffer.concat([header, ...commands, Buffer.alloc(free), body]);
+  return { image, commands, firstSection };
+}
+
+/** The load commands of a Mach-O image, as `{ cmd, bytes }`. */
+function commandsOf(image) {
+  const out = [];
+  for (let i = 0, at = 32; i < image.readUInt32LE(16); i += 1) {
+    const size = image.readUInt32LE(at + 4);
+    out.push({ cmd: image.readUInt32LE(at), bytes: image.subarray(at, at + size) });
+    at += size;
+  }
+  return out;
+}
+
+describe("makeMachoHeaderRoom", () => {
+  it("returns an image with room for the payload and codesign's signature unchanged", () => {
+    const { image } = machoImage({ free: 168 });
+    expect(makeMachoHeaderRoom(image)).toBe(image);
+  });
+
+  it("needs 168 bytes without LC_CODE_SIGNATURE, so 160 free loses only the three debugging commands", () => {
+    const { image, firstSection } = machoImage({ free: 160 });
+    const before = Buffer.from(image);
+    const out = makeMachoHeaderRoom(image);
+    const kept = commandsOf(image).filter((c) => ![LC_FUNCTION_STARTS, LC_DATA_IN_CODE, LC_SOURCE_VERSION].includes(c.cmd));
+    const sizeofcmds = kept.reduce((n, c) => n + c.bytes.length, 0);
+    expect(out.readUInt32LE(16)).toBe(kept.length);
+    expect(out.readUInt32LE(20)).toBe(sizeofcmds);
+    expect(commandsOf(out).map((c) => c.cmd)).toEqual(kept.map((c) => c.cmd));
+    commandsOf(out).forEach((c, i) => expect(c.bytes.equals(kept[i].bytes)).toBe(true));
+    expect(out.subarray(32 + sizeofcmds, firstSection).every((b) => b === 0)).toBe(true);
+    expect(firstSection - (32 + sizeofcmds)).toBe(208);
+    expect(out.length).toBe(image.length);
+    expect(out.subarray(firstSection).equals(image.subarray(firstSection))).toBe(true);
+    expect(out.subarray(0, 16).equals(image.subarray(0, 16))).toBe(true);
+    expect(image.equals(before)).toBe(true); // the input is not modified
+  });
+
+  it("needs 152 bytes while LC_CODE_SIGNATURE is still there, so 160 free is enough", () => {
+    const { image } = machoImage({ free: 160, signed: true });
+    expect(makeMachoHeaderRoom(image)).toBe(image);
+    const short = machoImage({ free: 151, signed: true, dispensable: false }).image;
+    expect(() => makeMachoHeaderRoom(short)).toThrow(/151 bytes free.*needs 152/);
+  });
+
+  it("fails, naming the room, the need, the Node version and the upstream issue, when removing them is not enough", () => {
+    const { image } = machoImage({ free: 100 });
+    expect(() => makeMachoHeaderRoom(image, "v24.24.0")).toThrow(/Node v24\.24\.0.*148 bytes free.*needs 168.*nodejs\/node\/issues\/68460/);
+    const bare = machoImage({ free: 167, dispensable: false }).image;
+    expect(() => makeMachoHeaderRoom(bare, "v24.24.0")).toThrow(/167 bytes free.*needs 168/);
+  });
+
+  it("refuses what is not a thin 64-bit little-endian Mach-O image", () => {
+    const { image } = machoImage({ free: 168 });
+    const withMagic = (bytes) => Buffer.concat([Buffer.from(bytes), image.subarray(4)]);
+    expect(() => makeMachoHeaderRoom(withMagic([0xca, 0xfe, 0xba, 0xbe]))).toThrow(/universal/);
+    expect(() => makeMachoHeaderRoom(withMagic([0xce, 0xfa, 0xed, 0xfe]))).toThrow(/not a 64-bit little-endian Mach-O/);
+    expect(() => makeMachoHeaderRoom(withMagic([0xfe, 0xed, 0xfa, 0xcf]))).toThrow(/not a 64-bit little-endian Mach-O/);
+    expect(() => makeMachoHeaderRoom(Buffer.alloc(16))).toThrow(/not a Mach-O/);
+  });
+
+  it("refuses load commands that run past the end of the image or their declared size", () => {
+    const past = machoImage({ free: 168 }).image;
+    past.writeUInt32LE(past.length, 20);
+    expect(() => makeMachoHeaderRoom(past)).toThrow(/past the end of the file/);
+    const overrun = machoImage({ free: 168 }).image;
+    overrun.writeUInt32LE(0x10000, 32 + 4); // __PAGEZERO's cmdsize
+    expect(() => makeMachoHeaderRoom(overrun)).toThrow(/runs past the load commands/);
+    const extra = machoImage({ free: 168 }).image;
+    extra.writeUInt32LE(extra.readUInt32LE(16) + 1, 16);
+    expect(() => makeMachoHeaderRoom(extra)).toThrow(/past their declared size/);
+  });
+});
+
+describe("imageForInjection", () => {
+  it("makes header room in every darwin image and leaves Windows and Linux images alone", () => {
+    const { image } = machoImage({ free: 160 });
+    expect(imageForInjection("darwin-x64", image)).not.toBe(image);
+    expect(imageForInjection("darwin-arm64", image)).not.toBe(image);
+    for (const target of ["win-x64", "win-arm64", "linux-x64", "linux-arm64"]) {
+      expect(imageForInjection(target, image)).toBe(image);
+    }
+  });
+
+  it("is the one step before injection for the plain and the sealed copy", () => {
+    const source = readFileSync(join(import.meta.dirname, "../../scripts/build-exe.mjs"), "utf8");
+    const build = source.slice(source.indexOf("async function buildTarget("), source.indexOf("export function parseTargets("));
+    expect(build.match(/imageForInjection\(/g)).toHaveLength(1);
+    expect(build.indexOf("imageForInjection(")).toBeGreaterThan(build.indexOf('"--remove-signature"'));
+    expect(build.indexOf("imageForInjection(")).toBeLessThan(build.indexOf("await inject("));
+    expect(build).not.toMatch(/if \(app\)/);
   });
 });
 
