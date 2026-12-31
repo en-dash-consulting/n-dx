@@ -1,0 +1,28 @@
+{
+  "id": "core/scripts-2",
+  "name": "Scripts 2",
+  "description": "10 files, primarily JavaScript",
+  "files": [
+    "scripts/backfill-release-tags.mjs",
+    "scripts/check-obfuscated-code.mjs",
+    "scripts/cli-smoke-parity.mjs",
+    "scripts/grammar-suites.mjs",
+    "scripts/hench-callgraph-analysis.mjs",
+    "scripts/preflight.mjs",
+    "scripts/profile-prd-tree-write.mjs",
+    "scripts/profile-store-write.mjs",
+    "scripts/prompt-census.mjs",
+    "scripts/verify-release-sync.mjs"
+  ],
+  "entryPoints": [
+    "scripts/check-obfuscated-code.mjs",
+    "scripts/cli-smoke-parity.mjs",
+    "scripts/grammar-suites.mjs",
+    "scripts/prompt-census.mjs",
+    "scripts/verify-release-sync.mjs"
+  ],
+  "cohesion": 0,
+  "coupling": 0,
+  "fileCount": 10,
+  "lineCount": 4801
+}

@@ -2,7 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,6 +21,7 @@ import {
   parseBuildArgs,
   toolchainEnv,
 } from "../../scripts/build-grammars.mjs";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../../scripts/build-grammars.mjs", import.meta.url));
 
@@ -77,7 +78,7 @@ describe("build-grammars main-module guard", () => {
       expect(run.status).toBe(1);
       expect(run.stderr).toMatch(/--out <dir> is required/);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 });
@@ -111,7 +112,7 @@ describe("build-grammars grammar subdirectory", () => {
     beforeEach(() => {
       archive = mkdtempSync(join(tmpdir(), "build-grammars-src-"));
     });
-    afterEach(() => rmSync(archive, { recursive: true, force: true }));
+    afterEach(() => removeTempDirSync(archive));
 
     const write = (rel: string): void => {
       mkdirSync(dirname(join(archive, rel)), { recursive: true });
@@ -162,7 +163,7 @@ describe("build-grammars downloads", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    rmSync(cacheDir, { recursive: true, force: true });
+    removeTempDirSync(cacheDir);
   });
 
   type Attempt = () => Response | Promise<Response>;

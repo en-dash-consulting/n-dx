@@ -1,6 +1,6 @@
 {
   "id": "java-language-pack",
-  "name": "Lang Java",
+  "name": "Java Language Pack",
   "description": "8 files, mostly utilities and entry points; entry points index.ts, java-pack.ts, java-resolver.ts; imported by Packages and Packages.",
   "files": [
     "packages/lang-java/src/index.ts",
@@ -24,7 +24,7 @@
   "cohesion": 1,
   "coupling": 0,
   "fileCount": 8,
-  "lineCount": 1637,
+  "lineCount": 1736,
   "riskMetrics": {
     "cohesion": 1,
     "coupling": 0,

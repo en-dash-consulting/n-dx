@@ -7,12 +7,13 @@
  * change as reviewed without starting a run (decision D2).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../packages/core/cli.js");
 const LLM_CLIENT = pathToFileURL(join(import.meta.dirname, "../../packages/llm-client/dist/public.js")).href;
@@ -40,7 +41,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 describe("ndx config after a run ended", () => {
@@ -83,7 +84,7 @@ describe("ndx config credentials --import after a run ended", () => {
       expect(record.protectedConfigChangedSinceRun(dir)).toEqual([]);
     } finally {
       delete process.env.NDX_HOME;
-      rmSync(home, { recursive: true, force: true });
+      removeTempDirSync(home);
     }
   }, DEFAULT_TIMEOUT);
 });

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -19,6 +19,7 @@ import { extractFailureDigest } from "../../../src/tools/test-runner.js";
 import { initConfig } from "../../../src/store/config.js";
 import type { RunRecord } from "../../../src/schema/index.js";
 import { commitGitFixtureBaseline } from "../../helpers/index.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 const FAIL_FILE = "tests/e2e/cli-config.test.js";
 const FAIL_TEST = "ndx config > rejects an unknown key";
@@ -114,7 +115,7 @@ describe("runTestGate with a FAIL line followed by more than a tail of stderr", 
     vi.doUnmock("../../../src/process/exec.js");
     vi.restoreAllMocks();
     vi.resetModules();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   async function gateWith(result: { stdout: string; stderr: string; exitCode: number | null; error: Error | null }) {

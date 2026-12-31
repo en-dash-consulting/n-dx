@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, writeFile, mkdir, rm, unlink } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, unlink } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import type { ServerContext } from "../../../src/server/types.js";
 import { handleRexRoute } from "../../../src/server/routes-rex/index.js";
 import { parseDocument, serializeDocument, resolveStore, findNextTask, collectCompletedIds, setShortTitleCompleterFactory, whenShortTitlesSettle } from "@n-dx/rex";
 import { closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 function readPRDFromMd(rexDir: string) {
   const raw = readFileSync(join(rexDir, "prd.md"), "utf-8");
@@ -116,7 +117,7 @@ describe("Rex API routes", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("refuses bulk prune and reshape accepts on a feature branch while previews remain readable", async () => {

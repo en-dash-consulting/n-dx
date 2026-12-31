@@ -12,13 +12,14 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import type { RunRecord } from "../../src/schema/index.js";
 import { repointRun, runShas, formatRunRepointReport } from "../../src/store/repoint-runs.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 let root: string;
 let repo: string;
@@ -100,7 +101,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 /** A record as it was written before the rebase. */

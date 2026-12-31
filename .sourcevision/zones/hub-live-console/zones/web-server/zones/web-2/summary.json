@@ -1,0 +1,33 @@
+{
+  "id": "viewer/web-server/web-2",
+  "name": "Web 2",
+  "description": "10 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/server/placement-commit.ts",
+    "packages/web/src/server/routes-rex/items.ts",
+    "packages/web/src/server/routes-rex/placement.ts",
+    "packages/web/src/server/routes-rex/product-areas.ts",
+    "packages/web/src/server/routes-rex/requirements.ts",
+    "packages/web/src/server/routes-status.ts",
+    "packages/web/src/server/types.ts",
+    "packages/web/src/server/websocket.ts",
+    "packages/web/src/shared/view-id.ts",
+    "packages/web/src/shared/view-routing.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/server/placement-commit.ts",
+    "packages/web/src/server/routes-rex/items.ts",
+    "packages/web/src/server/routes-rex/placement.ts",
+    "packages/web/src/server/routes-rex/product-areas.ts",
+    "packages/web/src/server/routes-rex/requirements.ts",
+    "packages/web/src/server/routes-status.ts",
+    "packages/web/src/server/types.ts",
+    "packages/web/src/server/websocket.ts",
+    "packages/web/src/shared/view-id.ts",
+    "packages/web/src/shared/view-routing.ts"
+  ],
+  "cohesion": 0.28,
+  "coupling": 0.72,
+  "fileCount": 10,
+  "lineCount": 4331
+}

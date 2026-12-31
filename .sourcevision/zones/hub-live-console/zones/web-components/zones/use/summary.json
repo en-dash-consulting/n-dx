@@ -1,0 +1,27 @@
+{
+  "id": "viewer/web-components/use",
+  "name": "Use",
+  "description": "7 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/prd-tree/delete-confirmation.ts",
+    "packages/web/src/viewer/components/prd-tree/task-utilization.ts",
+    "packages/web/src/viewer/components/prd-tree/tree-differ.ts",
+    "packages/web/src/viewer/components/prd-tree/tree-utils.ts",
+    "packages/web/src/viewer/hooks/use-delete-actions.ts",
+    "packages/web/src/viewer/hooks/use-prd-data.ts",
+    "packages/web/src/viewer/hooks/use-prd-deep-link.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/prd-tree/delete-confirmation.ts",
+    "packages/web/src/viewer/components/prd-tree/task-utilization.ts",
+    "packages/web/src/viewer/components/prd-tree/tree-differ.ts",
+    "packages/web/src/viewer/components/prd-tree/tree-utils.ts",
+    "packages/web/src/viewer/hooks/use-delete-actions.ts",
+    "packages/web/src/viewer/hooks/use-prd-data.ts",
+    "packages/web/src/viewer/hooks/use-prd-deep-link.ts"
+  ],
+  "cohesion": 0.41,
+  "coupling": 0.59,
+  "fileCount": 7,
+  "lineCount": 1060
+}

@@ -1,7 +1,7 @@
 /** `rex health` on a v2 tree: the tree rules run, and the capability-criteria threshold comes from config. */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { cmdHealth } from "../../../../src/cli/commands/health.js";
 import { withPrdModelTransaction } from "../../../../src/store/prd-model-transaction.js";
 import { CUT_CHANGE_BODY_PREFIX, CUT_CHANGE_TITLE, indexTree } from "../../../../src/schema/v2-rules.js";
 import { copyV2Fixture, editText } from "../../../helpers/v2-fixture.js";
+import { removeTempDir } from "../../../../../../tests/temp-dir.mjs";
 
 const CAPABILITY = "a0000000-0000-4000-8000-000000000002";
 
@@ -27,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   process.exitCode = undefined;
   vi.restoreAllMocks();
-  await rm(tmp, { recursive: true, force: true });
+  await removeTempDir(tmp);
 });
 
 async function setCapabilityCriteria(n: number) {

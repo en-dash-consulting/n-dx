@@ -7,6 +7,7 @@ import type { Server } from "node:http";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleSourcevisionRoute } from "../../../src/server/routes-sourcevision.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 /** Start a test server that only runs sourcevision routes. */
 function startTestServer(ctx: ServerContext): Promise<{ server: Server; port: number }> {
@@ -76,7 +77,7 @@ describe("Sourcevision API routes", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("GET /api/sv/manifest returns manifest data", async () => {
@@ -155,7 +156,7 @@ describe("Sourcevision API routes", () => {
       expect(data.error).toContain("No manifest data");
     } finally {
       await closeRouteTestServer(emptyStarted.server);
-      await rm(emptyDir, { recursive: true, force: true });
+      await removeTempDir(emptyDir);
     }
   });
 
@@ -227,7 +228,7 @@ describe("Sourcevision capability routes (next-steps, classifications, archetype
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("GET /api/sv/next-steps derives prioritized steps from zones findings", async () => {

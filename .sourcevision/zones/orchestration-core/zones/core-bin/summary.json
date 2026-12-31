@@ -1,0 +1,42 @@
+{
+  "id": "core/core-bin",
+  "name": "Core Bin",
+  "description": "16 files, primarily JavaScript",
+  "files": [
+    "packages/core/bin/hench.js",
+    "packages/core/bin/rex.js",
+    "packages/core/bin/sourcevision.js",
+    "packages/core/child-lifecycle.js",
+    "packages/core/extension-config-schema.js",
+    "packages/core/extension-discovery.js",
+    "packages/core/extension-dispatch.js",
+    "packages/core/extension-env.js",
+    "packages/core/extension-manifest.js",
+    "packages/core/extension-state.js",
+    "packages/core/extensions-command.js",
+    "packages/core/hub-replacement.js",
+    "packages/core/mcp-shim.js",
+    "packages/core/narration-status.js",
+    "packages/core/source-build.js",
+    "packages/core/web.js"
+  ],
+  "entryPoints": [
+    "packages/core/child-lifecycle.js",
+    "packages/core/extension-config-schema.js",
+    "packages/core/extension-discovery.js",
+    "packages/core/extension-dispatch.js",
+    "packages/core/extension-env.js",
+    "packages/core/extension-manifest.js",
+    "packages/core/extension-state.js",
+    "packages/core/extensions-command.js",
+    "packages/core/hub-replacement.js",
+    "packages/core/mcp-shim.js",
+    "packages/core/narration-status.js",
+    "packages/core/source-build.js",
+    "packages/core/web.js"
+  ],
+  "cohesion": 0.7,
+  "coupling": 0.3,
+  "fileCount": 16,
+  "lineCount": 9395
+}

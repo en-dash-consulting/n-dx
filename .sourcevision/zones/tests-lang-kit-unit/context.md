@@ -5,32 +5,37 @@
 <zone>
 
 Zone: Tests Lang Kit Unit (`tests-lang-kit-unit`)
-Files: 18, Cohesion: 1.00, Coupling: 0.00
+Files: 23, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: call-within-budget.test.ts, detect.test.ts, go-build.test.ts (+15 more)
-Lines: 2116
+Lines: 3184
 
 </zone>
 
 <files>
 
 packages/lang-kit/tests/unit/call-within-budget.test.ts (TypeScript, 25 lines, test)
-packages/lang-kit/tests/unit/detect.test.ts (TypeScript, 126 lines, test)
-packages/lang-kit/tests/unit/go-build.test.ts (TypeScript, 136 lines, test)
+packages/lang-kit/tests/unit/detect.test.ts (TypeScript, 469 lines, test)
+packages/lang-kit/tests/unit/go-build.test.ts (TypeScript, 164 lines, test)
+packages/lang-kit/tests/unit/gradle-project-accessors.test.ts (TypeScript, 32 lines, test)
 packages/lang-kit/tests/unit/iac-kinds.test.ts (TypeScript, 18 lines, test)
-packages/lang-kit/tests/unit/index.test.ts (TypeScript, 43 lines, test)
+packages/lang-kit/tests/unit/index.test.ts (TypeScript, 49 lines, test)
 packages/lang-kit/tests/unit/ini-lite.test.ts (TypeScript, 29 lines, test)
 packages/lang-kit/tests/unit/java-maven-build.test.ts (TypeScript, 141 lines, test)
-packages/lang-kit/tests/unit/java-modules.test.ts (TypeScript, 335 lines, test)
-packages/lang-kit/tests/unit/language-registry.test.ts (TypeScript, 234 lines, test)
+packages/lang-kit/tests/unit/java-modules.test.ts (TypeScript, 350 lines, test)
+packages/lang-kit/tests/unit/language-registry.test.ts (TypeScript, 477 lines, test)
 packages/lang-kit/tests/unit/maven-properties.test.ts (TypeScript, 88 lines, test)
-packages/lang-kit/tests/unit/pack-contract.test.ts (TypeScript, 56 lines, test)
+packages/lang-kit/tests/unit/pack-contract.test.ts (TypeScript, 126 lines, test)
 packages/lang-kit/tests/unit/pack-entry.test.ts (TypeScript, 30 lines, test)
+packages/lang-kit/tests/unit/php-composer.test.ts (TypeScript, 217 lines, test)
 packages/lang-kit/tests/unit/python-build.test.ts (TypeScript, 344 lines, test)
 packages/lang-kit/tests/unit/python-requirements.test.ts (TypeScript, 66 lines, test)
 packages/lang-kit/tests/unit/python-setup-py.test.ts (TypeScript, 15 lines, test)
 packages/lang-kit/tests/unit/sql-references.test.ts (TypeScript, 97 lines, test)
+packages/lang-kit/tests/unit/text-trim.test.ts (TypeScript, 42 lines, test)
 packages/lang-kit/tests/unit/toml-lite.test.ts (TypeScript, 45 lines, test)
+packages/lang-kit/tests/unit/url-userinfo.test.ts (TypeScript, 53 lines, test)
+packages/lang-kit/tests/unit/yaml-adversarial-review.test.ts (TypeScript, 19 lines, test)
 packages/lang-kit/tests/unit/yaml-subset.test.ts (TypeScript, 288 lines, test)
 
 </files>
@@ -39,8 +44,8 @@ packages/lang-kit/tests/unit/yaml-subset.test.ts (TypeScript, 288 lines, test)
 
 
 Outgoing (this zone → other zones):
-  → language-pack-foundation: packages/lang-kit/tests/unit/detect.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/detect.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/go-build.test.ts → packages/lang-kit/src/go-build.ts; packages/lang-kit/tests/unit/iac-kinds.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/index.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/ini-lite.test.ts → packages/lang-kit/src/ini-lite.ts; packages/lang-kit/tests/unit/java-maven-build.test.ts → packages/lang-kit/src/build-file.ts; packages/lang-kit/tests/unit/java-maven-build.test.ts → packages/lang-kit/src/java-maven-build.ts; packages/lang-kit/tests/unit/java-modules.test.ts → packages/lang-kit/src/build-file.ts; packages/lang-kit/tests/unit/java-modules.test.ts → packages/lang-kit/src/java-modules.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/detect.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/go.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/java.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/python.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/registry.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/registry.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/typescript.ts; packages/lang-kit/tests/unit/maven-properties.test.ts → packages/lang-kit/src/maven-properties.ts; packages/lang-kit/tests/unit/pack-contract.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/pack-contract.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/pack-entry.test.ts → packages/lang-kit/src/go.ts; packages/lang-kit/tests/unit/pack-entry.test.ts → packages/lang-kit/src/pack-entry.ts; packages/lang-kit/tests/unit/pack-entry.test.ts → packages/lang-kit/src/pack-entry.ts; packages/lang-kit/tests/unit/python-build.test.ts → packages/lang-kit/src/python-build.ts; packages/lang-kit/tests/unit/python-build.test.ts → packages/lang-kit/src/python-build.ts; packages/lang-kit/tests/unit/python-requirements.test.ts → packages/lang-kit/src/python-requirements.ts; packages/lang-kit/tests/unit/python-setup-py.test.ts → packages/lang-kit/src/python-setup-py.ts; packages/lang-kit/tests/unit/sql-references.test.ts → packages/lang-kit/src/sql-references.ts; packages/lang-kit/tests/unit/toml-lite.test.ts → packages/lang-kit/src/toml-lite.ts; packages/lang-kit/tests/unit/yaml-subset.test.ts → packages/lang-kit/src/yaml-subset.ts
-  → tests-packages: packages/lang-kit/tests/unit/call-within-budget.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/java-modules.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/python-build.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/python-requirements.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts
+  → language-pack-foundation: packages/lang-kit/tests/unit/detect.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/detect.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/go-build.test.ts → packages/lang-kit/src/go-build.ts; packages/lang-kit/tests/unit/gradle-project-accessors.test.ts → packages/lang-kit/src/java-gradle-build.ts; packages/lang-kit/tests/unit/iac-kinds.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/index.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/ini-lite.test.ts → packages/lang-kit/src/ini-lite.ts; packages/lang-kit/tests/unit/java-maven-build.test.ts → packages/lang-kit/src/build-file.ts; packages/lang-kit/tests/unit/java-maven-build.test.ts → packages/lang-kit/src/java-maven-build.ts; packages/lang-kit/tests/unit/java-modules.test.ts → packages/lang-kit/src/build-file.ts; packages/lang-kit/tests/unit/java-modules.test.ts → packages/lang-kit/src/java-modules.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/detect.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/go.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/java.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/php.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/python.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/registry.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/registry.ts; packages/lang-kit/tests/unit/language-registry.test.ts → packages/lang-kit/src/typescript.ts; packages/lang-kit/tests/unit/maven-properties.test.ts → packages/lang-kit/src/maven-properties.ts; packages/lang-kit/tests/unit/pack-contract.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/pack-contract.test.ts → packages/lang-kit/src/index.ts; packages/lang-kit/tests/unit/pack-entry.test.ts → packages/lang-kit/src/go.ts; packages/lang-kit/tests/unit/pack-entry.test.ts → packages/lang-kit/src/pack-entry.ts; packages/lang-kit/tests/unit/pack-entry.test.ts → packages/lang-kit/src/pack-entry.ts; packages/lang-kit/tests/unit/php-composer.test.ts → packages/lang-kit/src/build-file.ts; packages/lang-kit/tests/unit/php-composer.test.ts → packages/lang-kit/src/php-composer.ts; packages/lang-kit/tests/unit/php-composer.test.ts → packages/lang-kit/src/php-composer.ts; packages/lang-kit/tests/unit/python-build.test.ts → packages/lang-kit/src/python-build.ts; packages/lang-kit/tests/unit/python-build.test.ts → packages/lang-kit/src/python-build.ts; packages/lang-kit/tests/unit/python-requirements.test.ts → packages/lang-kit/src/python-requirements.ts; packages/lang-kit/tests/unit/python-setup-py.test.ts → packages/lang-kit/src/python-setup-py.ts; packages/lang-kit/tests/unit/sql-references.test.ts → packages/lang-kit/src/sql-references.ts; packages/lang-kit/tests/unit/text-trim.test.ts → packages/lang-kit/src/pack-contract.ts; packages/lang-kit/tests/unit/text-trim.test.ts → packages/lang-kit/src/text-trim.ts; packages/lang-kit/tests/unit/toml-lite.test.ts → packages/lang-kit/src/toml-lite.ts; packages/lang-kit/tests/unit/url-userinfo.test.ts → packages/lang-kit/src/url-userinfo.ts; packages/lang-kit/tests/unit/yaml-adversarial-review.test.ts → packages/lang-kit/src/yaml-subset.ts; packages/lang-kit/tests/unit/yaml-subset.test.ts → packages/lang-kit/src/yaml-subset.ts
+  → tests-packages: packages/lang-kit/tests/unit/call-within-budget.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/java-modules.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/python-build.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/python-requirements.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/text-trim.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts; packages/lang-kit/tests/unit/url-userinfo.test.ts → packages/lang-kit/tests/helpers/call-within-budget.ts
 
 </imports>
 
@@ -53,6 +58,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 175 internal calls, 206 outgoing, 0 incoming (cohesion: 0.46, coupling: 0.54)
+- [call graph] 312 internal calls, 385 outgoing, 0 incoming (cohesion: 0.45, coupling: 0.55)
 
 </insights>

@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, relative } from "node:path";
@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { cmdBackfillCommitAttribution } from "../../src/cli/commands/backfill-commit-attribution.js";
 import { scanCoverageCommits } from "../../src/core/trailer-coverage.js";
 import type { TrailerCoverageReport } from "../../src/core/trailer-coverage.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const ITEM_A = "9f1c2a3b-0000-4000-8000-00000000000a";
 const ITEM_B = "9f1c2a3b-0000-4000-8000-00000000000b";
@@ -83,7 +84,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await rm(root, { recursive: true, force: true });
+  await removeTempDir(root);
 });
 
 describe("backfill-commit-attribution", () => {

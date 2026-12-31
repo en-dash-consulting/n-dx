@@ -27,6 +27,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runShellTestCommand } from "../../packages/core/pair-programming.js";
+import { exitOnStopFile, stopHelpers } from "../helpers/stop-file.js";
+
+/** How often each child writes a tick file and checks for its stop file. */
+const TICK_MS = 100;
 
 describe("a timed-out shell test command takes its children with it", () => {
   let dir;
@@ -45,9 +49,10 @@ describe("a timed-out shell test command takes its children with it", () => {
         "fs.writeFileSync(path.join(__dirname, 'child.pid'), String(process.pid));",
         "let n = 0;",
         "setInterval(() => {",
+        `  ${exitOnStopFile()}`,
         "  n++;",
         "  fs.writeFileSync(path.join(__dirname, `tick-${n}.txt`), 'x');",
-        "}, 100);",
+        `}, ${TICK_MS});`,
       ].join("\n"),
       "utf-8",
     );
@@ -65,26 +70,25 @@ describe("a timed-out shell test command takes its children with it", () => {
         "fs.writeFileSync(path.join(__dirname, 'child.pid'), String(process.pid));",
         "let n = 0;",
         "setInterval(() => {",
+        `  ${exitOnStopFile()}`,
         "  n++;",
         "  fs.writeFileSync(path.join(__dirname, `tick-${n}.txt`), 'x');",
-        "}, 100);",
+        `}, ${TICK_MS});`,
       ].join("\n"),
       "utf-8",
     );
   });
 
   afterEach(async () => {
-    // Reap whatever the test itself leaked, so one failure cannot wedge later runs
-    // or (on Windows) hold the temp directory open.
-    const pid = readChildPid();
-    if (typeof pid === "number") {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // already gone
-      }
+    // Stop whatever the test itself leaked, so one failure cannot wedge later runs
+    // or (on Windows) hold the temp directory open. Through the stop file, never
+    // by the recorded pid: the tests expect the child dead by now, and Windows
+    // can hand its pid to a parallel test's process.
+    try {
+      await stopHelpers(dir, tickCount, { quietMs: 3 * TICK_MS });
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   function readChildPid() {

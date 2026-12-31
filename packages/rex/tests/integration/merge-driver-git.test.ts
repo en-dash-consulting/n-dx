@@ -12,10 +12,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, mkdir, writeFile, readFile, access } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_DIST = resolve(import.meta.dirname, "../../dist/cli/index.js");
 
@@ -74,7 +75,7 @@ describe("rex-prd merge driver in a real repository", () => {
   });
 
   afterEach(async () => {
-    await rm(repo, { recursive: true, force: true });
+    await removeTempDir(repo);
   });
 
   it("merges two divergent PRD branches cleanly", async () => {

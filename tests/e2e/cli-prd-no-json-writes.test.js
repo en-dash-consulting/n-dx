@@ -11,11 +11,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, access, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, access, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { hermeticEnv, withHarnessEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // CLI paths
@@ -76,7 +77,7 @@ describe("ndx add does not write prd.json", { timeout: 60_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("ndx add task does not create prd.json", async () => {
@@ -118,7 +119,7 @@ describe("rex update does not write prd.json", { timeout: 60_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("rex update --title does not create prd.json", async () => {
@@ -165,7 +166,7 @@ describe("rex prune does not write prd.json", { timeout: 60_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("rex prune does not create prd.json", async () => {

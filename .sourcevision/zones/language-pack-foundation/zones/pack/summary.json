@@ -1,0 +1,19 @@
+{
+  "id": "language-pack-foundation/pack",
+  "name": "Pack",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/lang-kit/src/pack-contract.ts",
+    "packages/lang-kit/src/pack-entry.ts",
+    "packages/lang-kit/src/text-trim.ts"
+  ],
+  "entryPoints": [
+    "packages/lang-kit/src/pack-contract.ts",
+    "packages/lang-kit/src/pack-entry.ts",
+    "packages/lang-kit/src/text-trim.ts"
+  ],
+  "cohesion": 0.4,
+  "coupling": 0.6,
+  "fileCount": 3,
+  "lineCount": 945
+}

@@ -1,0 +1,27 @@
+{
+  "id": "viewer/web-components/web-components",
+  "name": "Web Components",
+  "description": "7 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/ghost-changes.ts",
+    "packages/web/src/viewer/components/prd-tree/format-usage.ts",
+    "packages/web/src/viewer/components/prd-tree/ghost-rows.ts",
+    "packages/web/src/viewer/components/prd-tree/inline-add-form.ts",
+    "packages/web/src/viewer/components/prd-tree/prd-tree.ts",
+    "packages/web/src/viewer/components/prd-tree/use-live-tick.ts",
+    "packages/web/src/viewer/components/prd-tree/virtual-scroll.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/ghost-changes.ts",
+    "packages/web/src/viewer/components/prd-tree/format-usage.ts",
+    "packages/web/src/viewer/components/prd-tree/ghost-rows.ts",
+    "packages/web/src/viewer/components/prd-tree/inline-add-form.ts",
+    "packages/web/src/viewer/components/prd-tree/prd-tree.ts",
+    "packages/web/src/viewer/components/prd-tree/use-live-tick.ts",
+    "packages/web/src/viewer/components/prd-tree/virtual-scroll.ts"
+  ],
+  "cohesion": 0.46,
+  "coupling": 0.54,
+  "fileCount": 7,
+  "lineCount": 1980
+}

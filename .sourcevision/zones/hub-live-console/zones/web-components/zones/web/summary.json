@@ -1,0 +1,27 @@
+{
+  "id": "viewer/web-components/web",
+  "name": "Web",
+  "description": "7 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/copy-link-button.ts",
+    "packages/web/src/viewer/components/diagnose-in-sidecar.ts",
+    "packages/web/src/viewer/components/impact-tags.ts",
+    "packages/web/src/viewer/components/prd-tree/run-verdict-banner.ts",
+    "packages/web/src/viewer/components/prd-tree/task-detail.ts",
+    "packages/web/src/viewer/components/prd-tree/task-section.ts",
+    "packages/web/src/viewer/components/short-title.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/copy-link-button.ts",
+    "packages/web/src/viewer/components/diagnose-in-sidecar.ts",
+    "packages/web/src/viewer/components/impact-tags.ts",
+    "packages/web/src/viewer/components/prd-tree/run-verdict-banner.ts",
+    "packages/web/src/viewer/components/prd-tree/task-detail.ts",
+    "packages/web/src/viewer/components/prd-tree/task-section.ts",
+    "packages/web/src/viewer/components/short-title.ts"
+  ],
+  "cohesion": 0.63,
+  "coupling": 0.37,
+  "fileCount": 7,
+  "lineCount": 2330
+}
