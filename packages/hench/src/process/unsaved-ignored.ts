@@ -8,7 +8,8 @@
  * @module hench/process/unsaved-ignored
  */
 
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
@@ -51,15 +52,53 @@ async function readContent(absPath: string): Promise<Buffer | string> {
 }
 
 /** What to know a file by: the object id of a small one, for any other words that are no object's id. */
-export async function print(absPath: string, format: ObjectFormat): Promise<string> {
+async function print(absPath: string, format: ObjectFormat): Promise<string> {
   const content = await readContent(absPath);
   return typeof content === "string" ? content : objectId(content, format);
+}
+
+/** The object id of a file of any size; for what is no file or cannot be read, words that are no object's id. */
+export async function objectOf(absPath: string, format: ObjectFormat): Promise<string> {
+  const content = await readContent(absPath);
+  return typeof content === "string" ? (await objectsOfLarge(absPath, format))[0] ?? content : objectId(content, format);
 }
 
 /** The objects a commit of `content` can become: git may change its line ends. */
 function objectsOf(content: Buffer, format: ObjectFormat): string[] {
   const plain = Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
   return [...new Set([objectId(content, format), objectId(plain, format)])];
+}
+
+/** A file piece by piece, with plain line ends. */
+async function* readPlain(absPath: string): AsyncGenerator<Buffer> {
+  let rest = "";
+  for await (const chunk of createReadStream(absPath) as AsyncIterable<Buffer>) {
+    const text = rest + chunk.toString("latin1");
+    // The line feed that belongs to it can be the first byte of the next piece.
+    rest = text.endsWith("\r") ? "\r" : "";
+    yield Buffer.from(text.slice(0, text.length - rest.length).replaceAll("\r\n", "\n"), "latin1");
+  }
+  yield Buffer.from(rest, "latin1");
+}
+
+/** {@link objectsOf} for a file too large to hold in memory; empty for what is no file or cannot be read. */
+async function objectsOfLarge(absPath: string, format: ObjectFormat): Promise<string[]> {
+  const idOf = async (size: number, chunks: AsyncIterable<Buffer>): Promise<string> => {
+    const hash = createHash(format).update(`blob ${size}\0`);
+    for await (const chunk of chunks) hash.update(chunk);
+    return hash.digest("hex");
+  };
+  try {
+    const entry = await lstat(absPath);
+    if (!entry.isFile()) return [];
+    const objects = [await idOf(entry.size, createReadStream(absPath) as AsyncIterable<Buffer>)];
+    let plainSize = 0;
+    for await (const chunk of readPlain(absPath)) plainSize += chunk.length;
+    if (plainSize !== entry.size) objects.push(await idOf(plainSize, readPlain(absPath)));
+    return objects;
+  } catch {
+    return [];
+  }
 }
 
 /** Read what git ignores now, n-dx's own files (`isOwn` among them) left out. */
@@ -80,21 +119,29 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
   const committed = new Set([...(await readCommitEntries(root, getCurrentHead(root))).values()].map((entry) => entry.split(" ")[1]!));
   const inRoot = new Set(paths);
   const known: string[] = [];
+  const large: string[] = [];
   for (const path of [...paths, ...await listIgnoredInSubmodules(root)]) {
     if (isHenchRuntimeArtifact(path, prefix) || isOwn(path)) continue;
     if (path.endsWith("/")) ignored.folders.push(path);
     else {
       const content = await readContent(join(root, path));
       files.set(path, typeof content === "string" ? content : objectId(content, ignored.format));
-      if (typeof content === "string" || !isTelling(content)) continue;
-      const objects = objectsOf(content, ignored.format);
-      if (objects.some((object) => committed.has(object))) continue;
+      if (typeof content !== "string" && !isTelling(content)) continue;
+      const objects = typeof content === "string"
+        ? await objectsOfLarge(join(root, path), ignored.format)
+        : objectsOf(content, ignored.format);
+      if (objects.length === 0 || objects.some((object) => committed.has(object))) continue;
       for (const object of objects) if (!held.has(object)) held.set(object, path);
-      if (inRoot.has(path)) known.push(path);
+      if (inRoot.has(path)) (typeof content === "string" ? large : known).push(path);
     }
   }
   // Under a name of the same kind a filter can change what a commit holds of it.
-  for (const [object, path] of await objectsWhenCommitted(root, known, ignored.format)) {
+  const filtered = [
+    ...await objectsWhenCommitted(root, known, ignored.format),
+    // Git can run out of time on very large ones, and that is no reason not to start.
+    ...await objectsWhenCommitted(root, large, ignored.format).catch(() => new Map<string, string>()),
+  ];
+  for (const [object, path] of filtered) {
     if (!held.has(object) && !committed.has(object)) held.set(object, path);
   }
   return ignored;

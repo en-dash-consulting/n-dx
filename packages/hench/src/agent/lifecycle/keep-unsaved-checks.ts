@@ -13,7 +13,7 @@ import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../
 import {
   committedUnsavedFiles, objectsCommittedElsewhere, objectsCommittedSince,
 } from "../../process/unsaved-history.js";
-import { print, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
+import { objectOf, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
 import {
   formatCommittedElsewhere, formatDraftCopies, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched,
   sameAs, withPutBackHint,
@@ -171,7 +171,7 @@ export class KeepUnsavedChecks {
         found.push(path);
         continue;
       }
-      const object = await print(join(root, path), ignored.format);
+      const object = await objectOf(join(root, path), ignored.format);
       const original = ignored.held.get(object);
       const draft = original === undefined ? await draftOf(projectDir, object) : undefined;
       if (original !== undefined) found.push(sameAs(path, original));
