@@ -1,7 +1,7 @@
 import { createMemoryAdapter, defineApp } from "@graview/core";
 import { openStore } from "@graview/ship/browser";
 import { APP_ACT_PATH, APP_STATE_PATH } from "../../src/contract.js";
-import type { ActReply, AppActName, AppActs, AppState } from "../../src/contract.js";
+import type { ActReply, AppActName, AppActs, AppState, TryIt } from "../../src/contract.js";
 import { acts } from "../../src/domain/acts.js";
 import { app } from "../../src/domain/app.js";
 import { fixture } from "../../src/source/fixture.js";
@@ -56,6 +56,8 @@ function hubReply(path: string, hub: FakeHub | undefined): Response {
 
 export function fakeServer(first: AppState = fixture) {
   let state = first, version = 1;
+  /** Its app was started, and whether an answer has said so. */
+  let starting: "pressed" | "told" | undefined;
   const asked: Asked[] = [];
   const server = {
     /** Set when there is a hub in front of the project. */
@@ -75,8 +77,16 @@ export function fakeServer(first: AppState = fixture) {
       state = { ...state, ...patch };
       version += 1;
     },
+    /** Has the project's own app in this state, with the one act that is possible then. */
+    app(tryIt: TryIt) {
+      const up = tryIt.state === "starting" || tryIt.state === "running";
+      const can = state.can.filter((name) => name !== "try-it" && name !== "stop-trying");
+      const nodes = state.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt } : n));
+      server.change({ nodes, can: [...can, up ? "stop-trying" : "try-it"] });
+    },
     /** Answers everything as it did at the start. */
     reset() {
+      starting = undefined;
       server.change(first);
       server.down = false;
       server.before = async () => undefined;
@@ -101,6 +111,8 @@ export function fakeServer(first: AppState = fixture) {
         return Response.json(server.replies[name] ?? await reply(name, one.body as never));
       }
       if (!path.endsWith(APP_STATE_PATH)) return new Response("", { status: 404 });
+      if (starting === "told") server.app({ state: "running", url: "http://localhost:4000/" });
+      starting = starting === "pressed" ? "told" : undefined;
       const tag = `"${version}"`, said = { ETag: tag, Date: new Date(state.now).toUTCString() };
       return one.tag === tag ? new Response(null, { status: 304, headers: said }) : Response.json(state, { headers: said });
     }) as typeof fetch,
@@ -108,10 +120,10 @@ export function fakeServer(first: AppState = fixture) {
   async function reply<Name extends AppActName>(name: Name, args: AppActs[Name]): Promise<ActReply> {
     const instead = insteadOf(state, name, args);
     if (instead) return instead;
-    // Its app is no record of a decision. There is none behind this project, so it only ever begins to start.
+    // Its app is no record of a decision. There is none behind this project: only an address, once it was seen starting.
     if (name === "try-it" || name === "stop-trying") {
-      const tryIt = { state: name === "try-it" ? "starting" : "stopped" };
-      server.change({ nodes: state.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt } : n)) });
+      server.app({ state: name === "try-it" ? "starting" : "stopped" });
+      starting = name === "try-it" ? "pressed" : undefined;
       return { ok: true };
     }
     const before = new Set(state.nodes.map((n) => n.id)), after = await actOn(state, name, args);

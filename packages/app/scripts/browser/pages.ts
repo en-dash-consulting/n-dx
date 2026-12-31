@@ -1,4 +1,4 @@
-import type { ActReply } from "../../src/contract.js";
+import type { ActReply, TryIt } from "../../src/contract.js";
 import { fixture } from "../../src/source/fixture.js";
 import { TRUST_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
@@ -38,10 +38,8 @@ const unsettled = (server: FakeServer) => server.change({ edges: fixture.edges.f
 /** Changes the request that is ready to try. */
 const distance = (fields: Record<string, unknown>) => (server: FakeServer) =>
   server.change({ nodes: fixture.nodes.map((n) => (n.id === "distance" ? { ...n, ...fields } : n)) });
-/** Its own app could not start, so there is a sentence and a way on in place of the app. */
-const cannotStart = (server: FakeServer) => server.change({
-  nodes: fixture.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt: { state: "failed", said: "Something else uses its port." } } : n)),
-});
+/** Has the project's own app in one of its states. */
+const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
 
 const CONFIG = [".n-dx.json", ".mcp.json"];
 const may = (settings: Partial<FakeSettings>) => (server: FakeServer) => server.trust.change(settings);
@@ -71,7 +69,14 @@ export const PAGES: Opened[] = [
   { name: "Builds", route: "/building", path: "/building" },
   { name: "A build", route: "/building/:id", path: "/building/photos" },
   { name: "A result, ready to try", route: "/result/:id", path: "/result/distance" },
-  { name: "A result, its app didn't start", route: "/result/:id", path: "/result/distance", given: cannotStart },
+  { name: "A result, its app stopped", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "stopped" }) },
+  { name: "A result, its app starting", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "starting" }) },
+  // Not with an address: nothing answers there, and a request that fails is a problem.
+  { name: "A result, its app without an address", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "running" }) },
+  {
+    name: "A result, its app didn't start", route: "/result/:id", path: "/result/distance",
+    given: itsApp({ state: "failed", said: "Something else uses its port." }),
+  },
   {
     name: "A result, with something wrong", route: "/result/:id", path: "/result/distance",
     given: distance({ trouble: "Some tests do not pass with this change.", troubleWhy: "They fail in files the build changed." }),

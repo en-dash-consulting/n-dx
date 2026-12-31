@@ -6,7 +6,7 @@
  * about the ways a caller might try to choose what gets spawned, and the
  * answer being no in every one of them.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -14,11 +14,9 @@ import type { Server } from "node:http";
 import { isExecutableOnPath } from "@n-dx/llm-client";
 
 import type { ServerContext } from "../../../src/server/types.js";
-import {
-  appendOutput,
-  handleRunCommandsRoute,
-  resetRunCommandJobs,
-} from "../../../src/server/routes-run-commands.js";
+import { handleRunCommandsRoute } from "../../../src/server/routes-run-commands.js";
+import { appendOutput, resetRunCommandJobs } from "../../../src/server/run-slot.js";
+import { assertFreshServerBuild } from "../../helpers/built-server-guard.js";
 import { startRouteTestServer, closeRouteTestServer } from "../../helpers/server-route-test-support.js";
 
 describe("/api/run-commands", () => {
@@ -26,6 +24,9 @@ describe("/api/run-commands", () => {
   let ctx: ServerContext;
   let server: Server;
   let port: number;
+
+  // A command runs under the built run-keeper.js.
+  beforeAll(() => assertFreshServerBuild());
 
   beforeEach(async () => {
     resetRunCommandJobs();

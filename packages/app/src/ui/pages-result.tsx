@@ -92,6 +92,7 @@ function Body({ shop, r, view, gone, had }: { shop: Shop; r: Req; view: View; go
   const open = (view === "trying" || view === "kept") && !gone;
   return (
     <>
+      {open ? <TryItPanel shop={shop} r={r} /> : null}
       <div className="nx-two">
         <div className="nx-stack">
           <Agreed shop={shop} r={r} gone={gone} />
@@ -100,7 +101,6 @@ function Body({ shop, r, view, gone, had }: { shop: Shop; r: Req; view: View; go
         </div>
         <div className="nx-stack">{had ? <><WhatChanged r={r} /><About r={r} /></> : null}</div>
       </div>
-      {open ? <TryItPanel shop={shop} r={r} /> : null}
       {storyOf(r).length ? <Disclosure id={`story-${r.id}`} title="How it came together"><Story r={r} /></Disclosure> : null}
     </>
   );

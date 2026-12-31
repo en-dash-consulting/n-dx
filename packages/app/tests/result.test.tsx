@@ -164,14 +164,43 @@ describe("trying it", () => {
     await drawn.press("Start it");
     expect(sentTo("try-it")).toEqual([{ id: "tides" }]);
     expect(panel("Try it")!.textContent).toContain("Your app is starting.");
+    expect(drawn.buttons()).not.toContain("Start it");
+    await drawn.look();
+    expect(frame()!.getAttribute("src")).toBe("http://localhost:4000/");
     await drawn.press("Stop it");
     expect(drawn.buttons()).toContain("Start it");
   });
 
-  it("says why it didn't start, with a way on", async () => {
+  it("is above what was agreed", async () => {
+    await open(withApp({ state: "stopped" }));
+    const agreed = main().querySelector(".nx-agreed")!;
+    expect(panel("Try it")!.compareDocumentPosition(agreed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says why it isn't running, with two ways on", async () => {
     await open(withApp({ state: "failed", said: "Something else uses its port" }));
-    expect(panel("Try it")!.textContent).toContain("Your app didn't start. Something else uses its port.");
+    expect(panel("Try it")!.textContent).toContain("Your app isn't running. Something else uses its port.");
     expect(drawn.buttons()).toContain("Try again");
+    const link = [...panel("Try it")!.querySelectorAll("a")].find((a) => a.textContent === "Open the dashboard")!;
+    expect(link.getAttribute("href")).toBe("/");
+  });
+
+  it.each(["stopped", "failed", "starting", "running"])("offers nothing the server can't do while it is %s", async (state) => {
+    await open({ ...withApp({ state }), can: [] });
+    expect([...panel("Try it")!.querySelectorAll("button")]).toEqual([]);
+  });
+
+  it("still says why it wasn't started once the project's app isn't offered anymore", async () => {
+    await open(withApp({ state: "stopped" }));
+    drawn.server.replies["try-it"] = {
+      ok: false, needs: "trust", said: "Nobody has agreed to that yet.", ways: [{ label: "See what they allow", open: "/trust" }],
+    };
+    drawn.server.before = async ({ method }) => { if (method === "POST") drawn.server.change(result()); };
+    await drawn.press("Start it");
+    await drawn.look();
+    expect(panel("Try it")!.textContent).toContain("Nobody has agreed to that yet.");
+    await drawn.follow("See what they allow");
+    expect(heading()).not.toContain("Tide times");
   });
 
   it("opens it in the page, and in the browser where the page may not hold it", async () => {
@@ -192,7 +221,7 @@ describe("trying it", () => {
     await open(withApp({ state: "running", ...(url ? { url } : {}) }));
     expect(frame()).toBeNull();
     expect(main().querySelector('a[target="_blank"]')).toBeNull();
-    expect(text()).toContain("isn't one on this computer");
+    expect(text()).toContain("Your app is running, but it didn't say where to open it on this computer.");
   });
 });
 

@@ -34,6 +34,7 @@ import { agree, buildSooner, saveDraft, sortInto, type PlanEdit } from "./plan-a
 import { factsOf, readTyped } from "./read-request.js";
 import { ActRefused, SEE_PENDING, saveAsItIs, type Refusal } from "./refusal.js";
 import type { ReadPlan } from "./state.js";
+import { stopTrying, tryIt } from "./try-acts.js";
 
 export interface AppActOptions {
   broadcast?: WebSocketBroadcaster;
@@ -68,6 +69,8 @@ async function answer(name: string, sent: unknown, ctx: ServerContext, options: 
 
   const again: WayOn = { label: "Try again", act: name, args: { ...checked.args } };
   try {
+    // What runs can be stopped whatever became of the plan.
+    if (name === "stop-trying") return { status: 200, reply: await stopTrying(ctx) };
     const plan = (await planFor(ctx)).value;
     const unusable = planRefusal(plan, again);
     if (unusable) return { status: 409, reply: unusable };
@@ -95,7 +98,8 @@ function planRefusal({ of, product }: ReadPlan, again: WayOn): Refusal | null {
   return { ok: false, said, ways: [of === "broken" ? again : { label: "About this project", open: "/about" }] };
 }
 
-type AnyAct = { [K in ServedAct]: { name: K; args: AppActs[K] } }[ServedAct];
+type PlanAct = Exclude<ServedAct, "stop-trying">;
+type AnyAct = { [K in PlanAct]: { name: K; args: AppActs[K] } }[PlanAct];
 
 async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options: AppActOptions): Promise<ActReply> {
   const write = (edit: (tree: V2Tree, now: Date) => PlanEdit): Promise<string> => writePlan(ctx, options, edit);
@@ -120,6 +124,8 @@ async function perform(act: AnyAct, plan: ReadPlan, ctx: ServerContext, options:
       return { ok: true, id: await write((tree, now) => sortInto(tree, act.args, now)) };
     case "build-sooner":
       return { ok: true, id: await write((tree) => buildSooner(tree, act.args)) };
+    case "try-it":
+      return tryIt(ctx, plan.requests, act.args);
   }
 }
 

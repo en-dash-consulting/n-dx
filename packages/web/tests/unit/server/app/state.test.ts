@@ -16,7 +16,7 @@ const plan = (changes: unknown[], unread = 0): PlanRead => ({ of: "plan", title:
 const state = (read: PlanRead, now = NOW, unreadRuns: number | "all" = 0, unreadLogs = 0): AppState => {
   const plan = composePlan(read, null);
   const building = { runs: [], today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown" as const };
-  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns, unreadLogs });
+  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns, unreadLogs, trying: { can: [] } });
   return JSON.parse(answerOf([groupOf(work), groupOf(plan.product)], now)) as AppState;
 };
 

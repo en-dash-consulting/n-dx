@@ -1,79 +1,69 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TryIt } from "../contract.js";
-import { ActButton } from "./act-button.js";
+import { ActButton, type Hold } from "./act-button.js";
 import { Panel } from "./kit.js";
+import { useLive } from "./live-context.js";
 import type { Req, Shop } from "./model.js";
 import { localAddress } from "./result.js";
 import { sentence } from "./words.js";
 
 /*
- * THE PROJECT'S OWN APP, with the change in it. Without a way to start it there
- * is nothing here: the lines that are the person's to check are in the list of
- * what was agreed. No picture stands in for the app.
+ * THE PROJECT'S OWN APP, with the change in it: one low row above what was
+ * agreed, and the app under it where the page may hold it. Without a way to
+ * start it there is nothing here. No picture stands in for the app.
  */
 export function TryItPanel({ shop, r }: { shop: Shop; r: Req }) {
-  const it = shop.project?.["tryIt"] as TryIt | undefined;
+  const { dashboard } = useLive(), blocked = useBlocked();
+  const now = shop.project?.["tryIt"] as TryIt | undefined, last = useRef(now), [held, setHeld] = useState(false);
+  if (now) last.current = now;
+  // A refusal can be that it may not be started anymore. Why is still said then, though there is no app to start.
+  const it = now ?? (held ? last.current : undefined);
   if (!it) return null;
-  const start = (said: string) => <ActButton act="try-it" args={{ id: r.id }} look="primary" busy="Starting…">{said}</ActButton>;
-  const stop = <ActButton act="stop-trying" args={{}} busy="Stopping…">Stop it</ActButton>;
-  switch (it.state) {
-    case "stopped":
-      return (
-        <Panel title="Try it" sub="Your own app isn't running right now."><div className="nx-actions">{start("Start it")}</div></Panel>
-      );
-    case "starting":
-      return (
-        <Panel title="Try it">
-          <p role="status">Your app is starting. This can take a moment.</p>
-          <div className="nx-actions">{stop}</div>
-        </Panel>
-      );
-    case "failed": {
-      const why = sentence(it.said ?? "Why isn't recorded.");
-      return (
-        <Panel title="Try it">
-          <p role="status">Your app didn't start. {why} You can still check the list above by eye.</p>
-          <div className="nx-actions">{start("Try again")}</div>
-        </Panel>
-      );
-    }
-    case "running": {
-      const url = localAddress(it.url);
-      if (url) return <Running key={url} url={url} stop={stop} />;
-      return (
-        <Panel title="Try it">
-          <p>Your app is running, but its address isn't one on this computer, so it isn't opened from here.</p>
-          <div className="nx-actions">{stop}</div>
-        </Panel>
-      );
-    }
-  }
+  const up = it.state === "starting" || it.state === "running", url = it.state === "running" ? localAddress(it.url) : undefined;
+  const framed = url !== undefined && !blocked, onHold = (why: Hold | undefined) => setHeld(why !== undefined);
+  const buttons = (
+    <div className="nx-actions">
+      {url ? (
+        <a className={`nx-btn ${framed ? "" : "primary"}`} href={url} target="_blank" rel="noreferrer">Open it in your browser</a>
+      ) : null}
+      {up ? <ActButton key="stop" act="stop-trying" args={{}} busy="Stopping…">Stop it</ActButton> : (
+        <ActButton key="start" act="try-it" args={{ id: r.id }} look="primary" busy="Starting…" onHold={onHold}>
+          {it.state === "failed" ? "Try again" : "Start it"}
+        </ActButton>
+      )}
+      {it.state === "failed" ? <a className="nx-btn" href={dashboard}>Open the dashboard</a> : null}
+    </div>
+  );
+  return (
+    <Panel className="nx-try" title="Try it" sub={<span role="status">{saidOf(it, url, framed)}</span>} aside={buttons}>
+      {framed ? (
+        <iframe
+          key={url} className="nx-app" title="Your app" src={url}
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
+        />
+      ) : null}
+    </Panel>
+  );
+}
+
+function saidOf(it: TryIt, url: string | undefined, framed: boolean): string {
+  if (it.state === "stopped") return "Your own app isn't running right now.";
+  if (it.state === "starting") return "Your app is starting. This can take a moment.";
+  if (it.state === "failed") return `Your app isn't running. ${sentence(it.said ?? "Why isn't recorded.")}`;
+  if (!url) return "Your app is running, but it didn't say where to open it on this computer.";
+  return framed ? "This is your own app. If it stays empty, open it in your browser." : "Your app is running. It opens in your browser.";
 }
 
 /**
- * The app itself, in the page where that is allowed. A browser tells when this page's own rules forbid the frame, and never
- * when the app does, so the other way to open it is always beside it.
+ * Whether this page's own rules forbid the frame. A browser tells that, and never when the app forbids it, so the other
+ * way to open it is always beside it.
  */
-function Running({ url, stop }: { url: string; stop: ReactNode }) {
+function useBlocked(): boolean {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const told = (e: SecurityPolicyViolationEvent) => { if (e.effectiveDirective === "frame-src") setBlocked(true); };
     document.addEventListener("securitypolicyviolation", told);
     return () => document.removeEventListener("securitypolicyviolation", told);
   }, []);
-  const sub = blocked ? "Your app is running. It opens in your browser."
-    : "This is your own app. If it stays empty, open it in your browser.";
-  return (
-    <Panel title="Try it" sub={sub}>
-      {blocked ? null : (
-        <iframe
-          className="nx-app" title="Your app" src={url} sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups"
-        />
-      )}
-      <div className="nx-actions">
-        <a className={`nx-btn ${blocked ? "primary" : ""}`} href={url} target="_blank" rel="noreferrer">Open it in your browser</a>
-        {stop}
-      </div>
-    </Panel>
-  );
+  return blocked;
 }
