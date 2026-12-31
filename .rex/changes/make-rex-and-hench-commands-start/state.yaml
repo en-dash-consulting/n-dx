@@ -11,5 +11,12 @@ items:
     lastModified: "2026-12-31T00:40:12.473Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f82b0c54-6952-4d85-a3b4-a7cea2195acc":
-    lastModified: "2026-12-31T00:39:24.662Z"
+    status: "completed"
+    startedAt: "2026-12-31T00:45:27.239Z"
+    completedAt: "2026-12-31T00:51:41.153Z"
+    endedAt: "2026-12-31T00:51:41.153Z"
+    activeIntervals: [{"end":"2026-12-31T00:51:41.153Z","start":"2026-12-31T00:45:27.239Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "prd-model-reader reads folder entries and both layers concurrently through a process-wide 32-read limit, merges per-entry forks in listing order, and reads each index.md once."
+    lastModified: "2026-12-31T00:51:41.153Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -28,6 +28,10 @@
  * match no node. A malformed `state.yaml` throws: reading its nodes as
  * pending would misreport their status.
  *
+ * A folder's entries, and the two layers, are read concurrently, at most
+ * {@link PRD_READ_CONCURRENCY} reads at a time. Warnings and the caller's
+ * collections still come back in the order a one-at-a-time read gives.
+ *
  * ## Schema skew
  *
  * A stamp this build cannot read is refused with {@link SchemaSkewError},
@@ -40,7 +44,7 @@
  * @module rex/store/prd-model-reader
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, type Dirent } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { ItemLevel, PRDItem } from "../schema/index.js";
@@ -74,6 +78,13 @@ export const INBOX_DIRNAME = "inbox";
 export const IGNORE_SCHEMA_SKEW_ENV = "NDX_IGNORE_SCHEMA_SKEW";
 /** Command-line flag equivalent of {@link IGNORE_SCHEMA_SKEW_ENV}. */
 export const IGNORE_SCHEMA_SKEW_FLAG = "--ignore-schema-skew";
+
+/**
+ * Most v2 tree reads (files and directory listings) in flight at once, across
+ * every load in the process. macOS allows 256 open files per process by
+ * default, and hench and the servers that load the PRD hold files of their own.
+ */
+export const PRD_READ_CONCURRENCY = 32;
 
 /** Newest schema this build reads. */
 export const NEWEST_SCHEMA = SCHEMA_VERSION_V2;
@@ -248,12 +259,7 @@ export async function loadPrdModel(rexDir: string, options: LoadPrdModelOptions 
 
   const warnings: ParseWarning[] = [...header.warnings];
   const ctx: ReadContext = { warnings, ignoreStamp: readOnly !== undefined, stateRows: options.stateRows, folderState: options.folderState, folders: options.folders };
-  const tree = v2
-    ? {
-        product: await readLayer(productDir, "product", ctx),
-        changes: await readLayer(join(rexDir, CHANGES_DIRNAME), "changes", ctx),
-      }
-    : await readV1Tree(join(rexDir, PRD_TREE_DIRNAME), warnings);
+  const tree = v2 ? await readLayers(rexDir, productDir, ctx) : await readV1Tree(join(rexDir, PRD_TREE_DIRNAME), warnings);
   return {
     layout: v2 ? "v2" : "v1",
     schema: header.schema ?? (v2 ? NEWEST_SCHEMA : SCHEMA_VERSION),
@@ -318,7 +324,12 @@ async function readV1Tree(treeRoot: string, warnings: ParseWarning[]): Promise<V
 
 // ── v2 ───────────────────────────────────────────────────────────
 
-/** What every v2 read step shares. */
+/**
+ * What every v2 read step shares. Reads run concurrently, so each concurrent
+ * step writes into a {@link fork} of its parent's collections, and the parent
+ * {@link merge}s the forks back in the order the steps would have run one at a
+ * time: what a caller sees never depends on which read finished first.
+ */
 interface ReadContext {
   warnings: ParseWarning[];
   ignoreStamp: boolean;
@@ -327,8 +338,79 @@ interface ReadContext {
   folders?: Map<string, string>;
 }
 
+/** `ctx` with empty collections of its own, for one step run concurrently with its siblings. */
+function fork(ctx: ReadContext): ReadContext {
+  return {
+    warnings: [],
+    ignoreStamp: ctx.ignoreStamp,
+    ...(ctx.stateRows ? { stateRows: new Map() } : {}),
+    ...(ctx.folderState ? { folderState: { layers: {}, nodes: new Map() } } : {}),
+    ...(ctx.folders ? { folders: new Map() } : {}),
+  };
+}
+
+/**
+ * Replay `child`'s writes into `parent`. A map keeps a key's first position and
+ * its last value, so replaying each fork's map in step order gives the map the
+ * one-at-a-time writes gave.
+ */
+function merge(parent: ReadContext, child: ReadContext): void {
+  for (const warning of child.warnings) parent.warnings.push(warning);
+  child.stateRows?.forEach((row, id) => parent.stateRows?.set(id, row));
+  child.folders?.forEach((dir, id) => parent.folders?.set(id, dir));
+  if (child.folderState && parent.folderState) {
+    Object.assign(parent.folderState.layers, child.folderState.layers);
+    child.folderState.nodes.forEach((keys, id) => parent.folderState?.nodes.set(id, keys));
+  }
+}
+
+/**
+ * Each step's result in order, once every step has settled. A failure rejects
+ * with the first failing step's error by position, so which error a broken tree
+ * reports does not depend on timing.
+ */
+async function settleInOrder<T>(steps: Array<Promise<T>>): Promise<T[]> {
+  const settled = await Promise.allSettled(steps);
+  return settled.map((result) => {
+    if (result.status === "rejected") throw result.reason;
+    return result.value;
+  });
+}
+
+/** Run `op` once fewer than `max` ops are running; queued ops start in call order. */
+function concurrencyLimit(max: number): <T>(op: () => Promise<T>) => Promise<T> {
+  let running = 0;
+  const queue: Array<() => void> = [];
+  return async (op) => {
+    // A finishing op hands its slot straight to the next queued one, so `running` stays put.
+    if (running < max) running++;
+    else await new Promise<void>((start) => queue.push(start));
+    try {
+      return await op();
+    } finally {
+      const next = queue.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+
+/** Every v2 tree read goes through this, so the process never holds more than {@link PRD_READ_CONCURRENCY} at once. */
+const treeRead = concurrencyLimit(PRD_READ_CONCURRENCY);
+
+/** Both layers, read concurrently. */
+async function readLayers(rexDir: string, productDir: string, ctx: ReadContext): Promise<V2Tree> {
+  const forks = [fork(ctx), fork(ctx)];
+  const [product, changes] = await settleInOrder([
+    readLayer(productDir, "product", forks[0]),
+    readLayer(join(rexDir, CHANGES_DIRNAME), "changes", forks[1]),
+  ]);
+  for (const child of forks) merge(ctx, child);
+  return { product, changes };
+}
+
 async function readLayer(layerDir: string, layer: Layer, ctx: ReadContext): Promise<RuleNode[]> {
-  if (!(await isDirectory(layerDir))) return [];
+  if (!(await treeRead(() => isDirectory(layerDir)))) return [];
   const folder = await readFolder(layerDir, ctx, layer === "changes" ? INBOX_DIRNAME : undefined);
   warnOrphanRows(layerDir, folder, ctx.warnings);
   const extra = extraTopLevelKeys(folder.state);
@@ -354,40 +436,57 @@ function childrenOf(folder: FolderRead): RuleNode[] {
  * among them. That is how `changes/inbox/` holds top-level changes.
  */
 async function readFolder(dir: string, ctx: ReadContext, reserved?: string): Promise<FolderRead> {
-  const state = await loadStateFile(dir, { ignoreSchemaStamp: ctx.ignoreStamp });
+  const stateRead = treeRead(() => loadStateFile(dir, { ignoreSchemaStamp: ctx.ignoreStamp }));
+  const listing = treeRead(() => readdir(dir, { withFileTypes: true }));
+  // Both settle before either is awaited, so a bad state.yaml is reported first, as when it was read first.
+  await Promise.allSettled([stateRead, listing]);
+  const state = await stateRead;
+  const entries = await listing;
+  const forks = entries.map(() => fork(ctx));
+  const reads = await settleInOrder(entries.map((entry, i) => readEntry(dir, entry, state, forks[i], reserved)));
   const claimed = new Set<string>();
   const named: Array<{ name: string; node: RuleNode }> = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (entry.name === reserved) {
-        const inner = await readFolder(join(dir, entry.name), ctx);
-        warnOrphanRows(join(dir, entry.name), inner, ctx.warnings);
-        named.push(...inner.named);
-        continue;
-      }
-      const node = await readFolderNode(join(dir, entry.name), ctx);
-      if (node) named.push({ name: entry.name, node });
-    } else if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "index.md") {
-      const name = entry.name.slice(0, -".md".length);
-      const node = await readNode(join(dir, entry.name), name, state, ctx);
-      if (node) {
-        claimed.add(node.id);
-        named.push({ name, node });
-      }
-    }
-  }
+  reads.forEach((read, i) => {
+    merge(ctx, forks[i]);
+    named.push(...read.named);
+    if (read.claimed) claimed.add(read.claimed);
+  });
   named.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return { state, named, claimed };
 }
 
+/** The nodes one directory entry contributes to its folder, and the id of the state row it claims there. */
+interface EntryRead {
+  named: Array<{ name: string; node: RuleNode }>;
+  claimed?: string;
+}
+
+async function readEntry(dir: string, entry: Dirent, state: StateFile, ctx: ReadContext, reserved?: string): Promise<EntryRead> {
+  const path = join(dir, entry.name);
+  if (entry.isDirectory()) {
+    if (entry.name === reserved) {
+      const inner = await readFolder(path, ctx);
+      warnOrphanRows(path, inner, ctx.warnings);
+      return { named: inner.named };
+    }
+    const node = await readFolderNode(path, ctx);
+    return { named: node ? [{ name: entry.name, node }] : [] };
+  }
+  if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "index.md") return { named: [] };
+  const name = entry.name.slice(0, -".md".length);
+  const node = readNode(path, name, (await treeRead(() => readIfExists(path))) ?? "", state, ctx);
+  return node ? { named: [{ name, node }], claimed: node.id } : { named: [] };
+}
+
 async function readFolderNode(dir: string, ctx: ReadContext): Promise<RuleNode | null> {
   const indexPath = join(dir, "index.md");
-  if ((await readIfExists(indexPath)) === null) {
+  const text = await treeRead(() => readIfExists(indexPath));
+  if (text === null) {
     ctx.warnings.push({ path: dir, message: "Folder has no index.md; skipped with its contents", skipped: true });
     return null;
   }
   const folder = await readFolder(dir, ctx);
-  const node = await readNode(indexPath, basename(dir), folder.state, ctx);
+  const node = readNode(indexPath, basename(dir), text, folder.state, ctx);
   if (!node) return null;
   folder.claimed.add(node.id);
   ctx.folders?.set(node.id, dir);
@@ -406,15 +505,9 @@ function warnOrphanRows(dir: string, folder: FolderRead, warnings: ParseWarning[
   }
 }
 
-/** One node: validated intent from `path`, merged with its row in `state`. */
-async function readNode(
-  path: string,
-  name: string,
-  state: StateFile,
-  ctx: ReadContext,
-): Promise<RuleNode | null> {
+/** One node: validated intent from `text`, the contents of `path`, merged with its row in `state`. */
+function readNode(path: string, name: string, text: string, state: StateFile, ctx: ReadContext): RuleNode | null {
   const { warnings } = ctx;
-  const text = (await readIfExists(path)) ?? "";
   const before = warnings.length;
   const fm = parseFrontmatter(text, path, warnings);
   if (!fm) {
