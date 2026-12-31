@@ -16,6 +16,7 @@ import { hasReview, hasReviewPass, reviewStages, reviewTabMarker } from "../../.
 import {
   QUICK_REVIEW_EVENT_PREFIX,
   quickCostLine,
+  quickNotes,
   quickOutcomeCounts,
   quickProblems,
   quickProblemsLine,
@@ -73,7 +74,7 @@ describe("reading a quick review", () => {
     expect(rows.map((r) => [r.label, r.state])).toEqual([
       ["Reviewing. Three fresh reviewers read the change.", "done"],
       ["Fixing what they found", "done"],
-      ["Testing the fix", "current"],
+      ["Validating the fix", "current"],
       ["Checking the fix", "pending"],
     ]);
     expect(quickStages(read({ reviews: 1 }))[0].label).toBe("Reviewing. One fresh reviewer reads the change.");
@@ -83,7 +84,7 @@ describe("reading a quick review", () => {
 
   it("says what became of the fix", () => {
     const line = (quick: Quick) => { const r = quickResult(read(quick)); return [r.line, r.reason]; };
-    expect(line(KEPT)).toEqual(["The fix was kept. It passed the tests and the check.", null]);
+    expect(line(KEPT)).toEqual(["The fix was kept. It passed validation and the check.", null]);
     expect(line(withFix({ checks: [{ notRun: "cost limit reached", findings: [] }] })))
       .toEqual(["Kept, but nobody checked the fix.", "Cost limit reached"]);
     expect(line(withFix({ checks: undefined }))).toEqual(["Kept, but nobody checked the fix.", "The run recorded no check."]);
@@ -102,6 +103,38 @@ describe("reading a quick review", () => {
     for (const fix of [{ error, checks: undefined }, { error, checks: [{ passed: true }] }, { error, checks: [{ passed: false }] }]) {
       expect(quickResult(read(withFix(fix)))).toEqual({ line: "The fix failed and is still in the change.", reason: error.replace("v", "V"), warn: true });
     }
+  });
+
+  it("says a held fix was left in the working tree and not committed, with its files and patch", () => {
+    const held = { reason: "could not be undone (EACCES): validation failed", files: ["a.ts", "b.ts"] };
+    const quick = read(withFix({ held, undonePatch: ".hench/reviews/r1.patch" }));
+    expect(quickResult(quick)).toEqual({
+      line: "The fix failed and was left in the working tree. The run did not commit it.",
+      reason: "It could not be undone (EACCES): validation failed",
+      warn: true,
+    });
+    expect(quickNotes(quick)).toEqual([
+      "reviewer 3: timed out",
+      "Files the fix changed: a.ts, b.ts",
+      "The fix's changes are saved at .hench/reviews/r1.patch",
+    ]);
+    // Its files could not be told, so the record names none.
+    const unknown = read(withFix({ held: { files: [] }, changedFiles: [] }));
+    expect(quickResult(unknown)).toMatchObject({ line: expect.stringContaining("left in the working tree"), reason: "The run recorded no reason." });
+    expect(quickNotes(unknown)).toEqual(["reviewer 3: timed out", "Files the fix changed: not known"]);
+  });
+
+  it("lists the files the reviewers were not shown, by reason", () => {
+    expect(quickNotes(read({ omittedFiles: ["big.ts"], preRunFiles: ["old.ts", "older.ts"] }))).toEqual([
+      "Left out of the reviewers' diff, which was too long: big.ts",
+      "Left out of the reviewers' diff, because they may hold changes from before the run: old.ts, older.ts",
+    ]);
+    expect(quickNotes(read({}))).toEqual([]);
+  });
+
+  it("names validation, not tests, when it failed after the undo", () => {
+    expect(quickNotes(read({ fix: { undone: "x", undoneValidation: "no change", undonePatch: "p.patch" } })))
+      .toEqual(["Validation failed after the undo: no change", "What the undo took out is saved at p.patch"]);
   });
 
   it("says how many reported, the cost and the time, and what was not recorded", () => {
@@ -141,7 +174,7 @@ describe("reading a quick review", () => {
   it("does not call an unrecorded list of changed files empty", () => {
     const line = (fix: Quick) => quickResult(read(withFix({ changedFiles: undefined, ...fix }))).line;
     expect(line({ checks: undefined })).toBe("What the fix changed was not recorded.");
-    expect(line({})).toBe("The fix was kept. It passed the tests and the check.");
+    expect(line({})).toBe("The fix was kept. It passed validation and the check.");
   });
 
   it("reads a sameAs that names no earlier finding as absent", () => {
@@ -262,6 +295,14 @@ describe("the page of a run with a quick review", () => {
     expect(section()!.textContent).toContain("reviewer 3: timed out");
   });
 
+  it("shows a held fix with its reason and files", async () => {
+    await open(run(withFix({ held: { reason: "could not be undone (EACCES)", files: ["src/held.ts"] } }), { ...FINISHED, status: "failed" }));
+    for (const part of ["left in the working tree. The run did not commit it.", "It could not be undone (EACCES)", "src/held.ts"]) {
+      expect(section()!.textContent).toContain(part);
+    }
+    expect(section()!.textContent).not.toContain("kept");
+  });
+
   it("lists a problem once with its other reports under it, and each outcome when they differ", async () => {
     await open(run(REPEATED, FINISHED));
     expect(section()!.textContent).toContain("2 problems in 6 findings.");
@@ -312,7 +353,7 @@ describe("the page of a run with a quick review", () => {
 
   it("says the run ended during the step instead of showing it as running", async () => {
     await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }, { ...FINISHED, status: "failed" }));
-    expect(section()!.textContent).toContain("The run ended during quick review, at: Testing the fix.");
+    expect(section()!.textContent).toContain("The run ended during quick review, at: Validating the fix.");
     expect(now()).toBeUndefined();
   });
 
@@ -321,7 +362,7 @@ describe("the page of a run with a quick review", () => {
     await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }, { reviewPlan: PLAN }));
     expect(root.querySelector(".live-task-status")!.textContent).toContain("Not running");
     expect(tabs().map((t) => t.textContent)).toContain("Review");
-    expect(section()!.textContent).toContain("The run ended during quick review, at: Testing the fix.");
+    expect(section()!.textContent).toContain("The run ended during quick review, at: Validating the fix.");
     expect(root.querySelector("[aria-labelledby=lt-after-h]")!.textContent).toContain("The run ended during quick review");
     expect(root.querySelector("[aria-current=step]")).toBeNull();
   });
@@ -337,7 +378,7 @@ describe("the page of a run with a quick review", () => {
     liveness = "unknown";
     await open(run({ stage: "testing", reviews: 3, usable: 3, findings: FINDINGS }));
     expect(root.querySelector(".live-task-status")!.textContent).toContain("Unverified");
-    expect(now()).toBe("Testing the fix (current)");
+    expect(now()).toBe("Validating the fix (current)");
     expect(tabs().map((t) => t.textContent)).toContain("Review · running");
   });
 

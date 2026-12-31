@@ -1771,7 +1771,8 @@ export interface RunQuickFixRecord {
   error?: string;
   /**
    * Repo-relative files the session changed, from working-tree snapshots taken
-   * around it; hench's and rex's own records are left out. The fix is
+   * around it, and files git tracks that validating the fix changed; hench's
+   * and rex's own records are left out. The fix is
    * committed with the task's work, or on its own with run-scoped trailers
    * when the executor had already committed.
    */
@@ -1800,6 +1801,12 @@ export interface RunQuickFixRecord {
   undonePatch?: string;
   /** Why validation failed when it ran again after the undo. Absent when it passed. */
   undoneValidation?: string;
+  /**
+   * Set when the fix must not be used and is still in the tree, whole or in
+   * part: why, and every file it is known to have touched. The run commits none of them and
+   * does not complete its task. Read it through `heldQuickFix`.
+   */
+  held?: { reason: string; files: string[] };
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
   commit?: string;
   /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */
@@ -1825,6 +1832,11 @@ export interface RunQuickReviewRecord {
   failures?: string[];
   /** Changed files left out of the reviewers' diff because it was too long. */
   omittedFiles?: string[];
+  /**
+   * Changed files whose contents the reviewers were not shown, because they
+   * hold, or may hold, changes from before the run.
+   */
+  preRunFiles?: string[];
   /** Set when no quick review ran at all: no reviewer started, or none reported. */
   notRun?: string;
   findings: RunQuickReviewFinding[];

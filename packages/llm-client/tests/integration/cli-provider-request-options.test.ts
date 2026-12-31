@@ -8,16 +8,51 @@
  * Integration tier: every case spawns a fake vendor binary, and the stop cases
  * wait on a real process.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCliClient } from "../../src/cli-provider.js";
 import { createCodexCliClient } from "../../src/codex-cli-provider.js";
 import { ClaudeClientError } from "../../src/types.js";
 import { DEFAULT_EXECUTION_POLICY } from "../../src/runtime-contract.js";
+import { spawnCli } from "../../src/exec.js";
 import { writeFakeCli } from "../helpers/fake-cli.js";
+
+// The real spawnCli, wrapped so a test can hold its return: see limitFromReady.
+vi.mock("../../src/exec.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/exec.js")>();
+  return { ...actual, spawnCli: vi.fn(actual.spawnCli) };
+});
+
+// A guard against hangs only. The forced stops take 2-4 s by design, too near
+// the 5 s default for a busy machine; past LIVE_MS the assertions still decide.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
+const REMOVE ={ recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
+
+/**
+ * Make the vendor run's spawn return only once the fake has written `ready`.
+ * The provider arms its time limit after the spawn returns, so the limit counts
+ * from a child that is up, however long this machine took to start it.
+ */
+async function limitFromReady(ready: string): Promise<void> {
+  const { spawnCli: spawnReal } = await vi.importActual<typeof import("../../src/exec.js")>("../../src/exec.js");
+  vi.mocked(spawnCli).mockImplementation((binary, args, opts) => {
+    const child = spawnReal(binary, args, opts);
+    if (args[0] === "exec" || args[0] === "-p") {
+      const pause = new Int32Array(new SharedArrayBuffer(4));
+      for (let i = 0; i < 6_000 && !existsSync(ready); i++) Atomics.wait(pause, 0, 0, 10);
+    }
+    return child;
+  });
+}
+
+afterEach(async () => {
+  const { spawnCli: spawnReal } = await vi.importActual<typeof import("../../src/exec.js")>("../../src/exec.js");
+  vi.mocked(spawnCli).mockImplementation(spawnReal);
+});
 
 /** A fake `claude` that reports its cwd, one env variable and its argv as the result. */
 const ECHO_CLAUDE = `
@@ -68,8 +103,8 @@ describe("Claude CLI provider: per-call options", () => {
       expect(report.argv).toEqual(expect.arrayContaining(["--tools", "", "--strict-mcp-config"]));
     } finally {
       delete process.env.NDX_TEST_INHERITED;
-      await rm(dir, { recursive: true, force: true });
-      await rm(target, { recursive: true, force: true });
+      await rm(dir, REMOVE);
+      await rm(target, REMOVE);
     }
   });
 
@@ -88,7 +123,7 @@ describe("Claude CLI provider: per-call options", () => {
       expect((err as ClaudeClientError).message).toMatch(/aborted/);
       expect(await startCount(starts)).toBe(1);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, REMOVE);
     }
   });
 
@@ -103,7 +138,7 @@ describe("Claude CLI provider: per-call options", () => {
       await expect(client.complete({ prompt: "hi", model: "m", signal: controller.signal })).rejects.toThrow(/aborted/);
       expect(await startCount(starts)).toBe(0);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, REMOVE);
     }
   });
 
@@ -113,12 +148,13 @@ describe("Claude CLI provider: per-call options", () => {
     try {
       const binary = writeFakeCli(dir, { name: "claude", script: hangingScript(starts) });
       const client = createCliClient({ claudeConfig: { cli_path: binary }, maxRetries: 2, baseDelayMs: 1 });
+      await limitFromReady(starts);
       const err = await client.complete({ prompt: "hi", model: "m", timeoutMs: 300 }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ClaudeClientError);
       expect((err as ClaudeClientError).reason).toBe("timeout");
       expect(await startCount(starts)).toBe(1);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, REMOVE);
     }
   });
 });
@@ -153,8 +189,8 @@ describe("Codex CLI provider: per-call options", () => {
       expect(report.args.join(" ")).toMatch(/read-only/);
       expect(report.args.join(" ")).not.toMatch(/workspace-write/);
     } finally {
-      await rm(dir, { recursive: true, force: true });
-      await rm(target, { recursive: true, force: true });
+      await rm(dir, REMOVE);
+      await rm(target, REMOVE);
     }
   });
 
@@ -176,7 +212,7 @@ describe("Codex CLI provider: per-call options", () => {
       await expect(call).rejects.toThrow(/aborted/);
       expect(await startCount(starts)).toBe(1);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, REMOVE);
     }
   });
 
@@ -191,12 +227,156 @@ describe("Codex CLI provider: per-call options", () => {
         baseDelayMs: 1,
         policy: { ...DEFAULT_EXECUTION_POLICY, sandbox: "read-only", writableRoots: [] },
       });
+      await limitFromReady(starts);
       const err = await client.complete({ prompt: "hi", model: "gpt-test", timeoutMs: 300 }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ClaudeClientError);
       expect((err as ClaudeClientError).reason).toBe("timeout");
       expect(await startCount(starts)).toBe(1);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, REMOVE);
     }
+  });
+});
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Processes that do not go away when asked. Each lives 60 s, so a call that only
+ * waited for one to end by itself is caught without a wall-clock assertion: a
+ * stubborn fake would have written `ended`, and a pipe holder would be gone.
+ */
+describe("a process that will not let the call go", () => {
+  const LIVE_MS = 60_000;
+  let dir: string;
+  let ready: string;
+  let ended: string;
+  let holder: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ndx-cli-req-stuck-"));
+    ready = join(dir, "ready");
+    ended = join(dir, "ended");
+    holder = join(dir, "holder");
+  });
+
+  afterEach(async () => {
+    for (const file of [ready, holder]) {
+      const pid = Number(await readFile(file, "utf-8").catch(() => ""));
+      if (pid > 0 && isAlive(pid)) process.kill(pid, "SIGKILL");
+    }
+    await rm(dir, REMOVE);
+  });
+
+  const usageLine = `${JSON.stringify({
+    type: "turn.completed",
+    usage: { input_tokens: 10, output_tokens: 4, cached_input_tokens: 3 },
+  })}\n`;
+
+  /** Ignores SIGTERM. The usage is written before `ready`, so it is always in the pipe by then. */
+  const ignoresSigterm = (): string => `
+    import fs from 'node:fs';
+    process.on('SIGTERM', () => {});
+    fs.writeSync(1, ${JSON.stringify(usageLine)});
+    fs.writeFileSync(${JSON.stringify(ready)}, String(process.pid));
+    setTimeout(() => { fs.writeFileSync(${JSON.stringify(ended)}, 'x'); process.exit(0); }, ${LIVE_MS});
+  `;
+
+  /**
+   * Leaves a process holding stdout and stderr. A middle process starts it and
+   * exits, so no parent link leads to it and a tree kill cannot find it.
+   */
+  const leavesHolder = (): string => {
+    const hold = `setTimeout(() => {}, ${LIVE_MS})`;
+    const middle = `
+      const child = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(hold)}],
+        { detached: true, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+      require('node:fs').writeFileSync(${JSON.stringify(holder)}, String(child.pid));
+      child.unref();
+    `;
+    return `
+      import fs from 'node:fs';
+      import { spawnSync } from 'node:child_process';
+      spawnSync(process.execPath, ['-e', ${JSON.stringify(middle)}],
+        { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
+    `;
+  };
+
+  const codex = (script: string) => createCodexCliClient({
+    codexConfig: { cli_path: writeFakeCli(dir, { name: "codex", codexConfigRead: {}, script }) },
+    maxRetries: 2,
+    baseDelayMs: 1,
+    policy: { ...DEFAULT_EXECUTION_POLICY, sandbox: "read-only", writableRoots: [] },
+  });
+
+  const expectHolderAlive = async (): Promise<void> => {
+    expect(isAlive(Number(await readFile(holder, "utf-8")))).toBe(true);
+  };
+
+  // Windows has no SIGTERM to ignore: there these two check that the whole tree
+  // under cmd.exe is ended.
+  it("Codex: forces the stop at the time limit when SIGTERM is ignored, and keeps the usage", async () => {
+    const client = codex(ignoresSigterm());
+    await limitFromReady(ready);
+    const err = await client.complete({ prompt: "hi", model: "gpt-test", timeoutMs: 100 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClaudeClientError);
+    expect(err).toMatchObject({
+      reason: "timeout",
+      message: "codex exec timed out after 100ms",
+      tokenUsage: { input: 7, output: 4, cacheReadInput: 3 },
+    });
+    expect(existsSync(ended)).toBe(false);
+    const pid = Number(await readFile(ready, "utf-8"));
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false));
+  });
+
+  it("Codex: forces the stop on an abort when SIGTERM is ignored", async () => {
+    const controller = new AbortController();
+    const removed = vi.spyOn(controller.signal, "removeEventListener");
+    const client = codex(ignoresSigterm());
+    await limitFromReady(ready);
+    const call = client.complete({ prompt: "hi", model: "gpt-test", signal: controller.signal }).catch((e: unknown) => e);
+    await waitForStart(ready);
+    controller.abort();
+    expect(await call).toMatchObject({ reason: "unknown", message: "codex exec aborted" });
+    expect(removed).toHaveBeenCalledWith("abort", expect.any(Function));
+    expect(existsSync(ended)).toBe(false);
+    const pid = Number(await readFile(ready, "utf-8"));
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false));
+  });
+
+  it("Codex: settles at the time limit while a process it left behind holds the pipes", async () => {
+    const client = codex(leavesHolder() + ignoresSigterm().replace("import fs from 'node:fs';", ""));
+    await limitFromReady(ready);
+    const err = await client.complete({ prompt: "hi", model: "gpt-test", timeoutMs: 100 }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ reason: "timeout" });
+    await expectHolderAlive();
+  });
+
+  it("Codex: returns the result of a finished call while a process it left behind holds the pipes", async () => {
+    const client = codex(`${leavesHolder()}
+      const args = process.argv.slice(2);
+      fs.writeFileSync(args[args.indexOf('-o') + 1], 'done');
+    `);
+    expect((await client.complete({ prompt: "hi", model: "gpt-test" })).text).toBe("done");
+    await expectHolderAlive();
+  });
+
+  it("Claude: returns the result of a finished call while a process it left behind holds the pipes", async () => {
+    const binary = writeFakeCli(dir, {
+      name: "claude",
+      script: `${leavesHolder()}
+        fs.writeSync(1, JSON.stringify({ result: 'done' }));
+      `,
+    });
+    const client = createCliClient({ claudeConfig: { cli_path: binary }, maxRetries: 0 });
+    expect((await client.complete({ prompt: "hi", model: "m" })).text).toBe("done");
+    await expectHolderAlive();
   });
 });

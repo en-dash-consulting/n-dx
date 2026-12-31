@@ -418,7 +418,7 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 ### Quick review (experimental)
 
-Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out.
+Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, a new symlink as its own text and never its target, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out. A tracked file that already held changes before the run (`--allow-dirty`) is named and never shown, even if the task changed it too. If a file with work from before the run is gone afterwards, the task may have moved it, so every file the task added is named and not shown.
 
 **When to use it.** Quick review is a first pass and does not replace an adversarial review. Use it alone for small, everyday tasks that would otherwise get no review. Add a [self or pair review](#review-modes) when a missed bug would be costly, such as in security, data or shared code: quick review runs first, and the review pass then reads the result.
 
@@ -436,11 +436,13 @@ Validation runs the project's own test command, `test` in the rex config (`ndx c
 
 The fix gets one repair, for a failed validation or for a must-fix finding of the check, whichever comes first; validation and the check then run again. If either still fails, hench undoes the fix: it puts back every file the fix touched and whatever Codex staged, keeps the task's own work, defers the findings the fix had handled, and runs validation once more. What the undo took out, with any later edit to those files, is saved first to `.hench/reviews/<run-id>-quick-undone.patch`; the summary names it. When the full test gate fails with the fix in the tree, the fix is undone the same way and the gate runs once more, unless a later review pass changed the same files.
 
+If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed: it commits none of the fix's files, the task is not completed, and the error names the files and any saved patch. The same happens when the checkout moved to another branch after the fix started.
+
 A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, an interrupt, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
 
 While the step runs, `quickReview.stage` on the saved run record is `reviewing`, `fixing`, `testing` or `checking`.
 
-A reviewer that fails or replies with no usable report is skipped; when none reports, the task still completes and the summary says the quick review did not run. The fix session's and the check's tokens are charged to the run and counted in the quick review's cost and by the cost limits. The fix session has the run's turn cap, and a reached token budget stops the next quick review call without failing the task.
+A reviewer that fails, replies with no usable report or reports a malformed finding is skipped; when none reports, the task still completes and the summary says the quick review did not run. The fix session's and the check's tokens are charged to the run and counted in the quick review's cost and by the cost limits. The fix session has the run's turn cap, and a reached token budget stops the next quick review call without failing the task.
 
 ```sh
 ndx config hench.quickReview.enabled true .   # true or false (default false)

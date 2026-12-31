@@ -1,5 +1,15 @@
 schema: "rex/v2"
 items:
+  "0cc2269c-1040-4184-b669-601aff34778c":
+    status: "completed"
+    startedAt: "2026-12-31T21:42:37.051Z"
+    completedAt: "2026-12-31T21:46:43.454Z"
+    endedAt: "2026-12-31T21:46:43.454Z"
+    activeIntervals: [{"end":"2026-12-31T21:46:43.454Z","start":"2026-12-31T21:42:37.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "When a file from before the run is gone after it, quick reviewers get the names of the files the run added, not their contents."
+    lastModified: "2026-12-31T21:46:43.454Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1080d576-0cd8-4779-bae7-5615d1e4e6fd":
     status: "completed"
     startedAt: "2026-12-31T19:43:25.594Z"
@@ -10,6 +20,16 @@ items:
     resolutionDetail: "Added the backslash to repoPathStripper's escape character class; no behaviour change."
     lastModified: "2026-12-31T19:45:02.687Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "14693864-f5dd-46ab-8e4a-21b2271b7ddb":
+    status: "completed"
+    startedAt: "2026-12-31T23:10:04.051Z"
+    completedAt: "2026-12-31T23:14:59.418Z"
+    endedAt: "2026-12-31T23:14:59.418Z"
+    activeIntervals: [{"end":"2026-12-31T23:14:59.418Z","start":"2026-12-31T23:10:04.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The live run page says validation instead of tests, shows a held fix with its reason, files and patch, and lists preRunFiles; the live task API makes quickReview keys repo-relative and recounts reviewers from the findings."
+    lastModified: "2026-12-31T23:14:59.418Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     status: "completed"
     startedAt: "2026-12-31T05:46:31.465Z"
@@ -19,6 +39,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "run.quickReview added to rex's run block and hench's resolver: flag > task.run > hench.quickReview.enabled > off"
     lastModified: "2026-12-31T05:52:57.457Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "27960e29-e0c2-47ba-8033-a7b3d76d123d":
+    status: "completed"
+    startedAt: "2026-12-31T21:35:50.043Z"
+    completedAt: "2026-12-31T21:41:08.523Z"
+    endedAt: "2026-12-31T21:41:08.523Z"
+    activeIntervals: [{"end":"2026-12-31T21:41:08.523Z","start":"2026-12-31T21:35:50.043Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
+    lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3f7e2de9-f1fb-43a7-9c69-80542d6c666f":
     status: "completed"
@@ -50,6 +80,26 @@ items:
     resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
     lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "577f3043-3895-4d27-bbfc-d723c7879959":
+    status: "completed"
+    startedAt: "2026-12-31T21:54:09.003Z"
+    completedAt: "2026-12-31T22:03:58.282Z"
+    endedAt: "2026-12-31T22:03:58.282Z"
+    activeIntervals: [{"end":"2026-12-31T22:03:58.282Z","start":"2026-12-31T21:54:09.003Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A quick review fix that cannot be undone or saved first is held: the run fails, commits and stages none of its files, and names the reason, files and patch."
+    lastModified: "2026-12-31T22:03:58.282Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5eefb715-7b8f-4671-baff-f7256255d784":
+    status: "completed"
+    startedAt: "2026-12-31T22:30:48.341Z"
+    completedAt: "2026-12-31T22:45:38.074Z"
+    endedAt: "2026-12-31T22:45:38.074Z"
+    activeIntervals: [{"end":"2026-12-31T22:45:38.074Z","start":"2026-12-31T22:30:48.341Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Tracked files that validation of a quick review fix changes join the fix's changedFiles, check diff, commit and undo; tracked files in ignored folders can be staged."
+    lastModified: "2026-12-31T22:45:38.074Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"
     startedAt: "2026-12-31T02:47:34.992Z"
@@ -59,6 +109,26 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Simpler rule: no fix session on a tree with pre-run changes outside the PRD; pre-run commit-path changes reverted; Codex turn.completed settles the fix answer."
     lastModified: "2026-12-31T04:30:20.503Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "612a8b31-6bb2-4f19-91c8-58bb3ff1d3ef":
+    status: "completed"
+    startedAt: "2026-12-31T21:20:28.770Z"
+    completedAt: "2026-12-31T21:28:31.160Z"
+    endedAt: "2026-12-31T21:28:31.160Z"
+    activeIntervals: [{"end":"2026-12-31T21:28:31.160Z","start":"2026-12-31T21:20:28.770Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Symlinks shown as link text, files dirty before the run named and never shown, malformed findings count as a failed reviewer."
+    lastModified: "2026-12-31T21:28:31.160Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "707637a9-d6fa-4077-a1d1-9c23d3581518":
+    status: "completed"
+    startedAt: "2026-12-31T21:29:28.282Z"
+    completedAt: "2026-12-31T21:34:50.234Z"
+    endedAt: "2026-12-31T21:34:50.234Z"
+    activeIntervals: [{"end":"2026-12-31T21:34:50.234Z","start":"2026-12-31T21:29:28.282Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The quick review refusal uses the task's own provider and is made before the claim."
+    lastModified: "2026-12-31T21:34:50.234Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "915706d2-afb3-4e94-8c35-0ba4b3fea635":
     status: "completed"
@@ -72,7 +142,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T19:41:39.181Z"
+    lastModified: "2026-12-31T22:57:24.901Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -84,6 +154,16 @@ items:
     resolutionDetail: "One pattern replaces the path walk; a connection picked during a save is kept; the Work tab of a dead run marks no current step."
     lastModified: "2026-12-31T09:16:09.998Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b0dffe06-7062-4535-be47-ade4e655c149":
+    status: "completed"
+    startedAt: "2026-12-31T22:59:03.979Z"
+    completedAt: "2026-12-31T23:09:27.964Z"
+    endedAt: "2026-12-31T23:09:27.964Z"
+    activeIntervals: [{"end":"2026-12-31T23:09:27.964Z","start":"2026-12-31T22:59:03.979Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The dashboard judges each config file's whole hench setting on its own, as loadConfig does; pinned by the contract test."
+    lastModified: "2026-12-31T23:09:27.964Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     status: "completed"
     startedAt: "2026-12-31T16:44:24.035Z"
@@ -93,6 +173,16 @@ items:
     resolutionType: "acknowledgment"
     resolutionDetail: "Replayed once on the six pull requests on 2026-12-31. Missed the bar: 18 of 53 known bugs gone (at least 20 needed), no test newly failing (8,637 run), $1.60 a pull request on average. Results and the likely reasons are in docs/analysis/quick-review-trials.md."
     lastModified: "2026-12-31T16:44:24.035Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ba223457-584f-44c8-87a1-3d9402d6f707":
+    status: "completed"
+    startedAt: "2026-12-31T22:04:40.249Z"
+    completedAt: "2026-12-31T22:28:42.835Z"
+    endedAt: "2026-12-31T22:28:42.835Z"
+    activeIntervals: [{"end":"2026-12-31T22:28:42.835Z","start":"2026-12-31T22:04:40.249Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Files ignored before the fix are never attributed to it; git failures refuse or hold the fix; a moved checkout holds it."
+    lastModified: "2026-12-31T22:28:42.835Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bb9d4e92-14f2-4c0d-915d-36bb8f477cff":
     status: "completed"

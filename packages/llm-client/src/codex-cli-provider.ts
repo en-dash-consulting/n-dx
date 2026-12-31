@@ -43,6 +43,7 @@ import { diagnoseCliInvocation, diagnoseCliNotFound, spawnCli } from "./exec.js"
 import { printRateLimitRetryLine } from "./progress-reporter.js";
 import { CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS } from "./rate-limit.js";
 import { resolveVendorCliEnv } from "./child-env.js";
+import { closeSoonAfterExit, terminateProcessTree } from "./process-tree.js";
 import { isLlmDebugEnabled } from "./output.js";
 
 const AUTH_PATTERNS = /unauthorized|invalid api key|api key was rejected|forbidden|not logged in|login required|auth failed|\b401\b/i;
@@ -52,6 +53,10 @@ const TRANSIENT_PATTERNS = [...CLI_TRANSIENT_PATTERNS, /stream disconnected/i];
 const DEFAULT_MAX_RETRIES = 2;
 const DEFAULT_BASE_DELAY_MS = 1000;
 const DEFAULT_MAX_DELAY_MS = 10000;
+/** After a time limit or an abort: how long SIGTERM gets before SIGKILL. */
+const STOP_GRACE_MS = 2_000;
+/** Bound on each process-table read that finds what codex started. */
+const STOP_SCAN_TIMEOUT_MS = 1_000;
 const DEFAULT_CODEX_BINARY = "codex";
 /**
  * Default Codex model ID used when no model is explicitly configured.
@@ -504,26 +509,64 @@ async function spawnOnce(
       let timeoutId: NodeJS.Timeout | undefined;
       let timedOut = false;
       let aborted = false;
+      let killing = false;
+      let closed = false;
       const timeoutMs = request.timeoutMs;
+      const cleanup = () => {
+        clearTimeout(timeoutId);
+        request.signal?.removeEventListener("abort", onAbort);
+      };
+      const rejectStopped = () => {
+        cleanup();
+        // The caller's own limit is final: a retry would run past it.
+        reject(aborted
+          ? new ClaudeClientError("codex exec aborted", "unknown", false)
+          : new ClaudeClientError(`codex exec timed out after ${timeoutMs}ms`, "timeout", false));
+      };
+      // A tree kill, not a kill of `proc` alone: `proc` is often a shim (npm's
+      // node wrapper, cmd.exe on Windows), and SIGKILL to it would leave the
+      // real codex running with the pipes open. A process that left the tree is
+      // out of its reach, so closeSoonAfterExit bounds a pipe such a one holds.
+      // The call settles once the kill and `close` are both over, so no timer
+      // of the kill outlives it.
+      const stop = () => {
+        if (killing) return;
+        killing = true;
+        void terminateProcessTree(proc, {
+          forceKillTimeoutMs: STOP_GRACE_MS,
+          scanTimeoutMs: STOP_SCAN_TIMEOUT_MS,
+        }).then(() => {
+          killing = false;
+          const survived = proc.exitCode === null && proc.signalCode === null;
+          if (survived) {
+            // Not even SIGKILL ended it, so `close` may never come: let go of it.
+            proc.stdout?.destroy();
+            proc.stderr?.destroy();
+            proc.unref();
+          }
+          if (closed || survived) rejectStopped();
+        });
+      };
+      const onAbort = () => {
+        aborted = true;
+        stop();
+      };
       if (timeoutMs && timeoutMs > 0) {
         timeoutId = setTimeout(() => {
           timedOut = true;
-          proc.kill("SIGTERM");
+          stop();
         }, timeoutMs);
       }
-      const onAbort = () => {
-        aborted = true;
-        proc.kill("SIGTERM");
-      };
       request.signal?.addEventListener("abort", onAbort, { once: true });
+      closeSoonAfterExit(proc);
 
       proc.stderr!.on("data", (chunk: Buffer) => {
         stderr += chunk.toString();
       });
 
       proc.on("error", (err) => {
-        if (timeoutId) clearTimeout(timeoutId);
-        request.signal?.removeEventListener("abort", onAbort);
+        if (killing) return; // A signal was refused; the stop settles the call.
+        cleanup();
         if ((err as NodeJS.ErrnoException).code === "ENOENT") {
           const diagnosis = diagnoseCliInvocation(cliBinary, "llm.codex.cli_path");
           reject(new ClaudeClientError(diagnosis.message, "not-found", false));
@@ -534,17 +577,13 @@ async function spawnOnce(
 
       proc.on("close", (code) => {
         usage.finish(); // Flush a final JSON event without a trailing newline.
-        if (timeoutId) clearTimeout(timeoutId);
-        request.signal?.removeEventListener("abort", onAbort);
-        if (aborted) {
-          reject(new ClaudeClientError("codex exec aborted", "unknown", false));
+        closed = true;
+        if (killing) return; // stop() settles the call when the kill is over.
+        if (aborted || timedOut) {
+          rejectStopped();
           return;
         }
-        if (timedOut) {
-          // The caller's own limit is final: a retry would run past it.
-          reject(new ClaudeClientError(`codex exec timed out after ${timeoutMs}ms`, "timeout", false));
-          return;
-        }
+        cleanup();
         if (code === 0) {
           resolve();
           return;
