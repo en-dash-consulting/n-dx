@@ -40,6 +40,9 @@ items:
     resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
     lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5147a340-468e-4eb0-8493-f23c3629d330":
+    lastModified: "2026-12-31T18:53:34.001Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
     status: "completed"
     startedAt: "2026-12-31T02:47:34.992Z"
@@ -49,6 +52,10 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Simpler rule: no fix session on a tree with pre-run changes outside the PRD; pre-run commit-path changes reverted; Codex turn.completed settles the fix answer."
     lastModified: "2026-12-31T04:30:20.503Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "81cf549c-2480-4065-9abf-b746ebe99899":
+    status: "deferred"
+    lastModified: "2026-12-31T18:54:08.500Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "915706d2-afb3-4e94-8c35-0ba4b3fea635":
     status: "completed"
@@ -62,7 +69,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T09:11:55.015Z"
+    lastModified: "2026-12-31T18:54:37.034Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -155,7 +162,7 @@ items:
     lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
-    lastModified: "2026-12-31T16:44:58.791Z"
+    lastModified: "2026-12-31T18:52:28.278Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
