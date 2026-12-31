@@ -120,7 +120,26 @@ describe("read", () => {
     });
     model(async () => DRAFTED);
     expect((await act("read", { said: "Make it nicer", answer: "Home" })).reply).toMatchObject({ reading: { of: "draft" } });
-    expect(asked[1]!.prompt).toContain('"theyAlsoAnswered":"Home"');
+    expect(asked[1]!.prompt).toContain('"theyAnswered":"Home"');
+  });
+
+  it("asks nothing more after two answers, and every way on takes all of them along", async () => {
+    model(async () => JSON.stringify({ of: "question", ask: "Which page do you mean?", why: "It matters.", picks: [] }));
+    const args = {
+      said: "Make it nicer", before: [{ question: "Which page?", answer: "You know" }], question: "Which one is that?", answer: "The usual",
+    };
+    const { status, reply } = await act("read", args);
+    expect(status).toBe(409);
+    if (reply.ok) throw new Error("It was not refused");
+    expect(reply.ways).toEqual([{ label: "Try again", act: "read", args }, { label: "Save it as it is", act: "save", args }]);
+
+    model(async () => JSON.stringify({ ...JSON.parse(DRAFTED), assumed: "You mean the first page." }));
+    const { reply: again } = await act("read", args);
+    if (!again.ok || again.reading?.of !== "draft") throw new Error("It did not draft");
+    expect(again.reading.draft.assumed).toBe("You mean the first page.");
+    idOf((await act("save", { ...args, draft: again.reading.draft })).reply);
+    const saved = Object.values(planOnDisk()).find((text) => text.includes("Make it nicer"));
+    for (const words of ["You know", "Which one is that?", "Taken for granted: You mean the first page."]) expect(saved).toContain(words);
   });
 
   it("makes one light call with no tools, in an empty folder, and records what it used", async () => {
@@ -288,6 +307,8 @@ describe("a refused act", () => {
   it.each<[string, string, unknown]>([
     ["no words", "read", { said: "   " }],
     ["words that are not text", "read", { said: 4 }],
+    ["an earlier answer with no words", "read", { said: SAID, before: [{ question: "Which cards?" }] }],
+    ["more answers than anybody gives", "read", { said: SAID, before: Array(11).fill({ answer: "Ours" }) }],
     ["a draft with no finish line", "save", { said: SAID, draft: { ...DRAFT, done: [] } }],
     ["a fix that is neither yes nor no", "save", { said: SAID, draft: { ...DRAFT, fix: "unsure" } }],
     ["a key nobody declared", "save", { said: SAID, draft: DRAFT, run: { model: "opus" } }],

@@ -11,8 +11,9 @@ export type Refusal = Extract<ActReply, { ok: false }>;
 export const SEE_PENDING: WayOn = { label: "See pending work", open: "/pending" };
 
 /** The way on when nothing could be made of what was typed: an idea, with its words kept. */
-export function saveAsItIs({ said, question, answer }: AppActs["read"]): WayOn {
-  return { label: "Save it as it is", act: "save", args: { said, ...(question ? { question } : {}), ...(answer ? { answer } : {}) } };
+export function saveAsItIs({ said, before, question, answer }: AppActs["read"]): WayOn {
+  const args = { said, ...(before ? { before } : {}), ...(question ? { question } : {}), ...(answer ? { answer } : {}) };
+  return { label: "Save it as it is", act: "save", args };
 }
 
 /** Thrown by an act before it changes anything. `status` is the HTTP one. */

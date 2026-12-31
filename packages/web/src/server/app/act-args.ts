@@ -11,11 +11,13 @@
  */
 
 import { z } from "zod";
-import type { AppActs, Draft } from "../../shared/index.js";
+import type { Answered, AppActs, Draft } from "../../shared/index.js";
 
 const MAX_SAID = 4_000;
 const MAX_LINE = 300;
 const MAX_LINES = 20;
+/** More than anybody is asked: two, and then a best guess. */
+const MAX_ANSWERS = 10;
 
 const MIXED_UP = "Something in what was sent could not be read, so nothing was changed.";
 const TOO_LONG = "That is too long. Say it in fewer words.";
@@ -29,6 +31,8 @@ const lines = (max: number) => z.array(words(MAX_LINE, "One of the lines is empt
 const id = z.string({ error: MIXED_UP }).trim().min(1, MIXED_UP).max(200, MIXED_UP);
 const question = words(MAX_LINE, MIXED_UP).optional();
 const answer = words(MAX_SAID, "The answer is empty.").optional();
+const before = z.array(z.strictObject({ question, answer: words(MAX_SAID, MIXED_UP) }, { error: MIXED_UP }), { error: MIXED_UP })
+  .max(MAX_ANSWERS, MIXED_UP).optional();
 const done = lines(MAX_LINES).min(1, NO_FINISH);
 const yesOrNo = z.boolean({ error: MIXED_UP }).optional();
 
@@ -39,15 +43,16 @@ const draft: z.ZodType<Draft> = z.strictObject({
   plan: lines(MAX_LINES),
   part: id.optional(),
   fix: yesOrNo,
+  assumed: words(MAX_LINE, MIXED_UP).optional(),
 }, { error: MIXED_UP });
 
 /** The acts this server has. */
 export type ServedAct = "read" | "save" | "agree" | "sort-into" | "build-sooner";
 
 const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
-  read: z.strictObject({ said: words(MAX_SAID, NO_WORDS), question, answer }, { error: MIXED_UP }),
+  read: z.strictObject({ said: words(MAX_SAID, NO_WORDS), before, question, answer }, { error: MIXED_UP }),
   save: z.strictObject({
-    said: words(MAX_SAID, NO_WORDS), question, answer, draft: draft.optional(), build: yesOrNo,
+    said: words(MAX_SAID, NO_WORDS), before, question, answer, draft: draft.optional(), build: yesOrNo,
   }, { error: MIXED_UP }),
   agree: z.strictObject({ id, done: done.optional(), answer }, { error: MIXED_UP })
     .refine((args) => args.done !== undefined || args.answer !== undefined, NO_FINISH),
@@ -55,6 +60,11 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
     .refine(({ fix, fixes }) => fix !== false || fixes === undefined, MIXED_UP),
   "build-sooner": z.strictObject({ id }, { error: MIXED_UP }),
 };
+
+/** Everything the person was asked and answered about their words, oldest first. */
+export function answersIn({ before = [], question, answer }: AppActs["read"]): Answered[] {
+  return answer ? [...before, { ...(question ? { question } : {}), answer }] : before;
+}
 
 export function isServed(name: string): name is ServedAct {
   return Object.hasOwn(SHAPES, name);

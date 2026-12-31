@@ -112,6 +112,8 @@ export interface Draft {
   part?: string;
   /** True when it repairs something that does not work as it should, false when it is something new. Left out when that is not clear. */
   fix?: boolean;
+  /** What was taken for granted because the answers left it open, in one sentence. Shown with the plan, and kept with the request. */
+  assumed?: string;
 }
 
 /** One question whose answer would change the plan. */
@@ -119,6 +121,12 @@ export interface Asking {
   ask: string;
   why: string;
   picks: string[];
+}
+
+/** What a person answered, and what they were asked. */
+export interface Answered {
+  question?: string;
+  answer: string;
 }
 
 export type Reading =
@@ -131,13 +139,16 @@ export type Reading =
 
 /** The arguments of every act. An act whose arguments are wrong is refused and changes nothing. */
 export interface AppActs {
-  /** Reads what somebody typed. Saves nothing. One model call. `question` is the one asked that `answer` answers. */
-  read: { said: string; question?: string; answer?: string };
+  /**
+   * Reads what somebody typed. Saves nothing. One model call. `question` is the one asked that `answer` answers, and
+   * `before` holds the ones answered before it, oldest first. After two answers it asks nothing more: it drafts a best guess.
+   */
+  read: { said: string; before?: Answered[]; question?: string; answer?: string };
   /**
    * Saves a draft as a request, and starts it when `build` is true. Without a draft, what was typed is kept as an
-   * idea nobody has agreed on yet. `question` and `answer` are as in `read`.
+   * idea nobody has agreed on yet. `before`, `question` and `answer` are as in `read`.
    */
-  save: { said: string; question?: string; answer?: string; draft?: Draft; build?: boolean };
+  save: { said: string; before?: Answered[]; question?: string; answer?: string; draft?: Draft; build?: boolean };
   /** Answers the open question, or says how anybody will know an idea is finished. */
   agree: { id: string; done?: string[]; answer?: string };
   /**
