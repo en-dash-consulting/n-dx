@@ -74,11 +74,13 @@ export function Changes({ context }: { context: Ctx }) {
 
 function OneDay({ shop, day, picked, onPick }: { shop: Shop; day: Day; picked: string; onPick: (id: string) => void }) {
   const { few, more } = useFew(`day-${day.on}`, day.items, A_DAY);
+  /** The one that is picked is always in the list, also when it is past the first five. */
+  const past = day.items.find((r) => r.id === picked && !few.includes(r));
   return (
     <div className="day">
       {day.on ? <h3><time dateTime={day.on}>{weekdayOf(day.on, shop.now)}</time></h3> : null}
       <ul>
-        {few.map((r) => (
+        {(past ? [...few, past] : few).map((r) => (
           <li key={r.id}>
             <button type="button" aria-pressed={r.id === picked} onClick={() => onPick(r.id)}>
               <b>{r.label}</b>{inShort(r) ? <span>{inShort(r)}</span> : null}{r.part ? <small>{r.part.label}</small> : null}
@@ -94,6 +96,8 @@ function OneDay({ shop, day, picked, onPick }: { shop: Shop; day: Day; picked: s
 /** The one that is picked, and its part on the map. A block is marked only when the request names what it added. */
 function Landed({ shop, r }: { shop: Shop; r: Req }) {
   const when = r.keptOn ? `Kept ${dayOf(r.keptOn, shop.now)}` : "Kept";
+  /** A part that was left out has no place on the map. */
+  const part = shop.parts.find((p) => p.id === r.part?.id);
   return (
     <aside aria-label="Where it landed">
       <article aria-live="polite">
@@ -102,7 +106,7 @@ function Landed({ shop, r }: { shop: Shop; r: Req }) {
         {whereItIs(r) ? <p>{whereItIs(r)}</p> : null}
         <More to={`/requests/${r.id}`}>See the request</More>
       </article>
-      {r.part ? <ProductMap small parts={shop.parts} lit={r.part.id} marked={new Set(r.adds.map((a) => a.id))} /> : null}
+      {part ? <ProductMap small parts={shop.parts} lit={part.id}marked={new Set(r.adds.map((a) => a.id))} /> : null}
     </aside>
   );
 }

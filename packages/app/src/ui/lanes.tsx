@@ -6,19 +6,23 @@ import { Number, StandingChip } from "./pending-row.js";
 
 /* PENDING WORK AS A MAP: a lane for each part, and what waits for another right after it. */
 
-/** A lane in the order it reads: each request, then the ones in the lane that wait for it. */
+/**
+ * A lane in the order it reads: each request after all in the lane that it
+ * waits for. "then" is only for one that waits for the request right before it.
+ */
 export function inTurn(items: Req[]): { r: Req; then: boolean }[] {
   const line: { r: Req; then: boolean }[] = [], placed = new Set<string>();
-  const follows = (r: Req) => items.some((x) => x.id === r.after?.id);
-  const put = (r: Req, then: boolean) => {
+  const waits = (r: Req, on: Req | undefined) => r.waitsFor.some((x) => x.id === on?.id);
+  const free = (r: Req) => items.every((x) => placed.has(x.id) || !waits(r, x));
+  const put = (r: Req) => {
     if (placed.has(r.id)) return;
     placed.add(r.id);
-    line.push({ r, then });
-    for (const next of items) if (next.after?.id === r.id) put(next, true);
+    line.push({ r, then: waits(r, line.at(-1)?.r) });
+    for (const next of items) if (waits(next, r) && free(next)) put(next);
   };
-  for (const r of items) if (!follows(r)) put(r, false);
-  // Requests that wait for each other in a ring follow nothing that is placed.
-  for (const r of items) put(r, false);
+  for (const r of items) if (free(r)) put(r);
+  // Requests that wait for each other in a ring are never free.
+  for (const r of items) put(r);
   return line;
 }
 

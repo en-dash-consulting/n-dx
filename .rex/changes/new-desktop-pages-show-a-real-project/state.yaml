@@ -4,10 +4,14 @@ items:
     lastModified: "2026-12-31T05:54:17.945Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "0ed33e36-dd85-47c2-b1ea-6e14ba3856ec":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T09:31:27.595Z"
-    activeIntervals: [{"start":"2026-12-31T09:31:27.595Z"}]
-    lastModified: "2026-12-31T09:31:28.291Z"
+    completedAt: "2026-12-31T09:48:13.527Z"
+    endedAt: "2026-12-31T09:48:13.527Z"
+    activeIntervals: [{"end":"2026-12-31T09:48:13.527Z","start":"2026-12-31T09:31:27.595Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "About with its map, a part's page, correcting, What changed and Pending work (list and map) are drawn from the store and tested with 0, 1 and 24 parts. NOT verified: the layout at 1360 and 930 px, because the sandbox lets no browser start; somebody has to look."
+    lastModified: "2026-12-31T09:48:13.527Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "15c9289f-0a9b-4919-a538-4ac14d730977":
     status: "completed"

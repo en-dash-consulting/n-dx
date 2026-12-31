@@ -121,9 +121,18 @@ interface WaitingProps {
   place: Ref<HTMLParagraphElement>;
 }
 function Waiting({ shop, rows, row, place }: WaitingProps) {
-  const [query, setQuery] = useSearchParams(), part = query.get("part") ?? "", map = query.get("view") === "map";
+  const [query, setQuery] = useSearchParams(), picked = query.get("part") ?? "", map = query.get("view") === "map";
+  /** A part that is no longer in the plan narrows nothing. */
+  const part = picked === NO_PART || shop.written.some((p) => p.id === picked) ? picked : "";
   // Kept here too: the address follows a moment later, and a field that waited for it would lose letters.
-  const [find, setFind] = useState(query.get("words") ?? "");
+  const words = query.get("words") ?? "", [find, setFind] = useState(words);
+  /** What was typed and is not in the address yet. Words that come from anywhere else, such as a link, go in the field. */
+  const typed = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const mine = typed.current.indexOf(words);
+    typed.current = mine < 0 ? [] : typed.current.slice(mine + 1);
+    if (mine < 0) setFind(words);
+  }, [words]);
   const say = (key: string, value: string) => setQuery((was) => {
     const next = new URLSearchParams(was);
     if (value) next.set(key, value);
@@ -160,8 +169,10 @@ function Waiting({ shop, rows, row, place }: WaitingProps) {
         <input
           id="find-pending" type="search" className="nx-field" value={find} placeholder="Search" autoComplete="off"
           onChange={(e) => {
+            const next = e.target.value.trim();
             setFind(e.target.value);
-            say("words", e.target.value.trim());
+            if (next !== (typed.current.at(-1) ?? words)) typed.current.push(next);
+            say("words", next);
           }}
         />
       </div>

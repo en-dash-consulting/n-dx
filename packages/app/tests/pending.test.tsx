@@ -162,7 +162,7 @@ describe("a row whose button was pressed", () => {
 });
 
 describe("the order of a lane", () => {
-  const r = (id: string, after?: string) => ({ id, ...(after ? { after: { id: after } } : {}) }) as unknown as Req;
+  const r = (id: string, after?: string) => ({ id, waitsFor: after ? [{ id: after }] : [] }) as unknown as Req;
   const said = (items: Req[]) => inTurn(items).map(({ r: { id }, then }) => (then ? `>${id}` : id)).join(" ");
 
   it("puts what waits right after what it waits for, and loses none that wait for each other", () => {

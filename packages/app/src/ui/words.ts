@@ -52,8 +52,9 @@ export function sentence(words: string): string {
   const said = words.trim();
   return !said || /[.!?…]["”’)]*$/.test(said) ? said : `${said}.`;
 }
-/** The sentences of a text. A period inside a word or a number, as in "1.1.0", ends none. */
-export const sentencesOf = (words: string) => words.trim().split(/(?<=[.!?]["”’)]*)\s+(?=["“‘(]?[A-Z0-9])/).filter(Boolean);
+/** The sentences of a text. A period inside a word or a number, as in "1.1.0", ends none, nor does the one of "e.g.", "i.e." or "vs." */
+export const sentencesOf = (words: string) =>
+  words.trim().split(/(?<=[.!?]["”’)]*)(?<!\b(?:e\.g|i\.e|vs)\.)\s+(?=["“‘(]?[A-Z0-9])/).filter(Boolean);
 /** As much of a line as fits in `most` characters, never cut inside a word. The whole of it is where the line leads. */
 export function brief(words: string, most = 160): string {
   const said = words.trim();
