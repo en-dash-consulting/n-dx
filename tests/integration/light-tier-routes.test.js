@@ -27,6 +27,7 @@ const LIGHT_CLASSES = [
   "prd.clarify",
   "code.classify",
   "zone.enrich-scan",
+  "app.read",
 ];
 
 /**

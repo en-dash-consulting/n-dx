@@ -85,15 +85,16 @@ describe("GET /api/app/state", () => {
       project: "project", [AREA]: "part", [CAPABILITY]: "ability", "rule-1": "rule", [CHANGE]: "request", [task.id]: "step",
     });
     expect(state.nodes[0]!.label).toBe("Fixture shop");
-    expect(state.edges).toHaveLength(4);
+    expect(state.edges).toHaveLength(5);
     expect(state.edges).toEqual(expect.arrayContaining([
       { kind: "ability-of", from: CAPABILITY, to: AREA },
       { kind: "rule-of", from: "rule-1", to: AREA },
       { kind: "about", from: CHANGE, to: AREA },
       { kind: "step-of", from: task.id, to: CHANGE },
+      { kind: "builds-with", from: "project", to: "claude" },
     ]));
     expect(planGaps(state)).toEqual([]);
-    expect(state).toMatchObject({ can: [], more: {} });
+    expect(state).toMatchObject({ can: ["read", "save", "agree", "sort-into"], more: {} });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {

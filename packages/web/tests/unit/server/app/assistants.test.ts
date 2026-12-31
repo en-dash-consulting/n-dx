@@ -5,23 +5,28 @@
  */
 import { hostname } from "node:os";
 import { describe, it, expect } from "vitest";
-import { composeAssistants, momentsOf, troublesOf, type AssistantFacts } from "../../../../src/server/app/assistants.js";
+import { composeAssistants, momentsOf, troublesOf, workedOf, type AssistantFacts } from "../../../../src/server/app/assistants.js";
+import type { JudgedRun } from "../../../../src/server/app/builds.js";
 import { momentSaid, planLimitOf, type PlanFigure } from "../../../../src/server/app/plan-limit.js";
-import { runFactsOf, type RunFacts } from "../../../../src/server/app/run-facts.js";
+import { runFactsOf } from "../../../../src/server/app/run-facts.js";
 
 const NOW = Date.parse("2026-12-31T10:00:00.000Z");
 const HOUR = 3_600_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
 const FIGURE: PlanFigure = { used: 0.02, usedAt: iso(NOW - HOUR), began: iso(NOW - 24 * HOUR), resets: iso(NOW + 144 * HOUR), window: { left: 0.6, resets: iso(NOW + HOUR) } };
 const facts = (more: Partial<AssistantFacts> = {}): AssistantFacts => ({
-  assistants: { here: { claude: true, codex: true }, builds: "claude" }, missing: null, plans: { codex: { figure: FIGURE, missing: null } }, troubles: {}, ...more,
+  assistants: { here: { claude: true, codex: true }, builds: "claude" }, missing: null, plans: { codex: { figure: FIGURE, missing: null } }, troubles: {},
+  worked: {}, runs: [], ...more,
 });
 const at = (f: AssistantFacts, now = NOW) => {
   const { nodes, gaps } = composeAssistants(f, now);
   return { claude: nodes[0]!, codex: nodes[1]!, nodes, gaps: gaps! };
 };
-const run = (more: Record<string, unknown>): RunFacts =>
-  ({ ...runFactsOf({ id: "r", taskId: "t", vendor: "claude", status: "failed", finishedAt: iso(NOW - HOUR), ...more })!, log: { stages: new Set(), lines: [] } });
+const run = (more: Record<string, unknown>, judged: Pick<JudgedRun, "liveness"> & { workedAt?: string } = {}): JudgedRun => {
+  const { workedAt, ...liveness } = judged;
+  const facts = runFactsOf({ id: "r", taskId: "t", vendor: "claude", status: "failed", finishedAt: iso(NOW - HOUR), ...more })!;
+  return { ...facts, log: { stages: new Set(), lines: [], ...(workedAt ? { workedAt } : {}) }, ...liveness };
+};
 
 describe("composeAssistants", () => {
   it("sends a share with the moment it was recorded and the end of its week, and says who has none", () => {
@@ -115,6 +120,33 @@ describe("composeAssistants", () => {
   });
 });
 
+describe("which AI builds the project, and which built each run", () => {
+  const runs = [{ id: "r1", vendor: "claude" }, { id: "r2", vendor: "codex" }];
+  const edges = (more: Partial<AssistantFacts>) => composeAssistants(facts({ runs, ...more }), NOW).edges;
+
+  it("names both by the settings and by what each run recorded", () => {
+    expect(edges({})).toEqual([
+      { kind: "builds-with", from: "project", to: "claude" },
+      { kind: "run-by", from: "r1", to: "claude" },
+      { kind: "run-by", from: "r2", to: "codex" },
+    ]);
+    expect(edges({ assistants: { here: { claude: true, codex: true }, builds: "codex" }, runs: [] })).toEqual([
+      { kind: "builds-with", from: "project", to: "codex" },
+    ]);
+  });
+
+  it("names an AI that is not on this computer, since it did build it", () => {
+    expect(edges({ assistants: { here: { claude: false, codex: false }, builds: "claude" } })).toHaveLength(3);
+  });
+
+  it("leaves out an AI that is not known, and one the answer has no record of", () => {
+    expect(edges({ assistants: { here: { claude: true, codex: true }, builds: "google" } }).map((e) => e.kind)).toEqual(["run-by", "run-by"]);
+    expect(edges({ runs: [{ id: "r1", vendor: null }, { id: "r2", vendor: "local" }, { id: "r3", vendor: "constructor" }] }).map((e) => e.kind))
+      .toEqual(["builds-with"]);
+    expect(edges({ assistants: null, missing: "not yet" })).toEqual([]);
+  });
+});
+
 describe("troublesOf", () => {
   const LIMIT = "You've hit your 5-hour limit · resets 6:40am (America/New_York)";
   const SIGNED_OUT = { status: "error_transient", diagnosis: { class: "vendor-transient", summary: "s", evidence: [], actions: [{ kind: "re-authenticate", label: "l" }], attempt: { n: 1, of: 3 } } };
@@ -159,6 +191,33 @@ describe("troublesOf", () => {
     expect(troublesOf([run({ error: LIMIT }), run({ ...later, vendor: "codex" })])).toHaveProperty("claude");
     expect(troublesOf([run({ error: LIMIT }), run(later)])).toEqual({});
     expect(troublesOf([run(SIGNED_OUT), run({ ...later, status: "failed", commits: [{ sha: "a", subject: "b" }] })])).toEqual({});
+  });
+
+  it("is over while a build that was started since is going, and not when that build died", () => {
+    const since = { id: "r2", status: "running", finishedAt: undefined, startedAt: iso(NOW - HOUR / 2), host: hostname() };
+    for (const trouble of [{ error: LIMIT }, SIGNED_OUT]) {
+      expect(troublesOf([run(trouble), run(since, { liveness: "live" })])).toEqual({});
+      for (const liveness of ["orphaned", "unknown"] as const) {
+        expect(Object.keys(troublesOf([run(trouble), run(since, { liveness })]))).toEqual(["claude"]);
+      }
+      expect(Object.keys(troublesOf([run(trouble), run({ ...since, vendor: "codex" }, { liveness: "live" })]))).toEqual(["claude"]);
+      expect(Object.keys(troublesOf([run(trouble), run({ ...since, host: "somebody-elses" }, { liveness: "foreign" })]))).toEqual(["claude"]);
+    }
+  });
+
+  it("holds for a build that was already going, until that one gets on with its work", () => {
+    const before = { id: "r2", status: "running", finishedAt: undefined, startedAt: iso(NOW - 2 * HOUR) };
+    const met = run({ error: LIMIT });
+    expect(Object.keys(troublesOf([met, run(before, { liveness: "live", workedAt: iso(NOW - 1.5 * HOUR) })]))).toEqual(["claude"]);
+    expect(troublesOf([met, run(before, { liveness: "live", workedAt: iso(NOW - HOUR / 2) })])).toEqual({});
+  });
+
+  it("does not call an AI at its limit that has worked since its plan was full, as one with paid use beyond it can", () => {
+    const full = { codex: { figure: { ...FIGURE, used: 1, fullUntil: FIGURE.resets }, missing: null } };
+    const going = (workedAt?: string) =>
+      workedOf([run({ vendor: "codex", status: "running", startedAt: iso(NOW - 2 * HOUR), finishedAt: undefined }, { liveness: "live", workedAt })]);
+    expect(at(facts({ plans: full, worked: going() })).codex.state).toBe("at its limit");
+    expect(at(facts({ plans: full, worked: going(iso(NOW - HOUR / 2)) })).codex).toMatchObject({ state: "connected", used: 1 });
   });
 
   it("is signed out only when a run says its sign-in failed", () => {

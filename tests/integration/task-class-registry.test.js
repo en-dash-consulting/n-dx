@@ -119,7 +119,7 @@ describe("task-class registry contract", () => {
 
   it("web declares its routed classes", () => {
     const classes = byPackage.get("web");
-    for (const cls of ["sourcevision.ask"]) {
+    for (const cls of ["sourcevision.ask", "app.read"]) {
       expect(classes.has(cls), `web no longer declares ${cls}`).toBe(true);
     }
   });

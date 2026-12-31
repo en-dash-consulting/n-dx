@@ -504,16 +504,21 @@ async function spawnOnce(
       let timeoutId: NodeJS.Timeout | undefined;
       let timedOut = false;
       let aborted = false;
+      const kill = () => {
+        proc.kill("SIGTERM");
+        // One that ignores that would go on after its caller gave up on it.
+        setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
+      };
       const timeoutMs = request.timeoutMs;
       if (timeoutMs && timeoutMs > 0) {
         timeoutId = setTimeout(() => {
           timedOut = true;
-          proc.kill("SIGTERM");
+          kill();
         }, timeoutMs);
       }
       const onAbort = () => {
         aborted = true;
-        proc.kill("SIGTERM");
+        kill();
       };
       request.signal?.addEventListener("abort", onAbort, { once: true });
 

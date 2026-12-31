@@ -27,7 +27,7 @@ import { WorkspaceScoped } from "../workspace-scoped.js";
 import type { JudgedRun } from "./builds.js";
 import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
 import { groupOf, type Group } from "./group.js";
-import { Kept, type ReadFiles } from "./kept.js";
+import { Kept, type KeptValue, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
 import type { RunFacts } from "./run-facts.js";
 import { RunFiles } from "./run-files.js";
@@ -41,7 +41,7 @@ class Slot {
   readonly runs = new RunFiles();
   readonly stuckAfter = new Kept<number>();
   readonly where = new Whereabouts();
-  readonly work = new Kept<Group>();
+  readonly work = new Kept<{ group: Group; runs: Set<string> }>();
   readonly code = new CodeGroup();
   readonly usage = new UsageGroup();
   readonly computer = new ComputerGroup();
@@ -62,18 +62,12 @@ export function keptWorkspaceCount(): number {
 /** `now` says which day it is, whether a build still reports, and what is due to be looked at again. */
 export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]> {
   const slot = slots.get(ctx);
-  const { projectDir, rexDir } = ctx;
-  const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
+  const { projectDir } = ctx;
+  const plan = await planFor(ctx);
   const project = await slot.project.get(projectDir, (files) => {
     files.watch(join(projectDir, "package.json"));
     const { name, description } = projectNameOf(projectDir);
     return { name, description: description ?? undefined };
-  });
-
-  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
-  const plan = await slot.plan.get(JSON.stringify([rexDir, held, me]), async (files) => {
-    const read = composePlan(held === "v2" ? await readPlan(rexDir, files) : { of: held }, me);
-    return { ...read, group: groupOf(read.product) };
   });
 
   const { henchDir } = resolveLayout(projectDir);
@@ -85,19 +79,33 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
 
   const today = now.toISOString().slice(0, 10);
   const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
-  const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
-    project: project.value,
-    plan: plan.value,
-    building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
-    unreadRuns: broken,
-    unreadLogs: silent,
-  })));
+  const work = await slot.work.get(JSON.stringify(key), () => {
+    const records = composeWork({
+      project: project.value,
+      plan: plan.value,
+      building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+      unreadRuns: broken,
+      unreadLogs: silent,
+    });
+    return { group: groupOf(records), runs: new Set(records.nodes.filter((n) => n.kind === "run").map((n) => n.id)) };
+  });
   const at = now.getTime();
-  return [work.value, plan.value.group, ...await Promise.all([
+  return [work.value.group, plan.value.group, ...await Promise.all([
     slot.code.get(ctx, at),
-    slot.usage.get(ctx, judged, `${runsId}`, at),
+    slot.usage.get(ctx, judged, `${runsId}`, work, at),
     slot.computer.get(ctx, project.value.name, judged, at),
   ])];
+}
+
+/** The plan as the pages see it, kept until it changes. */
+export async function planFor(ctx: ServerContext): Promise<KeptValue<ReadPlan & { group: Group }>> {
+  const { projectDir, rexDir } = ctx;
+  const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
+  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
+  return slots.get(ctx).plan.get(JSON.stringify([rexDir, held, me]), async (files) => {
+    const read = composePlan(held === "v2" ? await readPlan(rexDir, files) : { of: held }, me);
+    return { ...read, group: groupOf(read.product) };
+  });
 }
 
 /** Whether each run still recorded as going really is, by the rule the Live page uses. */

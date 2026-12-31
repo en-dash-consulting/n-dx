@@ -18,6 +18,8 @@ import type { Composed } from "./plan.js";
 export interface GroupRecords extends Composed {
   gaps?: AppGap[];
   more?: AppState["more"];
+  /** The acts these records make possible. */
+  can?: AppState["can"];
 }
 
 export interface Group {
@@ -27,13 +29,14 @@ export interface Group {
   edges: string;
   gaps: string;
   more: AppState["more"];
+  can: AppState["can"];
 }
 
-export function groupOf({ nodes, edges, gaps = [], more = {} }: GroupRecords): Group {
+export function groupOf({ nodes, edges, gaps = [], more = {}, can = [] }: GroupRecords): Group {
   const text = { nodes: members(nodes), edges: members(edges), gaps: members(gaps) };
   const hash = createHash("sha256");
-  for (const part of [text.nodes, text.edges, text.gaps, JSON.stringify(more)]) hash.update(part).update("\n");
-  return { ...text, more, hash: hash.digest("base64url") };
+  for (const part of [text.nodes, text.edges, text.gaps, JSON.stringify([more, can])]) hash.update(part).update("\n");
+  return { ...text, more, can, hash: hash.digest("base64url") };
 }
 
 /** Changes whenever a record in any group does. */
@@ -47,7 +50,7 @@ export function versionOf(groups: readonly Group[]): string {
 export function answerOf(groups: readonly Group[], now: Date): string {
   const list = (part: "nodes" | "edges" | "gaps"): string => `[${groups.flatMap((g) => g[part] || []).join(",")}]`;
   const more: AppState["more"] = Object.assign({}, ...groups.map((g) => g.more));
-  const can: AppState["can"] = [];
+  const can = groups.flatMap((g) => g.can);
   return `{"contract":${APP_CONTRACT},"version":${JSON.stringify(versionOf(groups))},"now":${JSON.stringify(now.toISOString())}`
     + `,"nodes":${list("nodes")},"edges":${list("edges")},"gaps":${list("gaps")}`
     + `,"can":${JSON.stringify(can)},"more":${JSON.stringify(more)}}`;

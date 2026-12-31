@@ -86,8 +86,6 @@ import {
   resolveLayout,
 } from "@n-dx/llm-client";
 import type {
-  CompletionRequest,
-  CompletionResult,
   LLMClient,
   LLMConfig,
   LLMVendor,
@@ -97,6 +95,7 @@ import type { ServerContext } from "./types.js";
 import { jsonResponse, readBody } from "./response-utils.js";
 import { readCliName } from "./cli-name.js";
 import { assembleAskContext } from "./sourcevision-ask-context.js";
+import { completeWithTimeout } from "./timed-completion.js";
 import { ASK_COMMAND, recordDashboardUsage, tokenFields } from "./dashboard-usage.js";
 import type { DashboardUsageOutcome } from "./dashboard-usage.js";
 import { isChangeLayerStore, resolveStore } from "./rex-gateway.js";
@@ -381,61 +380,6 @@ export function buildAskPrompt(
 // ---------------------------------------------------------------------------
 // LLM call
 // ---------------------------------------------------------------------------
-
-/**
- * Race the completion against the budget.
- *
- * `Promise.race` attaches handlers to both promises, so a provider rejection
- * arriving after the timer already won is still handled and cannot surface as
- * an unhandled rejection. `timeoutMs` is also passed to the provider so a
- * CLI-mode child bounds itself rather than outliving the response.
- *
- * `onLateResult` is called when the provider finishes *after* the timer already
- * rejected. Those tokens were genuinely spent, so the ledger wants them even
- * though no one is left to read the answer. The extra `then` needs its own
- * rejection handler: `Promise.race` handles the original promise, but this
- * derived one would otherwise report a post-timeout rejection as unhandled.
- */
-async function completeWithTimeout(
-  client: LLMClient,
-  request: CompletionRequest,
-  timeoutMs: number,
-  onLateResult?: (result: CompletionResult) => void,
-): Promise<CompletionResult> {
-  if (timeoutMs <= 0) return await client.complete(request);
-
-  let timedOut = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const inFlight = client.complete({ ...request, timeoutMs });
-  inFlight.then(
-    (result) => {
-      if (timedOut) onLateResult?.(result);
-    },
-    () => {
-      // Already surfaced through the race; nothing to account for.
-    },
-  );
-
-  try {
-    return await Promise.race([
-      inFlight,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          timedOut = true;
-          reject(
-            new ClaudeClientError(
-              `Ask request timed out after ${Math.round(timeoutMs / 1000)}s.`,
-              "timeout",
-              true,
-            ),
-          );
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
 
 /** Map a category from the shared classifier onto a named Ask failure. */
 const CATEGORY_TO_KIND: Record<string, AskErrorKind> = {
@@ -738,6 +682,7 @@ async function handleAsk(
         taskClass: "sourcevision.ask",
       },
       timeoutMs,
+      "Ask request",
       (late) => record(late.tokenUsage, "timeout", 0),
     );
     const tokens: TokenUsage = result.tokenUsage ?? { input: 0, output: 0 };

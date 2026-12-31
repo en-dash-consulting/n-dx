@@ -111,6 +111,9 @@ export type { DuplicateItemMatch } from "@n-dx/rex";
 // open item already shows: the rule edit_item, update_task_status and the rex
 // CLI refuse by.
 export { nameCheckBeforeWrite } from "@n-dx/rex";
+// Saving a draft in the desktop app: a name an open item already shows is left
+// off the new request, which then shows what was typed (app/plan-acts.ts).
+export { findNameCollision } from "@n-dx/rex";
 // A generated short title for an item the dashboard creates or retitles
 // without one: rex makes the light-tier call, after the write, under its own
 // `rex.generateShortTitles` setting, which the Workflow page reads and saves.

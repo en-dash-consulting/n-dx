@@ -1,0 +1,27 @@
+/**
+ * Why an act was not done, with a way on: what the pages show instead of an error.
+ *
+ * @module web/server/app/refusal
+ */
+
+import type { ActReply, AppActs, WayOn } from "../../shared/index.js";
+
+export type Refusal = Extract<ActReply, { ok: false }>;
+
+export const SEE_PENDING: WayOn = { label: "See pending work", open: "/pending" };
+
+/** The way on when nothing could be made of what was typed: an idea, with its words kept. */
+export function saveAsItIs({ said, question, answer }: AppActs["read"]): WayOn {
+  return { label: "Save it as it is", act: "save", args: { said, ...(question ? { question } : {}), ...(answer ? { answer } : {}) } };
+}
+
+/** Thrown by an act before it changes anything. `status` is the HTTP one. */
+export class ActRefused extends Error {
+  readonly reply: Refusal;
+
+  constructor(readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING]) {
+    super(said);
+    this.name = "ActRefused";
+    this.reply = { ok: false, said, ways };
+  }
+}

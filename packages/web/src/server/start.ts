@@ -32,6 +32,7 @@ import { debounce, guardWatcher } from "./watcher-guard.js";
 import { createSourcevisionMcpServer } from "./domain-gateway.js";
 import { handleProjectRoute } from "./routes-project.js";
 import { dropAppGroups } from "./app/app-groups.js";
+import { handleAppActRoute } from "./app/routes-app-act.js";
 import { handleAppStateRoute } from "./app/routes-app-state.js";
 import { handleGitRoute } from "./routes-git.js";
 import { handleBranchHealthRoute } from "./routes-branch-health.js";
@@ -895,6 +896,7 @@ async function handleApiRoutes(
   if (await handleMcpRoute(req, res, ctx)) return true;
   if (await handleProjectRoute(req, res, ctx)) return true;
   if (await handleAppStateRoute(req, res, ctx)) return true;
+  if (await handleAppActRoute(req, res, ctx, { broadcast })) return true;
   if (await handleScopedRoute(true, () => handleGitRoute(req, res, ctx))) return true;
   if (await handleScopedRoute(true, () => handleBranchHealthRoute(req, res, ctx))) return true;
   if (await handleScopedRoute(true, () => handleRunCommandsRoute(req, res, ctx))) return true;
