@@ -1,5 +1,5 @@
 import { useParams } from "@graview/pages";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActButton } from "./act-button.js";
 import { Lines, PartChoice, Said, sendNothing, Title } from "./ask-parts.js";
 import { linesOf } from "./asking.js";
@@ -45,7 +45,6 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
   const tab = useTab(), [gone, setGone] = useState<BringBack>(), field = useRef<HTMLTextAreaElement>(null);
   /** Where "See the question" leads from an answer to one that isn't open anymore. */
   const there: RefObject<HTMLElement | null> = { get current() { return field.current ?? heading.current; } };
-  useHeadingAfter(heading);
   const drop = (what: Unsent) => {
     const back = discardUnsent(id, { ...(unsent.label ? { label: unsent.label } : {}), ...what }, tab);
     // One press brings back all that was discarded on this page.
@@ -104,21 +103,6 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
   );
 }
 const answerSlot = (question: string) => `answer:${question}`;
-
-/** Takes the keyboard to the heading when what had it is gone, and leaves it alone everywhere else. */
-function useHeadingAfter(heading: RefObject<HTMLElement | null>): void {
-  const had = useRef<Element>(null);
-  useEffect(() => {
-    const note = (e: FocusEvent) => { had.current = e.target as Element; };
-    document.addEventListener("focusin", note);
-    return () => document.removeEventListener("focusin", note);
-  }, []);
-  useLayoutEffect(() => {
-    if (!had.current || had.current.isConnected || document.activeElement !== document.body) return;
-    had.current = null;
-    heading.current?.focus();
-  });
-}
 
 function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing[]): string {
   if (!r) return shop.missing("plan") ? "The plan can't be read right now." : "This request isn't here anymore.";

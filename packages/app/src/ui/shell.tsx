@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { FirstChange, isFirst } from "./first-change.js";
 import { Found } from "./found.js";
 import { GuideButton, GuidePanel } from "./guide.js";
+import { useKeyboardStays } from "./held.js";
 import { Icon } from "./icon.js";
 import { Dot } from "./kit.js";
 import { LinkLine } from "./link-line.js";
@@ -35,6 +36,7 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
   const shop = useShop(context), s = useSession(), { pathname } = useLocation(), { section } = usePlaceHere();
   const page = useRef<HTMLElement>(null);
   useNarrow();
+  useKeyboardStays(page);
   useEffect(() => {
     // A new page starts at its top, and the sidebar or the Guide laid over a narrow window has done its job.
     if (page.current) page.current.scrollTop = 0;

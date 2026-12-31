@@ -23,7 +23,8 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   it is on its way, and says a refusal with its ways on. What the act did
   arrives with the next answer; never change the page ahead of it. A way on is sent
   with its own `args`, which can be about another request, and its `note` stands
-  beside its button.
+  beside its button. A button that goes away leaves the keyboard on the page's heading
+  (`useKeyboardStays`).
 - **A refusal of `save` or `ask-tweak` with an `id` was saved**, and only its build
   didn't start. `useAct` takes it as done (`unbuilt`): the words are let go of, and why
   is said on `/requests/<id>` (`waitsOn`). Without an `id` nothing was saved.

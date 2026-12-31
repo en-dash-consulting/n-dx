@@ -2,7 +2,7 @@ import { ActButton, type Hold } from "./act-button.js";
 import { actsFor, setsAside } from "./build.js";
 import type { Look } from "./kit.js";
 import type { Req } from "./model.js";
-import { building, useStanding } from "./on-its-way.js";
+import { building, useStanding, type Done } from "./on-its-way.js";
 
 /*
  * STOPPING A BUILD, AND SETTING ASIDE WHAT IT HAD DONE. It is one act: the
@@ -32,6 +32,8 @@ interface StopButtonProps {
   /** Whether to say in its name which request it is, for a list of them. */
   named?: boolean | undefined;
   slot?: string; onHold?: ((why: Hold | undefined) => void) | undefined;
+  /** Told of a way on too: building over what can't be set aside is one. */
+  onDone?: ((done: Done) => void) | undefined;
 }
 /**
  * Stops a build that is going on. Of one that is stopped it sets aside what is

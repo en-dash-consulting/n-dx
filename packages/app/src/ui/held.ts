@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Hold } from "./act-button.js";
 import type { Req } from "./model.js";
 
@@ -38,4 +38,31 @@ export function useDrops(dropped: RefObject<boolean>) {
     return () => { if (drawn?.contains(document.activeElement)) dropped.current = true; };
   }, [dropped]);
   return row;
+}
+
+/**
+ * Takes the keyboard to the page's heading when what had it is gone and nothing else took it, so the next Tab goes on from
+ * the page and not from the top of the window. It watches the page itself: a button can go away without its page being drawn again.
+ */
+export function useKeyboardStays(page: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const main = page.current!;
+    let had: Element | undefined;
+    const note = (e: FocusEvent) => { had = e.target as Element; };
+    // Somebody who pressed beside it has left it. A press on something that takes the keyboard says so right after.
+    const left = () => { had = undefined; };
+    const watch = new MutationObserver(() => {
+      if (!had || had.isConnected) return;
+      had = undefined;
+      if (document.activeElement === document.body) (main.querySelector<HTMLElement>(".nx-heading") ?? main).focus();
+    });
+    main.addEventListener("focusin", note);
+    document.addEventListener("pointerdown", left);
+    watch.observe(main, { childList: true, subtree: true });
+    return () => {
+      main.removeEventListener("focusin", note);
+      document.removeEventListener("pointerdown", left);
+      watch.disconnect();
+    };
+  }, [page]);
 }

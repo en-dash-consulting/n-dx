@@ -101,7 +101,7 @@ interface PutBackProps {
  * Brings back what was set aside: a result or a kept change as it was, and a build that was stopped from where it was.
  * What that build had done can still be in the folder, and then setting it aside comes first.
  */
-export function PutBack({ shop, r, named, corner, onDone, ...rest }: PutBackProps) {
+export function PutBack({ shop, r, named, corner, ...rest }: PutBackProps) {
   /** What it was is no longer in the record once it is back. */
   const was = useRef(r.outWas);
   if (r.standing === "out") was.current = r.outWas;
@@ -114,7 +114,7 @@ export function PutBack({ shop, r, named, corner, onDone, ...rest }: PutBackProp
       <ActButton
         act={act} args={{ id: r.id }} busy={carries ? "Starting…" : "Putting it back…"} entry={building(r.id)} slot={slotOf(act)}
         disabled={carries && shop.stopped} offered={r.standing === "out" && !setsAside(r)}
-        {...(named ? { name: `${said}: ${r.label}` } : {})} {...(onDone ? { onDone } : {})} {...rest}
+        {...(named ? { name: `${said}: ${r.label}` } : {})} {...rest}
       >
         {said}
       </ActButton>
@@ -168,7 +168,7 @@ function Message({ n, shop, r, back }: { n: number; shop: Shop; r: Req; back: bo
   const { title, body } = saidOf(shop, r, told);
   /** A way on that was pressed can have been another act, about another request. That one is said by itself. */
   const isBack = ({ act, args }: Done) => {
-    if ((act === "carry-on" || act === "bring-back") && args["id"] === r.id) sayTook(r.id, true);
+    if ((act === "carry-on" || act === "build-now" || act === "bring-back") && args["id"] === r.id) sayTook(r.id, true);
   };
   return (
     <article ref={box} tabIndex={-1} className="took" aria-label={title}>
