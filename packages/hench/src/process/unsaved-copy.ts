@@ -140,9 +140,16 @@ async function saveObject(gitDir: string, dir: string, id: string): Promise<void
 
 /**
  * Write `entries` into `dir` as they are in the folder now, and give back the
- * list. Each is checked against its record once it is written.
+ * list. Each is checked against its record once it is written. The first that
+ * fails is thrown as an {@link UnsavedCopyError}; with `onFailure` each is told
+ * there and the others go on.
  */
-export async function writeCopies(projectDir: string, dir: string, entries: readonly RecordedEntry[]): Promise<CopiedFile[]> {
+export async function writeCopies(
+  projectDir: string,
+  dir: string,
+  entries: readonly RecordedEntry[],
+  onFailure?: (path: string, reason: Error) => void,
+): Promise<CopiedFile[]> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const gitDir = await gitDirOf(projectDir);
   const files: CopiedFile[] = [];
@@ -153,14 +160,16 @@ export async function writeCopies(projectDir: string, dir: string, entries: read
       const facts = await describe(from, file);
       if (facts.kind === "folder") await copyTree(from, to);
       else if (facts.kind !== "missing") await copyLeaf(from, to);
-      // A run does not start over a repository of its own, so this is one that stands in a file's place now.
-      const now = facts.kind === "folder" ? await hashUnsaved(from, trackMode) : await hashFile(to, trackMode);
+      // A run does not start over a repository of its own, so a folder is one that stands in a file's place now.
+      const isLeaf = facts.kind === "file" || facts.kind === "link";
+      const now = isLeaf ? await hashFile(to, trackMode) : await hashUnsaved(from, trackMode);
       if (now !== file.file) throw new Error("it changed while n-dx was copying it");
       const objects = staged && unstaged ? entryObjects(file.index) : [];
       for (const id of objects) await saveObject(gitDir, dir, id);
       files.push({ ...file, ...facts, ...(objects.length > 0 ? { objects } : {}) });
     } catch (err) {
-      throw new UnsavedCopyError([file.path], err);
+      if (!onFailure) throw new UnsavedCopyError([file.path], err);
+      onFailure(file.path, err as Error);
     }
   }
   return files;

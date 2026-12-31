@@ -49,7 +49,7 @@ async function expectRefused(): Promise<void> {
   const { error, runs } = await p.cmd();
 
   expect(error?.message).toMatch(NAMED);
-  expect(refusals.find((refusal) => refusal.code === "unsaved-unreadable")?.message).toBe(error!.message);
+  expect(refusals.find((refusal) => refusal.code === "unsaved-repository")).toMatchObject({ message: error!.message, files: ["lib"] });
   expect([runs, p.cli.invocations, p.copies()]).toEqual([[], [], []]);
   expect([p.head(), p.git("status", "--porcelain=v2", "--untracked-files=all")]).toEqual(before);
 }

@@ -78,7 +78,8 @@ export type RunRefusalCode =
   | "model-vendor-mismatch"
   | "dirty-tree"
   | "git-in-progress"
-  | "unsaved-unreadable";
+  | "unsaved-unreadable"
+  | "unsaved-repository";
 
 /**
  * A condition worth showing before the run that does not stop it.
@@ -102,6 +103,8 @@ export interface RunRefusal {
   hint?: string;
   /** tree-not-conformant only: whether `rex migrate-slugs` fixes it. */
   migratable?: boolean;
+  /** unsaved-unreadable, unsaved-repository: the files or folders it is about, when it is about some. */
+  files?: readonly string[];
 }
 
 /** A per-run option the dashboard may send, and how it reaches the command line. */
@@ -481,7 +484,10 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   const keepUnsaved = flags["keep-unsaved"] === "true";
   // Every unsaved file must be readable, and a copy of it possible.
   const unsavedRefusal = keepUnsaved ? await keepUnsavedRefusal(dir) : undefined;
-  if (unsavedRefusal) refuse("unsaved-unreadable", new CLIError(unsavedRefusal.message));
+  if (unsavedRefusal) {
+    const { code, message, files } = unsavedRefusal;
+    refuse(code, new CLIError(message), files.length > 0 ? { files } : {});
+  }
   const provider = settings.provider;
   const policyLimitations = codexGuardLimitations(vendor, provider.value,
     settings.reviewMode.value, settings.reviewVendor.value ?? undefined);

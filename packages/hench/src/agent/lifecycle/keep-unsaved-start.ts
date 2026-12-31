@@ -31,11 +31,19 @@ import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type Keep
 import { info, warn } from "../../types/output.js";
 import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
 
+export type KeepUnsavedRefusalCode = "unsaved-unreadable" | "unsaved-repository";
+
 /** Why a `--keep-unsaved` run does not start. The folder is as the person left it. */
 export class KeepUnsavedRefusal extends Error {
-  constructor(message: string, cause?: unknown) {
-    super(message, { cause });
+  /** The files or folders it is about; empty when git or the copy as a whole failed. */
+  readonly files: readonly string[];
+  readonly code: KeepUnsavedRefusalCode;
+
+  constructor(message: string, about: { files?: readonly string[]; code?: KeepUnsavedRefusalCode; cause?: unknown } = {}) {
+    super(message, { cause: about.cause });
     this.name = "KeepUnsavedRefusal";
+    this.files = about.files ?? [];
+    this.code = about.code ?? "unsaved-unreadable";
   }
 }
 
@@ -51,6 +59,7 @@ async function refuseRepositories(projectDir: string, recorded: readonly Unsaved
     "The build did not start, because these unsaved folders are git repositories of their own, " +
       `and n-dx could not be sure to keep everything in them:\n${named(folders)}\n${NOTHING_CHANGED} ` +
       "If git tracks the folder, commit what changed in it. If not, move it out of the project.",
+    { files: folders, code: "unsaved-repository" },
   );
 }
 
@@ -59,18 +68,21 @@ function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
   if (err instanceof KeepUnsavedRefusal) return err;
   if (err instanceof UnsavedFilesUnreadableError) {
     return new KeepUnsavedRefusal(
-      `The build did not start, because n-dx could not read these files and could not keep a copy of them:\n${named(err.paths)}\n${NOTHING_CHANGED}`, err,
+      `The build did not start, because n-dx could not read these files and could not keep a copy of them:\n${named(err.paths)}\n${NOTHING_CHANGED}`,
+      { files: err.paths, cause: err },
     );
   }
   if (err instanceof UnsavedFilesUncheckedError) {
     return new KeepUnsavedRefusal(
-      `The build did not start, because git could not say which files are unsaved in this folder: ${(err.cause as Error | undefined)?.message ?? "no answer"}\n${NOTHING_CHANGED}`, err,
+      `The build did not start, because git could not say which files are unsaved in this folder: ${(err.cause as Error | undefined)?.message ?? "no answer"}\n${NOTHING_CHANGED}`,
+      { cause: err },
     );
   }
   if (err instanceof UnsavedCopyError) {
     const files = err.paths.length > 0 ? `:\n${named(err.paths)}\n` : ". ";
     return new KeepUnsavedRefusal(
-      `The build did not start, because n-dx could not keep a copy of the unsaved files${files}The reason: ${err.message}\n${NOTHING_CHANGED}`, err,
+      `The build did not start, because n-dx could not keep a copy of the unsaved files${files}The reason: ${err.message}\n${NOTHING_CHANGED}`,
+      { files: err.paths, cause: err },
     );
   }
   return undefined;

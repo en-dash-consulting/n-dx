@@ -1,6 +1,6 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
@@ -156,6 +156,60 @@ describe("files git ignored at the start", () => {
     expect(p.output()).not.toContain("gen/out.js");
   });
 
+  it("are never committed under another name, moved or copied, and the message says whose content it is", async () => {
+    p.cli.script(p.agent(() => {
+      p.put("settings.env", p.read("secret.env"));
+      p.remove("secret.env");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("  settings.env (it holds the same as secret.env)");
+    expect(p.git("log", "--all", "--format=%H", "--", "settings.env")).toBe("");
+    expect(p.staged()).toEqual([]);
+  });
+
+  it("are named under another name when the agent committed one itself", async () => {
+    p.cli.script(p.agent(() => {
+      p.put("settings.env", p.read("secret.env"));
+      p.git("add", "settings.env");
+      p.git("commit", "-qm", "feat: settings");
+    }, null));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/were committed while it was running:\n {2}settings\.env \(it holds the same as secret\.env\)/);
+  });
+
+  it("are named when a whole ignored folder is gone, or one inside a clean submodule is, each once", async () => {
+    const origin = join(p.projectDir, "..", `${p.projectDir.split("/").pop()}-lib`);
+    p.cleanup.push(origin);
+    p.git("init", "-q", origin);
+    p.git("-C", origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "lib");
+    p.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", origin, "lib");
+    writeFileSync(join(p.projectDir, p.git("-C", "lib", "rev-parse", "--git-dir").trim().replace(/^.*\.git\//, ".git/"), "info", "exclude"), "own.txt\n");
+    p.put("lib/own.txt", "the person's\n");
+    p.git("commit", "-qm", "a library");
+    p.put(".git/info/exclude", "vendored/\nkept/\n");
+    p.put("vendored/deep/work.txt", "the person's\n");
+    p.put("kept/a.txt", "a\n");
+    p.cli.script(p.agent(() => {
+      rmSync(join(p.projectDir, "vendored"), { recursive: true });
+      p.remove("lib/own.txt");
+      p.put("kept/b.txt", "b\n");
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status, run.error).toBe("completed");
+    const lines = p.output().split("\n").filter((line) => /vendored|own\.txt|kept\//.test(line));
+    expect(lines).toEqual([
+      "Git ignores these, and they changed or are gone since the build started: lib/own.txt, vendored/. n-dx kept no copy of them.",
+    ]);
+  });
+
   it("are committed as before without the option", async () => {
     const from = p.head();
     p.cli.script(p.agent(unignore));
@@ -199,29 +253,6 @@ describe("files git was told not to look at", () => {
 });
 
 describe("smaller", () => {
-  it("compares and names an untracked repository of its own under one name, and puts it back", async () => {
-    mkdirSync(join(p.projectDir, "sub"));
-    const inner = (...args: string[]) => p.git("-C", "sub", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args);
-    p.git("init", "-q", "sub");
-    p.put("sub/a.txt", "a\n");
-    inner("add", "-A");
-    inner("commit", "-qm", "inner");
-    p.put("sub/b.txt", "the person's\n");
-    p.cli.script(p.agent(() => p.put("sub/b.txt", "the build's\n")));
-
-    const run = await p.run({ keepUnsaved: true });
-
-    expect(run.unsavedBefore!.map((file) => file.path)).toEqual(["sub"]);
-    expect(run.status).toBe("failed");
-    expectToldWithCopy(run.error, "sub");
-    expect(`${run.error}${p.output()}`).not.toMatch(/git add[^\n]*sub/);
-
-    const { cmdUnsaved } = await import("../../src/cli/commands/unsaved.js");
-    await cmdUnsaved(["put-back", p.projectDir], { format: "json" });
-    expect(p.read("sub/b.txt")).toBe("the person's\n");
-    expect(inner("status", "--porcelain")).toBe("?? b.txt\n");
-  });
-
   it("does not say with --reset-deferred that the run will be refused, and starts it", async () => {
     const { resolveStore } = await import("@n-dx/rex");
     await (await resolveStore(p.rexDir)).updateItem("task-1", { status: "deferred" });

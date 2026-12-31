@@ -17,7 +17,8 @@ import {
   copyDir, copyTree, entryObjects, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
-  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readIndexEntries, type RecordedEntry,
+  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readIndexEntries, UnsavedFilesUnreadableError,
+  type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -38,10 +39,23 @@ const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, 
 /** An index entry, `""` for none: git gives zeros for one while HEAD has the file. */
 const bareEntry = (index: string): string => (/^0+ 0+( S\S*)?$/.test(index) ? "" : index);
 
-/** The records of `files` as they stand in the folder now. */
+/** Instead of a hash: what stands there cannot be read. */
+const UNREAD = "unread";
+
+/** What `read` gives, or `otherwise` when a file or folder in it cannot be read. */
+async function ifReadable<T>(read: Promise<T>, otherwise: T): Promise<T> {
+  try {
+    return await read;
+  } catch (err) {
+    if (err instanceof UnsavedFilesUnreadableError) return otherwise;
+    throw err;
+  }
+}
+
+/** The records of `files` as they stand in the folder now. One that cannot be read does not keep the others from being told. */
 async function readNow(projectDir: string, files: readonly CopiedFile[]): Promise<Map<string, RecordedEntry>> {
   const { root, trackMode } = await readTreeFacts(projectDir);
-  const dirty = new Map((await listDirtyEntries(projectDir)).map((entry) => [entry.path, entry]));
+  const dirty = new Map((await ifReadable(listDirtyEntries(projectDir), [])).map((entry) => [entry.path, entry]));
   const all = await readIndexEntries(root);
   const now = new Map<string, RecordedEntry>();
   for (const { path } of files) {
@@ -49,7 +63,7 @@ async function readNow(projectDir: string, files: readonly CopiedFile[]): Promis
     const flag = all.get(path)?.flag;
     now.set(path, {
       path,
-      file: await hashUnsaved(join(root, path), trackMode),
+      file: await ifReadable(hashUnsaved(join(root, path), trackMode), UNREAD),
       index: entry?.index ?? all.get(path)?.index ?? "",
       ...(flag ? { flag } : {}),
       staged: entry?.staged ?? false,
@@ -100,6 +114,13 @@ async function moveAside(root: string, replaced: string, path: string): Promise<
   else if ((await lstat(from)).isSymbolicLink()) await symlink(await readlink(from, { encoding: "buffer" }), to);
   else await copyFile(from, to, constants.COPYFILE_FICLONE);
   await rm(from, REMOVAL);
+}
+
+/** Move a file that cannot be read, and so not copied, out of the folder into `replaced`. */
+async function moveUnread(root: string, replaced: string, path: string): Promise<void> {
+  const to = join(replaced, "files", path);
+  await mkdir(dirname(to), { recursive: true });
+  await rename(join(root, path), to);
 }
 
 /** Put one file or link in place, whole: a reader sees the old one or the new one. */
@@ -169,6 +190,8 @@ export async function putIndexEntries(projectDir: string, list: CopyList, files:
 async function putFile(dir: string, root: string, replaced: string, file: CopiedFile): Promise<void> {
   const to = join(root, file.path);
   const blocked = await blockedBy(root, file.path);
+  // Under a file nothing can be. That file may be the person's own, put back a moment ago.
+  if (blocked && file.kind === "missing") return;
   if (blocked) await moveAside(root, replaced, blocked);
   const stands = await lstat(to).catch(() => undefined);
   if (file.kind === "missing") {
@@ -188,7 +211,10 @@ export interface PutBackResult {
   failed: Array<{ path: string; reason: string }>;
 }
 
-/** Put `files` of a copy back. One that fails is named and the others go on. */
+/**
+ * Put `files` of a copy back. One that fails, or whose present version cannot
+ * be kept first, is left as it stands and named, and the others go on.
+ */
 export async function putBack(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<PutBackResult> {
   const dir = copyDir(projectDir, list.run);
   const { root, trackMode } = await readTreeFacts(projectDir);
@@ -207,22 +233,35 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
   const taken = (await readdir(join(dir, "replaced"))).map(Number).filter(Number.isInteger);
   const replaced = join(dir, "replaced", String(Math.max(0, ...taken) + 1));
   await mkdir(replaced);
-  // All of it before the first write: one that cannot be kept stops everything.
-  const standing = await writeCopies(projectDir, replaced, differ.map((file) => now.get(file.path)!));
+  // Before the first write, everything that stands there and can be read.
+  const failed = new Set<string>();
+  const fail = (path: string, err: Error): void => {
+    failed.add(path);
+    result.failed.push({ path, reason: err.message });
+  };
+  const readable = differ.map((file) => now.get(file.path)!).filter((entry) => entry.file !== UNREAD);
+  const standing = await writeCopies(projectDir, replaced, readable, fail);
   await writeList(replaced, { version: 1, createdAt: new Date().toISOString(), files: standing });
 
   for (const file of differ) {
+    if (failed.has(file.path)) continue;
     try {
-      if (await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
+      // For one that was missing the copy holds nothing, or the folder that was in its place.
+      if (file.kind !== "missing" && await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
         throw new Error("the copy of it was changed since it was made");
+      }
+      const kept = now.get(file.path)!.file;
+      if (kept === UNREAD) await moveUnread(root, replaced, file.path);
+      // One that is gone by now was moved with the folder it was in, or holds nothing to lose.
+      else if (![kept, ABSENT].includes(await hashUnsaved(join(root, file.path), trackMode))) {
+        throw new Error("it changed while files were being put back");
       }
       if (!sameFile(file)) await putFile(dir, root, replaced, file);
       if (!sameEntry(file, now.get(file.path)!)) await putIndexEntry(dir, root, file);
     } catch (err) {
-      result.failed.push({ path: file.path, reason: (err as Error).message });
+      fail(file.path, err as Error);
     }
   }
-  const failed = new Set(result.failed.map((file) => file.path));
   for (const state of await readCopyStates(projectDir, differ.filter((file) => !failed.has(file.path)))) {
     if (state.file === "same" && state.index === "same") result.putBack.push(state.path);
     else result.failed.push({ path: state.path, reason: "it is still not as it was" });

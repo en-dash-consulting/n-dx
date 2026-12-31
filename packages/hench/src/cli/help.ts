@@ -188,7 +188,9 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "             provider-unsupported, model-vendor-mismatch, dirty-tree,\n" +
           "             git-in-progress (--keep-unsaved during a merge or the like),\n" +
           "             unsaved-unreadable (--keep-unsaved, and an unsaved file or\n" +
-          "             folder cannot be read, or no copy of it can be kept)\n" +
+          "             folder cannot be read, or no copy of it can be kept),\n" +
+          "             unsaved-repository (--keep-unsaved, and an unsaved folder\n" +
+          "             is a git repository of its own). files names them\n" +
           "  warnings   [{code, message}] for a condition that does not stop the\n" +
           "             run: untrusted-repository, no-test-command (the full test\n" +
           "             gate would find nothing to run), or a saved setting that\n" +

@@ -263,11 +263,15 @@ passwords.
 - The run fails and names the file when one of them is not as it was, also when
   a commit hook changed it during a commit that went through. A loop ends there.
 - A run that ends without its commit unstages its own work; its files stay.
-- A file git ignored before the run is never committed: the run fails and names it.
-- The run does not start when a file cannot be read or copied, or when an
-  unsaved folder is a git repository of its own, a submodule included: its
-  branches, stash and ignored files could not all be kept
-  (`unsaved-unreadable` in `--resolve`).
+- A file git ignored before the run is never committed, moved or copied to
+  another name included: the run fails and names it.
+- Files git ignores are not copied, because they can hold passwords. One that
+  changed or is gone at the end is named, and so is an ignored folder that is
+  gone. A change inside an ignored folder that is still there goes unnoticed.
+- The run does not start when a file cannot be read or copied
+  (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
+  repository of its own, a submodule included: its branches, stash and ignored
+  files could not all be kept (`unsaved-repository`).
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:

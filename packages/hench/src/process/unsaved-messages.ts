@@ -57,18 +57,18 @@ export function formatUnsavedFilesTouched(note: UnsavedFilesNote): string {
   return parts.join("\n");
 }
 
-/** Files git ignored at the start that would go into a commit, or did. */
+/** Files git ignored at the start, or that hold what one of them held, that would go into a commit or did. */
 export function formatIgnoredFilesRefusal(uncommitted: readonly string[], committed: readonly string[]): string {
   const parts: string[] = [];
   if (committed.length > 0) {
     parts.push(
-      "⚠ Git ignored these files before the build, and they were committed while it was running:\n" +
+      "⚠ Git ignored these before the build, and they were committed while it was running:\n" +
         `${list(committed)}\nThe commit was left as it is. Look at it before you share it: such a file can hold a password.`,
     );
   }
   if (uncommitted.length > 0) {
     parts.push(
-      "⚠ Git ignored these files before the build and does not any more:\n" +
+      "⚠ Git ignored these before the build, and a commit would take them now:\n" +
         `${list(uncommitted)}\nn-dx did not commit them, because such a file can hold a password. The build's work is still in the folder.`,
     );
   }
@@ -77,10 +77,10 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
 
 const MAX_IGNORED_NAMED = 10;
 
-/** One line for ignored files the build wrote; the run goes on. */
+/** One line for ignored files the build wrote and ignored folders that are gone; the run goes on. */
 export function formatIgnoredFilesChanged(paths: readonly string[]): string {
   const rest = paths.length - MAX_IGNORED_NAMED;
   const named = paths.slice(0, MAX_IGNORED_NAMED).join(", ");
-  return `Git ignores these files, and they are not as they were before the build: ${named}` +
+  return `Git ignores these, and they changed or are gone since the build started: ${named}` +
     `${rest > 0 ? ` and ${rest} more` : ""}. n-dx kept no copy of them.`;
 }
