@@ -8,16 +8,20 @@
  * suite's hub ({@link proveSuiteHub}): the `hub.pid` record in the suite's
  * private home ({ pid, port, startedAt }) names the same port, and
  * `/api/hub/health` reports the same pid and startedAt and a registryPath
- * inside that home. {@link stopSuiteHub} stops a proven hub the way the
- * product does, waits for every recorded process to exit without signalling
- * it, and signals a survivor only while its own confirm holds. Anything else
- * is reported.
+ * inside that home. A hub that requires the token answers that anonymous
+ * request 401; the token is then sent only after the product's own identity
+ * check (`identifyOwnHub` in packages/core/web.js) shows the recorded pid to
+ * be the only listener on the port. {@link stopSuiteHub} stops a proven hub
+ * the way the product does, waits for every recorded process to exit without
+ * signalling it, and signals a survivor only while its own confirm holds.
+ * Anything else that answers is reported.
  */
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { request } from "node:http";
 import { dirname, isAbsolute, join, relative } from "node:path";
+import { identifyOwnHub } from "../../packages/core/web.js";
 import { CLI_PATH, DEFAULT_TIMEOUT, waitForPidExit, withHarnessEnv } from "./e2e-helpers.js";
 
 /**
@@ -33,14 +37,25 @@ import { CLI_PATH, DEFAULT_TIMEOUT, waitForPidExit, withHarnessEnv } from "./e2e
  * The side effects teardown makes, injectable so a unit test can spy on them.
  *
  * @typedef {object} TeardownDeps
- * @property {(port: number, path: string, headers?: Record<string, string>) => Promise<any>} getJson
+ * @property {(port: number, path: string, headers?: Record<string, string>) => Promise<LoopbackAnswer | null>} get
+ * @property {(port: number, home: string) => Promise<{ ok: true, pid: number } | { ok: false, reason: string }>} identify
+ *   The product's check that the hub `home` records is the only listener on `port`.
  * @property {(home: string, port: number) => { status: number | null, signal?: string | null, stderr?: string }} hubStop
  * @property {(pid: number, sig: string) => boolean} signal - False when the pid has already gone.
  * @property {(pid: number, timeoutMs: number) => Promise<boolean>} waitForExit
  */
 
 /**
- * GET a loopback JSON endpoint once, on a fresh connection. Null for any failure.
+ * What a listener said: its status, and its body as JSON (null when it is not).
+ *
+ * @typedef {object} LoopbackAnswer
+ * @property {number} status
+ * @property {any} body
+ */
+
+/**
+ * GET a loopback endpoint once, on a fresh connection. Null only when nothing
+ * answered: the connection was refused, failed or timed out.
  *
  * No `fetch`: its pooled keep-alive sockets can be ones the hub already closed,
  * which would read as "not answering" here.
@@ -48,17 +63,18 @@ import { CLI_PATH, DEFAULT_TIMEOUT, waitForPidExit, withHarnessEnv } from "./e2e
  * @param {number} port
  * @param {string} path
  * @param {Record<string, string>} [headers]
- * @returns {Promise<any>}
+ * @returns {Promise<LoopbackAnswer | null>}
  */
-export function getLoopbackJson(port, path, headers = {}) {
+export function getLoopback(port, path, headers = {}) {
   return new Promise((resolve) => {
     const req = request({ host: "127.0.0.1", port, path, headers, agent: false, timeout: 2_000 }, (res) => {
       let text = "";
       res.setEncoding("utf-8");
       res.on("data", (chunk) => { text += chunk; });
       res.on("end", () => {
-        if (res.statusCode !== 200) return resolve(null);
-        try { resolve(JSON.parse(text)); } catch { resolve(null); }
+        let body = null;
+        try { body = JSON.parse(text); } catch { body = null; } // not JSON is an answer too
+        resolve({ status: res.statusCode ?? 0, body });
       });
       res.on("error", () => resolve(null));
     });
@@ -66,6 +82,20 @@ export function getLoopbackJson(port, path, headers = {}) {
     req.on("error", () => resolve(null));
     req.end();
   });
+}
+
+/**
+ * GET a loopback JSON endpoint once, on a fresh connection. The body of a 200,
+ * null for anything else.
+ *
+ * @param {number} port
+ * @param {string} path
+ * @param {Record<string, string>} [headers]
+ * @returns {Promise<any>}
+ */
+export async function getLoopbackJson(port, path, headers = {}) {
+  const answer = await getLoopback(port, path, headers);
+  return answer?.status === 200 ? answer.body : null;
 }
 
 /** `ndx hub stop --port` against `home`. */
@@ -90,12 +120,27 @@ function signalPid(pid, sig) {
 }
 
 /** @type {TeardownDeps} */
-const REAL_DEPS = { getJson: getLoopbackJson, hubStop: runHubStop, signal: signalPid, waitForExit: waitForPidExit };
+const REAL_DEPS = {
+  get: getLoopback,
+  identify: (port, home) => identifyOwnHub(port, home),
+  hubStop: runHubStop,
+  signal: signalPid,
+  waitForExit: waitForPidExit,
+};
 
-/** The per-user token headers for `home`'s hub, or none when it runs without one. */
-function tokenHeaders(home) {
+const HEALTH = "/api/hub/health";
+
+/** The per-user token in `home`, or null when there is none. */
+function readToken(home) {
   const path = join(home, "auth.token");
-  return existsSync(path) ? { "X-Ndx-Token": readFileSync(path, "utf-8").trim() } : {};
+  return existsSync(path) ? readFileSync(path, "utf-8").trim() || null : null;
+}
+
+/** How `answer` from `port` reads in a report. */
+function describeAnswer(port, answer, how) {
+  const pid = answer.body?.pid;
+  const body = answer.body === null ? "no JSON" : Number.isInteger(pid) ? `PID ${pid}` : "JSON without a pid";
+  return `port ${port} answered ${how} with ${answer.status} (${body})`;
 }
 
 /**
@@ -144,38 +189,72 @@ function mismatch(home, port, record, health) {
 /**
  * Whether the answer on `port` is this suite's hub, by the record in `home`.
  *
- * Health is asked without the token: pid, startedAt and registryPath are
- * public, and the token is not sent to a listener before it is proven ours.
+ * Health is asked without the token first: a hub that runs without one
+ * answers with its pid, startedAt and registryPath, and a hub that requires
+ * one answers 401. Only after a 401, and only when `hub.pid` names this port
+ * and the product's identity check (`deps.identify`) accepts the recorded pid
+ * as the sole listener on it, is health asked again with the token. Either
+ * answer is then matched in full against the record. Any other answer is a
+ * problem; only a port where nothing answers is silent.
  *
  * @param {string} home
  * @param {number} port
  * @param {TeardownDeps} [deps]
- * @returns {Promise<{ owned: boolean, record: ReturnType<typeof readHubRecord>, answering: boolean, problem: string | null }>}
- *   `problem` is null for a proven hub and for a silent port.
+ * @returns {Promise<{ owned: boolean, record: ReturnType<typeof readHubRecord>, answering: boolean, problem: string | null, headers: Record<string, string> }>}
+ *   `problem` is null for a proven hub and for a silent port. `headers` carry
+ *   the token only for a hub proven through the identity check.
  */
 export async function proveSuiteHub(home, port, deps = REAL_DEPS) {
   const record = readHubRecord(home);
-  const health = await deps.getJson(port, "/api/hub/health");
-  const answering = Number.isInteger(health?.pid);
-  if (!answering) return { owned: false, record, answering, problem: null };
-  if (!record) {
-    return { owned: false, record, answering, problem: `PID ${health.pid} answers on port ${port} but ${home} has no readable hub.pid` };
+  const refuse = (problem) => ({ owned: false, record, answering: true, problem, headers: {} });
+  const judge = (health, headers) => {
+    if (!record) return refuse(`PID ${health.pid} answers on port ${port} but ${home} has no readable hub.pid`);
+    const problem = mismatch(home, port, record, health);
+    return { owned: problem === null, record, answering: true, problem, headers: problem === null ? headers : {} };
+  };
+
+  const anonymous = await deps.get(port, HEALTH);
+  if (!anonymous) return { owned: false, record, answering: false, problem: null, headers: {} };
+  if (anonymous.status === 200 && Number.isInteger(anonymous.body?.pid)) return judge(anonymous.body, {});
+  const asked = describeAnswer(port, anonymous, "without the token");
+  if (anonymous.status !== 401) return refuse(asked);
+
+  // A hub that requires the token: prove the listener before sending it.
+  if (!record) return refuse(`${asked}, and ${home} has no readable hub.pid; no token sent`);
+  if (record.port !== port) {
+    return refuse(`${asked}; hub.pid records PID ${record.pid} on port ${record.port}, not port ${port}; no token sent`);
   }
-  const problem = mismatch(home, port, record, health);
-  return { owned: problem === null, record, answering, problem };
+  const own = await deps.identify(port, home);
+  if (!own.ok) return refuse(`${asked}, not proven to be hub.pid's PID ${record.pid}: ${own.reason}; no token sent`);
+  if (own.pid !== record.pid) return refuse(`${asked}; the identity check names PID ${own.pid}, not hub.pid's PID ${record.pid}; no token sent`);
+  const token = readToken(home);
+  if (!token) return refuse(`${asked}, and ${home} has no auth.token`);
+
+  const headers = { "X-Ndx-Token": token };
+  const credentialed = await deps.get(port, HEALTH, headers);
+  if (!credentialed) return refuse(`${asked}, then did not answer with the token`);
+  if (credentialed.status === 200 && Number.isInteger(credentialed.body?.pid)) return judge(credentialed.body, headers);
+  return refuse(describeAnswer(port, credentialed, "with the token"));
 }
 
-/** The project servers a proven hub on `port` lists now, each confirmed by `/api/status` reporting its pid. */
-async function listProjectServers(home, port, deps) {
-  const headers = tokenHeaders(home);
-  const body = await deps.getJson(port, "/api/hub/projects", headers);
+/**
+ * The project servers a proven hub on `port` lists now, each confirmed by
+ * `/api/status` reporting its pid. `headers` are the proof's: the token goes
+ * only to the ports a hub proven through the identity check names, as that
+ * hub's own supervisor sends it.
+ */
+async function listProjectServers(port, headers, deps) {
+  const answer = await deps.get(port, "/api/hub/projects", headers);
   const servers = [];
-  for (const p of body?.projects ?? []) {
+  for (const p of (answer?.status === 200 ? answer.body?.projects : null) ?? []) {
     if (typeof p.pid !== "number" || typeof p.port !== "number") continue;
     servers.push({
       pid: p.pid,
       label: `project server ${p.id} (PID ${p.pid}, port ${p.port})`,
-      confirm: async () => (await deps.getJson(p.port, "/api/status", headers))?.server?.pid === p.pid,
+      confirm: async () => {
+        const status = await deps.get(p.port, "/api/status", headers);
+        return status?.status === 200 && status.body?.server?.pid === p.pid;
+      },
     });
   }
   return servers;
@@ -191,18 +270,18 @@ async function listProjectServers(home, port, deps) {
  * @returns {Promise<RecordedProcess[]>}
  */
 export async function hubProjectServers(home, port, deps = REAL_DEPS) {
-  if (!(await proveSuiteHub(home, port, deps)).owned) return [];
-  return listProjectServers(home, port, deps);
+  const proof = await proveSuiteHub(home, port, deps);
+  return proof.owned ? listProjectServers(port, proof.headers, deps) : [];
 }
 
-/** The recorded hub, confirmed only by a full match of the answer on `port` against `record`. */
+/** The recorded hub, confirmed only while {@link proveSuiteHub} proves that same record. */
 function hubProcess(home, port, record, deps) {
   return {
     pid: record.pid,
     label: `hub (PID ${record.pid}, port ${port})`,
     confirm: async () => {
-      const health = await deps.getJson(port, "/api/hub/health");
-      return Number.isInteger(health?.pid) && mismatch(home, port, record, health) === null;
+      const proof = await proveSuiteHub(home, port, deps);
+      return proof.owned && proof.record.pid === record.pid && proof.record.startedAt === record.startedAt;
     },
   };
 }
@@ -213,8 +292,9 @@ function hubProcess(home, port, record, deps) {
  *
  * 1. Only when the answer on `port` is proven to be this suite's hub are its
  *    project servers added to `recorded`; the proof is repeated just before
- *    `ndx hub stop` runs against `home`. Anything else answering is reported,
- *    and nothing is listed, stopped or signalled. A silent port reports nothing.
+ *    `ndx hub stop` runs against `home`. Anything else that answers, whatever
+ *    its status, is reported with the reason, and nothing is listed, stopped
+ *    or signalled. Only a refused or timed-out connection reports nothing.
  * 2. The pid in `hub.pid`, when there is one, is a target to wait for. Every
  *    target gets `waitMs` to exit, unsignalled.
  * 3. A pid still alive is signalled only while its `confirm` holds. Otherwise
@@ -239,7 +319,7 @@ export async function stopSuiteHub({ home, port, recorded = [], waitMs = 15_000 
     const proof = await proveSuiteHub(home, port, deps);
     if (proof.record) targets.set(proof.record.pid, hubProcess(home, port, proof.record, deps));
     if (proof.owned) {
-      for (const server of await listProjectServers(home, port, deps)) targets.set(server.pid, server);
+      for (const server of await listProjectServers(port, proof.headers, deps)) targets.set(server.pid, server);
       // Again, right before the stop: the hub may have gone and the port been taken since.
       const again = await proveSuiteHub(home, port, deps);
       if (again.owned) {
