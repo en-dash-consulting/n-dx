@@ -169,7 +169,14 @@ items:
     lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
-    lastModified: "2026-12-31T18:52:28.278Z"
+    status: "completed"
+    startedAt: "2026-12-31T19:01:34.640Z"
+    completedAt: "2026-12-31T19:01:34.640Z"
+    endedAt: "2026-12-31T19:01:34.640Z"
+    activeIntervals: [{"end":"2026-12-31T19:01:34.640Z","start":"2026-12-31T19:01:34.640Z"}]
+    resolutionType: "config-override"
+    resolutionDetail: "hench.quickReview.enabled set to true in the tracked hench config with ndx config, after the owner accepted the replay's 18 of 53 on 2026-12-31. --resolve reports the project setting as its source; a pull needs no acceptance."
+    lastModified: "2026-12-31T19:01:34.640Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
