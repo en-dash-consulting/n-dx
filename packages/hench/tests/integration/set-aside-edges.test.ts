@@ -196,19 +196,24 @@ describe("after a setting aside was killed", () => {
     expect(asSeen(r.snapshot())).toEqual(asSeen(before));
   });
 
-  it("of several tries at the same moment only one works at a time", async () => {
+  it("of several tries at the same moment one works, and the others are refused", async () => {
     await save();
     writeFileSync(lockPath(), String(deadPid()));
-    let [now, most, done] = [0, 0, 0];
-    const tries = Array.from({ length: 8 }, () => aloneInFolder(r.dir, async () => {
-      most = Math.max(most, ++now);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      now--;
-      done++;
-    }).catch((err) => { expect(err).toMatchObject({ code: "build-running" }); }));
-    await Promise.all(tries);
-    expect(most).toBe(1);
-    expect(done).toBeGreaterThan(0);
+    // The one that gets in stays until each of the eight got in or was refused.
+    let [inside, refused] = [0, 0];
+    let allAnswered!: () => void;
+    const answers = new Promise<void>((resolve) => { allAnswered = resolve; });
+    const answered = (): void => { if (inside + refused === 8) allAnswered(); };
+    await Promise.all(Array.from({ length: 8 }, () => aloneInFolder(r.dir, async () => {
+      inside++;
+      answered();
+      await answers;
+    }).catch((err) => {
+      expect(err).toMatchObject({ code: "build-running" });
+      refused++;
+      answered();
+    })));
+    expect([inside, refused]).toEqual([1, 7]);
     expect(existsSync(lockPath())).toBe(false);
   });
 });
