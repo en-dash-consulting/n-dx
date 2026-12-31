@@ -75,7 +75,14 @@ items:
     lastModified: "2026-12-31T09:16:09.998Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
-    lastModified: "2026-12-31T00:26:06.878Z"
+    status: "completed"
+    startedAt: "2026-12-31T16:44:24.035Z"
+    completedAt: "2026-12-31T16:44:24.035Z"
+    endedAt: "2026-12-31T16:44:24.035Z"
+    activeIntervals: [{"end":"2026-12-31T16:44:24.035Z","start":"2026-12-31T16:44:24.035Z"}]
+    resolutionType: "acknowledgment"
+    resolutionDetail: "Replayed once on the six pull requests on 2026-12-31. Missed the bar: 18 of 53 known bugs gone (at least 20 needed), no test newly failing (8,637 run), $1.60 a pull request on average. Results and the likely reasons are in docs/analysis/quick-review-trials.md."
+    lastModified: "2026-12-31T16:44:24.035Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "bb9d4e92-14f2-4c0d-915d-36bb8f477cff":
     status: "completed"
@@ -148,7 +155,7 @@ items:
     lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
-    lastModified: "2026-12-31T00:26:09.931Z"
+    lastModified: "2026-12-31T16:44:58.791Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
