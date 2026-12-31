@@ -4,7 +4,8 @@
  * @see src/server/app/read-request.ts
  */
 import { describe, it, expect } from "vitest";
-import { promptFor, readTyped, readingFrom, WHAT_WOULD_DIFFER, type ReadFacts } from "../../../../src/server/app/read-request.js";
+import { factsOf, promptFor, readTyped, readingFrom, WHAT_WOULD_DIFFER, type ReadFacts } from "../../../../src/server/app/read-request.js";
+import type { ReadPlan } from "../../../../src/server/app/state.js";
 
 const FACTS: ReadFacts = {
   parts: [{ id: "area-checkout", label: "Checkout" }, { id: "area-account", label: "Account" }],
@@ -79,6 +80,19 @@ describe("reading what somebody typed", () => {
 });
 
 describe("the prompt", () => {
+  it("says how many requests it leaves out, so nobody is told a wrong number", () => {
+    const requests = Array.from({ length: 100 }, (_, i) => ({ node: { id: `r${i}`, label: `Request ${i}` }, completed: i >= 10, applied: false, calledOff: i >= 95 }));
+    const facts = factsOf({ product: { nodes: [], edges: [] }, requests: { requests } } as unknown as ReadPlan);
+    expect(facts.requests).toHaveLength(40);
+    expect(facts.leftOut).toBe(55);
+    expect(promptFor("How many are finished?", undefined, facts)).toContain('"requestsNotListed":55');
+    expect(promptFor(SAID, undefined, FACTS)).not.toContain('"requestsNotListed"');
+  });
+
+  it("keeps the short ids it gives the model out of what a person reads", () => {
+    expect(promptFor("How many parts are there?", undefined, FACTS)).toContain("Never write one in any other text");
+  });
+
   it("carries the parts, the rules, the requests and an answer", () => {
     const prompt = promptFor(SAID, "Only our own cards", FACTS);
     for (const part of ["Checkout", "Never charge twice", "Apple Pay", "Only our own cards"]) expect(prompt).toContain(part);

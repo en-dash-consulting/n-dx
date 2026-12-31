@@ -21,6 +21,8 @@ export interface ReadFacts {
   parts: Array<{ id: string; label: string; one?: string }>;
   rules: string[];
   requests: Array<{ id: string; label: string; state: "to do" | "finished" }>;
+  /** Requests that are not in the list, when there are too many. */
+  leftOut?: number;
 }
 
 const MOST_PARTS = 60;
@@ -43,16 +45,16 @@ export function factsOf({ product, requests: { requests } }: ReadPlan): ReadFact
   const isOpen = (r: (typeof requests)[number]): boolean => !r.completed && !r.applied && !r.calledOff;
   const listed = (some: typeof requests, state: "to do" | "finished") =>
     some.map(({ node }) => ({ id: node.id, label: node.label, state }));
+  const [open, finished] = [requests.filter(isOpen), requests.filter((r) => !isOpen(r) && !r.calledOff)];
+  const leftOut = Math.max(0, open.length - MOST_OPEN) + Math.max(0, finished.length - MOST_FINISHED);
   return {
     parts: of("part").slice(0, MOST_PARTS).map(({ id, label, one }) => {
       const about = textOf(one);
       return { id, label, ...(about ? { one: clip(about, 160) } : {}) };
     }),
     rules: of("rule").slice(0, MOST_RULES).map((n) => n.label),
-    requests: [
-      ...listed(requests.filter(isOpen).slice(0, MOST_OPEN), "to do"),
-      ...listed(requests.filter((r) => !isOpen(r) && !r.calledOff).slice(0, MOST_FINISHED), "finished"),
-    ],
+    requests: [...listed(open.slice(0, MOST_OPEN), "to do"), ...listed(finished.slice(0, MOST_FINISHED), "finished")],
+    ...(leftOut > 0 ? { leftOut } : {}),
   };
 }
 
@@ -71,6 +73,7 @@ export function promptFor(said: string, answer: string | undefined, facts: ReadF
     parts: facts.parts.map(({ label, one }, i) => ({ id: `P${i + 1}`, label, ...(one ? { about: one } : {}) })),
     rules: facts.rules,
     requests: facts.requests.map(({ label, state }, i) => ({ id: `R${i + 1}`, label, state })),
+    ...(facts.leftOut ? { requestsNotListed: facts.leftOut } : {}),
   };
   return [
     "Somebody typed what they want changed in their product. Turn it into a short plan they can check before anything is built.",
@@ -91,6 +94,7 @@ export function promptFor(said: string, answer: string | undefined, facts: ReadF
     "",
     "Follow the project's rules in a draft. If they also answered a question, plan with that answer and do not ask it again.",
     "Write plain American English for somebody who does not write code. No file names, no commands, no jargon.",
+    'Ids such as P1 and R1 are only for "id" and "part". Never write one in any other text: they do not know them.',
     "",
     "DATA",
     JSON.stringify(data),

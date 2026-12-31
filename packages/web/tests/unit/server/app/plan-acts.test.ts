@@ -69,6 +69,19 @@ describe("saving a draft", () => {
     expect(saved.amends).toMatchObject([{ delta: "added", type: "capability", under: "account", title: "Gift cards" }]);
   });
 
+  it("does not take something new for a fix because it mentions a failure", () => {
+    for (const label of ["Email me when a nightly run fails", "Show a list of known bugs", "Keep a copy of a broken upload"]) {
+      const { tree, id } = saveDraft(plan(), { said: label, draft: { ...DRAFT, label, part: "account" } }, NOW);
+      expect([label, partOf(tree, id)]).toEqual([label, "account"]);
+      const later = saveDraft(plan(), { said: label, draft: { ...DRAFT, label } }, NOW);
+      expect(partOf(sortInto(later.tree, { id: later.id, part: "account" }, NOW).tree, later.id)).toBe("account");
+    }
+    for (const label of ["Fix the login crash", "The login page is broken", "Signing in doesn't work"]) {
+      const { tree, id } = saveDraft(plan(), { said: label, draft: { ...DRAFT, label, part: "account" } }, NOW);
+      expect([label, partOf(tree, id)]).toEqual([label, undefined]);
+    }
+  });
+
   it("puts a fix on what it fixes", () => {
     const draft = { ...DRAFT, label: "Card payment fails", part: "checkout" };
     const { tree, id } = saveDraft(plan(), { said: "When I pay by card it fails", draft }, NOW);

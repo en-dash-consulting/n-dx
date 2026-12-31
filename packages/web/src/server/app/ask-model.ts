@@ -4,18 +4,20 @@
  *
  * A vendor's command turns on its tools, the project's settings and its MCP
  * servers unless told otherwise. What was typed is somebody's words, so the
- * Claude call turns each off, the Codex call is read-only with its shell, apps
- * and web search off, and either runs in an empty folder with nothing of the
- * project in reach. A call to an API has no tools to begin with.
+ * Claude call turns each off, the Codex call is read-only and turns off all
+ * that reads a file or goes to the web, and either runs in an empty folder with
+ * nothing of the project in reach. A call to an API has no tools to begin with.
  *
  * @module web/server/app/ask-model
  */
 
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DEFAULT_EXECUTION_POLICY, DEFAULT_LLM_VENDOR, ClaudeClientError, createLLMClient, loadLLMConfig, resolveTaskModel,
+  DEFAULT_EXECUTION_POLICY, DEFAULT_LLM_VENDOR, ClaudeClientError, codexConfigMcpServerNames, codexUserConfigPath, createLLMClient,
+  loadLLMConfig, resolveTaskModel,
 } from "@n-dx/llm-client";
 import type { CompletionRequest, ExecutionPolicy, LLMClient, LLMConfig, LLMVendor, TokenUsage } from "@n-dx/llm-client";
 import { APP_READ_COMMAND, recordDashboardUsage, tokenFields, type DashboardUsageOutcome } from "../dashboard-usage.js";
@@ -49,13 +51,27 @@ const CODEX_READS_ONLY: ExecutionPolicy = {
 
 /**
  * Read-only still lets a command read any file by its path, so Codex gets no
- * shell. Its config is checked strictly: a version that does not know one of
- * these fails the call, which ends in a question. The user's own config stays,
- * since it can name the provider the text has to go to.
+ * shell. Plugins bring servers of their own. Its config is checked strictly: a
+ * version that does not know one of these fails the call, which ends in a
+ * question. The rest of its tools, such as a clock, read no file.
  */
 const CODEX_WITHOUT_TOOLS = [
-  "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", 'web_search="disabled"',
+  "features.shell_tool=false", "features.view_image=false", "features.apps=false", "features.plugins=false", 'web_search="disabled"',
 ];
+
+/**
+ * The user's own config stays, since it can name the provider the text has to
+ * go to. So each MCP server in it is turned off by its name. When one can't be,
+ * this throws and the model is asked nothing.
+ */
+function codexFlags(): string[] {
+  const path = codexUserConfigPath(process.env);
+  const servers = existsSync(path) ? codexConfigMcpServerNames(readFileSync(path, "utf-8")) : [];
+  if (!servers.every((name) => /^[\w-]+$/.test(name))) {
+    throw new Error("a server in Codex's own config has a name that can't be turned off");
+  }
+  return [...CODEX_WITHOUT_TOOLS, ...servers.map((name) => `mcp_servers.${name}.enabled=false`)].flatMap((setting) => ["-c", setting]);
+}
 
 /** Asks the project's own model. Null when there is none, it failed or it took too long; the reason is logged. */
 export function modelFor(projectDir: string, options: AskModelOptions = {}): AskModel {
@@ -76,7 +92,7 @@ export function modelFor(projectDir: string, options: AskModelOptions = {}): Ask
       const request: CompletionRequest = {
         prompt, model, effort, taskClass: "app.read",
         ...(vendor === "claude" ? { cliFlags: CLAUDE_WITHOUT_TOOLS } : {}),
-        ...(vendor === "codex" ? { policy: CODEX_READS_ONLY, cliFlags: CODEX_WITHOUT_TOOLS } : {}),
+        ...(vendor === "codex" ? { policy: CODEX_READS_ONLY, cliFlags: codexFlags() } : {}),
       };
       const result = await completeWithTimeout(inEmptyFolder(client), request, timeoutMs, "Reading a request",
         (late) => record(late.tokenUsage, "timeout", 0));

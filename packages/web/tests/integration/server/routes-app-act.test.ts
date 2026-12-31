@@ -145,6 +145,34 @@ describe("read", () => {
     expect(asked[0]!.policy).toMatchObject({ sandbox: "read-only", networkAccess: false, writableRoots: [] });
   });
 
+  describe("with servers in the person's own Codex settings", () => {
+    const useCodex = (settings: string): void => {
+      writeFileSync(join(dir, ".n-dx.json"), JSON.stringify({ llm: { vendor: "codex" } }));
+      writeFileSync(join(dir, "config.toml"), settings);
+      vi.stubEnv("CODEX_HOME", dir);
+    };
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it("turns each of them off for the call, and what plugins and images would bring", async () => {
+      useCodex('model_provider = "own"\n[mcp_servers.files]\ncommand = "npx"\n[mcp_servers.web-search]\nurl = "https://mcp.example"\n');
+      await act("read", { said: SAID });
+      for (const off of ["mcp_servers.files.enabled", "mcp_servers.web-search.enabled", "features.plugins", "features.view_image"]) {
+        expect(asked[0]!.cliFlags).toContain(`${off}=false`);
+      }
+    });
+
+    it.each([
+      ["one whose name can't be given to Codex", '[mcp_servers."my files"]\ncommand = "npx"\n'],
+      ["settings that can't be read", "[mcp_servers.files\n"],
+    ])("asks the model nothing with %s, and asks the person instead", async (_, settings) => {
+      useCodex(settings);
+      const { status, reply } = await act("read", { said: SAID });
+      expect(status).toBe(200);
+      expect(reply).toMatchObject({ ok: true, reading: { of: "asking" } });
+      expect(asked).toHaveLength(0);
+    });
+  });
+
   it.each<[string, () => void]>([
     ["nonsense", () => model(async () => "I would rather not.")],
     ["a failure", () => model(async () => { throw new ClaudeClientError("not signed in", "auth", false); })],

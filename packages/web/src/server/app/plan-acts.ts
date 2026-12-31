@@ -192,9 +192,11 @@ function criteriaOf(done: string[]): Array<{ id: string; text: string }> {
   return done.map((text, i) => ({ id: `c${i + 1}`, text }));
 }
 
-const FIX_WORDING = /^\s*(?:fix(?:es)?|hotfix|repair|patch)\b|\b(?:bugs?|bugfix|regressions?|broken|crash(?:es|ing)?|fails?|failing)\b/i;
+/** "Fix the login" and "The login is broken", but not "Email me when a run fails". */
+const FIX_WORDING = new RegExp("^\\s*(?:fix(?:es)?|hotfix|bugfix|repair|patch)\\b"
+  + "|\\b(?:is|are|keeps?)\\s+(?:broken|crashing|failing)\\b|\\b(?:do(?:es)?n['’]t|do(?:es)? not|won['’]t|stopped)\\s+work", "i");
 
-/** It is marked as a fix, or its words say something is wrong with what is there. */
+/** It is marked as a fix, or its words say something that is there is wrong. */
 function isFix(request: Request, label: string): boolean {
   return request.fix === true || FIX_WORDING.test(request.title) || FIX_WORDING.test(label);
 }
