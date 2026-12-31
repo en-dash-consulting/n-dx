@@ -29,6 +29,7 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
+  waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
 import { stopSuiteHub } from "./hub-teardown.js";
@@ -167,5 +168,23 @@ describe("ndx start — per-user token (e2e)", { timeout: 180_000 }, () => {
 
     const stop = runStart(["stop", repo]);
     expect(stop.code, stop.stderr + stop.stdout).toBe(0);
+  });
+
+  it("the suite teardown stops the token-protected hub and the project server still registered", async () => {
+    if (!canBindPorts) return;
+    const token = (await readFile(join(home, "auth.token"), "utf-8")).trim();
+    const ask = async (path) => {
+      const res = await fetch(`http://127.0.0.1:${hubPort}${path}`, { headers: { "X-Ndx-Token": token } });
+      expect(res.status, path).toBe(200);
+      return res.json();
+    };
+    const hubPid = (await ask("/api/hub/health")).pid;
+    const projects = (await ask("/api/hub/projects")).projects;
+    expect(projects.map((p) => p.id)).toContain("delta-app");
+    const serverPids = projects.map((p) => p.pid).filter((pid) => Number.isInteger(pid));
+    expect(serverPids.length, JSON.stringify(projects)).toBeGreaterThan(0);
+
+    expect(await stopSuiteHub({ home, port: hubPort })).toEqual([]);
+    for (const pid of [hubPid, ...serverPids]) expect(await waitForPidExit(pid, 1_000), `PID ${pid} still running`).toBe(true);
   });
 });

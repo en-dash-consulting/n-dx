@@ -1,6 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import {
   generateZoneContext,
   buildZoneSummary,
@@ -599,5 +610,119 @@ describe("pruneStaleZoneFolders", () => {
 
     expect(existsSync(join(tmpDir2, "shared", "zones", "a"))).toBe(true);
     expect(existsSync(join(tmpDir2, "shared", "zones", "b"))).toBe(true);
+  });
+});
+
+// ── Linked folders ───────────────────────────────────────────────────────────
+
+describe("emitZoneOutputs with linked folders", () => {
+  let root: string;
+  let out: string;
+  let target: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "sv-zone-links-"));
+    out = join(root, "sourcevision");
+    target = join(root, "unrelated");
+    mkdirSync(join(target, "victim"), { recursive: true });
+    writeFileSync(join(target, "keep.txt"), "precious");
+    writeFileSync(join(target, "victim", "data.txt"), "also precious");
+    // A sibling zone's real output and a stale folder, to show the rest of
+    // the output is still pruned and written.
+    mkdirSync(join(out, "zones", "stale"), { recursive: true });
+    writeFileSync(join(out, "zones", "stale", "summary.json"), "{}");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Every path under `dir` with its file content, so any change shows. */
+  function snapshot(dir: string): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name);
+      files[relative(dir, path)] = entry.isFile() ? readFileSync(path, "utf-8") : "<dir>";
+    }
+    return files;
+  }
+
+  function link(path: string): void {
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(target, path, "junction");
+  }
+
+  function run(zoneList: Zone[]): string[] {
+    const files = ["src/a.ts", "src/b.ts", "src/c.ts"].map((f) => makeFileEntry(f));
+    return emitZoneOutputs(out, makeInventory(files), makeImports([]), makeZones(zoneList));
+  }
+
+  function expectTargetUntouched(before: Record<string, string>, linkPath: string, skipped: string[]): void {
+    expect(snapshot(target)).toEqual(before);
+    expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
+    expect(skipped).toEqual([linkPath]);
+  }
+
+  const withSub = () => makeZone("a", ["src/a.ts"], { subZones: [makeZone("a/b", ["src/b.ts"])] });
+  const sibling = () => makeZone("c", ["src/c.ts"]);
+
+  it("leaves a linked nested zones folder with sub-zones alone", () => {
+    const linkPath = join(out, "zones", "a", "zones");
+    link(linkPath);
+    const before = snapshot(target);
+
+    const skipped = run([withSub(), sibling()]);
+
+    expectTargetUntouched(before, linkPath, skipped);
+    expect(existsSync(join(out, "zones", "a", "context.md"))).toBe(true);
+    expect(existsSync(join(out, "zones", "c", "summary.json"))).toBe(true);
+    expect(existsSync(join(out, "zones", "stale"))).toBe(false);
+  });
+
+  it("leaves a linked nested zones folder of a zone without sub-zones alone", () => {
+    const linkPath = join(out, "zones", "a", "zones");
+    link(linkPath);
+    const before = snapshot(target);
+
+    const skipped = run([makeZone("a", ["src/a.ts"]), sibling()]);
+
+    expectTargetUntouched(before, linkPath, skipped);
+    expect(existsSync(join(out, "zones", "a", "context.md"))).toBe(true);
+    expect(existsSync(join(out, "zones", "c", "summary.json"))).toBe(true);
+    expect(existsSync(join(out, "zones", "stale"))).toBe(false);
+  });
+
+  it("leaves a linked zones root alone", () => {
+    rmSync(join(out, "zones"), { recursive: true });
+    const linkPath = join(out, "zones");
+    link(linkPath);
+    const before = snapshot(target);
+
+    const skipped = run([withSub(), sibling()]);
+
+    expectTargetUntouched(before, linkPath, skipped);
+  });
+
+  it("leaves a linked zone folder alone and still writes its siblings", () => {
+    const linkPath = join(out, "zones", "a");
+    link(linkPath);
+    const before = snapshot(target);
+
+    const skipped = run([withSub(), sibling()]);
+
+    expectTargetUntouched(before, linkPath, skipped);
+    expect(existsSync(join(out, "zones", "c", "context.md"))).toBe(true);
+    expect(existsSync(join(out, "zones", "stale"))).toBe(false);
+  });
+
+  it("follows a linked output directory itself", () => {
+    rmSync(out, { recursive: true });
+    symlinkSync(target, out, "junction");
+
+    const skipped = run([sibling()]);
+
+    expect(skipped).toEqual([]);
+    expect(existsSync(join(target, "zones", "c", "context.md"))).toBe(true);
+    expect(readFileSync(join(target, "keep.txt"), "utf-8")).toBe("precious");
   });
 });
