@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "8e4284e1-e350-4236-a2fc-8659b11cf835":
+    status: "completed"
+    startedAt: "2026-12-31T21:16:57.904Z"
+    completedAt: "2026-12-31T21:21:22.626Z"
+    endedAt: "2026-12-31T21:21:22.626Z"
+    activeIntervals: [{"end":"2026-12-31T21:21:22.626Z","start":"2026-12-31T21:16:57.904Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The abrupt hub death test proves its hub right before SIGKILL; hubStartedAt accepts only toISOString() text. Run outside the sandbox still outstanding."
+    appliedAt: "2026-12-31T21:21:22.626Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T21:15:57.654Z"
-    lastModified: "2026-12-31T21:15:57.654Z"
+    lastModified: "2026-12-31T21:21:22.626Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

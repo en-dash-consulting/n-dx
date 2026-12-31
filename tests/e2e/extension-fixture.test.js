@@ -37,7 +37,7 @@ import {
   setupSourcevisionDir,
   withHarnessEnv,
 } from "./e2e-helpers.js";
-import { getLoopbackJson, hubProjectServers, stopSuiteHub } from "./hub-teardown.js";
+import { getLoopbackJson, hubProjectServers, proveSuiteHub, stopSuiteHub } from "./hub-teardown.js";
 import { recordProcess, waitForRecordedExit } from "./process-exit-wait.js";
 
 const FIXTURE = join(import.meta.dirname, "fixture-extension");
@@ -270,10 +270,16 @@ function launchSecret(echoed) {
   return secret;
 }
 
-/** When a hub started, from its health answer or hub.pid. */
+/**
+ * When a hub started, from its health answer or hub.pid. Only the exact text
+ * toISOString() writes passes: Date.parse alone accepts impossible dates, and
+ * one instant written two ways would read as a restart.
+ */
 function hubStartedAt({ startedAt }) {
   expect(startedAt, "the hub reported no startedAt").toEqual(expect.any(String));
-  expect(Date.parse(startedAt), `the hub's startedAt is not a date: ${startedAt}`).not.toBeNaN();
+  const parsed = new Date(startedAt);
+  expect(parsed.getTime(), `the hub's startedAt is not a date: ${startedAt}`).not.toBeNaN();
+  expect(parsed.toISOString(), `the hub's startedAt is not in toISOString() form: ${startedAt}`).toBe(startedAt);
   return startedAt;
 }
 
@@ -607,6 +613,12 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     const oldHub = readJson(join(home, "hub.pid"));
     const hubProcess = await recordProcess(oldHub.pid);
     const oldStartedAt = hubStartedAt(oldHub);
+    // The identity lookup above can take seconds on Windows, long enough for the
+    // hub to exit and its pid to be reused. So prove the hub again, and await
+    // nothing between that answer and the kill.
+    const { owned, record, problem } = await proveSuiteHub(home, port);
+    expect({ owned, record }, `not the recorded hub, not killed: ${problem ?? `port ${port} is silent or its hub is not the recorded one`}`)
+      .toMatchObject({ owned: true, record: { pid: oldHub.pid, startedAt: oldStartedAt } });
     process.kill(oldHub.pid, "SIGKILL");
     expect(await waitForRecordedExit(hubProcess, 15_000)).toBe(true);
     expect(await waitForRecordedExit(sidecarProcess, 15_000)).toBe(true);
