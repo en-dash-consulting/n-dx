@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "bc675eb2-f9e7-4d9e-9aea-02082980de93":
+    status: "completed"
+    startedAt: "2026-12-30T23:31:39.453Z"
+    completedAt: "2026-12-30T23:35:46.358Z"
+    endedAt: "2026-12-30T23:35:46.358Z"
+    activeIntervals: [{"end":"2026-12-30T23:35:46.358Z","start":"2026-12-30T23:31:39.453Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "makeMachoHeaderRoom + imageForInjection in scripts/build-exe.mjs, called in buildTarget after remove-signature, before inject; synthetic Mach-O unit tests. Real darwin-x64 v24.24.0 build not run here (download needs approval)."
+    appliedAt: "2026-12-30T23:35:46.358Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-30T21:39:22.088Z"
+    lastModified: "2026-12-30T23:35:46.358Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
