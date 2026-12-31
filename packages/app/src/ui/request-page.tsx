@@ -5,6 +5,7 @@ import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { lackOf } from "./settle.js";
+import { PutBack } from "./undo.js";
 import { ago, count, figure, sentence, STANDING, whereItIs, whereOf } from "./words.js";
 
 /*
@@ -85,7 +86,7 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
   }
   if (r.standing === "trying" || r.standing === "kept") return <Go to={pathOf(r)}>See the result</Go>;
   if (shop.inFlight.includes(r)) return <Go to={pathOf(r)}>{r.trouble ? "See its build" : "Watch it"}</Go>;
-  return r.standing === "out" ? <ActButton act="bring-back" args={{ id: r.id }} busy="Putting it back…">Put it back</ActButton> : null;
+  return r.standing === "out" ? <PutBack shop={shop} r={r} /> : null;
 }
 
 function FinishLines({ r }: { r: Req }) {

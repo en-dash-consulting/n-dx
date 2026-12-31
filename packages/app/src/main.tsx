@@ -16,6 +16,7 @@ import "./ui/css/ask.css";
 import "./ui/css/build.css";
 import "./ui/css/care.css";
 import "./ui/css/guide.css";
+import "./ui/css/result.css";
 import "./ui/css/drawings.css";
 import { AppWindow } from "./ui/window.js";
 

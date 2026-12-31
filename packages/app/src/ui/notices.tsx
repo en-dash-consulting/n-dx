@@ -3,6 +3,7 @@ import { Button, Go } from "./kit.js";
 import type { Shop } from "./model.js";
 import type { Need } from "./needs.js";
 import { session, useSession } from "./session.js";
+import { Took } from "./undo.js";
 
 /** More than this at once would cover the page. The rest are under Needs you. */
 const MOST = 3;
@@ -34,10 +35,12 @@ const dismiss = (id: string) => session.set((was) => ({ notices: was.notices.fil
 
 export function Notices({ shop, waiting, path }: { shop: Shop; waiting: Need[]; path: string }) {
   useNews(shop, waiting, path);
-  const { notices } = useSession(), up = notices.flatMap((id) => waiting.find((n) => n.id === id) ?? []);
+  const { notices, took } = useSession(), up = notices.flatMap((id) => waiting.find((n) => n.id === id) ?? []);
+  /** A result that was just put back waits for the person again, and the message about that is there already. */
+  const back = took?.back ? `try-${took.id}` : "";
   return (
     <div className="nx-notices" role="log" aria-label="Notices">
-      {up.filter((n) => n.to !== path).map((n) => (
+      {up.filter((n) => n.to !== path && n.id !== back).map((n) => (
         <article key={n.id} className={n.tone}>
           <b>{n.title}</b>
           {n.body ? <p>{n.body}</p> : null}
@@ -47,6 +50,7 @@ export function Notices({ shop, waiting, path }: { shop: Shop; waiting: Need[]; 
           </div>
         </article>
       ))}
+      <Took shop={shop} />
     </div>
   );
 }

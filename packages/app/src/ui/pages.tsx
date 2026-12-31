@@ -13,6 +13,7 @@ import { Computer } from "./pages-computer.js";
 import { Health } from "./pages-health.js";
 import { Home } from "./pages-home.js";
 import { Pending } from "./pages-pending.js";
+import { Result } from "./pages-result.js";
 import { Usage } from "./pages-usage.js";
 import { RequestPage } from "./request-page.js";
 import { Shell } from "./shell.js";
@@ -25,7 +26,6 @@ const later = (title: string) => page(() => <Page narrow trail={[{ label: title 
 
 /** The pages that come after this one, by address. Each is replaced whole when it is built. */
 export const LATER: Record<string, string> = {
-  "/result/:id": "Result",
   "/trust": "What your project may do",
 };
 
@@ -47,6 +47,7 @@ export function pages() {
     .route("/pending", page(Pending))
     .route("/building", page(Builds))
     .route("/building/:id", page(Building))
+    .route("/result/:id", page(Result))
     .route("/health", page(Health))
     .route("/usage", page(Usage))
     .route("/computer", page(Computer))

@@ -101,6 +101,12 @@ export function fakeServer(first: AppState = fixture) {
   async function reply<Name extends AppActName>(name: Name, args: AppActs[Name]): Promise<ActReply> {
     const instead = insteadOf(state, name, args);
     if (instead) return instead;
+    // Its app is no record of a decision. There is none behind this project, so it only ever begins to start.
+    if (name === "try-it" || name === "stop-trying") {
+      const tryIt = { state: name === "try-it" ? "starting" : "stopped" };
+      server.change({ nodes: state.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt } : n)) });
+      return { ok: true };
+    }
     const before = new Set(state.nodes.map((n) => n.id)), after = await actOn(state, name, args);
     if (typeof after === "string") return { ok: false, said: after, ways: [{ label: "See pending work", open: "/pending" }] };
     server.change(after);

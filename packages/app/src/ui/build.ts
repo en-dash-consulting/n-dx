@@ -22,9 +22,11 @@ export type How =
   | "finished" | "out";
 
 export function howOf(r: Req): How {
+  // Whatever else is recorded about it, nothing can be done from here.
+  if (r.elsewhere && r.standing === "building") return "elsewhere";
   switch (r.standing) {
     case "building": case "paused": case "queued":
-      if (r.trouble) return r.elsewhere ? "elsewhere" : "quiet";
+      if (r.trouble) return "quiet";
       return r.standing === "building" ? "going" : r.standing;
     case "trying": case "kept": return "finished";
     case "out": return "out";
@@ -76,7 +78,7 @@ export function actsFor(r: Req): Offer["act"][] {
     case "paused": return ["carry-on", "stop-build"];
     case "failed": case "stuck": return canStart(r) ? ["build-now"] : [];
     case "idle": return r.standing === "ready" ? ["build-now"] : [];
-    case "out": return r.outWas === "building" ? ["carry-on"] : [];
+    case "out": return r.outWas === "building" && !r.elsewhere ? ["carry-on"] : [];
     default: return [];
   }
 }

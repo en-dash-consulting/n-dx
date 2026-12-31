@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+import "./browser.js";
+import { act } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgreedLine, AppState } from "../src/contract.js";
+import { fixture } from "../src/source/fixture.js";
+import { buildOf, type MadeBuild } from "./builds.js";
+import { changed, draw, type Drawn } from "./draw.js";
+
+/* The page of a result: what it says, and what can be pressed on it. Taking things out is in undo.test.tsx. */
+
+let drawn: Drawn;
+afterEach(() => drawn.close());
+const open = async (state: AppState, path = "/result/tides") => (drawn = await draw(state, path));
+const main = () => drawn.page.querySelector("main")!;
+const text = () => main().textContent!;
+const heading = () => main().querySelector("h1")!.textContent;
+const chips = () => [...main().querySelectorAll("header .nx-chip")].map((c) => c.textContent);
+const panel = (title: string) => [...main().querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === title);
+const sentTo = (name: string) => drawn.server.asked.filter((a) => a.path.endsWith(`/act/${name}`)).map((a) => a.body);
+
+/** Opens the story of the build. It is no act. */
+const STORY = "How it came togetherShow";
+const test = (said: string): AgreedLine => ({ said, by: "test" });
+const yours = (said: string, seen?: boolean): AgreedLine => ({ said, by: "you", ...(seen ? { seen } : {}) });
+const LINES = [test("High tide is on the page"), yours("It reads well on a phone")];
+const result = (request: Record<string, unknown> = {}, more: MadeBuild = {}) =>
+  buildOf({ steps: [{ state: "done", label: "Show the tides" }], ...more, request: { stage: "trying", lines: LINES, ...request } });
+const withApp = (tryIt: Record<string, unknown> | undefined, state = result()): AppState =>
+  ({ ...state, nodes: state.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt } : n)) });
+
+describe("the header", () => {
+  it("says all checks passed only when a test checked every line", async () => {
+    await open(result({ lines: [test("One"), test("Two")] }));
+    expect(heading()).toBe("Tide times is ready to try");
+    expect(chips()).toContain("all checks passed");
+    expect(main().querySelector('[role="checkbox"]')).toBeNull();
+  });
+
+  it.each<[string, AgreedLine[], string]>([
+    ["one is the person's", LINES, "1 for you to check"],
+    ["the person ticked it", [test("One"), yours("Two", true)], "you checked the rest"],
+    ["one isn't so yet", [test("One"), { said: "Two", by: "not yet" }], "1 line isn't so yet"],
+  ])("doesn't say it when %s", async (_, lines, said) => {
+    await open(result({ lines }));
+    expect(chips()).toContain(said);
+    expect(text()).not.toContain("all checks passed");
+  });
+
+  it("doesn't say it with something wrong, or before anybody said who checks a line", async () => {
+    await open(result({ lines: [test("One")], trouble: "Some tests do not pass." }));
+    expect(text()).not.toContain("all checks passed");
+    await drawn.close();
+    await open(result({ lines: undefined, done: "One\nTwo" }));
+    expect(chips()).toContain("2 for you to check");
+    expect(text()).not.toContain("A test checks this");
+  });
+});
+
+describe("a line that was agreed", () => {
+  const boxes = () => [...main().querySelectorAll('[role="checkbox"]')];
+
+  it("is the person's to tick and to untick, unless a test checks it", async () => {
+    await open(result());
+    expect(boxes().map((b) => b.textContent)).toEqual(["It reads well on a phone"]);
+    await drawn.press("It reads well on a phone");
+    expect(sentTo("tick")).toEqual([{ id: "tides", line: 1, seen: true }]);
+    expect(boxes()[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(chips()).toContain("you checked the rest");
+    await drawn.press("It reads well on a phone");
+    expect(boxes()[0]!.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("stays as it was when the tick is refused, and says so there", async () => {
+    await open(result());
+    drawn.server.replies.tick = { ok: false, said: "That line was changed.", ways: [{ label: "See pending work", open: "/pending" }] };
+    await drawn.press("It reads well on a phone");
+    expect(boxes()[0]!.getAttribute("aria-checked")).toBe("false");
+    expect(boxes()[0]!.closest("li")!.querySelector('[role="alert"]')!.textContent).toContain("That line was changed.");
+  });
+});
+
+describe("with nothing in can", () => {
+  it.each([
+    ["trying", "Tide times is ready to try"], ["kept", "Tide times"], ["out", "Tide times is set aside"],
+  ])("a result that is %s has no button, and shows all there is to know", async (stage, title) => {
+    const state = result(
+      { stage, where: "here", ...(stage === "out" ? { outWas: "kept" } : {}), trouble: undefined },
+      { runs: [{ saves: [{ label: "Put the tides on the page", ref: "abc" }] }], state: { can: [] } },
+    );
+    await open(withApp({ state: "stopped" }, state));
+    expect(heading()).toBe(title);
+    expect(drawn.buttons()).toEqual(["See what was asked for", "See its build", STORY]);
+    const ways = [...main().querySelectorAll("header a.nx-btn")].map((a) => a.getAttribute("href"));
+    expect(ways).toEqual(["/requests/tides", "/building/tides"]);
+    expect(panel("It's done when")!.textContent).toContain("High tide is on the page");
+    expect(panel("What changed")!.textContent).toContain("Put the tides on the page");
+    expect(text()).toContain("Where it is");
+    expect(text()).toContain(stage === "out" ? "It isn't part of your project right now" : "computer");
+    expect(main().querySelector(".nx-decide")).toBeNull();
+  });
+});
+
+describe("what is wrong", () => {
+  const TROUBLE = { trouble: "Some tests do not pass", troubleWhy: "They fail in files the build changed" };
+
+  it("comes before keeping it, which is then keeping it anyway", async () => {
+    await open(result(TROUBLE));
+    expect(heading()).toBe("Tide times needs one thing first");
+    const strip = main().querySelector('section[aria-label="What is wrong"]')!;
+    expect(strip.textContent).toContain("Some tests do not pass. They fail in files the build changed.");
+    expect(strip.compareDocumentPosition(main().querySelector(".nx-decide")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(drawn.buttons()).toContain("Keep it anyway");
+    expect(drawn.buttons()).not.toContain("Keep it");
+  });
+
+  it("is asked to be fixed with one press, which leads to the build", async () => {
+    await open(result(TROUBLE));
+    await drawn.press("Ask for it to be fixed");
+    expect(sentTo("ask-tweak")).toEqual([{ id: "tides", said: "Fix what went wrong: Some tests do not pass." }]);
+    expect(main().querySelector(".nx-trail")!.textContent).toBe("Home/Builds/Tide times");
+  });
+
+  it("is what the reviews left too, each with why", async () => {
+    const problems = [
+      { label: "The hour is wrong in winter", state: "later", why: "It needs a list of time zones." },
+      { label: "A typo", state: "fixed" }, { label: "A slow page", state: "open" },
+    ];
+    await open(result({}, { steps: [{ state: "done", reviews: [{ label: "Reads it fresh", problems }] }] }));
+    const left = panel("The reviews left 2 problems")!;
+    expect(left.textContent).toContain("The hour is wrong in winter");
+    expect(left.textContent).toContain("It needs a list of time zones.");
+    expect(left.textContent).not.toContain("A typo");
+    await drawn.press("Ask for them to be fixed");
+    expect(sentTo("ask-tweak")).toEqual([{
+      id: "tides", said: "Fix what the reviews left: The hour is wrong in winter. A slow page.",
+    }]);
+  });
+});
+
+describe("trying it", () => {
+  const frame = () => main().querySelector("iframe");
+
+  it("offers nothing to open where the project has no app to start", async () => {
+    await open(result());
+    expect(panel("Try it")).toBeUndefined();
+    expect(text()).toContain("Yours to check");
+  });
+
+  it("starts the app, says it is starting, and stops it again", async () => {
+    await open(withApp({ state: "stopped" }));
+    await drawn.press("Start it");
+    expect(sentTo("try-it")).toEqual([{ id: "tides" }]);
+    expect(panel("Try it")!.textContent).toContain("Your app is starting.");
+    await drawn.press("Stop it");
+    expect(drawn.buttons()).toContain("Start it");
+  });
+
+  it("says why it didn't start, with a way on", async () => {
+    await open(withApp({ state: "failed", said: "Something else uses its port" }));
+    expect(panel("Try it")!.textContent).toContain("Your app didn't start. Something else uses its port.");
+    expect(drawn.buttons()).toContain("Try again");
+  });
+
+  it("opens it in the page, and in the browser where the page may not hold it", async () => {
+    await open(withApp({ state: "running", url: "http://localhost:4000/walks" }));
+    expect(frame()!.getAttribute("src")).toBe("http://localhost:4000/walks");
+    const link = [...main().querySelectorAll("a")].find((a) => a.textContent === "Open it in your browser")!;
+    expect([link.getAttribute("href"), link.target]).toEqual(["http://localhost:4000/walks", "_blank"]);
+    const told = Object.assign(new Event("securitypolicyviolation"), { effectiveDirective: "frame-src" });
+    await act(async () => void document.dispatchEvent(told));
+    expect(frame()).toBeNull();
+    expect(text()).toContain("It opens in your browser.");
+  });
+
+  it.each([
+    "https://trailnotes.example", "http://localhost.example:4000", "file:///etc/hosts", "http://192.168.0.9:4000", "javascript:alert(1)",
+    window.location.origin, "not an address", undefined,
+  ])("never opens an address that isn't an app on this computer: %s", async (url) => {
+    await open(withApp({ state: "running", ...(url ? { url } : {}) }));
+    expect(frame()).toBeNull();
+    expect(main().querySelector('a[target="_blank"]')).toBeNull();
+    expect(text()).toContain("isn't one on this computer");
+  });
+});
+
+describe("where it is", () => {
+  it.each([
+    [{ where: "here" }, /only on this computer/i], [{ where: "pushed" }, /shared copy/i],
+    [{ where: "unknown" }, /isn't known/i], [{}, /isn't known/i],
+  ])("%j", async (fields, said) => {
+    await open(result({ stage: "kept", ...fields }));
+    expect(text()).toMatch(said);
+    expect(text()).not.toMatch(/customers|visitors|live|published/i);
+  });
+});
+
+describe("a request that moves on while its page is open", () => {
+  it("is followed when somebody keeps it elsewhere, and a press that came too late is refused in words", async () => {
+    await open(result());
+    drawn.server.change(result({ stage: "building" }));
+    await drawn.press("Keep it");
+    await drawn.look();
+    expect(main().querySelector('[role="alert"]')!.textContent).toContain("Only a finished result can be kept.");
+    drawn.server.change(result({ stage: "kept", keptOn: "2026-06-17" }));
+    await drawn.look();
+    expect(heading()).toBe("Tide times");
+    expect(drawn.buttons()).toContain("Undo");
+  });
+
+  it("stays on the page when it leaves the list, with nothing to press", async () => {
+    await open(result());
+    drawn.server.change(buildOf({ request: { id: "other", stage: "ready" } }));
+    await drawn.look();
+    expect(text()).toContain("This request isn't in the list anymore.");
+    expect(text()).toContain("High tide is on the page");
+    expect(drawn.buttons()).toEqual(["See pending work", STORY]);
+  });
+
+  it("isn't here when it never was", async () => {
+    await open(fixture, "/result/long-gone");
+    expect(heading()).toBe("This result isn't here");
+  });
+});
+
+describe("keeping it", () => {
+  it("says so on the page and shows where it landed, with Undo in reach", async () => {
+    await open(fixture, "/result/distance");
+    await drawn.press("Keep it");
+    expect(heading()).toBe("Distance in miles is kept");
+    expect(panel("Where it landed")!.textContent).toContain("Routes");
+    expect(drawn.buttons()).toContain("Undo");
+  });
+
+  it("says what is so when it was kept before", async () => {
+    await open(fixture, "/result/weather");
+    expect(text()).toContain("It was kept yesterday.");
+    expect(panel("Where it landed")).toBeUndefined();
+  });
+
+  it("calls only the first one the first", async () => {
+    const state = changed("distance", {}, { ...fixture, more: {} }), gone = ["weather", "sign-in"];
+    const nodes = state.nodes.filter((n) => !gone.includes(n.id)).map((n) => (n.kind === "project" ? { ...n, firstKept: undefined } : n));
+    await open({ ...state, nodes, edges: state.edges.filter((e) => !gone.includes(e.from) && !gone.includes(e.to)) } as AppState,
+      "/result/distance");
+    await drawn.press("Keep it");
+    expect(heading()).toBe("Your first change is kept");
+  });
+});

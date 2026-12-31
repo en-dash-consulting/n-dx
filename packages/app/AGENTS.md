@@ -33,6 +33,9 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
 - **What is on its way belongs to the entry** (`src/ui/on-its-way.ts`): give an
   `ActButton` its `entry` and `slot`, and make its fields read-only meanwhile. One
   that saves has its `words` too: the same words are saved one time at once.
+- **Undo and Put it back are in `src/ui/undo.tsx`**, with the question before a kept
+  change comes out. An act that sets something aside calls `tookOut` in its `onDone`:
+  the message in the corner offers the way back until it is answered.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.

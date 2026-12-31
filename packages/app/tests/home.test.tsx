@@ -159,7 +159,7 @@ describe("Needs you", () => {
     await drawn.look();
     expect(notices()).toEqual(["Photos on a walk is ready to try"]);
     await drawn.follow("Photos on a walk is ready to tryTry it, then keep it or undo it.");
-    expect(heading()).toBe("Result");
+    expect(heading()).toBe("Photos on a walk is ready to try");
     expect(notices()).toEqual([]);
     await drawn.follow("Home");
     expect(notices()).toEqual([]);
@@ -247,7 +247,22 @@ describe("the page of a request", () => {
     expect(heading()).toBe("This request isn't here");
   });
 
-  it("is what Find opens", async () => {
+  it.each([
+    ["distance", "Distance in miles", "Distance in miles is ready to try"], ["weather", "Weather on the day", "Weather on the day"],
+  ])(
+    "is not what Find opens once it was built: %s leads to its result, as on Home", async (id, label, title) => {
+      await open(fixture, `/search?q=${encodeURIComponent(label)}`);
+      const hits = () => [...main().querySelectorAll<HTMLAnchorElement>('[data-testid="search-hit"] a')];
+      const hit = hits().find((a) => a.getAttribute("href") === `/result/${id}`)!;
+      await act(async () => hit.click());
+      expect(heading()).toBe(title);
+      expect(main().querySelector(`a[href="/requests/${id}"]`)!.textContent).toBe("See what was asked for");
+      await drawn.close();
+      await open();
+      expect(main().querySelector(`article a[href="/result/${id}"]`)).not.toBeNull();
+    });
+
+  it("is what Find opens before that", async () => {
     await open(fixture, "/search?q=year%20of%20walks");
     expect([...main().querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/requests/export");
   });

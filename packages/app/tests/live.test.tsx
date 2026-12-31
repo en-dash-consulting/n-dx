@@ -219,7 +219,7 @@ describe("a button that asks for an act", () => {
   });
 
   it("says why not beside itself, with the ways on as buttons", async () => {
-    const { server, press } = drawn = await draw(fixture);
+    const { server, press } = drawn = await draw({ ...fixture, can: fixture.can.filter((name) => name !== "bring-back") });
     server.replies["build-now"] = {
       ok: false, said: "Some work here isn't saved yet.", needs: "unsaved-work",
       ways: [

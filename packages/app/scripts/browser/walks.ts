@@ -55,7 +55,22 @@ async function arrive(page: Page, path: string, name: string): Promise<void> {
   await page.locator(".nx-trail [aria-current=page]").getByText(name, { exact: true }).waitFor();
 }
 
-const REFUSED = "The last build left changes that are not saved yet.", WAY_ON = "See this computer";
+/** Waits for something to have the keyboard without a press of Tab. */
+async function holds(page: Page, what: Locator, name: string): Promise<void> {
+  await what.waitFor();
+  const has = await page.waitForFunction((e) => e === document.activeElement, await what.elementHandle(), { timeout: 5000 })
+    .then(() => true, () => false);
+  if (!has) throw new Error(`"${name}" doesn't have the keyboard`);
+}
+/** One thing lies over no part of another. */
+async function clearOf(one: Locator, other: Locator): Promise<void> {
+  const [a, b] = [await one.boundingBox(), await other.boundingBox()];
+  if (!a || !b) throw new Error("the message or the decision isn't on the page");
+  const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  if (!apart) throw new Error("the message lies over the decision");
+}
+
+const REFUSED ="The last build left changes that are not saved yet.", WAY_ON = "See this computer";
 /** The names of the cards on Home. */
 const cards = async (page: Page) => (await page.locator("main h3").allTextContents()).join("\n");
 
@@ -145,6 +160,38 @@ export const WALKS: Walk[] = [
       answer();
       await arrive(page, "/pending", "Pending work");
       await page.getByRole("region", { name: "Just saved" }).waitFor();
+    },
+  },
+  {
+    name: "Keeping a result, taking it out and putting it back", from: "/result/distance",
+    async go({ page }) {
+      await headed(page, "Distance in miles is ready to try");
+      await button(page, "Keep it");
+      await headed(page, "Distance in miles is kept");
+      await button(page, "Undo");
+      await holds(page, page.getByRole("button", { name: "Leave it in", exact: true }), "Leave it in");
+      await page.keyboard.press("Escape");
+      await holds(page, page.locator("main").getByRole("button", { name: "Undo", exact: true }), "Undo");
+      await page.keyboard.press("Enter");
+      await button(page, "Take it out");
+      const out = page.getByRole("article", { name: "“Distance in miles” was taken out", exact: true });
+      await holds(page, out, "the message");
+      await clearOf(out, page.locator(".nx-decide"));
+      await press(page, out.getByRole("button", { name: "Put it back", exact: true }), "Put it back");
+      await holds(page, page.getByRole("article", { name: "“Distance in miles” is back", exact: true }), "the message");
+      await headed(page, "Distance in miles");
+    },
+  },
+  {
+    name: "From Find to a result", from: "/",
+    async go({ page }) {
+      await page.getByTestId("nav-find").focus();
+      await page.keyboard.type("Weather on the day");
+      // Home has a link of that name too.
+      await page.waitForURL((url) => url.pathname === `${MOUNT}/search`);
+      await page.getByTestId("search-heading").getByText("Weather on the day").waitFor();
+      await follow(page, "Weather on the day");
+      await arrive(page, "/result/weather", "Weather on the day");
     },
   },
   {

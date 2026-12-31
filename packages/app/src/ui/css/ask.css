@@ -81,7 +81,7 @@ form.nx-panel > label { font-weight: 600; }
 }
 .nx-decide > .nx-refused { flex: 1 0 100%; }
 /* Whatever gets the keyboard is not left behind it. */
-.nx-main:has(.nx-decide) { scroll-padding-bottom: 9rem; }
+.nx-main:has(.nx-decide) { scroll-padding-bottom: max(9rem, var(--nx-decide, 0px) + 1rem); }
 /* In a very low window, or at a very large size, it would cover what it is about. */
 @media (max-height: 30rem) { .nx-decide { position: static; } }
 

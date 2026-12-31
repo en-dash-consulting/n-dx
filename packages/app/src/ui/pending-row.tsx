@@ -7,6 +7,7 @@ import { Button, Chip, Go } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { lackOf } from "./settle.js";
+import { PutBack } from "./undo.js";
 import { settled, settling, useUnsent } from "./unsaved.js";
 import { brief, figure, sentence, STANDING } from "./words.js";
 
@@ -76,13 +77,7 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
 function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
   if (r.standing === "question") return <Go small to={pathOf(r)}>Answer</Go>;
   if (r.standing === "sort") return <SortInto shop={shop} r={r} onHold={onHold} />;
-  if (r.standing === "out") {
-    return (
-      <ActButton small act="bring-back" args={{ id: r.id }} name={`Put it back: ${r.label}`} busy="Putting it back…" onHold={onHold}>
-        Put it back
-      </ActButton>
-    );
-  }
+  if (r.standing === "out") return <PutBack small named shop={shop} r={r} onHold={onHold} />;
   if (r.standing === "shape") {
     const way = lackOf(shop, r)?.way;
     return way ? <Go small to={way.to}>{way.action}</Go> : null;
