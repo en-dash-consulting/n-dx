@@ -14,10 +14,14 @@ items:
     lastModified: "2026-12-31T11:04:27.410Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1fceb2b6-cbe4-423f-a12c-f61d090d0d79":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T13:39:20.680Z"
-    activeIntervals: [{"start":"2026-12-31T13:39:20.680Z"}]
-    lastModified: "2026-12-31T13:39:21.403Z"
+    completedAt: "2026-12-31T13:59:32.528Z"
+    endedAt: "2026-12-31T13:59:32.528Z"
+    activeIntervals: [{"end":"2026-12-31T13:59:32.528Z","start":"2026-12-31T13:39:20.680Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Result page at /result/<id>, undo question, corner message, tweak box and Find links, against the fake server. Held by jsdom tests; the browser check was not run."
+    lastModified: "2026-12-31T13:59:32.528Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "26ab8a5e-d282-41f1-9e87-50056c452fc8":
     lastModified: "2026-12-31T07:34:32.722Z"

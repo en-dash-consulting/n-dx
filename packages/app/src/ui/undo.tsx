@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Button, Go, onEscape, type Look } from "./kit.js";
 import { pathOf, type Req, type Shop } from "./model.js";
-import { session, useSession } from "./session.js";
+import { session, useSession, type Session } from "./session.js";
+import { NO_PLAN } from "./tweak.js";
 import { list, sentence } from "./words.js";
 
 /*
@@ -13,12 +14,18 @@ import { list, sentence } from "./words.js";
  */
 const quoted = (r: { label: string }) => `“${r.label}”`;
 
+/** One message for each request, which says what was done to it last. The others stay. */
+const say = (one: Session["took"][number]) => session.set(({ took }) => ({ took: [...took.filter((x) => x.id !== one.id), one] }));
+/** Lets go of this message, and not of a newer one about the same request. */
+const drop = (id: string, back: boolean) => session.set(({ took }) => ({ took: took.filter((x) => x.id !== id || !!x.back !== back) }));
 /** Says in the corner that this was undone or stopped. For an act's `onDone`, which comes once the records show it. */
-export const tookOut = (id: string) => session.set({ took: { id } });
+export const tookOut = (id: string) => say({ id });
 
 interface UndoProps { shop: Shop; r: Req; disabled: boolean; onHold: (why: Hold | undefined) => void }
 export function Undo({ shop, r, disabled, onHold }: UndoProps) {
   const [asking, setAsking] = useState(false), button = useRef<HTMLButtonElement>(null), left = useRef(false);
+  /** Why the button that undoes at once stays, though the result was kept since it was pressed. */
+  const [held, setHeld] = useState<Hold>();
   useEffect(() => {
     if (left.current) button.current?.focus();
     left.current = false;
@@ -31,13 +38,17 @@ export function Undo({ shop, r, disabled, onHold }: UndoProps) {
     };
     return <Sure shop={shop} r={r} onHold={onHold} onLeave={leave} />;
   }
-  if (r.standing === "kept") {
+  if (r.standing === "kept" && !held) {
     return shop.can("put-back") ? <Button ref={button} disabled={disabled} onClick={() => setAsking(true)}>Undo</Button> : null;
   }
+  const hold = (why: Hold | undefined) => {
+    setHeld(why);
+    onHold(why);
+  };
   return (
     <ActButton
-      act="put-back" args={{ id: r.id }} busy="Undoing…" disabled={disabled} offered={r.standing === "trying"} onHold={onHold}
-      onDone={() => tookOut(r.id)}
+      act="put-back" args={{ id: r.id }} busy="Undoing…" disabled={disabled} onHold={hold} onDone={() => tookOut(r.id)}
+      offered={r.standing === "trying" || (r.standing === "kept" && held === "sending")}
     >
       Undo
     </ActButton>
@@ -98,6 +109,10 @@ export function PutBack({ shop, r, named, disabled, ...rest }: PutBackProps) {
   );
 }
 
+/** Whether Carry on is there and can't be pressed, since it starts a build and none may start. */
+export const waitsForPlan = (shop: Shop, r: Req) =>
+  shop.stopped && r.standing === "out" && r.outWas === "building" && !r.elsewhere && shop.can("carry-on");
+
 /** What the message says, all of it from the record as it is now. */
 function saidOf(shop: Shop, r: Req): { title: string; body: string } {
   const name = quoted(r), project = shop.project?.label ?? "Your project", does = r.adds.map((a) => a.label);
@@ -112,22 +127,24 @@ function saidOf(shop: Shop, r: Req): { title: string; body: string } {
 }
 
 const isTyping = () => !!document.activeElement?.closest("input, textarea, select, [contenteditable]");
-const answer = () => {
-  session.set({ took: undefined });
+const answer = (id: string, back: boolean) => {
+  drop(id, back);
   // The button that was pressed goes away with the message.
   document.querySelector<HTMLElement>("main")?.focus();
 };
 
-/** The message in the corner, one for each thing that was done. */
+/** The messages in the corner, one for each thing that was done. */
 export function Took({ shop }: { shop: Shop }) {
-  const { took } = useSession(), r = took && shop.requests.find((x) => x.id === took.id);
-  return took && r ? <Message key={`${took.id} ${!!took.back}`} shop={shop} r={r} back={!!took.back} /> : null;
+  return useSession().took.map(({ id, back = false }) => {
+    const r = shop.requests.find((x) => x.id === id);
+    return r ? <Message key={`${id} ${back}`} shop={shop} r={r} back={back} /> : null;
+  });
 }
 
 /** It goes by itself only when the records no longer show what it says. */
 function Message({ shop, r, back }: { shop: Shop; r: Req; back: boolean }) {
   const box = useRef<HTMLElement>(null), [held, hold] = useState<Hold>(), out = r.standing === "out", over = back ? out : !out && !held;
-  useEffect(() => { if (over) session.set({ took: undefined }); }, [over]);
+  useEffect(() => { if (over) drop(r.id, back); }, [over]);
   // What was pressed is gone from the page, so the keyboard goes on from here.
   useEffect(() => { if (!isTyping()) box.current?.focus(); }, []);
   if (over) return null;
@@ -136,13 +153,12 @@ function Message({ shop, r, back }: { shop: Shop; r: Req; back: boolean }) {
     <article ref={box} tabIndex={-1} className="took" aria-label={title}>
       <b>{title}</b>
       <p>{body}</p>
+      {!back && waitsForPlan(shop, r) ? <p>{NO_PLAN}</p> : null}
       <div className="nx-actions">
         {back ? <Go small to={pathOf(r)}>{shop.inFlight.includes(r) ? "Watch it" : "Look at it"}</Go> : (
-          <PutBack
-            small look="primary" shop={shop} r={r} onHold={hold} onDone={() => session.set({ took: { id: r.id, back: true } })}
-          />
+          <PutBack small look="primary" shop={shop} r={r} onHold={hold} onDone={() => say({ id: r.id, back: true })} />
         )}
-        <Button small look="quiet" onClick={answer}>{out && r.outWas !== "building" ? "Leave it out" : "OK"}</Button>
+        <Button small look="quiet" onClick={() => answer(r.id, back)}>{out && r.outWas !== "building" ? "Leave it out" : "OK"}</Button>
       </div>
     </article>
   );

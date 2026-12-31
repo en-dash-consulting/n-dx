@@ -12,9 +12,9 @@ import { changedIn, checksOf, fixLeft, fixTrouble, headOf, leftIn, viewOf, type 
 import { Story, storyOf } from "./story.js";
 import { TryItPanel } from "./try-it.js";
 import { NO_PLAN, Tweak } from "./tweak.js";
-import { PutBack, Undo } from "./undo.js";
+import { PutBack, Undo, waitsForPlan } from "./undo.js";
 import { Unread } from "./unread.js";
-import { tweaking, useTweak } from "./unsaved.js";
+import { tweaking } from "./unsaved.js";
 import { count, list, sentence, STANDING, whereItIs } from "./words.js";
 
 /*
@@ -35,7 +35,7 @@ export function Result({ context }: { context: Ctx }) {
 
 function Opened({ shop, id, now }: { shop: Shop; id: string; now: Req | undefined }) {
   /** What the page showed last, for when the request leaves the list while it is open. */
-  const last = useRef(now), [typed] = useTweak(id);
+  const last = useRef(now);
   if (now) last.current = now;
   const r = last.current;
   if (r) return <One shop={shop} r={r} gone={!now} />;
@@ -45,7 +45,8 @@ function Opened({ shop, id, now }: { shop: Shop; id: string; now: Req | undefine
       narrow trail={[BUILDS, { label: "Not here" }]} title="This result isn't here"
       sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/about/changes">See what changed</Go>}
     >
-      {typed ? <Tweak gone shop={shop} r={nobody(id)} /> : null}
+      {/* Always here: it draws nothing without words, and what was discarded can only be brought back while it stays. */}
+      <Tweak gone shop={shop} r={nobody(id)} />
     </Page>
   );
 }
@@ -208,7 +209,7 @@ function Decision({ shop, r, view, just, onKeep }: DecisionProps) {
   /** One decision at a time. */
   const waits = (press: Press) => held?.why === "sending" && held.press !== press;
   if (!fit.length && !held && !just) return null;
-  const said = view === "trying" && drawn("undo") ? "You can undo it later, too." : "";
+  const said = view === "trying" && drawn("undo") ? "You can undo it later, too." : waitsForPlan(shop, r) ? NO_PLAN : "";
   return (
     <Decide said={said}>
       <div className="nx-actions">

@@ -37,10 +37,10 @@ export function Notices({ shop, waiting, path }: { shop: Shop; waiting: Need[]; 
   useNews(shop, waiting, path);
   const { notices, took } = useSession(), up = notices.flatMap((id) => waiting.find((n) => n.id === id) ?? []);
   /** A result that was just put back waits for the person again, and the message about that is there already. */
-  const back = took?.back ? `try-${took.id}` : "";
+  const back = took.filter((x) => x.back).map((x) => `try-${x.id}`);
   return (
     <div className="nx-notices" role="log" aria-label="Notices">
-      {up.filter((n) => n.to !== path && n.id !== back).map((n) => (
+      {up.filter((n) => n.to !== path && !back.includes(n.id)).map((n) => (
         <article key={n.id} className={n.tone}>
           <b>{n.title}</b>
           {n.body ? <p>{n.body}</p> : null}
