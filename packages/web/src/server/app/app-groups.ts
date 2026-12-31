@@ -26,6 +26,7 @@ import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import type { JudgedRun } from "./builds.js";
 import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
+import { dayHere } from "./day-here.js";
 import { groupOf, type Group } from "./group.js";
 import { Kept, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
@@ -36,7 +37,7 @@ import { Whereabouts } from "./where.js";
 
 /** One workspace's kept values: one of each, whatever happens. */
 class Slot {
-  readonly project = new Kept<Omit<ProjectFacts, "title">>();
+  readonly project = new Kept<{ facts: Omit<ProjectFacts, "title">; unread: boolean }>();
   readonly plan = new Kept<ReadPlan & { group: Group }>();
   readonly runs = new RunFiles();
   readonly stuckAfter = new Kept<number>();
@@ -66,8 +67,8 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
   const project = await slot.project.get(projectDir, (files) => {
     files.watch(join(projectDir, "package.json"));
-    const { name, description } = projectNameOf(projectDir);
-    return { name, description: description ?? undefined };
+    const { name, description, unread } = projectNameOf(projectDir);
+    return { facts: { name, description: description ?? undefined }, unread };
   });
 
   const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
@@ -83,10 +84,11 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
   slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
 
-  const today = now.toISOString().slice(0, 10);
+  const today = dayHere(now);
   const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
   const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
-    project: project.value,
+    project: project.value.facts,
+    unreadName: project.value.unread,
     plan: plan.value,
     building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
     unreadRuns: broken,
@@ -96,7 +98,7 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   return [work.value, plan.value.group, ...await Promise.all([
     slot.code.get(ctx, at),
     slot.usage.get(ctx, judged, `${runsId}`, at),
-    slot.computer.get(ctx, project.value.name, judged, at),
+    slot.computer.get(ctx, project.value.facts.name, judged, at),
   ])];
 }
 

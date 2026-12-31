@@ -4,7 +4,8 @@
  * The time limit is for the poll, not for the reading: a poll waits for a
  * reading it started, and no longer than that. The reading goes on, a later
  * poll has what came of it, and none starts while one is going. What was read
- * last stays when a later reading fails or is slow.
+ * last stays when a later reading is slow, and when it fails: then `missing`
+ * says so until one succeeds.
  *
  * @module web/server/app/reading
  */
@@ -26,7 +27,7 @@ export interface ReadingRules {
   soonMs?: number;
 }
 
-/** Why there is nothing to show yet. Null once it was read. */
+/** Why there is nothing to show yet, or `failed` beside what was read before the last reading failed. Null once it was read. */
 export type Missing = "not yet" | "failed" | null;
 
 export interface ReadSoFar<T> {
@@ -63,8 +64,8 @@ export class Reading<T> {
       // One that only got old is still the answer meanwhile.
       if (due === "changed" || !this.kept) await within(going, this.rules.limitMs);
     }
-    const missing = this.kept ? null : this.last?.failed ? "failed" : "not yet";
-    return { value: this.kept?.value ?? null, missing, id: `${this.kept?.id ?? missing}` };
+    const missing = this.last?.failed ? "failed" : this.kept ? null : "not yet";
+    return { value: this.kept?.value ?? null, missing, id: `${this.kept?.id}:${missing}` };
   }
 
   /** The reading under way has ended. @internal for tests */

@@ -1,0 +1,40 @@
+schema: "rex/v2"
+items:
+  "1136c2c2-9a6d-4bae-b0ec-5e06cd225850":
+    status: "completed"
+    startedAt: "2026-12-31T20:48:58.141Z"
+    completedAt: "2026-12-31T21:01:39.984Z"
+    endedAt: "2026-12-31T21:01:39.984Z"
+    activeIntervals: [{"end":"2026-12-31T21:01:39.984Z","start":"2026-12-31T20:48:58.141Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The app state answer says only what the records show: no name matching, damage is said while it lasts, skipped or unrun tests are named so, and open requests carry a turn or what holds them."
+    lastModified: "2026-12-31T21:01:39.984Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1ae5ee81-30eb-4f46-ad9f-a6a20a89f26f":
+    lastModified: "2026-12-31T20:39:37.985Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "247130f9-8d07-4e3b-83f1-bfac1eb6b1e9":
+    lastModified: "2026-12-31T20:38:43.208Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "31488acb-743e-4252-88db-a5d01e4d951b":
+    lastModified: "2026-12-31T20:39:22.277Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3ffca351-7703-4978-9f4b-cfae781c827d":
+    lastModified: "2026-12-31T20:39:12.934Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0":
+    lastModified: "2026-12-31T20:38:33.258Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "870a0d13-78a0-4bba-a8dc-03c7799917d2":
+    lastModified: "2026-12-31T20:39:01.992Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8bd1df2b-44d4-4ebc-b1c2-349a7f0b73ca":
+    createdAt: "2026-12-31T20:38:13.155Z"
+    lastModified: "2026-12-31T20:40:07.255Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8bf33b23-6143-4029-a9ae-f2465f2bc864":
+    lastModified: "2026-12-31T20:39:30.830Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8ee2c8a4-9446-46f4-8357-004e115891b4":
+    lastModified: "2026-12-31T20:38:24.116Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

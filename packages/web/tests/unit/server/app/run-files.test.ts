@@ -72,6 +72,31 @@ describe("a run record that could not be read", () => {
   });
 });
 
+describe("a run record that was damaged after it was read", () => {
+  it.each([["cut off", '{"id":"a"'], ["no record of a run", '{"id":"a"}']])("keeps what was read and says so until it is whole again: %s", async (_, text) => {
+    write("a");
+    await read();
+    writeFileSync(join(runsDir, "a.json"), text);
+    const damaged = await read();
+    expect(damaged).toMatchObject({ broken: 1, runs: { a: "completed" } });
+    expect(await read()).toEqual(damaged);
+    write("a", { status: "failed" });
+    expect(await read()).toMatchObject({ broken: 0, runs: { a: "failed" } });
+  });
+
+  it.each([200_000, 6, 2.5, -1, "3", null])("counts as unread when it says %j reviewers, and shows the rest", async (reviews) => {
+    write("a", { quickReview: { reviews, findings: [] } });
+    expect(await read()).toMatchObject({ broken: 1, runs: { a: "completed" } });
+    expect((await files.read(runsDir, dir)).runs[0]).not.toHaveProperty("quick");
+  });
+
+  it.each([0, 5])("is whole with %j reviewers", async (reviews) => {
+    write("a", { quickReview: { reviews, findings: [] } });
+    expect(await read()).toMatchObject({ broken: 0 });
+    expect((await files.read(runsDir, dir)).runs[0]!.quick!.reviewers).toBe(reviews);
+  });
+});
+
 describe("a build whose log could not be opened", () => {
   it("is sent without its log, beside every other build, and has it at the next poll", async () => {
     for (const id of ["a", "b"]) {

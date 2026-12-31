@@ -6,17 +6,22 @@
 import { describe, it, expect } from "vitest";
 import type { V2Tree } from "../../../../src/server/rex-gateway.js";
 import type { AppState } from "../../../../src/shared/index.js";
+import type { RunLiveness } from "../../../../src/server/run-liveness.js";
+import type { JudgedRun } from "../../../../src/server/app/builds.js";
 import { answerOf, groupOf } from "../../../../src/server/app/group.js";
+import { runFactsOf } from "../../../../src/server/app/run-facts.js";
 import { composePlan, composeWork, type PlanRead } from "../../../../src/server/app/state.js";
 
 const NOW = new Date("2026-12-31T00:00:00.000Z");
 const LATER = new Date("2026-12-31T01:00:00.000Z");
 const change = (id: string, fields: Record<string, unknown> = {}) => ({ type: "change", id, title: id, slug: id, ...fields });
 const plan = (changes: unknown[], unread = 0): PlanRead => ({ of: "plan", title: "Shop", tree: { product: [], changes } as unknown as V2Tree, unread });
-const state = (read: PlanRead, now = NOW, unreadRuns: number | "all" = 0, unreadLogs = 0): AppState => {
+const state = (
+  read: PlanRead, now = NOW, unreadRuns: number | "all" = 0, unreadLogs = 0, runs: JudgedRun[] = [], unreadName = false,
+): AppState => {
   const plan = composePlan(read, null);
-  const building = { runs: [], today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown" as const };
-  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns, unreadLogs });
+  const building = { runs, today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown" as const };
+  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns, unreadLogs, unreadName });
   return JSON.parse(answerOf([groupOf(work), groupOf(plan.product)], now)) as AppState;
 };
 
@@ -35,7 +40,7 @@ describe("the plan and its builds, answered", () => {
 
   it("counts closed requests left out, and drops an edge to one", () => {
     const closed = Array.from({ length: 201 }, (_, i) =>
-      change(`k${i}`, { status: "completed", completedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString() }));
+      change(`k${i}`, { status: "completed", completedAt: new Date(Date.UTC(2026, 0, 1 + i, 12)).toISOString() }));
     const { more, edges, nodes } = state(plan([change("a", { blockedBy: ["k0", "k200"] }), ...closed]));
     expect(more).toEqual({ request: 1 });
     expect(edges).toEqual([{ kind: "after", from: "a", to: "k200" }]);
@@ -46,6 +51,26 @@ describe("the plan and its builds, answered", () => {
     expect(state(plan([change("a")]), NOW, 1).gaps).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
     expect(state(plan([change("a")]), NOW, 3).gaps).toEqual([{ about: "runs", said: "The records of 3 builds could not be read." }]);
     expect(state(plan([change("a")]), NOW, "all").gaps).toEqual([{ about: "runs", said: "The records of this project's builds could not be read." }]);
+  });
+
+  const running = (taskId: string, liveness: RunLiveness, pid: number | null = 7): JudgedRun =>
+    ({ ...runFactsOf({ id: `r-${taskId}`, taskId, status: "running", pid })!, log: { stages: new Set(), lines: [] }, liveness });
+  const astray = (read: PlanRead, ...runs: JudgedRun[]) => state(read, NOW, 0, 0, runs).gaps.filter((g) => g.about === "runs").map((g) => g.said);
+
+  it.each<[string, PlanRead]>([["can't be read", { of: "broken" }], ["is an old one", { of: "old" }], ["lost the request", plan([change("a")])]])(
+    "says a build is running when the plan %s", (_, read) => {
+      expect(astray(read, running("gone", "live"))).toEqual(["One build is running that could not be matched to a request."]);
+      expect(astray(read, running("gone", "live"), running("lost", "unknown"))).toEqual(["2 builds are running that could not be matched to a request."]);
+    });
+
+  it("says nothing of one in the plan, on another computer, ended, or not known to run", () => {
+    expect(astray(plan([change("a")]), running("a", "live"))).toEqual([]);
+    expect(astray({ of: "broken" }, running("x", "foreign"), running("y", "orphaned"), running("z", "unknown", null))).toEqual([]);
+  });
+
+  it("says the project's own name could not be read", () => {
+    expect(state(plan([change("a")]), NOW, 0, 0, [], true).gaps)
+      .toEqual([{ about: "code", said: "The file that names this project could not be read, so its name or summary may be missing." }]);
   });
 
   it("says how many builds' logs could not be read", () => {

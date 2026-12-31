@@ -23,7 +23,7 @@ import {
 } from "./assistants.js";
 import type { JudgedRun } from "./builds.js";
 import { claudeWeekOf } from "./claude-week.js";
-import { codeGap, composeCode, readCode } from "./code.js";
+import { CODE_FROM_BEFORE, codeGap, composeCode, readCode } from "./code.js";
 import { codexSessionsDir, readCodexWeek } from "./codex-week.js";
 import {
   composeComputer, copyName, MemoryInUse, type BuildFacts, type ComputerFacts, type CopyFacts, type ServerFacts,
@@ -49,15 +49,21 @@ export class CodeGroup {
       // Composed here, so an analysis that is not as it should be is one that could not be read.
       return analysis && composeCode(analysis);
     });
-    return (await this.group.get(read.id, () => groupOf(read.value ?? { nodes: [], edges: [], gaps: [codeGap(read.missing)] }))).value;
+    return (await this.group.get(read.id, () => {
+      const { value, missing } = read;
+      if (!value) return groupOf({ nodes: [], edges: [], gaps: [codeGap(missing)] });
+      return groupOf(missing ? { ...value, gaps: [CODE_FROM_BEFORE, ...(value.gaps ?? [])] } : value);
+    })).value;
   }
 }
 
 /** The AIs, and how much of their plans is used. */
 export class UsageGroup {
   private readonly here = new Reading<AssistantsHere>("the AIs on this computer", { limitMs: 500, staleMs: LOOK_AGAIN_MS });
-  // Codex adds to its files all the while it works.
-  private readonly codex = new Reading<PlanFigure | null>("Codex's record of its plan", { limitMs: 500, restMs: 10_000 });
+  // Codex adds to its files all the while it works, and an older one that goes on is not watched.
+  private readonly codex = new Reading<PlanFigure | null>("Codex's record of its plan", {
+    limitMs: 500, restMs: 10_000, staleMs: LOOK_AGAIN_MS,
+  });
   private readonly settings = new Kept<LLMConfig>();
   private readonly told = new Kept<{ troubles: AssistantFacts["troubles"]; claude: PlanFigure | null }>();
   private readonly group = new Kept<Group>();
@@ -160,7 +166,7 @@ export class ComputerGroup {
       builds: [...here.builds, ...(copies.value?.builds ?? []).filter((b) => !runs.some((r) => r.id === b.id))],
       unclear: here.unclear + (copies.value?.unclear ?? 0),
       copies: copies.value?.copies ?? [],
-      missing: { programs: hub.missing, copies: copies.missing },
+      missing: { programs: hub.missing, copies: listed.missing ?? copies.missing },
     };
     return (await this.group.get(JSON.stringify(facts), () => groupOf(composeComputer(facts)))).value;
   }
