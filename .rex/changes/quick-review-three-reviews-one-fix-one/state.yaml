@@ -51,7 +51,14 @@ items:
     lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4dc8a6fe-f313-4926-b2de-91588c147de3":
-    lastModified: "2026-12-31T20:01:29.990Z"
+    status: "completed"
+    startedAt: "2026-12-31T20:14:30.570Z"
+    completedAt: "2026-12-31T20:15:45.892Z"
+    endedAt: "2026-12-31T20:15:45.892Z"
+    activeIntervals: [{"end":"2026-12-31T20:15:45.892Z","start":"2026-12-31T20:14:30.570Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Documented the cache settings on the trials page, in the configuration guide and in hench's AGENTS.md."
+    lastModified: "2026-12-31T20:15:45.892Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "5147a340-468e-4eb0-8493-f23c3629d330":
     status: "completed"

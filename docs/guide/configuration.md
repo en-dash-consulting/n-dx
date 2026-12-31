@@ -422,7 +422,7 @@ Quick review is experimental while it is piloted in the n-dx repository, and its
 
 **When to use it.** Quick review is a first pass and does not replace an adversarial review. Use it alone for small, everyday tasks that would otherwise get no review. Add a [self or pair review](#review-modes) when a missed bug would be costly, such as in security, data or shared code: quick review runs first, and the review pass then reads the result.
 
-**What it adds.** When the finished step was replayed on six past n-dx pull requests, it added about $1.60 and three minutes a change, from $0.72 to $2.54. It removed 18 of 53 known bugs and missed its bar of 20. That is a measurement on one repository and one model, not a promise; [Quick Review Trials](../analysis/quick-review-trials.md) has the method, results and limits.
+**What it adds.** When the finished step was replayed on six past n-dx pull requests, it added about $1.60 and three minutes a change, from $0.72 to $2.54. It removed 18 of 53 known bugs and missed its bar of 20. That is a measurement on one repository and one model, not a promise; [Quick Review Trials](../analysis/quick-review-trials.md) has the method, results and limits. hench has since stopped caching the one-call reviewers and shortened the fix session's cache, which would bring [the same calls to about $1.15](../analysis/quick-review-trials.md#what-a-shorter-cache-would-have-cost).
 
 **The fix.** Every must-fix and should-fix finding, from all the reviewers, goes to one fresh session of the executor's vendor and model. It checks each finding against the code, fixes the real ones, and gives a reason for each one it skips; findings below should-fix are dropped. When no finding is must-fix or should-fix, no fix session starts.
 
@@ -437,6 +437,8 @@ Validation runs the project's own test command, `test` in the rex config (`ndx c
 The fix gets one repair, for a failed validation or for a must-fix finding of the check, whichever comes first; validation and the check then run again. If either still fails, hench undoes the fix: it puts back every file the fix touched and whatever Codex staged, keeps the task's own work, defers the findings the fix had handled, and runs validation once more. What the undo took out, with any later edit to those files, is saved first to `.hench/reviews/<run-id>-quick-undone.patch`; the summary names it. When the full test gate fails with the fix in the tree, the fix is undone the same way and the gate runs once more, unless a later review pass changed the same files.
 
 A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, an interrupt, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
+
+On the Claude CLI, hench sets `DISABLE_PROMPT_CACHING=1` for the reviewers and the check, and `FORCE_PROMPT_CACHING_5M=1` for the fix session and its repair.
 
 While the step runs, `quickReview.stage` on the saved run record is `reviewing`, `fixing`, `testing` or `checking`.
 

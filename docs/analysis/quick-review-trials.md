@@ -95,6 +95,16 @@ The bar was set in the plan before the build:
 | Existing tests newly failing | none | 0 of 8,637 (3 failed before the fix as well) | Yes |
 | Average cost per pull request | at most $1.60 | $1.60 from the sessions' own token counts ($1.51 on hench's run records) | Right at the limit |
 
+### What a shorter cache would have cost
+
+In the replay, Claude Code kept the prompt cache for an hour, which costs twice the input price to write. The reviewers and the check make one call each and read almost nothing back.
+
+hench now turns the cache off for those calls and uses the five-minute cache for the fix session. At list prices, the replay's 32 recorded calls would then have cost $1.15 a pull request on average instead of $1.60.
+
+- **This is not a new measurement.** It is the replay's calls priced again, not a new replay. The reviewers read the same text, so what they find should not change, but that was not measured.
+- **On a Claude subscription** there is no bill per call. Claude Code's docs, as read on 2026-12-31, do not say how the two cache lengths count towards plan limits.
+- **With an API key** the five-minute cache was already the default, so the saving there is smaller.
+
 ### Per pull request
 
 "Different problems" counts a repeated finding once. "Trial" is what the scripts removed with three reviews and one fix.
