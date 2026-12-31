@@ -9,11 +9,10 @@
  * menu since Graview 0.1.66); the places are this rail's.
  */
 import { placesOf } from "@graview/core/seat";
-import { pluralSlug, useStoreTick } from "@graview/pages";
+import { Link, pluralSlug, useLocation, useStoreTick } from "@graview/pages";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
 import type { App } from "../app.js";
-import { asKind, count, current, nodesOf, plural } from "../model/graph.js";
+import { asKind, count, current, declaredKinds, nodesOf, plural } from "../model/graph.js";
 import { attention } from "../model/work.js";
 import { CSS } from "./css.js";
 import { SyncStatusLine } from "./sync-status.js";
@@ -54,7 +53,7 @@ export function shell(app: App) {
     const here = useLocation().pathname;
     const needs = attention(store);
     const hue = (kind: string) => (app.brand?.accents as Record<string, number> | undefined)?.[kind];
-    const kinds = store.schema.kinds as readonly string[];
+    const kinds = declaredKinds(store.schema);
     const named = new Set([...PRODUCT, ...WORK, ...CODE, ...RUNS]);
     const live = (kind: string) => count(store, asKind(kind), (n) => current(store, n));
     const main = useRef<HTMLElement>(null);

@@ -6,8 +6,12 @@
  * prefers-reduced-motion.
  */
 export const CSS = `
-.ndx {
+/* Graview's Page · Nearby · Map control stands at the window's foot, right of --graview-nav-side: the rail's width, so it covers none of the rail's links. */
+:root {
   --ndx-rail: 16.5rem;
+  --graview-nav-side: var(--ndx-rail);
+}
+.ndx {
   --ndx-max: 74rem;
   --ndx-kind-l: 48%;
   --ndx-tint: color-mix(in oklab, var(--graview-ground) 72%, var(--graview-panel) 28%);
@@ -248,6 +252,8 @@ a.ndx-card:hover { transform: translateY(-1px); }
 }
 
 @media (max-width: 56rem) {
+  /* On a phone the rail is a bar along the top, so the control takes the foot's whole width. */
+  :root { --graview-nav-side: 0px; }
   .ndx { grid-template-columns: 1fr; }
   .ndx-rail {
     position: sticky; top: 0; height: auto; display: flex; gap: 0.3rem; overflow-x: auto; align-items: center;

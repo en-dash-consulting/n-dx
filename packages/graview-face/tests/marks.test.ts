@@ -10,13 +10,13 @@ import type { Principal } from "@graview/core";
 import { compileDocumentFiles, type DocumentFiles } from "@graview/core/testing";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, PagesRoutes } from "@graview/pages";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app.js";
 import { markOf } from "../src/model/code.js";
 import { nodesOf, type Node } from "../src/model/graph.js";
 import { Mark, RecordCard, RecordRow, type Ctx } from "../src/ui/kit.js";
-import { ZoneScreen } from "../src/ui/screens/zone.js";
+import { pages } from "../src/ui/pages.js";
 
 const DECLARATION = new URL("../../graview/n-dx.graview.json", import.meta.url);
 const SEED = new URL("./fixtures/snapshot.json", import.meta.url);
@@ -107,13 +107,11 @@ describe("the mark inside a badge", () => {
   });
 
   it("lets the zone page's badge say the needs-work words once", () => {
+    // Routed by the face's own registry, as the browser routes it: @graview/pages exports no Route or Routes.
     const page = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        { initialEntries: [`/zones/${encodeURIComponent("llm-client/src-4")}`] },
-        createElement(Routes, null, createElement(Route, { path: "/zones/:id", element: createElement(ZoneScreen, { context, app }) })),
-      ),
+      createElement(MemoryRouter, { initialEntries: [`/zones/${encodeURIComponent("llm-client/src-4")}`] }, createElement(PagesRoutes, { context, registry: pages(app) })),
     );
+    expect(page).toContain('data-testid="zone-page"');
     const badge = page.match(/<span class="ndx-badge bad plain">(.*?)<\/span>(?=<span class="ndx-badge|<\/div>)/)?.[1];
     expect(badge).toBeDefined();
     const name = accessibleName(badge!);
