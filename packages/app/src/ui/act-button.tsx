@@ -16,6 +16,8 @@ interface ActButtonProps<Name extends AppActName> {
   disabled?: boolean;
   look?: Look;
   small?: boolean;
+  /** Told true when it is pressed and false once the act is done, so a page can keep it, and any refusal, drawn until then. */
+  onHold?: (on: boolean) => void;
 }
 
 /**
@@ -23,7 +25,7 @@ interface ActButtonProps<Name extends AppActName> {
  * the server can't do it. While the act is on its way the button says so and
  * can't be pressed again; a refusal is said right under it, with its ways on.
  */
-export function ActButton<Name extends AppActName>({ act, args, busy, name, children, disabled, ...looks }: ActButtonProps<Name>) {
+export function ActButton<Name extends AppActName>({ act, args, busy, name, children, disabled, onHold, ...looks }: ActButtonProps<Name>) {
   const { said, send } = useLive();
   /** The label of the way on that was pressed, or "" for the button itself. */
   const [sending, setSending] = useState<string>(), [refused, setRefused] = useState<Refusal>();
@@ -32,11 +34,13 @@ export function ActButton<Name extends AppActName>({ act, args, busy, name, chil
   const ask = async <Asked extends AppActName>(from: string, asked: Asked, its: AppActs[Asked]) => {
     if (sending !== undefined) return;
     setSending(from);
+    onHold?.(true);
     const reply = await send(asked, its);
     // The way on that was pressed goes away with its refusal, so the keyboard goes back to the button.
     if (why.current?.contains(document.activeElement)) button.current?.focus();
     setRefused(reply.ok ? undefined : reply);
     setSending(undefined);
+    if (reply.ok) onHold?.(false);
   };
 
   // `aria-disabled` and not `disabled` while it is on its way: a disabled button drops the keyboard's place.

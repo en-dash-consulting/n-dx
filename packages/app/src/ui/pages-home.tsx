@@ -53,6 +53,10 @@ function Ask({ shop }: { shop: Shop }) {
 
 function Board({ shop }: { shop: Shop }) {
   const ideas = [...shop.pending.filter((r) => r.standing === "question"), ...shop.pending.filter((r) => r.rank)];
+  /** Requests as they were when their button was pressed, until the act is done or its refusal is dismissed. */
+  const [held, setHeld] = useState<Req[]>([]);
+  const hold = (r: Req, on: boolean) => setHeld((was) => [...was.filter((h) => h.id !== r.id), ...(on ? [r] : [])]);
+  const first = ideas.slice(0, 3), moved = held.filter((h) => !first.some((r) => r.id === h.id && r.rank));
   const under = [...shop.inFlight, ...shop.trying], kept = shop.kept.length + shop.more("request");
   const progress = under.length ? under.reduce((n, r) => n + r.progress, 0) / under.length : 0;
   return (
@@ -61,8 +65,11 @@ function Board({ shop }: { shop: Shop }) {
         kind="ideas" name="Ideas" said="They wait for you." count={shop.pending.length}
         more={<More to="/pending">See all pending work</More>}
       >
-        {ideas.slice(0, 3).map((r) => <Idea key={r.id} shop={shop} r={r} />)}
-        {shop.pending.length ? null : <None unread={shop.missing("plan") && "The plan can't be read right now."}>Nothing is waiting.</None>}
+        {/* A card that moved on while its button had something to say stays, first, so what it says can be read. */}
+        {[...moved, ...first.filter((r) => !moved.some((h) => h.id === r.id))].map((r) => (
+          <Idea key={r.id} shop={shop} r={r} moved={moved.includes(r)} hold={hold} />
+        ))}
+        {shop.pending.length || moved.length ? null : <None unread={shop.missing("plan") && "The plan can't be read right now."}>Nothing is waiting.</None>}
       </Column>
       <Column
         kind="building" name="Building" said="It runs on its own." count={under.length} progress={progress}
@@ -122,15 +129,22 @@ function Card({ r, said, chip, action, hot }: CardProps) {
   );
 }
 
-function Idea({ shop, r }: { shop: Shop; r: Req }) {
+interface IdeaProps { shop: Shop; r: Req; moved: boolean; hold: (r: Req, on: boolean) => void }
+function Idea({ shop, r, moved, hold }: IdeaProps) {
   if (r.standing === "question") {
     const answer = <Go small to={`/ask/${r.id}`}>Answer</Go>;
     return <Card r={r} said={r.question ?? ""} chip={<Chip tone="ask">needs an answer</Chip>} action={answer} />;
   }
   const build = (
-    <ActButton small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={!!shop.stopped}>
-      Build it
-    </ActButton>
+    <>
+      <ActButton
+        small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={!!shop.stopped}
+        onHold={(on) => hold(r, on)}
+      >
+        Build it
+      </ActButton>
+      {moved ? <Button small look="quiet" aria-label={`Dismiss ${r.label}`} onClick={() => hold(r, false)}>Dismiss</Button> : null}
+    </>
   );
   return <Card r={r} said={list(r.done)} chip={r.size ? <Chip>{count(r.size, "step")}</Chip> : null} action={build} />;
 }

@@ -7,10 +7,14 @@ items:
     lastModified: "2026-12-31T05:54:13.828Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "15c9289f-0a9b-4919-a538-4ac14d730977":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T06:28:28.032Z"
-    activeIntervals: [{"start":"2026-12-31T06:28:28.032Z"}]
-    lastModified: "2026-12-31T06:28:28.705Z"
+    completedAt: "2026-12-31T06:39:45.837Z"
+    endedAt: "2026-12-31T06:39:45.837Z"
+    activeIntervals: [{"end":"2026-12-31T06:39:45.837Z","start":"2026-12-31T06:28:28.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "packages/app reads its project's answer through src/source/live.ts, puts each one in the store whole, and sends acts through ActButton. A root test holds the server's records to the pages' schema."
+    lastModified: "2026-12-31T06:39:45.837Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1e6ccdd8-a748-496c-bf0b-af09caff5c16":
     status: "completed"

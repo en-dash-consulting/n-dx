@@ -16,6 +16,8 @@ export const SOON = 2_000;
 export const LATER = 15_000;
 /** A read that takes longer than this is one the server will not answer. */
 const PATIENCE = 30_000;
+/** The same for an act, which can wait on a model call or a merge. */
+const ACT_PATIENCE = 180_000;
 
 /** How it stands with the server. "outdated": it answers in a way this page can't read, and reloading did not help. */
 export type Link = "opening" | "following" | "lost" | "outdated";
@@ -67,6 +69,12 @@ export function follow({ store, take }: Records, door: Door): Live {
   /** The read on its way, and the one asked for since it left. */
   let reading: Promise<void> | undefined, next: Promise<void> | undefined;
   const listeners = new Set<() => void>(), sending = new Map<string, Promise<ActReply>>();
+  /** Told once a read that left after their act was done has been answered. */
+  const owed = new Set<() => void>();
+  const settle = (due: (() => void)[]) => due.forEach((tell) => {
+    owed.delete(tell);
+    tell();
+  });
 
   const show = (link: Link, said = seen.said) => {
     if (link === seen.link && said === seen.said) return;
@@ -90,14 +98,16 @@ export function follow({ store, take }: Records, door: Door): Live {
   };
 
   const read = async () => {
+    const due = [...owed];
     try {
       const res = await door.fetch(`${door.project}${APP_STATE_PATH}`, {
         cache: "no-store", headers: tag ? { "If-None-Match": tag } : {}, signal: AbortSignal.timeout(PATIENCE),
       });
       if (res.status === 401 && door.signedOut()) return stop();
-      if (res.status === 304) return unchanged(res.headers.get("Date"));
-      if (!res.ok) throw new Error(`The project's server answered ${res.status}.`);
-      put(await res.json() as AppState, res.headers.get("ETag"));
+      if (res.status === 304) unchanged(res.headers.get("Date"));
+      else if (!res.ok) throw new Error(`The project's server answered ${res.status}.`);
+      else put(await res.json() as AppState, res.headers.get("ETag"));
+      if (seen.link === "following") settle(due);
     } catch (why) {
       // Said on the page for as long as it lasts, and on the console once.
       if (seen.link !== "lost") console.warn("The project could not be read:", why);
@@ -132,6 +142,7 @@ export function follow({ store, take }: Records, door: Door): Live {
     try {
       const res = await door.fetch(`${door.project}${APP_ACT_PATH}${name}`, {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args),
+        signal: AbortSignal.timeout(ACT_PATIENCE),
       });
       if (res.status === 401 && door.signedOut()) stop();
       reply = replyIn(await res.json());
@@ -142,9 +153,11 @@ export function follow({ store, take }: Records, door: Door): Live {
         ways: [{ label: "Try again", act: name, args: args as Record<string, unknown> }],
       };
     }
-    const shown = look();
     // The button stays on its way until the page shows what it did, so it never offers the same thing again.
-    if (reply.ok) await shown;
+    // A read that fails shows nothing, so it waits for one that is answered.
+    const shown = reply.ok && going ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
+    void look();
+    await shown;
     return reply;
   };
 
@@ -153,6 +166,7 @@ export function follow({ store, take }: Records, door: Door): Live {
     going = false;
     clearTimeout(timer);
     document.removeEventListener("visibilitychange", seenAgain);
+    settle([...owed]);
   };
 
   return {
