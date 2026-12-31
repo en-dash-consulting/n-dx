@@ -17,7 +17,7 @@ import { commitResetDeferredChanges } from "../../agent/lifecycle/shared.js";
 import { performPreRunCommitGateIfNeeded } from "../../agent/lifecycle/pre-run-commit-gate.js";
 import { commitFailForward } from "../../agent/lifecycle/fail-forward.js";
 import { gitOperationRefusal } from "../../process/git-operation.js";
-import { formatUnsavedFilesTouched, recordUnsavedFiles } from "../../process/unsaved-files.js";
+import { formatUnsavedFilesTouched, recordUnsavedFiles, rerecordUnsavedFiles } from "../../process/unsaved-files.js";
 import {
   PRD_COMMIT_PATHS,
   deletedAmong,
@@ -1581,7 +1581,16 @@ async function runOne(
   abortSignal?: AbortSignal,
   /** `--keep-unsaved`: what was unsaved when the invocation started. */
   unsavedBefore?: UnsavedFile[],
-): Promise<{ status: string; taskTitle: string; selectedTaskId?: string; model?: string }> {
+  /** Those of them a hook of the planning commit changed; for the invocation's first task only. */
+  planningTouched?: string[],
+): Promise<{
+  status: string;
+  taskTitle: string;
+  selectedTaskId?: string;
+  model?: string;
+  /** The record the next task is held to: `unsavedBefore`, with what this run told as changed taken anew. */
+  unsavedBefore?: UnsavedFile[];
+}> {
   // First statement in the task: a tree this build would re-slug stops the task
   // before the claim below is taken and before any token is spent. The tree can
   // have changed since the previous task finished.
@@ -1863,6 +1872,7 @@ async function runOne(
         ...(maxTurns !== undefined ? { maxTurns } : {}),
         ...(abortSignal ? { abortSignal } : {}),
         ...(unsavedBefore ? { unsavedBefore } : {}),
+        ...(planningTouched ? { unsavedTouched: planningTouched } : {}),
         configBackstop,
         ...(runEscalation ? { vendorOverride: escalationPlan!.vendor, escalation: runEscalation } : {}),
       })
@@ -1894,6 +1904,7 @@ async function runOne(
         wouldResetIds,
         ...(abortSignal ? { abortSignal } : {}),
         ...(unsavedBefore ? { unsavedBefore } : {}),
+        ...(planningTouched ? { unsavedTouched: planningTouched } : {}),
         configBackstop,
         ...(runEscalation ? { vendorOverride: escalationPlan!.vendor, escalation: runEscalation } : {}),
       });
@@ -1972,7 +1983,20 @@ async function runOne(
   const errorLine = formatRunErrorLine(run);
   if (errorLine) output(errorLine);
 
-  return { status: run.status, taskTitle: run.taskTitle, selectedTaskId: run.taskId, ...(model ? { model } : {}) };
+  // A completed run told these as changed, so the next task is held to them as
+  // they are now. If git cannot answer, the old record stands and the next
+  // check reports it.
+  if (unsavedBefore && run.status === "completed" && run.unsavedTouched?.length) {
+    unsavedBefore = await rerecordUnsavedFiles(dir, unsavedBefore, run.unsavedTouched).catch(() => unsavedBefore);
+  }
+
+  return {
+    status: run.status,
+    taskTitle: run.taskTitle,
+    selectedTaskId: run.taskId,
+    ...(model ? { model } : {}),
+    ...(unsavedBefore ? { unsavedBefore } : {}),
+  };
 }
 
 /**
@@ -2621,6 +2645,7 @@ export async function cmdRun(
     // commit any pre-existing uncommitted changes so the user's in-progress
     // edits are not folded into hench's own commits. Runs once per invocation
     // (not per iteration) and only prompts in an attended TTY session.
+    const planningTouched: string[] = [];
     const gate = await performPreRunCommitGateIfNeeded({
       projectDir: dir,
       henchDir,
@@ -2629,6 +2654,7 @@ export async function cmdRun(
       autonomous,
       allowDirty,
       keepUnsaved,
+      onUnsavedTouched: (paths) => { planningTouched.push(...paths); },
       dryRun,
       origin: invocationGitOrigin,
       ...(planningItemId ? { itemId: planningItemId } : {}),
@@ -2648,7 +2674,8 @@ export async function cmdRun(
     }
 
     // Taken once, after the gate committed the plan files and before the first
-    // task writes anything: every task of the invocation is held to the files as they were when it was started.
+    // task writes anything: every task of the invocation is held to the files as they were when it was started,
+    // except those a completed task told as changed, which runOne records anew for the next one.
     const unsavedBefore = keepUnsaved && !dryRun ? await recordUnsavedFiles(dir) : undefined;
 
     // --fresh: drop the cached orientation session exactly once, here, before
@@ -2680,7 +2707,7 @@ export async function cmdRun(
     };
 
     if (epicByEpic) {
-      await runEpicByEpic(dir, henchDir, rexDir, gateTree, provider, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
+      await runEpicByEpic(dir, henchDir, rexDir, gateTree, provider, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, wouldResetIds, settingsCtx, allowDirty, unsavedBefore, planningTouched);
       return;
     }
 
@@ -2694,9 +2721,9 @@ export async function cmdRun(
     // If --auto, --loop, or non-TTY, taskId stays undefined → assembleTaskBrief autoselects
 
     if (loop) {
-      await runLoop(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
+      await runLoop(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, pauseMs, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, queue, priorityOverride, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore, planningTouched);
     } else {
-      await runIterations(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, iterations, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
+      await runIterations(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, iterations, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore, planningTouched);
     }
   } finally {
     await limiter.release();
@@ -2839,6 +2866,8 @@ async function runIterations(
   allowDirty = false,
   /** `--keep-unsaved`: what was unsaved when the invocation started. */
   unsavedBefore?: UnsavedFile[],
+  /** Those of them a hook of the planning commit changed; the first task's record names them. */
+  planningTouched?: string[],
 ): Promise<void> {
   // Track attempt counts per task ID within this run invocation
   const attemptTracker = createAttemptTracker();
@@ -2900,6 +2929,7 @@ async function runIterations(
       settingsCtx,
       interrupt.signal,
       unsavedBefore,
+      i === 0 ? planningTouched : undefined,
     ).catch((err: unknown) => {
       // --queue-only: nothing queued can run. A clean end, not a failure.
       if (err instanceof RunQueueDrainedError) return err;
@@ -2910,6 +2940,7 @@ async function runIterations(
       break;
     }
     const { status, selectedTaskId } = outcome;
+    unsavedBefore = outcome.unsavedBefore;
 
     if (interrupt.stopping) {
       info(`\nRun stopped by interrupt after ${i + 1} iteration(s).`);
@@ -2992,6 +3023,8 @@ async function runLoop(
   allowDirty = false,
   /** `--keep-unsaved`: what was unsaved when the invocation started. */
   unsavedBefore?: UnsavedFile[],
+  /** Those of them a hook of the planning commit changed; the first task's record names them. */
+  planningTouched?: string[],
 ): Promise<void> {
   // SIGINT (Ctrl-C) and SIGTERM (the dashboard's Stop button, a server
   // shutdown) stop the task in flight: the vendor CLI's process tree is
@@ -3091,8 +3124,10 @@ async function runLoop(
             settingsCtx,
             interrupt.signal,
             unsavedBefore,
+            completed === 1 ? planningTouched : undefined,
           );
           status = result.status;
+          unsavedBefore = result.unsavedBefore;
 
           // Track consecutive failures for 3-strike auto-cancel.
           // Uses isFailureStatus (not !shouldContinueLoop) so that
@@ -3293,6 +3328,8 @@ async function runEpicByEpic(
   allowDirty = false,
   /** `--keep-unsaved`: what was unsaved when the invocation started. */
   unsavedBefore?: UnsavedFile[],
+  /** Those of them a hook of the planning commit changed; the first task's record names them. */
+  planningTouched?: string[],
 ): Promise<void> {
   // SIGINT (Ctrl-C) and SIGTERM (the dashboard's Stop button, a server
   // shutdown) stop the task in flight: the vendor CLI's process tree is
@@ -3458,8 +3495,10 @@ async function runEpicByEpic(
               settingsCtx,
               interrupt.signal,
               unsavedBefore,
+              tasksStarted === 0 ? planningTouched : undefined,
             );
             status = result.status;
+            unsavedBefore = result.unsavedBefore;
             tasksStarted++;
           } finally {
             // Release the queue slot after the task completes

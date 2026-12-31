@@ -160,8 +160,9 @@ async function hashUnsaved(absPath: string, trackMode: boolean): Promise<string>
   const isDirectory = await lstat(absPath).then((entry) => entry.isDirectory(), () => false);
   if (!isDirectory) return hashFile(absPath, trackMode);
   const inner = await readTreeFacts(absPath, GIT_TIMEOUT);
-  // A prefix means git answered for the repository around it.
-  if (!inner.inRepository || (await repoRelativePrefix(absPath)) !== "") return hashFile(absPath, trackMode);
+  // A prefix means git answered for the repository around it. In a plain folder
+  // the recorded file is gone; git lists what the folder holds on its own.
+  if (!inner.inRepository || (await repoRelativePrefix(absPath)) !== "") return ABSENT;
 
   const listed = await exec(
     "git",
@@ -191,6 +192,22 @@ export async function recordUnsavedFiles(projectDir: string): Promise<UnsavedFil
     recorded.push({ path, file: await hashUnsaved(join(root, path), trackMode), index });
   }
   return recorded;
+}
+
+/**
+ * `recorded` with the `touched` paths as they are now, for the task after one
+ * that already told them. One that is no longer unsaved is dropped; every
+ * other file keeps its record.
+ */
+export async function rerecordUnsavedFiles(
+  projectDir: string,
+  recorded: readonly UnsavedFile[],
+  touched: readonly string[],
+): Promise<UnsavedFile[]> {
+  const told = new Set(touched);
+  const now = (await recordUnsavedFiles(projectDir)).filter((file) => told.has(file.path));
+  const theirs = new Set(recorded.map((file) => file.path));
+  return [...recorded.filter((file) => !told.has(file.path)), ...now.filter((file) => theirs.has(file.path))];
 }
 
 /**

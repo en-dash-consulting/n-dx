@@ -2413,7 +2413,9 @@ export interface RunRecord {
   /**
    * Those of {@link unsavedBefore} that are no longer as they were when the run
    * ended, paths only. On a completed run a commit hook, or someone, changed
-   * them after the last check; on a failed one they are part of why it failed.
+   * them after the last check; on a failed one they are part of why it failed,
+   * or a hook changed them during its last commit. The first run of an
+   * invocation also names those the pre-run planning commit's hook changed.
    *
    * v1 additive field — old records without this field load normally.
    */

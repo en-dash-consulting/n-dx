@@ -268,6 +268,11 @@ export interface SharedLoopOptions {
    * first PRD write, so that write is not mistaken for a person's.
    */
   unsavedBefore?: UnsavedFile[];
+  /**
+   * Unsaved files a hook of the pre-run planning commit changed: the first
+   * entries of {@link RunRecord.unsavedTouched}.
+   */
+  unsavedTouched?: string[];
   model?: string;
   /**
    * The tier {@link model} belongs to, and the setting that chose it, as the
@@ -655,6 +660,8 @@ export interface InitRunOptions {
   loop?: RunLoopPosition;
   /** See {@link SharedLoopOptions.unsavedBefore}. */
   unsavedBefore?: UnsavedFile[];
+  /** See {@link SharedLoopOptions.unsavedTouched}. */
+  unsavedTouched?: string[];
 }
 
 /**
@@ -850,6 +857,7 @@ export async function initRunRecord(opts: InitRunOptions): Promise<{ run: RunRec
     trust: captureRunTrust(opts.projectDir ?? "."),
     ...(opts.vendorCliSandbox ? { vendorCliSandbox: opts.vendorCliSandbox } : {}),
     ...(opts.unsavedBefore?.length ? { unsavedBefore: opts.unsavedBefore } : {}),
+    ...(opts.unsavedTouched?.length ? { unsavedTouched: opts.unsavedTouched } : {}),
   };
 
   // Emit invocation context to the output stream for CLI and dashboard visibility
@@ -4514,6 +4522,12 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   const readCommittedUnsaved = async (): Promise<string[]> =>
     (await readUnsaved(() => committedUnsavedFiles(projectDir, run.startHead, run.unsavedBefore ?? []))) ?? [];
   const committedUnsaved = await readCommittedUnsaved();
+  // Those already named in this run's error, so the check after the last commit names only new ones.
+  const toldUnsaved = new Set<string>();
+  const recordTouched = (paths: readonly string[]): void => {
+    for (const path of paths) toldUnsaved.add(path);
+    run.unsavedTouched = [...new Set([...(run.unsavedTouched ?? []), ...paths])];
+  };
 
   let uncommittedWorkRefused = false;
   if (run.status === "completed") {
@@ -4527,6 +4541,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // means no commit prompt to sweep them in. Commit them here when it is safe
     // to — otherwise this is a no-op and the gate below refuses as it always
     // did (GitHub #483).
+    const headBeforeRepairs = getCurrentHead(projectDir);
     const repairCommitError =
       !autoCommit && !commitPromptFollows
         ? await readUnsaved(() => commitOrphanedReviewRepairs(projectDir, run, repairs))
@@ -4542,6 +4557,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       ],
       unsavedBefore: run.unsavedBefore,
     }));
+    // The repairs are committed only while the person's files are as they were,
+    // so one that differs after that commit was changed by its hook. The check
+    // after the last commit tells it; it is no reason to refuse.
+    if (leaked?.unsavedBefore && !repairCommitError && getCurrentHead(projectDir) !== headBeforeRepairs) {
+      const byHook = new Set(leaked.unsavedBefore);
+      leaked.paths = leaked.paths.filter((path) => !byHook.has(path));
+      leaked.clean = leaked.paths.length === 0;
+      delete leaked.unsavedBefore;
+    }
     if (leaked && (!leaked.clean || committedUnsaved.length > 0)) {
       uncommittedWorkRefused = true;
       run.status = "failed";
@@ -4561,7 +4585,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           committedUnsaved,
           own?.paths.filter((path) => !touched.has(path) && !committedUnsaved.includes(path)),
         ));
-        run.unsavedTouched = [...new Set([...touched, ...committedUnsaved])];
+        recordTouched([...touched, ...committedUnsaved]);
       }
       if (leakedPaths.length > 0 && (!personsTouched || repairCommitError)) {
         const leakedDeleted = deletedAmong(projectDir, leakedPaths);
@@ -4610,7 +4634,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     const left = await readUnsaved(() => findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore }));
     const touched = left?.unsavedBefore ?? [];
     if (touched.length > 0 || committedUnsaved.length > 0) {
-      run.unsavedTouched = [...new Set([...touched, ...committedUnsaved])];
+      recordTouched([...touched, ...committedUnsaved]);
       const note = formatUnsavedFilesTouched(
         touched.filter((path) => !committedUnsaved.includes(path)),
         committedUnsaved,
@@ -4771,18 +4795,21 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     }
   }
 
-  // --keep-unsaved: the last commit is made, and its hook may have changed the
-  // person's files on disk. That is told and does not undo the work. One of
-  // them left in a commit is still a refusal; settleOwnCommit takes them out.
-  if (run.unsavedBefore && run.status === "completed") {
+  // --keep-unsaved: the last commit is made or was rejected, and its hook may
+  // have changed the person's files on disk either way. That is told and does
+  // not undo the work, nor replace the reason a run failed for. One of them
+  // left in a commit is still a refusal; settleOwnCommit takes them out.
+  if (run.unsavedBefore) {
     const left = await readUnsaved(() => findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore }));
-    const committed = await readCommittedUnsaved();
-    const touched = [...new Set([...(left?.unsavedBefore ?? []), ...committed])];
-    if (touched.length > 0) {
-      run.unsavedTouched = touched;
-      const note = formatUnsavedFilesTouched(touched.filter((path) => !committed.includes(path)), committed);
+    const committed = (await readCommittedUnsaved()).filter((path) => !toldUnsaved.has(path));
+    const changed = (left?.unsavedBefore ?? []).filter((path) => !toldUnsaved.has(path) && !committed.includes(path));
+    if (changed.length > 0 || committed.length > 0) {
+      recordTouched([...changed, ...committed]);
+      const note = formatUnsavedFilesTouched(changed, committed);
       info(`\n${note}`);
-      if (committed.length > 0) {
+      if (run.status !== "completed") {
+        run.error = run.error ? `${run.error}\n${note}` : note;
+      } else if (committed.length > 0) {
         run.status = "failed";
         run.error = note;
         if (opts.store) await withdrawCompletionClaim(opts.store, run, note, projectDir, opts.baselineDirty);

@@ -30,7 +30,14 @@ items:
     lastModified: "2026-12-31T05:54:29.190Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b07358ce-35d1-4627-8215-29cb4e9bff91":
-    lastModified: "2026-12-31T12:00:03.513Z"
+    status: "completed"
+    startedAt: "2026-12-31T12:00:41.347Z"
+    completedAt: "2026-12-31T12:33:30.319Z"
+    endedAt: "2026-12-31T12:33:30.319Z"
+    activeIntervals: [{"end":"2026-12-31T12:33:30.319Z","start":"2026-12-31T12:00:41.347Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "--keep-unsaved commits plan files first, takes a person's files out of its own commits after a hook, refuses while git is mid-operation, and Ctrl-C reverts nothing."
+    lastModified: "2026-12-31T12:33:30.319Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f6e7d3e0-c489-4a6e-9a66-18637eea67e7":
     lastModified: "2026-12-31T07:32:30.353Z"

@@ -268,13 +268,14 @@ async function commitPlanningChanges(projectDir: string, paths: string[], itemId
 /**
  * The planning commit beside a person's other unsaved files (`--keep-unsaved`):
  * none of those stays in it, whatever a commit hook adds, and one a hook
- * changes on disk is named.
+ * changes on disk is named and handed to `onTouched`.
  */
 async function commitPlanningBesideUnsaved(
   projectDir: string,
   paths: string[],
   itemId: string | undefined,
   commitPlanning: (dir: string, paths: string[], itemId?: string) => Promise<void>,
+  onTouched: ((paths: string[]) => void) | undefined,
 ): Promise<void> {
   const planning = new Set(paths);
   const others = (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
@@ -282,7 +283,10 @@ async function commitPlanningBesideUnsaved(
   await commitPlanning(projectDir, paths, itemId);
   await settleOwnCommit(projectDir, before, others);
   const touched = await withoutNeverCommitted(projectDir, await changedUnsavedFiles(projectDir, others));
-  if (touched.length > 0) info(`\n${formatUnsavedFilesTouched(touched, [])}`);
+  if (touched.length > 0) {
+    info(`\n${formatUnsavedFilesTouched(touched, [])}`);
+    onTouched?.(touched);
+  }
 }
 
 /**
@@ -377,6 +381,8 @@ export interface PreRunCommitGateOptions {
    * others is `RunRecord.unsavedBefore`'s business.
    */
   keepUnsaved?: boolean;
+  /** Given the unsaved files a hook of the planning commit changed, for `RunRecord.unsavedTouched`. */
+  onUnsavedTouched?: (paths: string[]) => void;
   dryRun?: boolean;
   /**
    * Lines-changed threshold at/above which an interactive gate escalates
@@ -507,7 +513,7 @@ export async function performPreRunCommitGateIfNeeded(
         opts,
         split.other.length === 0
           ? commitPlanning
-          : (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning),
+          : (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning, opts.onUnsavedTouched),
         checkOrigin,
       );
       if (result === "stop") return "stop";
