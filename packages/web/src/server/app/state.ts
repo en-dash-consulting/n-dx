@@ -1,14 +1,13 @@
 /**
- * Puts the desktop app's answer together from what was read. Pure: the clock
- * is passed in, and is the only thing `version` does not cover.
+ * The records the desktop app gets from the plan, and what it is told when
+ * there is no plan to read. Pure.
  *
  * @module web/server/app/state
  */
 
-import { createHash } from "node:crypto";
-import { APP_CONTRACT } from "../../shared/index.js";
-import type { AppState } from "../../shared/index.js";
+import type { AppGap } from "../../shared/index.js";
 import type { V2Tree } from "../rex-gateway.js";
+import type { GroupRecords } from "./group.js";
 import { planOf, type Composed } from "./plan.js";
 import { composeProduct, composeProject, type ProjectFacts } from "./product.js";
 import { composeRequests } from "./requests.js";
@@ -18,17 +17,17 @@ export type PlanRead =
   | { of: "plan"; title: string; tree: V2Tree; unread: number }
   | { of: "none" | "old" | "broken" };
 
-export interface AppFacts {
+export interface PlanFacts {
   project: Omit<ProjectFacts, "title">;
   plan: PlanRead;
   /** The current git user, or null when that could not be told. */
   me: string | null;
 }
 
-export function composeState({ project, plan: read, me }: AppFacts, now: Date): AppState {
+export function composePlan({ project, plan: read, me }: PlanFacts): GroupRecords {
   const composed: Composed = { nodes: [], edges: [] };
-  const more: AppState["more"] = {};
   let firstKept: string | undefined;
+  let leftOut = 0;
 
   if (read.of === "plan") {
     const plan = planOf(read.tree);
@@ -36,8 +35,7 @@ export function composeState({ project, plan: read, me }: AppFacts, now: Date): 
     const requests = composeRequests(plan, me);
     composed.nodes.push(...product.nodes, ...requests.nodes);
     composed.edges.push(...product.edges, ...requests.edges);
-    firstKept = requests.firstKept;
-    if (requests.leftOut > 0) more.request = requests.leftOut;
+    ({ firstKept, leftOut } = requests);
   }
 
   const nodes = [
@@ -45,21 +43,21 @@ export function composeState({ project, plan: read, me }: AppFacts, now: Date): 
     ...composed.nodes,
   ];
   const sent = new Set(nodes.map((n) => n.id));
-  const said = planGap(read);
-  const body: Omit<AppState, "version" | "now"> = {
-    contract: APP_CONTRACT,
+  return {
     nodes,
     // A request can come after one that was left out.
     edges: composed.edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
-    gaps: said ? [{ about: "plan", said }] : [],
-    can: [],
-    more,
+    gaps: planGaps(read),
+    more: leftOut > 0 ? { request: leftOut } : {},
   };
-  const version = createHash("sha256").update(JSON.stringify(body)).digest("base64url");
-  return { ...body, version, now: now.toISOString() };
 }
 
-/** What a person is told is missing from the plan, or null when nothing is. */
+/** What a person is told is missing from the plan. */
+function planGaps(read: PlanRead): AppGap[] {
+  const said = planGap(read);
+  return said ? [{ about: "plan", said }] : [];
+}
+
 function planGap(read: PlanRead): string | null {
   switch (read.of) {
     case "none":

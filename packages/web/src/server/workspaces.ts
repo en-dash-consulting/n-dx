@@ -60,6 +60,8 @@ export interface WatcherHandles {
   monitorIntervals: ReturnType<typeof setInterval>[];
   /** Ephemeral PRD JSON cache directory to delete on shutdown (if set). */
   prdCacheDir?: string;
+  /** Forget what is kept in memory for this workspace, once it is no longer served. */
+  release?: () => void;
 }
 
 /** What a workspace owns besides its context. */

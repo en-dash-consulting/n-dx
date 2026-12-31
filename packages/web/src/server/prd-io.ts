@@ -81,7 +81,8 @@ function prdMdPath(rexDir: string): string {
   return join(rexDir, PRD_MD_FILENAME);
 }
 
-function cachePRDPath(rexDir: string): string {
+/** Where the server keeps its parsed copy of the plan. */
+export function prdCopyPath(rexDir: string): string {
   return join(rexDir, PRD_CACHE_DIR, PRD_CACHE_JSON);
 }
 
@@ -132,7 +133,7 @@ export function prdExists(rexDir: string): boolean {
  */
 export function loadPRDSync(rexDir: string): CachedPRDDocument | null {
   // Fast path — use the ephemeral cache written by the server at boot
-  const cachePath = cachePRDPath(rexDir);
+  const cachePath = prdCopyPath(rexDir);
   if (existsSync(cachePath)) {
     try {
       const doc = JSON.parse(readFileSync(cachePath, "utf-8")) as CachedPRDDocument;

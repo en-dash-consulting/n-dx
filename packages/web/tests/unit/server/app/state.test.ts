@@ -5,15 +5,18 @@
  */
 import { describe, it, expect } from "vitest";
 import type { V2Tree } from "../../../../src/server/rex-gateway.js";
-import { composeState, type PlanRead } from "../../../../src/server/app/state.js";
+import type { AppState } from "../../../../src/shared/index.js";
+import { answerOf, groupOf } from "../../../../src/server/app/group.js";
+import { composePlan, type PlanRead } from "../../../../src/server/app/state.js";
 
 const NOW = new Date("2026-12-31T00:00:00.000Z");
 const LATER = new Date("2026-12-31T01:00:00.000Z");
 const change = (id: string, fields: Record<string, unknown> = {}) => ({ type: "change", id, title: id, slug: id, ...fields });
 const plan = (changes: unknown[], unread = 0): PlanRead => ({ of: "plan", title: "Shop", tree: { product: [], changes } as unknown as V2Tree, unread });
-const state = (read: PlanRead, now = NOW) => composeState({ project: { name: "shop" }, plan: read, me: null }, now);
+const state = (read: PlanRead, now = NOW): AppState =>
+  JSON.parse(answerOf([groupOf(composePlan({ project: { name: "shop" }, plan: read, me: null }))], now));
 
-describe("composeState", () => {
+describe("the plan's group, answered", () => {
   it("keeps its version while only the clock moves, and changes it with a record", () => {
     const first = state(plan([change("a")]));
     const later = state(plan([change("a")]), LATER);

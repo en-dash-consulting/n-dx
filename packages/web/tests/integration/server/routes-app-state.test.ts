@@ -11,6 +11,8 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { AppState } from "../../../src/shared/index.js";
 import type { ServerContext } from "../../../src/server/types.js";
+import { dropAppGroups, keptWorkspaceCount } from "../../../src/server/app/app-groups.js";
+import { composePlan } from "../../../src/server/app/state.js";
 import { handleAppStateRoute } from "../../../src/server/app/routes-app-state.js";
 import { loadPRDSync, refreshPRDCache as replacePRDCopy } from "../../../src/server/prd-io.js";
 import { refreshPRDCache } from "../../../src/server/start.js";
@@ -22,6 +24,12 @@ vi.mock("../../../src/server/rex-gateway.js", async (importOriginal) => ({
   resolveActor: vi.fn(async () => "Ann Lee <ann@shop.io>"),
 }));
 
+// Counted, so a poll can be shown to compose nothing.
+vi.mock("../../../src/server/app/state.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../src/server/app/state.js")>();
+  return { ...real, composePlan: vi.fn(real.composePlan) };
+});
+
 /** One area with a capability, one change that edits it, one task. */
 const FIXTURE = resolve(__dirname, "../../../../rex/tests/fixtures/v2-tree");
 const AREA = "a0000000-0000-4000-8000-000000000001";
@@ -30,17 +38,19 @@ const CHANGE = "c0000000-0000-4000-8000-000000000001";
 
 let dir: string;
 let rexDir: string;
+let ctx: ServerContext;
 let started: RouteTestServer;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "app-state-route-"));
   rexDir = join(dir, ".rex");
-  const ctx: ServerContext = { projectDir: dir, svDir: join(dir, ".sourcevision"), rexDir, dev: false };
+  ctx = { projectDir: dir, svDir: join(dir, ".sourcevision"), rexDir, dev: false };
   started = await startRouteTestServer((req, res) => handleAppStateRoute(req, res, ctx));
 });
 
 afterEach(async () => {
   await started.close();
+  dropAppGroups(ctx);
   await removeTestDir(dir);
 });
 
@@ -111,6 +121,45 @@ describe("GET /api/app/state", () => {
     expect(changed.status).toBe(200);
     const step = ((await changed.json()) as AppState).nodes.find((n) => n.id === task.id)!;
     expect(step.state).not.toBe(task.state);
+  });
+
+  it("parses nothing and composes nothing for a poll that finds nothing new", async () => {
+    usePlan();
+    writeFileSync(join(dir, "package.json"), '{"name":"shop"}');
+    await refreshPRDCache(rexDir);
+    const etag = (await get()).headers.get("etag")!;
+    vi.mocked(composePlan).mockClear();
+    const parse = vi.spyOn(JSON, "parse");
+    for (let i = 0; i < 3; i++) expect((await get({ "If-None-Match": etag })).status).toBe(304);
+    const parsed = parse.mock.calls.length;
+    parse.mockRestore();
+    expect(parsed).toBe(0);
+    expect(composePlan).not.toHaveBeenCalled();
+  });
+
+  it("shows a new project name and a rewritten copy in the very next answer", async () => {
+    usePlan();
+    await refreshPRDCache(rexDir);
+    await answer();
+    writeFileSync(join(dir, "package.json"), '{"name":"shop","description":"Sells tea."}');
+    expect((await answer()).nodes[0]).toMatchObject({ summary: "Sells tea." });
+
+    const copy = loadPRDSync(rexDir)!;
+    replacePRDCopy(rexDir, { ...copy, title: "Tea shop" });
+    expect((await answer()).nodes[0]!.label).toBe("Tea shop");
+  });
+
+  it("keeps one entry for a workspace however often its plan changes, and none once it is dropped", async () => {
+    const before = keptWorkspaceCount();
+    usePlan();
+    await refreshPRDCache(rexDir);
+    for (const title of ["One", "Two", "Three"]) {
+      replacePRDCopy(rexDir, { ...loadPRDSync(rexDir)!, title });
+      await answer();
+    }
+    expect(keptWorkspaceCount()).toBe(before + 1);
+    dropAppGroups(ctx);
+    expect(keptWorkspaceCount()).toBe(before);
   });
 
   it("says a record of the plan could not be read, from the files and from the copy", async () => {
