@@ -21,7 +21,14 @@ items:
     lastModified: "2026-12-31T19:45:02.687Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "14693864-f5dd-46ab-8e4a-21b2271b7ddb":
-    lastModified: "2026-12-31T22:57:49.464Z"
+    status: "completed"
+    startedAt: "2026-12-31T23:10:04.051Z"
+    completedAt: "2026-12-31T23:14:59.418Z"
+    endedAt: "2026-12-31T23:14:59.418Z"
+    activeIntervals: [{"end":"2026-12-31T23:14:59.418Z","start":"2026-12-31T23:10:04.051Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The live run page says validation instead of tests, shows a held fix with its reason, files and patch, and lists preRunFiles; the live task API makes quickReview keys repo-relative and recounts reviewers from the findings."
+    lastModified: "2026-12-31T23:14:59.418Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     status: "completed"

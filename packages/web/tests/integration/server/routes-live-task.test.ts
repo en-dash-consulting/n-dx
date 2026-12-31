@@ -206,6 +206,32 @@ describe("buildLiveTaskSnapshot", () => {
       expect(say(`${dir}/[id]/page.tsx and ${dir}//a.ts`)).toBe("[id]/page.tsx and a.ts");
     });
 
+    it("counts reviewers per file and title as the findings now name them, and holds no checkout path in a key", () => {
+      const lower = dir.toLowerCase();
+      const block = quickOf({
+        findings: [
+          { reviewer: 1, title: `Race in ${dir}/src/a.ts`, location: `${dir}/src/a.ts:20` },
+          { reviewer: 1, title: "Leak", location: "src/a.ts:30" },
+          { reviewer: 2, title: "race in src/a.ts", location: "src/a.ts" },
+          { reviewer: 3, title: "Slow", location: "src/b.ts:1" },
+          { title: "From the check", location: `${dir}/src/c.ts:1`, check: 1 },
+        ],
+        reviewersByFile: { [`${dir}/src/a.ts`]: 1, "src/a.ts": 2, "src/b.ts": 1, [`${dir}/gone.ts`]: 2, "kept.ts": 1 },
+        reviewersByTitle: { [`race in ${lower}/src/a.ts`]: 1, "race in src/a.ts": 1, leak: 1, slow: 1, [`gone from ${lower}/x.ts`]: 2 },
+        later: { [`${dir}/d.ts`]: { [`${dir}/e.ts`]: 1 } },
+      });
+      expect(block).toMatchObject({ later: { "d.ts": { "e.ts": 1 } } });
+      expect(block!.reviewersByFile).toEqual({ "src/a.ts": 2, "src/b.ts": 1, "gone.ts": 2, "kept.ts": 1 });
+      expect(block!.reviewersByTitle).toEqual({ "race in src/a.ts": 2, leak: 1, slow: 1, "gone from x.ts": 2 });
+      const answer = JSON.stringify(buildLiveTaskSnapshot(ctx(), "t1")).toLowerCase();
+      expect(answer).not.toContain(JSON.stringify(lower).slice(1, -1));
+    });
+
+    it("keeps the saved counts of findings that do not say who reported them", () => {
+      expect(quickOf({ findings: [{ location: `${dir}/a.ts:1` }], reviewersByFile: { [`${dir}/a.ts`]: 2 } }))
+        .toEqual({ findings: [{ location: "a.ts:1" }], reviewersByFile: { "a.ts": 2 } });
+    });
+
     it("handles 300 KB of text in well under a second", () => {
       const copies = Math.ceil(300_000 / (dir.length + 1));
       const slashes = "/".repeat(300_000);

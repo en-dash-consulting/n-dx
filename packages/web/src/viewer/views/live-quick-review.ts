@@ -12,6 +12,7 @@ import type { LiveTaskRun } from "../hooks/index.js";
 import {
   quickCostLine,
   quickInterruptedLine,
+  quickNotes,
   quickOutcomeCounts,
   quickOutcomeLabel,
   quickProblems,
@@ -112,11 +113,7 @@ function Stages({ quick }: { quick: QuickReview }) {
 }
 
 function Notes({ quick }: { quick: QuickReview }) {
-  const { failures, omittedFiles, fix } = quick;
-  const notes = [...failures];
-  if (omittedFiles.length > 0) notes.push(`Left out of the reviewers' diff, which was too long: ${omittedFiles.join(", ")}`);
-  if (fix?.undoneValidation) notes.push(`The tests failed again after the undo: ${fix.undoneValidation}`);
-  if (fix?.undonePatch) notes.push(`What the undo took out is saved at ${fix.undonePatch}`);
+  const notes = quickNotes(quick);
   if (notes.length === 0) return null;
   return h("ul", { class: "live-quick-notes live-quick-text" }, notes.map((note, i) => h("li", { key: i }, note)));
 }
