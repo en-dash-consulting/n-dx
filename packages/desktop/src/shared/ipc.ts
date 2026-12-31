@@ -57,6 +57,8 @@ export interface ShellState {
   selection: Selection | null;
   /** The dashboard view is laid over the main area; otherwise the shell draws it. */
   dashboardVisible: boolean;
+  /** That view shows the new pages and covers the whole window, the shell's strip and sidebar included. */
+  pageFills: boolean;
   theme: Theme;
   canGoBack: boolean;
   canGoForward: boolean;

@@ -10,6 +10,12 @@ items:
     resolutionDetail: "POST /api/app/act/<name> with read, save, agree, sort-into and build-sooner; the state answer's can lists the ones possible now"
     lastModified: "2026-12-31T10:22:24.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "149e8b0f-3f1d-4acd-bb90-d0172dade133":
+    lastModified: "2026-12-31T11:04:27.410Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "1fceb2b6-cbe4-423f-a12c-f61d090d0d79":
+    lastModified: "2026-12-31T12:10:02.120Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "26ab8a5e-d282-41f1-9e87-50056c452fc8":
     status: "completed"
     startedAt: "2026-12-31T11:13:25.414Z"
@@ -59,11 +65,28 @@ items:
     resolutionDetail: "--keep-unsaved commits plan files first, takes a person's files out of its own commits after a hook, refuses while git is mid-operation, and Ctrl-C reverts nothing."
     lastModified: "2026-12-31T12:33:30.319Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ca886ac0-8d00-4218-aeb1-13f5300fabdd":
+    status: "completed"
+    startedAt: "2026-12-31T12:10:32.704Z"
+    completedAt: "2026-12-31T13:26:30.772Z"
+    endedAt: "2026-12-31T13:26:30.772Z"
+    activeIntervals: [{"end":"2026-12-31T12:35:25.840Z","start":"2026-12-31T12:10:32.704Z"},{"end":"2026-12-31T13:26:30.772Z","start":"2026-12-31T13:12:37.693Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All eight second-round corrections, each with a test that failed on the old source (tests/ask-along, ask-stays, ask-settle-lost). Pieces that go along count only where they went; an open page keeps what it last had; the same words are saved one time at once."
+    lastModified: "2026-12-31T13:26:30.772Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f6e7d3e0-c489-4a6e-9a66-18637eea67e7":
     lastModified: "2026-12-31T07:32:30.353Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f89ab3c6-303c-44f8-bb72-0684c95b8c6d":
-    lastModified: "2026-12-31T05:54:31.205Z"
+    status: "completed"
+    startedAt: "2026-12-31T11:23:41.188Z"
+    completedAt: "2026-12-31T11:45:05.783Z"
+    endedAt: "2026-12-31T11:45:05.783Z"
+    activeIntervals: [{"end":"2026-12-31T11:45:05.783Z","start":"2026-12-31T11:23:41.188Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "/ask and /ask/<id> are drawn over read, save, agree and sort-into, with every server refusal held by a test. Not yet looked at in a browser."
+    lastModified: "2026-12-31T11:45:05.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"

@@ -265,7 +265,9 @@ passwords.
   a commit hook changed it during a commit that went through. A loop ends there.
 - A run that ends without its commit unstages its own work; its files stay.
 - A file git ignored before the run is never committed, moved or copied to
-  another name included: the run fails and names it.
+  another name included: the run fails and names it. When the agent committed
+  one itself, the run fails and names the commit, also when a later commit took
+  it out again. Content the project had committed already does not count.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
@@ -289,6 +291,8 @@ not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
 takes `--format=json`, and none runs while a build runs in the folder.
+`put-back` does not run during a merge, a rebase or the like either: the next
+commit would settle a conflict nobody looked at.
 
 ### Save points
 

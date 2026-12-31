@@ -1,12 +1,33 @@
 schema: "rex/v2"
 items:
   "1d3c839f-6791-4e94-a9ee-45ce8e15277b":
-    lastModified: "2026-12-31T05:54:34.903Z"
+    status: "completed"
+    startedAt: "2026-12-31T09:06:20.650Z"
+    completedAt: "2026-12-31T09:18:01.175Z"
+    endedAt: "2026-12-31T09:18:01.175Z"
+    activeIntervals: [{"end":"2026-12-31T09:18:01.175Z","start":"2026-12-31T09:06:20.650Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "View > New look (preview), off by default and remembered, opens a project on /app/ in the whole window, told its frame by ?chrome=&inset=. A 404 keeps the dashboard and says so once. Not looked at in a real window: the run's sandbox opens none, so dragging by the page's top bar inside a WebContentsView is still to be tried, and so is the smoke test's new last step."
+    lastModified: "2026-12-31T09:18:01.175Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4b17827f-df45-401c-a67f-40a2e234a98a":
+    status: "completed"
+    startedAt: "2026-12-31T10:53:06.666Z"
+    completedAt: "2026-12-31T10:53:06.666Z"
+    endedAt: "2026-12-31T10:53:06.666Z"
+    activeIntervals: [{"end":"2026-12-31T10:53:06.666Z","start":"2026-12-31T10:53:06.666Z"}]
+    appliedAt: "2026-12-31T10:53:06.666Z"
+    appliedAmendsHash: "7f7c8be19f9599a9565f52f8da2c7024088c684e9897081aa8e7e9ca170ba0bc"
     createdAt: "2026-12-31T05:54:33.070Z"
-    lastModified: "2026-12-31T05:54:56.358Z"
+    lastModified: "2026-12-31T10:53:06.666Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ad4fdb65-1b63-4b2a-8a7c-1065758f78d3":
-    lastModified: "2026-12-31T05:54:36.704Z"
+    status: "completed"
+    startedAt: "2026-12-31T10:40:11.592Z"
+    completedAt: "2026-12-31T10:53:06.666Z"
+    endedAt: "2026-12-31T10:53:06.666Z"
+    activeIntervals: [{"end":"2026-12-31T10:53:06.666Z","start":"2026-12-31T10:40:11.592Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Desktop raises one notification per build ready, wrong, quiet or AI signed out, and shows the Needs you count on the Dock; new look only."
+    lastModified: "2026-12-31T10:53:06.666Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

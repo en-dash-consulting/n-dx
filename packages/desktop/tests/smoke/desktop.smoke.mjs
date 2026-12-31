@@ -19,7 +19,9 @@
  * `live/task/<taskId>?run=<runId>` and Back restores the same grouping; the
  * sidebar collapse widens the dashboard view; the dashboard's theme toggle flips
  * the shell theme; closing the app leaves the hub, project servers and fixture
- * processes alive; a relaunch reconnects.
+ * processes alive; a relaunch reconnects; with "New look (preview)" remembered,
+ * alpha's new pages fill the window clear of its buttons, and their Open the
+ * dashboard brings the shell back. Dragging the window is for the operator to try.
  *
  * Screenshots (shell and dashboard view, one pair per step) go to
  * `packages/desktop/smoke-output/` (gitignored). The fixture is torn down on
@@ -186,7 +188,9 @@ class App {
     // from release/<arch>/. Only an ad-hoc build honours this (src/main/sealed-app.ts).
     const env = { ...process.env, NDX_HOME: this.fx.ndxHome, NDX_DESKTOP_HUB_PORT: String(this.fx.port), NDX_DESKTOP_ALLOW_ANY_LOCATION: "1" };
     delete env.ELECTRON_RUN_AS_NODE;
-    this.child = spawn(executable, [...entry, `--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`], {
+    // macOS counts a window that others cover as hidden, and a hidden page is neither resized nor kept up to date.
+    const flags = [`--remote-debugging-port=${this.debugPort}`, `--user-data-dir=${this.userData}`, "--disable-backgrounding-occluded-windows"];
+    this.child = spawn(executable, [...entry, ...flags], {
       cwd: PKG,
       env,
       stdio: ["ignore", "ignore", "pipe"],
@@ -458,6 +462,43 @@ async function smoke(fx, userData) {
     throw err;
   } finally {
     again.kill();
+  }
+
+  // 10. The new look. A native menu can't be pressed from here, so the setting is written where the app remembers it.
+  const prefsFile = join(userData, "desktop-state.json");
+  const prefs = JSON.parse(readFileSync(prefsFile, "utf-8"));
+  assert(prefs.newLook === false, "the new look is off until someone turns it on");
+  writeFileSync(prefsFile, JSON.stringify({ ...prefs, newLook: true }));
+  const fresh = new App(fx, userData, "new look");
+  await fresh.launch();
+  try {
+    await until("alpha's new pages", () => fresh.dash.eval(`location.pathname === "/p/alpha/app/" && !!document.querySelector(".nx-project")`));
+    const size = () => fresh.shell.eval("[window.innerWidth, window.innerHeight].join()");
+    await until("the new pages to fill the window", async () => (await fresh.dash.eval("[window.innerWidth, window.innerHeight].join()")) === (await size()));
+    assert(await fresh.shell.eval(`getComputedStyle(document.querySelector(".strip")).display === "none"`), "the shell's strip is gone under the page");
+    if (process.platform === "darwin") {
+      assert(await fresh.dash.eval(`document.querySelector(".nx-title button").getBoundingClientRect().left >= 78`), "the top bar starts right of the traffic lights");
+    }
+    await fresh.shot("11-new-look");
+    await fresh.dash.eval(`document.querySelector(".nx-project > button").click()`);
+    await until("the project menu", () =>
+      fresh.dash.eval(`(() => {
+        const link = [...document.querySelectorAll(".nx-pop a")].find((a) => a.textContent.startsWith("Open the dashboard"));
+        link?.click();
+        return !!link;
+      })()`),
+    );
+    await until("the dashboard inside the shell again", async () =>
+      !(await fresh.dash.eval(`location.pathname.startsWith("/p/alpha/app/")`)) && (await fresh.shell.eval(`!document.body.classList.contains("page-fills")`)));
+    await fresh.shot("12-new-look-dashboard");
+    await fresh.clickShellWhenReady("the alpha repository", "#repo-list > li > button", "alpha");
+    await until("alpha's new pages again", () => fresh.dash.eval(`location.pathname === "/p/alpha/app/"`));
+    await fresh.quit();
+  } catch (err) {
+    await fresh.shot("failure-new-look").catch(() => {});
+    throw err;
+  } finally {
+    fresh.kill();
   }
 }
 

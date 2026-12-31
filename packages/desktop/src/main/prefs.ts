@@ -2,7 +2,8 @@
  * What the app remembers between launches, in `<userData>/desktop-state.json`:
  * the last repository and worktree, whether the sidebar was open, the `ndx`
  * the user chose, whether the app checks for updates on its own and how it
- * installs them, and whether a hub stopped for an update is to be started.
+ * installs them, whether a hub stopped for an update is to be started, whether
+ * projects open in the new look, and whether that look may notify.
  * Nothing credential-shaped is ever written here.
  */
 
@@ -30,9 +31,13 @@ export interface Prefs {
   resumeHub: boolean;
   /** The port that hub was stopped on, where its hand-over waits; null for the configured one (and in files from before it was kept). */
   resumeHubPort: number | null;
+  /** "New look (preview)": projects open on their new pages instead of the dashboard. */
+  newLook: boolean;
+  /** "Notifications" in the new look: say when a build is ready or needs somebody. */
+  notifications: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null };
+export const DEFAULT_PREFS: Prefs = { sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null, newLook: false, notifications: true };
 
 export function parsePrefs(value: unknown): Prefs {
   if (typeof value !== "object" || value === null) return { ...DEFAULT_PREFS };
@@ -51,6 +56,8 @@ export function parsePrefs(value: unknown): Prefs {
     installUpdates: isInstallMode(raw.installUpdates) ? raw.installUpdates : DEFAULT_PREFS.installUpdates,
     resumeHub: raw.resumeHub === true,
     resumeHubPort: raw.resumeHub === true && isPort(raw.resumeHubPort) ? raw.resumeHubPort : null,
+    newLook: raw.newLook === true,
+    notifications: typeof raw.notifications === "boolean" ? raw.notifications : DEFAULT_PREFS.notifications,
   };
 }
 
