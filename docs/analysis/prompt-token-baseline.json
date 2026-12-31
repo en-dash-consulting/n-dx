@@ -2,8 +2,8 @@
   "model": "claude-sonnet-5",
   "totals": {
     "surfaces": 38,
-    "perCallTokens": 24591,
-    "uniqueTokens": 15349,
+    "perCallTokens": 24696,
+    "uniqueTokens": 15454,
     "skills": 15,
     "skillTokens": 26791
   },
@@ -127,8 +127,8 @@
     },
     "hench": {
       "surfaces": 9,
-      "perCallTokens": 4922,
-      "uniqueTokens": 4921
+      "perCallTokens": 5027,
+      "uniqueTokens": 5026
     },
     "core": {
       "surfaces": 1,
@@ -260,6 +260,14 @@
       "tokens": 326,
       "usedBy": [
         "buildReshapeEnvelope"
+      ]
+    },
+    {
+      "pkg": "hench",
+      "name": "notYoursBlock",
+      "tokens": 104,
+      "usedBy": [
+        "formatTaskBrief"
       ]
     },
     {
@@ -855,16 +863,17 @@
       "builder": "formatTaskBrief",
       "purpose": "Render the task brief section — task, parent chain, requirements.",
       "inline": false,
-      "literals": 40,
+      "literals": 41,
       "constants": {
         "formatChangeBrief": 5,
         "commitTrailersBlock": 55,
+        "notYoursBlock": 104,
         "sessionFiltersBlock": 48,
         "workflowBlock": 6
       },
-      "ownTokens": 184,
-      "fixedChars": 1194,
-      "fixedTokens": 299
+      "ownTokens": 185,
+      "fixedChars": 1613,
+      "fixedTokens": 404
     },
     {
       "pkg": "hench",
@@ -1043,9 +1052,9 @@
           "tokens": 167
         }
       ],
-      "fixedTokens": 1580,
+      "fixedTokens": 1685,
       "branchConditional": true,
-      "unreachedTokens": 622
+      "unreachedTokens": 727
     },
     "core": {
       "surface": "buildReviewerPrompt",
@@ -1100,8 +1109,8 @@
       }
     ]
   },
-  "contentHash": "3d81e75bc80e63f9",
-  "recordedAt": "2026-12-31T04:58:17.465Z",
-  "commit": "66661b9464f1",
+  "contentHash": "250e05a3dcb9c8c5",
+  "recordedAt": "2026-12-31T11:35:49.052Z",
+  "commit": "23686ebc5600",
   "dirty": false
 }
