@@ -1,0 +1,33 @@
+schema: "rex/v2"
+items:
+  "10f38522-2b2c-4c62-81c5-1e875ee709ca":
+    status: "completed"
+    startedAt: "2026-12-30T20:30:21.480Z"
+    completedAt: "2026-12-30T20:34:55.850Z"
+    endedAt: "2026-12-30T20:34:55.850Z"
+    activeIntervals: [{"end":"2026-12-30T20:34:55.850Z","start":"2026-12-30T20:30:21.480Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Same-file callee check uses a per-file Set of name/qualifiedName built from the file's own extracted functions instead of allFunctions.find per call."
+    lastModified: "2026-12-30T20:34:55.850Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "dbb540dc-6d9c-489d-81ce-e387291d2e60":
+    status: "completed"
+    startedAt: "2026-12-30T20:42:26.799Z"
+    completedAt: "2026-12-30T20:44:26.345Z"
+    endedAt: "2026-12-30T20:44:26.345Z"
+    activeIntervals: [{"end":"2026-12-30T20:44:26.345Z","start":"2026-12-30T20:42:26.799Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "analyzeCallGraph parses each JS/TS file once and passes the tree to extractFunctions/extractCalls via an optional parsed parameter defaulting to parseJsTsSource."
+    lastModified: "2026-12-30T20:44:26.345Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "feb66fda-dfa4-4b0d-b04f-f372c97bbf66":
+    status: "completed"
+    startedAt: "2026-12-30T20:44:26.345Z"
+    completedAt: "2026-12-30T20:44:26.345Z"
+    endedAt: "2026-12-30T20:44:26.345Z"
+    activeIntervals: [{"end":"2026-12-30T20:44:26.345Z","start":"2026-12-30T20:44:26.345Z"}]
+    appliedAt: "2026-12-30T20:44:26.345Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-30T20:27:55.330Z"
+    lastModified: "2026-12-30T20:44:26.345Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
