@@ -22,7 +22,7 @@ const page = (component: (props: { context: Ctx }) => React.ReactNode) => compon
 const later = (title: string) => page(() => <Page narrow trail={[{ label: title }]} title={title} sub="This page isn't ready yet." />);
 
 /** The pages that come after this one, by address. Each is replaced whole when it is built. */
-const LATER: Record<string, string> = {
+export const LATER: Record<string, string> = {
   "/ask": "Ask for something",
   "/ask/:id": "Answer a question",
   "/result/:id": "Result",

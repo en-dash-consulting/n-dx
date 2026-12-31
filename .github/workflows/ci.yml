@@ -701,6 +701,42 @@ jobs:
       - name: Open the pages
         run: pnpm --filter @n-dx/graview-face run browser
 
+  # THE DESKTOP PAGES, IN A BROWSER, for the same reason: the app's tests draw
+  # its pages in jsdom, which lays nothing out and loads no built file.
+  # packages/app/scripts/browser-check.mjs opens every page of the built site at
+  # two sizes, dark and light, runs axe-core and walks through by keyboard.
+  app-browser:
+    name: Desktop pages in a browser
+    runs-on: ubuntu-latest
+    # Same gate as `build` (see the comment there).
+    if: github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'ci:run')
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the pages
+        run: pnpm --filter @n-dx/app build
+
+      - name: Install Chromium
+        run: pnpm --filter @n-dx/app exec playwright install --with-deps chromium
+
+      - name: Open the pages
+        run: pnpm --filter @n-dx/app run browser
+
   smoke-parity:
     name: CLI Smoke Parity
     runs-on: ubuntu-latest
