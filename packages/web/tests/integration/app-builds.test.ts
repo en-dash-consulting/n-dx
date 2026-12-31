@@ -216,7 +216,7 @@ describe("stop-build and carry-on", () => {
     expect(request).toMatchObject({ stage: "out", outWas: "building" });
     expect(request.trouble).toBeUndefined();
     expect(request.stillInFolder).toBeUndefined();
-    expect(request.troubleWhy).toBe("These also changed while it ran and were set aside with it: app.txt and two.txt.");
+    expect(request.troubleWhy).toBeUndefined();
     expect((await p.state()).nodes.filter((n) => n.kind === "run" && n.failed)).toEqual([]);
     // Nothing is left to try again.
     expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
@@ -269,7 +269,8 @@ describe("stop-build and carry-on", () => {
     await isRunning(id);
 
     const reply = no(await p.act("stop-build", { id }));
-    expect(reply.said).toBe("The build is stopped. What it had done is still in the folder, because the build changed files of yours: notes.txt.");
+    expect(reply.said).toBe("The build is stopped. What it had done is still in the folder, "
+      + "because files of your own changed while it was being built: notes.txt.");
     expect(reply.ways.map((w) => "act" in w && w.act)).toEqual(["files-back", "files-fine"]);
     expect(p.repo.read("app.txt")).toBe("half\n");
     const stopped = await p.request(id);
@@ -290,7 +291,10 @@ describe("stop-build and carry-on", () => {
 
     expect(await p.act("files-back", { id })).toEqual({ ok: true, id });
     expect(p.repo.read("notes.txt")).toBe("mine\n");
-    expect(await p.request(id)).toMatchObject({ stillInFolder: true, troubleWhy: expect.stringContaining("could not be set aside") });
+    // They were the reason, so there is none anymore.
+    const back = await p.request(id);
+    expect(back).toMatchObject({ stillInFolder: true, trouble: "What it had done is still in the folder." });
+    expect(back.troubleWhy).toBeUndefined();
     // After a restart it can still be tried.
     p.forget();
     expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });

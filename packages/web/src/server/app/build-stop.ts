@@ -14,6 +14,7 @@ import type { ActReply, AppActs } from "../../shared/index.js";
 import { dashboardExecutionsFor, SERVER_INSTANCE_ID, terminateTaskExecution } from "../routes-hench.js";
 import { runStatusOf } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
+import { callOffAsked } from "./build-acts.js";
 import { liveRunOf, nextStep, wanted, type Wanted } from "./build-folder.js";
 import { endAll, newestRunOf, processesOf, theBuilds, writtenAt } from "./build-processes.js";
 import { savedSaid, savedSince } from "./build-saved.js";
@@ -43,6 +44,8 @@ export function stopBuild(ctx: ServerContext, through: Through, { id }: AppActs[
 }
 
 async function stopOne(ctx: ServerContext, through: Through, id: string): Promise<ActReply> {
+  const known = buildOf(ctx, id);
+  if (!known || !isBusy(known)) await callOffAsked(ctx, id);
   const build = buildOf(ctx, id);
   if (build && isBusy(build)) return stopOurs(ctx, { ...through, prefix: build.prefix, workspace: build.workspace }, build);
 
@@ -102,14 +105,18 @@ async function stopOurs(ctx: ServerContext, through: Through, build: Build): Pro
 }
 
 /** Nothing of the unfinished step is in the folder. A request that has no finished step is as it was before it was asked for. */
-async function stopped(ctx: ServerContext, build: Build, more: Pick<Build, "troubleWhy"> = {}): Promise<void> {
+async function stopped(ctx: ServerContext, build: Build, unnamed: readonly string[] = []): Promise<void> {
   const now = await wanted(ctx, { id: build.request });
   const known = now instanceof ActRefused ? null : now;
   const isBuilt = known !== null && nextStep(known).of === "built";
   const hasBegun = build.startedAt !== undefined || (known?.request.children ?? []).some((s) => isStep(s) && s.status === "completed");
   // What a finished step saved is meant to stay.
   const isFinished = known?.plan.index.resolve(build.step)?.status === "completed";
-  const record = putBuild(ctx, { ...withoutTrouble(build), phase: "stopped", ...(isFinished ? {} : savedSaid(build)), ...more });
+  const said = [
+    isFinished ? undefined : savedSaid(build).trouble,
+    unnamed.length > 0 ? `This changed as well while it was being built, and was set aside with it: ${listed(unnamed)}.` : undefined,
+  ].filter((sentence) => sentence !== undefined);
+  const record = putBuild(ctx, { ...withoutTrouble(build), phase: "stopped", ...(said.length > 0 ? { trouble: said.join(" ") } : {}) });
   if (isBuilt || !hasBegun) endBuild(ctx, record);
 }
 
@@ -159,9 +166,7 @@ async function setAside(ctx: ServerContext, build: Build, isFirst: boolean): Pro
     endBuild(ctx, putBuild(ctx, known));
     return done(id);
   }
-  const unnamed = isFirst ? result.unnamed : [];
-  await stopped(ctx, known, unnamed.length > 0
-    ? { troubleWhy: `These also changed while it ran and were set aside with it: ${listed(unnamed)}.` } : {});
+  await stopped(ctx, known, isFirst ? result.unnamed : []);
   return done(id);
 }
 

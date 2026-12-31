@@ -40,6 +40,7 @@ export interface PlanRequest {
   /** Its finish line, a sentence each. */
   done: string[];
   applied: boolean;
+  appliedAt?: string;
   completed: boolean;
   calledOff: boolean;
   /** A request inside it is still open. */
@@ -62,6 +63,8 @@ export interface AskedBuild {
   /** The task that was sent. */
   step: string;
   since: string;
+  /** When the last of it was built, ISO 8601. Nobody was asked yet whether to keep it. */
+  builtAt?: string;
   /** The run it came to. */
   run?: string;
   /** Its place in line, from 1. */
@@ -118,7 +121,7 @@ export function readRequests(plan: Plan, me: string | null): PlanRequests {
       done, applied, completed,
       calledOff: !applied && !completed && isClosed(change),
       innerOpen: (change.children ?? []).some((c) => c.type === "change" && !isClosed(c)),
-      ...(closedOn ? { closedOn } : {}),
+      ...(closedOn ? { closedOn } : {}), ...(change.appliedAt ? { appliedAt: change.appliedAt } : {}),
     };
   });
   return { requests, owners };
@@ -134,7 +137,7 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   const builds = buildsByRequest(building.runs, owners);
   const staged = requests.map((request) => {
     const its = builds.get(request.node.id), asked = building.asked?.get(request.node.id);
-    return { request, its, asked, stage: askedStage(request, its, asked) ?? requestStage(request, its, building.today) };
+    return { request, its, asked, stage: askedStage(request, its, asked) ?? requestStage(request, its, building.today, asked?.builtAt) };
   });
   // A result nobody has decided on is never one of those left out.
   const isShut = (stage: RequestStage): boolean => stage === "kept" || stage === "out";
@@ -175,10 +178,12 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   return { nodes, edges, leftOut: Math.max(0, shut.length - CLOSED_REQUESTS_SENT), ...(firstKept ? { firstKept } : {}) };
 }
 
-function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, today: string): RequestStage {
+function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, today: string, builtAt: string | undefined): RequestStage {
   const last = builds?.runs[0];
   return stageOf({
     ...request,
+    // Finishing the last step applies the change by itself. One applied later was applied by somebody.
+    undecided: builtAt !== undefined && (request.appliedAt ?? "") <= builtAt,
     agreed: request.done.length > 0,
     workLeft: !request.completed && (request.innerOpen || request.steps.some((s) => s.state !== "done")),
     live: builds?.runs.some(isLive) ?? false,

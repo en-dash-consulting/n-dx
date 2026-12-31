@@ -8,7 +8,7 @@ import type { V2Tree } from "../../../../src/server/rex-gateway.js";
 import type { RunLiveness } from "../../../../src/server/run-liveness.js";
 import type { JudgedRun } from "../../../../src/server/app/builds.js";
 import { planOf } from "../../../../src/server/app/plan.js";
-import { composeRequests, readRequests } from "../../../../src/server/app/requests.js";
+import { composeRequests, readRequests, type Building } from "../../../../src/server/app/requests.js";
 import { runFactsOf } from "../../../../src/server/app/run-facts.js";
 import { readLog } from "../../../../src/server/app/run-log.js";
 
@@ -33,9 +33,11 @@ const task = (id: string, status: string) => ({ type: "task", id, title: id, slu
 const change = (fields: Record<string, unknown> = {}) =>
   ({ type: "change", id: "c1", title: "Sign up", slug: "c1", acceptanceCriteria: ["Works"], children: [task("t1", "completed")], ...fields });
 
-function compose(runs: JudgedRun[], fields: Record<string, unknown> = {}) {
+function compose(runs: JudgedRun[], fields: Record<string, unknown> = {}, asked?: Building["asked"]) {
   const plan = readRequests(planOf({ product: [], changes: [change(fields)] } as unknown as V2Tree), null);
-  const composed = composeRequests(plan, { runs, today: "2026-12-31", stuckAfter: 3, whereIs: (shas) => (shas.length > 0 ? "here" : "unknown") });
+  const composed = composeRequests(plan, {
+    runs, today: "2026-12-31", stuckAfter: 3, whereIs: (shas) => (shas.length > 0 ? "here" : "unknown"), ...(asked ? { asked } : {}),
+  });
   const of = (kind: string) => composed.nodes.filter((n) => n.kind === kind);
   return { ...composed, of, request: of("request")[0]!, step: of("step")[0]! };
 }
@@ -168,6 +170,14 @@ describe("a finished build", () => {
     expect(compose([run("r1")], done).request.stage).toBe("trying");
     expect(compose([run("r1", LONG_AGO)], done)).toMatchObject({ firstKept: "2026-12-30", request: { stage: "kept", keptOn: "2026-12-30" } });
     expect(compose([run("r1")], { ...done, appliedAt: "2026-12-30T11:00:00.000Z" }).request.stage).toBe("kept");
+  });
+
+  it("is still to be tried when only finishing its last step from this app applied it", () => {
+    const appliedAt = "2026-12-30T11:00:00.000Z", done = { status: "completed", completedAt: appliedAt, appliedAt };
+    const builtAt = (at: string) => new Map([["c1", { is: "done" as const, step: "c1", since: at, builtAt: at }]]);
+    expect(compose([run("r1")], done, builtAt("2026-12-30T11:00:05.000Z")).request).toMatchObject({ stage: "trying" });
+    // Somebody applied it after it was built.
+    expect(compose([run("r1")], done, builtAt("2026-12-30T10:00:00.000Z")).request).toMatchObject({ stage: "kept" });
   });
 
   it("does not leave a request to be tried while a request inside it is open", () => {

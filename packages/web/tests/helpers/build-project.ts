@@ -77,7 +77,7 @@ if (args.includes("--keep-unsaved")) await beginKeepUnsaved(dir);
 const id = randomUUID(), startedAt = new Date().toISOString();
 const record = (more) => put(".hench/runs/" + id + ".json", JSON.stringify({
   id, taskId: step, taskTitle: "T", startedAt, lastActivityAt: new Date().toISOString(), host: hostname(), pid: process.pid,
-  vendor: "claude", turns: 1, toolCalls: [], tokenUsage: { input: 1, output: 1 }, ...more,
+  vendor: "claude", model: "m", turns: 1, toolCalls: [], tokenUsage: { input: 1, output: 1 }, ...more,
 }));
 for (const [path, text] of Object.entries(work.writes ?? {})) put(path, text);
 if (work.saves) {
@@ -92,6 +92,9 @@ if (work.ai) {
   ai.unref();
   vendorPid = ai.pid;
 }
+const edits = [work.writes, work.leaves].flatMap((files) => Object.keys(files ?? {}));
+put(".hench/runs/" + id + ".events.jsonl", edits.map((detail) =>
+  JSON.stringify({ kind: "file_edited", at: startedAt, summary: "Edited", detail }) + "\\n").join(""));
 record({ status: "running", ...(vendorPid ? { vendorPid } : {}) });
 if (work.then === "waits") {
   setInterval(() => {}, 1000);

@@ -9,9 +9,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lines } from "../../../hench/tests/helpers/request-repo.js";
+import { isAsked } from "../../src/server/app/build-acts.js";
 import { takeUpBuilds } from "../../src/server/app/build-recover.js";
+import { askedBuilds } from "../../src/server/app/build-state.js";
 import { buildOf, putBuild } from "../../src/server/app/build-store.js";
 import * as savePoints from "../../src/server/app/save-points.js";
+import { dashboardExecutionsFor } from "../../src/server/routes-hench.js";
 import { BuildProject } from "../helpers/build-project.js";
 
 // Each test starts servers, builds and git many times over, which takes long while other suites run.
@@ -103,6 +106,68 @@ describe("what can't be set aside anymore", () => {
     expect(await p.act("carry-on", { id })).toMatchObject({ ways: [aside(id)] });
     expect(await p.act("files-fine", { id })).toEqual({ ok: true, id });
     expect(await p.act("carry-on", { id })).toMatchObject({ ways: [aside(id), anyway(id)] });
+  });
+});
+
+describe("what the person did in the folder while a step was built", () => {
+  const isOn = (): Promise<void> =>
+    vi.waitFor(() => expect(p.runRecords().some((r) => r.status === "running")).toBe(true), { timeout: 40_000 });
+
+  it("is named when stopping set it aside with the step", async () => {
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.says({ steps: { [steps[0]!]: { writes: { "wire.txt": "half\n" }, then: "waits" } } });
+    await p.act("build-now", { id });
+    await isOn();
+    p.repo.put("notes.txt", "mine\n");
+    expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
+    expect([p.repo.has("wire.txt"), p.repo.has("notes.txt")]).toEqual([false, false]);
+    expect(await p.request(id)).toMatchObject({
+      outWas: "building", trouble: "This changed as well while it was being built, and was set aside with it: notes.txt.",
+    });
+  });
+
+  it("is no reason anymore, on the page either, once their files are back as they were", async () => {
+    p.repo.put("notes.txt", "mine\n");
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.says({ steps: { [steps[0]!]: { writes: { "wire.txt": "half\n" }, then: "waits" } } });
+    await p.act("build-now", { id, without: OVER });
+    await isOn();
+    p.repo.put("notes.txt", "mine, and more\n");
+    expect(await p.act("stop-build", { id })).toMatchObject({ ways: [{ act: "files-back" }, { act: "files-fine" }] });
+    expect(await p.act("files-back", { id })).toEqual({ ok: true, id });
+    const request = await p.request(id);
+    expect(request).toMatchObject({ trouble: "What it had done is still in the folder.", stillInFolder: true });
+    expect(request.troubleWhy).toBeUndefined();
+    expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
+    expect(p.repo.read("notes.txt")).toBe("mine\n");
+  });
+});
+
+describe("Stop right after the build was asked for", () => {
+  it.each([0, 100, 300])("keeps it from starting, or ends it (%d ms later)", async (ms) => {
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.says({ steps: { [steps[0]!]: { writes: { "wire.txt": "half\n" }, then: "waits" } } });
+    const pressed = p.act("build-now", { id });
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    // It can arrive before the other one when both are sent at once.
+    if (ms === 0) await vi.waitFor(() => expect(isAsked(p.ctx, id)).toBe(true));
+    expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
+    expect(await pressed).toMatchObject({ ok: true });
+    expect((await p.request(id)).stage).not.toBe("building");
+    expect(dashboardExecutionsFor(p.ctx.projectDir)).toEqual([]);
+    expect(p.repo.has("wire.txt")).toBe(false);
+  });
+});
+
+describe("a request that is built", () => {
+  it("is remembered as one nobody has decided on yet", async () => {
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.says({ steps: { [steps[0]!]: { writes: { "wire.txt": "all\n" }, then: "done" } } });
+    await p.act("build-now", { id });
+    await vi.waitFor(() => expect(askedBuilds(p.ctx, null, Date.now()).get(id)?.builtAt).toBeDefined(), { timeout: 40_000 });
+    expect(buildOf(p.ctx, id)).toBeUndefined();
+    p.forget();
+    expect(askedBuilds(p.ctx, null, Date.now()).get(id)?.builtAt).toBeDefined();
   });
 });
 

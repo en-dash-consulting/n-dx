@@ -32,7 +32,30 @@ export type Write = (edit: (tree: V2Tree, now: Date) => PlanEdit) => Promise<str
 /** What a folder is being asked to build, from the press until it is refused or started. */
 const pressed = new Map<string, { id: string; answer: Promise<ActReply> }>();
 
-export async function buildNow(ctx: ServerContext, through: Through, args: AppActs["build-now"], write: Write): Promise<ActReply> {
+/** Requests whose build was asked for and has no record yet, by folder and request. Stopping one keeps it from starting. */
+const asking = new Map<string, { answer: Promise<ActReply>; isOff: boolean }>();
+const askingKey = ({ projectDir }: ServerContext, id: string): string => JSON.stringify([projectDir, id]);
+
+/** @internal for tests */
+export const isAsked = (ctx: ServerContext, id: string): boolean => asking.has(askingKey(ctx, id));
+
+/** Call off a build of `id` that was asked for and has no record yet, and wait for its answer. */
+export async function callOffAsked(ctx: ServerContext, id: string): Promise<void> {
+  const asked = asking.get(askingKey(ctx, id));
+  if (!asked) return;
+  asked.isOff = true;
+  await asked.answer.catch(() => undefined);
+}
+
+export function buildNow(ctx: ServerContext, through: Through, args: AppActs["build-now"], write: Write): Promise<ActReply> {
+  const key = askingKey(ctx, args.id), answer = press(ctx, through, args, write);
+  // A second press gets the answer of the first, and is called off with it.
+  if (asking.has(key)) return answer;
+  asking.set(key, { answer, isOff: false });
+  return answer.finally(() => asking.delete(key));
+}
+
+async function press(ctx: ServerContext, through: Through, args: AppActs["build-now"], write: Write): Promise<ActReply> {
   if (isProjectRestricted(ctx.projectDir)) throw restricted();
   const now = await wanted(ctx, args);
   if (now instanceof ActRefused) throw now;
@@ -84,6 +107,8 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, write: W
   const failing = (now.request.children ?? []).filter((step) => isStep(step) && step.status === "failing").map((step) => step.id);
   if (isRetry && !failing.includes(next.id)) failing.push(next.id);
   if (failing.length > 0) await write((tree) => retry(tree, id, failing));
+  // Stopped while all that was asked. From here on it has a record, and stopping goes by that.
+  if (asking.get(askingKey(ctx, id))?.isOff) return { ok: true, id };
   // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
   const refusal = await startStep(ctx, through, asked, next.id, buildOf(ctx, id));
   if (refusal) throw refusal;

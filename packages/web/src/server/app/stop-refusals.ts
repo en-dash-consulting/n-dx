@@ -27,7 +27,7 @@ export const NO_COPY = "no-copy";
 /** A process of the build is still there. hench's own `build-running` says something else: that n-dx is at work in the folder. */
 export const NOT_ENDED = "not-ended";
 
-const IN_FOLDER = "What it had done is still in the folder.";
+export const IN_FOLDER = "What it had done is still in the folder.";
 const NOT_KNOWN = "n-dx could not find out whether what it had done was set aside.";
 /** The copy itself is the trouble, so trying again never works. */
 const FOR_GOOD: ReadonlySet<string> = new Set(["copy-damaged", "not-found", "other-folder", "no-repository", NO_COPY]);
@@ -119,14 +119,18 @@ export const filesOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kep
 /** Those that were saved in the project while it was built. The person had not done that. */
 export const savedOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kept.flatMap((k) => k.saved ?? []))];
 
-export const putThemBack = (id: string): WayOn => ({ label: "Put them back as they were", act: "files-back", args: { id } });
+export const putThemBack = (id: string): WayOn => ({
+  label: "Put them back as they were", act: "files-back", args: { id },
+  note: "What you changed in them yourself since the build began goes out of the folder too. "
+    + "n-dx keeps that version as well, on this computer.",
+});
 export const leaveThem = (id: string, kept: readonly KeptFiles[]): WayOn => ({
   label: "They are fine as they are", act: "files-fine", args: { id },
   ...(kept.some((k) => k.replaced) ? { note: "This also deletes what was there before you put your files back." } : {}),
 });
 
-const theirs = ([first, ...others]: readonly string[]): string =>
-  (others.length > 0 ? `${first} and ${others.length} more of your own files` : `${first}, a file of your own,`);
+const theirs = (files: readonly string[]): string =>
+  (files.length > 3 ? `${listed(files)} of your own files` : `${listed(files)}, ${verb(files, "a file", "files")} of your own,`);
 
 /** What the record says of the person's own files. Undefined when there is nothing to say. */
 export function keptSaid(kept: readonly KeptFiles[]): string | undefined {
@@ -155,6 +159,6 @@ export function savedAsWell(id: string, kept: readonly KeptFiles[]): ActRefused 
 /** Setting aside is refused as long as the person's own files differ, so those come first. */
 export function filesFirst(id: string, kept: readonly KeptFiles[]): ActRefused {
   const said = "The build is stopped. What it had done is still in the folder, "
-    + `because the build changed files of yours: ${listed(filesOf(kept))}.`;
+    + `because files of your own changed while it was being built: ${listed(filesOf(kept))}.`;
   return new ActRefused(409, said, [putThemBack(id), leaveThem(id, kept)]);
 }

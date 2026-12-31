@@ -14,7 +14,7 @@ import type { Through } from "./hub-link.js";
 import { letGo, putFilesBack, readKept } from "./own-files.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
-import { filesOf, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
+import { filesOf, IN_FOLDER, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
 
 /** Refused as busy while anything is built in this folder: it would be changed under the build's hands. */
 async function keptBy(ctx: ServerContext, through: Through, id: string): Promise<Build | undefined> {
@@ -46,7 +46,7 @@ export async function filesBack(ctx: ServerContext, through: Through, id: string
     return { ...k, newer: its, ...(k.saved ? { saved: k.saved.filter((path) => !its.includes(path)) } : {}) };
   });
   const kept = await readKept(ctx.projectDir, known) ?? known;
-  settle(ctx, build, kept);
+  settle(ctx, build, kept, filesOf(kept).length === 0);
   if (failed.length > 0) {
     const said = `n-dx could not put ${listed([...new Set(failed)])} back. The copy is still kept.`;
     throw new ActRefused(409, said, [putThemBack(id), leaveThem(id, kept)]);
@@ -69,10 +69,16 @@ export async function filesFine(ctx: ServerContext, through: Through, id: string
   return { ok: true, id };
 }
 
-/** A record that was only there for its copy goes with it. */
-function settle(ctx: ServerContext, { request }: Build, kept: KeptFiles[]): void {
+/** A record that was only there for its copy goes with it. `asTheyWere` when nothing of the person's is in the way anymore. */
+function settle(ctx: ServerContext, { request }: Build, kept: KeptFiles[], asTheyWere = false): void {
   const now = buildOf(ctx, request);
   if (!now) return;
-  const build = putBuild(ctx, { ...now, kept });
+  const build = putBuild(ctx, { ...(asTheyWere && now.cantSetAside ? canBeSetAside(now) : now), kept });
   if (build.phase === "done") endBuild(ctx, build);
+}
+
+/** Its files were why it could not be set aside. One that went wrong has its reason on the record of its own run. */
+function canBeSetAside(build: Build): Build {
+  const { trouble: _trouble, troubleWhy: _why, cantSetAside: _cant, ...left } = build;
+  return build.phase === "failed" ? left : { ...left, trouble: IN_FOLDER };
 }

@@ -83,6 +83,9 @@ export const isBusy = (build: Pick<Build, "phase">): boolean => BUSY.has(build.p
 
 type Where = Pick<ServerContext, "projectDir">;
 
+/** Longer than a finished build waits to be tried (`request-stage.ts`). */
+const REMEMBERED_MS = 30 * 86_400_000;
+
 export function buildsPath(projectDir: string): string {
   let real = projectDir;
   try {
@@ -95,23 +98,36 @@ export function buildsPath(projectDir: string): string {
 }
 
 /** By file, so a test's own n-dx folder has its own. */
-const stores = new Map<string, Map<string, Build>>();
+const stores = new Map<string, Held>();
 
-function storeOf({ projectDir }: Where): { path: string; builds: Map<string, Build> } {
-  const path = buildsPath(projectDir);
-  let builds = stores.get(path);
-  if (!builds) stores.set(path, (builds = new Map(read(path).map((build) => [build.request, build]))));
-  return { path, builds };
+interface Held {
+  builds: Map<string, Build>;
+  /** When the last step of a request was built, by request: nobody has decided on what came of it yet. */
+  built: Map<string, string>;
 }
 
-function read(path: string): Build[] {
-  if (!existsSync(path)) return [];
+function storeOf({ projectDir }: Where): Held & { path: string } {
+  const path = buildsPath(projectDir);
+  let held = stores.get(path);
+  if (!held) stores.set(path, (held = read(path)));
+  return { path, ...held };
+}
+
+function read(path: string): Held {
+  const none: Held = { builds: new Map(), built: new Map() };
+  if (!existsSync(path)) return none;
   try {
     const saved: unknown = JSON.parse(readFileSync(path, "utf-8"));
-    return isRecord(saved) && Array.isArray(saved.builds) ? saved.builds.filter(isBuild) : [];
+    if (!isRecord(saved)) return none;
+    const builds = Array.isArray(saved.builds) ? saved.builds.filter(isBuild) : [];
+    const built = Object.entries(isRecord(saved.built) ? saved.built : {});
+    return {
+      builds: new Map(builds.map((build) => [build.request, build])),
+      built: new Map(built.filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+    };
   } catch (err) {
     console.warn(`[app-build] the record of this project's builds could not be read: ${errorMessage(err)}`);
-    return [];
+    return none;
   }
 }
 
@@ -137,9 +153,20 @@ export function buildOfStep(ctx: Where, taskId: string): Build | undefined {
 export function putBuild(ctx: Where, build: Build): Build {
   const store = storeOf(ctx);
   store.builds.set(build.request, build);
+  if (build.phase === "asked") store.built.delete(build.request);
   write(store);
   return build;
 }
+
+/** All of a request is built. Known until it is built again, or for as long as anybody could still want to try it. */
+export function noteBuilt(ctx: Where, request: string): void {
+  const store = storeOf(ctx), now = Date.now();
+  for (const [other, at] of store.built) if (now - Date.parse(at) > REMEMBERED_MS) store.built.delete(other);
+  store.built.set(request, new Date(now).toISOString());
+  write(store);
+}
+
+export const builtIn = (ctx: Where): ReadonlyMap<string, string> => storeOf(ctx).built;
 
 /** What a request's record is once nothing of its step is in the folder anymore. */
 export function withoutTrouble(build: Build): Build {
@@ -185,11 +212,12 @@ export function takeCallOff(ctx: Where, step: string): boolean {
   return at !== undefined && Date.now() - at < CALLED_OFF_MS;
 }
 
-function write({ path, builds }: { path: string; builds: ReadonlyMap<string, Build> }): void {
+function write({ path, builds, built }: Held & { path: string }): void {
   try {
-    if (builds.size === 0) return rmSync(path, { force: true });
+    if (builds.size === 0 && built.size === 0) return rmSync(path, { force: true });
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(`${path}.new`, `${JSON.stringify({ version: 1, builds: [...builds.values()] }, null, 2)}\n`, { mode: 0o600 });
+    const record = { version: 1, builds: [...builds.values()], built: Object.fromEntries(built) };
+    writeFileSync(`${path}.new`, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
     renameSync(`${path}.new`, path);
   } catch (err) {
     // What this server knows still holds; only the next one would not know of it.

@@ -27,7 +27,7 @@ import {
   busyWith, fromRunEnd, halfSetAside, noSavePoint, notStarted, ownRefusal, restricted, type Asked,
 } from "./build-refusals.js";
 import { savedSaid, savedSince } from "./build-saved.js";
-import { buildOf, buildOfStep, callOff, endBuild, putBuild, takeCallOff, withoutTrouble, type Build } from "./build-store.js";
+import { buildOf, buildOfStep, callOff, endBuild, noteBuilt, putBuild, takeCallOff, withoutTrouble, type Build } from "./build-store.js";
 import { startThroughHub, takeOutOfQueue, waitingHere, type HubAnswer, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { ActRefused } from "./refusal.js";
@@ -213,7 +213,10 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
     // One that recorded itself says why on its own record.
     return failed(ctx, running, build, fromRunEnd(now.asked, end.output) ?? (run ? undefined : notStarted(now.asked)));
   }
-  if (next.of === "built") return endBuild(ctx, putBuild(ctx, build));
+  if (next.of === "built") {
+    noteBuilt(ctx, build.request);
+    return endBuild(ctx, putBuild(ctx, build));
+  }
   const between = putBuild(ctx, { ...withoutTrouble(build), saved: [], phase: "asked" });
   if (next.of === "waits") return failed(ctx, between, between, next.refusal);
   await goOn(ctx, { prefix: running.prefix, workspace: running.workspace, broadcast }, now, next.id, between);

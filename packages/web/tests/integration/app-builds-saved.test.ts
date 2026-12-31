@@ -65,7 +65,7 @@ describe("a stopped step that had saved something already", () => {
     const { id, step } = await takesMine("waits");
     await isOn(step);
     expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
-    const said = "app.txt and 1 more of your own files were saved in the project while this was being built, "
+    const said = "app.txt and mine.txt, files of your own, were saved in the project while this was being built, "
       + "though you had not saved them yet.";
     expect(await p.request(id)).toMatchObject({
       stage: "out", trouble: `${STAYS}: wire.txt.`, troubleWhy: said, filesKept: ["app.txt", "mine.txt"],
@@ -92,7 +92,7 @@ describe("a step that went wrong after it had saved the person's own files", () 
     const request = await p.until(id, (r) => r.filesKept !== undefined);
     expect(request).toMatchObject({
       stage: "ready", trouble: "The build stopped before it finished.",
-      troubleWhy: expect.stringMatching(/^app\.txt and 1 more of your own files were saved/),
+      troubleWhy: expect.stringMatching(/^app\.txt and mine\.txt, files of your own, were saved/),
       filesKept: ["app.txt", "mine.txt"], stillInFolder: true,
     });
     expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });

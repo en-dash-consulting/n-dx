@@ -11,6 +11,8 @@ const facts = (more: Partial<RequestFacts> = {}): RequestFacts =>
   ({ applied: false, completed: false, calledOff: false, agreed: true, workLeft: false, live: false, ...more });
 const last = (finishedAt: string | null, more = {}) => ({ completed: true, committed: true, finishedAt, ...more });
 
+const APPLIED = { applied: true, completed: true };
+
 describe("stageOf", () => {
   it.each<[string, Partial<RequestFacts>, string]>([
     ["nothing agreed yet", { agreed: false }, "idea"],
@@ -21,6 +23,8 @@ describe("stageOf", () => {
     ["completed, last built 15 days ago", { completed: true, last: last("2026-12-16T01:00:00.000Z") }, "kept"],
     ["completed with no build recorded", { completed: true }, "kept"],
     ["applied, however recently it was built", { applied: true, completed: true, last: last("2026-12-31T08:00:00.000Z") }, "kept"],
+    ["applied by finishing its last step from this app", { ...APPLIED, undecided: true, last: last("2026-12-31T08:00:00.000Z") }, "trying"],
+    ["the same, 15 days ago", { ...APPLIED, undecided: true, last: last("2026-12-16T01:00:00.000Z") }, "kept"],
     ["called off", { calledOff: true, last: last("2026-12-31T08:00:00.000Z") }, "out"],
     ["one step built and another left", { workLeft: true, last: last("2026-12-31T08:00:00.000Z") }, "ready"],
     ["a build that saved nothing", { last: last("2026-12-31T08:00:00.000Z", { committed: false }) }, "ready"],

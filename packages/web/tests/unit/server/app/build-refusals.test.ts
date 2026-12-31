@@ -270,9 +270,14 @@ describe("a stopped step that can't be set aside", () => {
 describe("the person's own files", () => {
   const kept = [{ run: RUN, files: ["a", "b", "c"], newer: [], replaced: true }];
   it("are named, with a way for either answer", () => {
-    expect(keptSaid(kept)).toBe("a and 2 more of your own files changed while this was being built. "
+    expect(keptSaid(kept)).toBe("a, b and c, files of your own, changed while this was being built. "
       + "n-dx kept a copy of them as they were, on this computer.");
-    expect(refused(filesFirst("R", kept)).ways).toMatchObject([{ act: "files-back" }, { act: "files-fine" }]);
+    expect(keptSaid([{ ...kept[0]!, files: ["a", "b", "c", "d", "e"] }])).toMatch(/^a, b, c and 2 more of your own files changed/);
+    // Nobody knows whether it was the build or the person, and what the person did goes as well.
+    expect(refused(filesFirst("R", kept))).toMatchObject({
+      said: "The build is stopped. What it had done is still in the folder, because files of your own changed while it was being built: a, b and c.",
+      ways: [{ act: "files-back", note: expect.stringMatching(/^What you changed in them yourself/) }, { act: "files-fine" }],
+    });
     expect(leaveThem("R", kept)).toMatchObject({ note: "This also deletes what was there before you put your files back." });
     expect(leaveThem("R", [{ ...kept[0]!, replaced: false }])).not.toHaveProperty("note");
   });
@@ -280,7 +285,7 @@ describe("the person's own files", () => {
     const one = [{ ...kept[0]!, files: [], saved: ["a"] }];
     expect(keptSaid(one)).toBe("a, a file of your own, was saved in the project while this was being built, though you had not saved it yet.");
     expect(keptSaid([{ ...kept[0]!, files: ["b"], saved: ["a", "b"] }])).toBe(
-      "a and 1 more of your own files were saved in the project while this was being built, though you had not saved them yet. "
+      "a and b, files of your own, were saved in the project while this was being built, though you had not saved them yet. "
         + "b, a file of your own, changed while this was being built. n-dx kept a copy of it as it was, on this computer.",
     );
     expect(refused(savedAsWell("R", one))).toMatchObject({

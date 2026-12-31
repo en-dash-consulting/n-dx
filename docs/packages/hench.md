@@ -328,7 +328,8 @@ file of the step's the line ends git writes there.
 
 - Every file that had nothing unsaved at the save point and has now counts as
   the step's, also when you changed it meanwhile. The answer lists all of them,
-  and under `unnamed` those the run's record does not name.
+  and under `unnamed` those the AI is not recorded to have edited: yours, or
+  what a command it ran wrote.
 - They go back to what the newest commit has. Commits stay, and so do your own
   unsaved files, ignored files and what the build recorded in the plan.
 - It is all or nothing. When one of your own unsaved files is different now, a
