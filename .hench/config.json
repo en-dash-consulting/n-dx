@@ -40,5 +40,8 @@
   "fullTestTimeoutMs": 1800000,
   "projectSkills": [
     "ndx-release-notes"
-  ]
+  ],
+  "quickReview": {
+    "enabled": true
+  }
 }
