@@ -20,7 +20,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveLayout } from "@n-dx/llm-client";
+import { cacheWrite1hShare, resolveLayout } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { errorResponse, jsonResponse } from "./response-utils.js";
 import { readRunDigests, type RunDigestTokens } from "./routes-worktrees.js";
@@ -183,6 +183,7 @@ function priceTokens(tokens: RunDigestTokens, model: string | null): number {
     inputTokens: tokens.input,
     outputTokens: tokens.output,
     cacheCreationTokens: tokens.cacheCreationInput,
+    ...cacheWrite1hShare(tokens.cacheCreationInput, tokens.cacheCreation1hInput),
     cacheReadTokens: tokens.cacheReadInput,
   };
   return estimateCostFromTotals(billable, { [model ?? "unknown"]: billable }).totalRaw;
@@ -219,6 +220,7 @@ function reviewSpendOf(record: Record<string, unknown>, model: string | null): L
     input: num(s.input),
     output: num(s.output),
     cacheCreationInput: num(s.cacheCreationInput),
+    cacheCreation1hInput: num(s.cacheCreation1hInput),
     cacheReadInput: num(s.cacheReadInput),
   };
   return {

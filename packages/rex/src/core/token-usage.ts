@@ -12,6 +12,8 @@ import { join } from "node:path";
 import {
   FALLBACK_MODEL_PRICING,
   FALLBACK_PRICING_MODEL,
+  addCacheWrite1h,
+  cacheWrite1hShare,
   priceTokens,
   resolveLayout,
   resolveModelPricing,
@@ -43,10 +45,10 @@ function carryUsageStatus(target: { diagnosticStatus?: UsageStatus }, ...values:
  * Aggregated token usage for a single package.
  *
  * All four token kinds are tracked because all four are billed. Cache writes
- * cost more than fresh input (~1.25x) and cache reads much less (~0.1x), but
- * neither is free — and on a warm agent loop cache reads are the largest term
- * by an order of magnitude, so a rollup that omits them is not an
- * approximation, it is the wrong number.
+ * cost more than fresh input (~1.25x, or 2x when kept for 1 hour) and cache
+ * reads much less (~0.1x), but neither is free — and on a warm agent loop
+ * cache reads are the largest term by an order of magnitude, so a rollup that
+ * omits them is not an approximation, it is the wrong number.
  */
 export interface TokenCounts {
   /** Missing/partial measured spend remains unknown after grouping. */
@@ -57,6 +59,8 @@ export interface TokenCounts {
   outputTokens: number;
   /** Input tokens written to the prompt cache. Billed above the input rate. */
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   /** Input tokens served from the prompt cache. Billed below the input rate. */
   cacheReadTokens: number;
   /** Number of LLM calls. */
@@ -103,6 +107,8 @@ export interface AggregateTokenUsage {
   totalInputTokens: number;
   totalOutputTokens: number;
   totalCacheCreationTokens: number;
+  /** The 1-hour share of the cache writes. See {@link TokenCounts.cacheCreation1hTokens}. */
+  totalCacheCreation1hTokens?: number;
   totalCacheReadTokens: number;
   totalCalls: number;
   /** Per-model split of the totals above. See {@link PackageTokenUsage.byModel}. */
@@ -185,6 +191,7 @@ function attributeToModel(
   bucket.inputTokens += tokens.inputTokens;
   bucket.outputTokens += tokens.outputTokens;
   bucket.cacheCreationTokens += tokens.cacheCreationTokens;
+  addCacheWrite1h(bucket, tokens);
   bucket.cacheReadTokens += tokens.cacheReadTokens;
 }
 
@@ -228,7 +235,11 @@ function combinePackages(
   sv: PackageTokenUsage,
 ): AggregateTokenUsage {
   const byModel: Record<string, MeasuredTokens> = {};
-  for (const pkg of [rex, hench, sv]) mergeByModel(byModel, pkg.byModel);
+  const share: Pick<TokenCounts, "cacheCreation1hTokens"> = {};
+  for (const pkg of [rex, hench, sv]) {
+    mergeByModel(byModel, pkg.byModel);
+    addCacheWrite1h(share, pkg);
+  }
 
   return {
     ...(mergeUsageStatus(rex.diagnosticStatus, hench.diagnosticStatus, sv.diagnosticStatus)
@@ -238,6 +249,7 @@ function combinePackages(
     totalOutputTokens: rex.outputTokens + hench.outputTokens + sv.outputTokens,
     totalCacheCreationTokens:
       rex.cacheCreationTokens + hench.cacheCreationTokens + sv.cacheCreationTokens,
+    ...(share.cacheCreation1hTokens ? { totalCacheCreation1hTokens: share.cacheCreation1hTokens } : {}),
     totalCacheReadTokens:
       rex.cacheReadTokens + hench.cacheReadTokens + sv.cacheReadTokens,
     totalCalls: rex.calls + hench.calls + sv.calls,
@@ -291,6 +303,7 @@ export function extractRexTokenUsage(
     usage.inputTokens += event.inputTokens;
     usage.outputTokens += event.outputTokens;
     usage.cacheCreationTokens += event.cacheCreationTokens;
+    addCacheWrite1h(usage, event);
     usage.cacheReadTokens += event.cacheReadTokens;
     attributeToModel(modelBuckets(usage), event.model, event);
   }
@@ -312,6 +325,8 @@ export interface TokenEvent {
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
+  /** See {@link TokenCounts.cacheCreation1hTokens}. */
+  cacheCreation1hTokens?: number;
   cacheReadTokens: number;
   calls: number;
   vendor?: string;
@@ -335,6 +350,7 @@ interface HenchRunSummary {
     input: number;
     output: number;
     cacheCreationInput?: number;
+    cacheCreation1hInput?: number;
     cacheReadInput?: number;
   };
   turnTokenUsage?: Array<{
@@ -343,6 +359,7 @@ interface HenchRunSummary {
     input: number;
     output: number;
     cacheCreationInput?: number;
+    cacheCreation1hInput?: number;
     cacheReadInput?: number;
     vendor?: string;
     model?: string;
@@ -354,12 +371,14 @@ function henchBillable(u: {
   input: number;
   output: number;
   cacheCreationInput?: number;
+  cacheCreation1hInput?: number;
   cacheReadInput?: number;
 }): BillableTokens {
   return {
     inputTokens: u.input ?? 0,
     outputTokens: u.output ?? 0,
     cacheCreationTokens: u.cacheCreationInput ?? 0,
+    ...cacheWrite1hShare(u.cacheCreationInput ?? 0, u.cacheCreation1hInput),
     cacheReadTokens: u.cacheReadInput ?? 0,
   };
 }
@@ -403,10 +422,12 @@ export async function extractHenchTokenUsage(
       usage.calls += Array.isArray(run.turnTokenUsage) && run.turnTokenUsage.length > 0
         ? run.turnTokenUsage.length
         : 1;
-      usage.inputTokens += run.tokenUsage.input ?? 0;
-      usage.outputTokens += run.tokenUsage.output ?? 0;
-      usage.cacheCreationTokens += run.tokenUsage.cacheCreationInput ?? 0;
-      usage.cacheReadTokens += run.tokenUsage.cacheReadInput ?? 0;
+      const total = henchBillable(run.tokenUsage);
+      usage.inputTokens += total.inputTokens;
+      usage.outputTokens += total.outputTokens;
+      usage.cacheCreationTokens += total.cacheCreationTokens;
+      addCacheWrite1h(usage, total);
+      usage.cacheReadTokens += total.cacheReadTokens;
 
       // Model attribution comes from the per-turn records where they exist:
       // a single run can switch models mid-flight (light-tier routing, retry
@@ -420,7 +441,7 @@ export async function extractHenchTokenUsage(
           attributeToModel(buckets, turn.model ?? run.model, { ...henchBillable(turn), diagnosticStatus: turn.diagnosticStatus ?? run.diagnostics?.tokenDiagnosticStatus });
         }
       } else {
-        attributeToModel(buckets, run.model, { ...henchBillable(run.tokenUsage), diagnosticStatus: run.diagnostics?.tokenDiagnosticStatus });
+        attributeToModel(buckets, run.model, { ...total, diagnosticStatus: run.diagnostics?.tokenDiagnosticStatus });
       }
     } catch {
       // Invalid run file — skip
@@ -444,8 +465,14 @@ interface SvManifest {
     inputTokens?: number;
     outputTokens?: number;
     cacheCreationInputTokens?: number;
+    cacheCreation1hInputTokens?: number;
     cacheReadInputTokens?: number;
   };
+}
+
+/** The 1-hour share of a manifest's cache writes. */
+function svCacheWrite1h(usage: NonNullable<SvManifest["tokenUsage"]>): Pick<BillableTokens, "cacheCreation1hTokens"> {
+  return cacheWrite1hShare(usage.cacheCreationInputTokens ?? 0, usage.cacheCreation1hInputTokens);
 }
 
 /**
@@ -473,6 +500,7 @@ export async function extractSvTokenUsage(
     usage.inputTokens += manifest.tokenUsage.inputTokens ?? 0;
     usage.outputTokens += manifest.tokenUsage.outputTokens ?? 0;
     usage.cacheCreationTokens += manifest.tokenUsage.cacheCreationInputTokens ?? 0;
+    addCacheWrite1h(usage, svCacheWrite1h(manifest.tokenUsage));
     usage.cacheReadTokens += manifest.tokenUsage.cacheReadInputTokens ?? 0;
     attributeToModel(modelBuckets(usage), normalizeEventMetadata(manifest.tokenUsage.model), usage);
   } catch {
@@ -509,6 +537,7 @@ export function extractRexTokenEvents(
         inputTokens?: number;
         outputTokens?: number;
         cacheCreationInputTokens?: number;
+        cacheCreation1hInputTokens?: number;
         cacheReadInputTokens?: number;
         vendor?: string;
         model?: string;
@@ -523,6 +552,7 @@ export function extractRexTokenEvents(
       // Diagnostics annotate successful command-owned totals. They must never
       // add a second call or spend, even if an older writer included counters.
       if (diagnostic && !status) continue;
+      const cacheWrites = !diagnostic && typeof data.cacheCreationInputTokens === "number" ? data.cacheCreationInputTokens : 0;
       const event: TokenEvent = {
         timestamp: entry.timestamp,
         command: normalizeEventMetadata(data.command) ?? command ?? "unknown",
@@ -530,7 +560,8 @@ export function extractRexTokenEvents(
         ...(status ? { diagnosticStatus: status } : {}),
         inputTokens: !diagnostic && typeof data.inputTokens === "number" ? data.inputTokens : 0,
         outputTokens: !diagnostic && typeof data.outputTokens === "number" ? data.outputTokens : 0,
-        cacheCreationTokens: !diagnostic && typeof data.cacheCreationInputTokens === "number" ? data.cacheCreationInputTokens : 0,
+        cacheCreationTokens: cacheWrites,
+        ...cacheWrite1hShare(cacheWrites, data.cacheCreation1hInputTokens),
         cacheReadTokens: !diagnostic && typeof data.cacheReadInputTokens === "number" ? data.cacheReadInputTokens : 0,
         calls: !diagnostic && typeof data.calls === "number" ? data.calls : 0,
         vendor: normalizeEventMetadata(data.vendor) ?? "unknown",
@@ -664,6 +695,7 @@ export async function extractSvTokenEvents(
       inputTokens: manifest.tokenUsage.inputTokens ?? 0,
       outputTokens: manifest.tokenUsage.outputTokens ?? 0,
       cacheCreationTokens: manifest.tokenUsage.cacheCreationInputTokens ?? 0,
+      ...svCacheWrite1h(manifest.tokenUsage),
       cacheReadTokens: manifest.tokenUsage.cacheReadInputTokens ?? 0,
       calls: manifest.tokenUsage.calls ?? 0,
     });
@@ -727,6 +759,7 @@ export function groupByCommand(events: TokenEvent[]): CommandTokenUsage[] {
     entry.inputTokens += ev.inputTokens;
     entry.outputTokens += ev.outputTokens;
     entry.cacheCreationTokens += ev.cacheCreationTokens;
+    addCacheWrite1h(entry, ev);
     entry.cacheReadTokens += ev.cacheReadTokens;
     entry.calls += ev.calls;
     if (ev.runId) {
@@ -831,6 +864,7 @@ function eventsToAggregate(events: TokenEvent[]): AggregateTokenUsage {
     pkg.inputTokens += ev.inputTokens;
     pkg.outputTokens += ev.outputTokens;
     pkg.cacheCreationTokens += ev.cacheCreationTokens;
+    addCacheWrite1h(pkg, ev);
     pkg.cacheReadTokens += ev.cacheReadTokens;
     pkg.calls += ev.calls;
     if (ev.runId) {
@@ -976,6 +1010,7 @@ export function estimateCost(
       inputTokens: usage.totalInputTokens,
       outputTokens: usage.totalOutputTokens,
       cacheCreationTokens: usage.totalCacheCreationTokens,
+      cacheCreation1hTokens: usage.totalCacheCreation1hTokens,
       cacheReadTokens: usage.totalCacheReadTokens,
       diagnosticStatus: usage.diagnosticStatus,
     },
@@ -1027,6 +1062,7 @@ export function estimateCostFromTotals(
     attributed.inputTokens += tokens.inputTokens;
     attributed.outputTokens += tokens.outputTokens;
     attributed.cacheCreationTokens += tokens.cacheCreationTokens;
+    addCacheWrite1h(attributed, tokens);
     attributed.cacheReadTokens += tokens.cacheReadTokens;
 
     lines.push({
@@ -1042,12 +1078,14 @@ export function estimateCostFromTotals(
 
   // Clamp at zero: per-turn records can overshoot the run-level total, and a
   // negative residual would refund tokens that were genuinely billed.
+  const residualCacheWrites = Math.max(0, totals.cacheCreationTokens - attributed.cacheCreationTokens);
   const residual: BillableTokens = {
     inputTokens: Math.max(0, totals.inputTokens - attributed.inputTokens),
     outputTokens: Math.max(0, totals.outputTokens - attributed.outputTokens),
-    cacheCreationTokens: Math.max(
-      0,
-      totals.cacheCreationTokens - attributed.cacheCreationTokens,
+    cacheCreationTokens: residualCacheWrites,
+    ...cacheWrite1hShare(
+      residualCacheWrites,
+      (totals.cacheCreation1hTokens ?? 0) - (attributed.cacheCreation1hTokens ?? 0),
     ),
     cacheReadTokens: Math.max(0, totals.cacheReadTokens - attributed.cacheReadTokens),
   };

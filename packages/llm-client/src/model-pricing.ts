@@ -109,6 +109,29 @@ export interface BillableTokens {
   cacheReadTokens: number;
 }
 
+/**
+ * The 1-hour share of a cache-write count as a field to spread into a bucket:
+ * capped at that count, and omitted when it is zero or not a number.
+ */
+export function cacheWrite1hShare(
+  cacheCreationTokens: number,
+  share: unknown,
+): Pick<BillableTokens, "cacheCreation1hTokens"> {
+  if (typeof share !== "number") return {};
+  const capped = Math.min(share, cacheCreationTokens);
+  return capped > 0 ? { cacheCreation1hTokens: capped } : {};
+}
+
+/** Add one bucket's 1-hour share to another's; the field stays absent while the sum is zero. */
+export function addCacheWrite1h(
+  target: Pick<BillableTokens, "cacheCreation1hTokens">,
+  source: Pick<BillableTokens, "cacheCreation1hTokens">,
+): void {
+  if (source.cacheCreation1hTokens) {
+    target.cacheCreation1hTokens = (target.cacheCreation1hTokens ?? 0) + source.cacheCreation1hTokens;
+  }
+}
+
 /** Cost of one bucket of usage, split by token kind. */
 export interface TokenCostBreakdown {
   inputCost: number;

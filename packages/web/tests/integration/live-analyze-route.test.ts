@@ -258,6 +258,23 @@ describe("GET /api/live/analyze", () => {
     expect(buildLiveAnalyzeSnapshot(ctx, sources).costUsd).toBeGreaterThan(0);
   });
 
+  it("prices cache reads and writes, the 1-hour share at its own rate", () => {
+    const priced = (share: object): number => {
+      writeProgress({
+        llm: {
+          calls: 1, inputTokens: 0, outputTokens: 0, durationMs: 1,
+          byTaskClass: { enrich: {
+            calls: 1, inputTokens: 0, outputTokens: 0, durationMs: 1, vendor: "claude", model: "claude-opus-5",
+            cacheCreationTokens: 1_000_000, cacheReadTokens: 1_000_000, ...share,
+          } },
+        },
+      });
+      return priceAnalyzeUsage(readAnalyzeProgress(svDir));
+    };
+    expect(priced({})).toBeCloseTo(6.25 + 0.5, 10);
+    expect(priced({ cacheCreation1hTokens: 400_000 })).toBeCloseTo(0.6 * 6.25 + 0.4 * 10 + 0.5, 10);
+  });
+
   it("is served as JSON on its path only", async () => {
     writeProgress();
     server = await startRouteTestServer(async (req, res) => handleLiveAnalyzeRoute(req, res, ctx, sources));

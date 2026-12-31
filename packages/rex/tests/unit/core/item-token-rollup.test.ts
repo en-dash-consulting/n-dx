@@ -381,4 +381,19 @@ describe("readRunTokensFromHench prices each run at the model it recorded", () =
     expect(row.tokens.costUsd).toBeCloseTo(expectedFor(""), 10);
     expect(row.tokens.costUsd).toBeGreaterThan(0);
   });
+
+  it("prices the cache tokens of a record hench saved, whose tokens block holds one combined count", async () => {
+    const tokenUsage = { input: 1_000_000, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: 400_000, cacheReadInput: 2_000_000 };
+    const tokens = { input: 1_000_000, output: 0, cached: 3_000_000, total: 4_000_000, cachedProvenance: "measured" };
+    await writeRun("a.json", { taskId: "saved", status: "completed", model: "claude-opus-5", tokenUsage, tokens });
+    await writeRun("b.json", { taskId: "usage-only", status: "completed", model: "claude-opus-5", tokenUsage });
+
+    const rows = await readRunTokensFromHench(dir);
+    const saved = rows.find((r) => r.itemId === "saved")!.tokens;
+
+    // $5 input, 600K writes at $6.25, 400K at $10, 2M reads at $0.50.
+    expect(saved.costUsd).toBeCloseTo(5 + 3.75 + 4 + 1, 10);
+    expect(saved).toEqual(rows.find((r) => r.itemId === "usage-only")!.tokens);
+    expect(saved.total).toBe(4_000_000);
+  });
 });

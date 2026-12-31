@@ -23,7 +23,7 @@ import {
   TASK_QUALITY_RULES,
 } from "./reason.js";
 import { z } from "zod";
-import type { PromptEnvelope } from "@n-dx/llm-client";
+import { mergeAggregateTokenUsage, type PromptEnvelope } from "@n-dx/llm-client";
 import { section, rexPromptEnvelope, rexPrompt } from "./prompt-envelope.js";
 
 // ── Types ──
@@ -238,19 +238,7 @@ async function decomposeTasks(
       thresholdWeeks,
       model,
     );
-    tokenUsage.calls += callUsage.calls;
-    tokenUsage.inputTokens += callUsage.inputTokens;
-    tokenUsage.outputTokens += callUsage.outputTokens;
-    if (callUsage.cacheCreationInputTokens) {
-      tokenUsage.cacheCreationInputTokens =
-        (tokenUsage.cacheCreationInputTokens ?? 0) +
-        callUsage.cacheCreationInputTokens;
-    }
-    if (callUsage.cacheReadInputTokens) {
-      tokenUsage.cacheReadInputTokens =
-        (tokenUsage.cacheReadInputTokens ?? 0) +
-        callUsage.cacheReadInputTokens;
-    }
+    mergeAggregateTokenUsage(tokenUsage, callUsage);
 
     decomposed.push({
       original: task,

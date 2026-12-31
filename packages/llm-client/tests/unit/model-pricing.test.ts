@@ -11,6 +11,8 @@ import { describe, it, expect } from "vitest";
 import { MODEL_COSTS, TIER_MODELS } from "../../src/config.js";
 import { LLM_VENDOR } from "../../src/provider-interface.js";
 import {
+  addCacheWrite1h,
+  cacheWrite1hShare,
   resolveModelPricing,
   priceTokens,
   FALLBACK_MODEL_PRICING,
@@ -18,6 +20,24 @@ import {
 } from "../../src/model-pricing.js";
 
 const PRICED_VENDORS = [LLM_VENDOR.CLAUDE, LLM_VENDOR.CODEX, LLM_VENDOR.GOOGLE] as const;
+
+describe("the 1-hour share of cache writes", () => {
+  it("is capped at the writes, and omitted when zero, negative or not a number", () => {
+    expect(cacheWrite1hShare(100, 40)).toEqual({ cacheCreation1hTokens: 40 });
+    expect(cacheWrite1hShare(100, 400)).toEqual({ cacheCreation1hTokens: 100 });
+    for (const none of [0, -1, NaN, undefined, null, "40"]) expect(cacheWrite1hShare(100, none)).toEqual({});
+    expect(cacheWrite1hShare(0, 40)).toEqual({});
+  });
+
+  it("adds up across buckets and stays absent while the sum is zero", () => {
+    const bucket = {};
+    addCacheWrite1h(bucket, {});
+    expect(bucket).toEqual({});
+    addCacheWrite1h(bucket, { cacheCreation1hTokens: 3 });
+    addCacheWrite1h(bucket, { cacheCreation1hTokens: 4 });
+    expect(bucket).toEqual({ cacheCreation1hTokens: 7 });
+  });
+});
 
 describe("MODEL_COSTS covers the selectable catalog", () => {
   it("prices every model in TIER_MODELS for claude, codex and google", () => {

@@ -31,7 +31,7 @@
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { priceTokens, resolveLayout, resolveModelPricing } from "@n-dx/llm-client";
+import { cacheWrite1hShare, priceTokens, resolveLayout, resolveModelPricing } from "@n-dx/llm-client";
 import type { PRDItem } from "../schema/v1.js";
 
 // ---------------------------------------------------------------------------
@@ -225,11 +225,14 @@ interface MinimalRunRecord {
   status?: string;
   /** The model the run actually ran on; what its tokens are priced at. */
   model?: string;
+  /** hench writes one combined `cached` count here in place of the cache split. */
   tokens?: Partial<ItemTokenTuple>;
   tokenUsage?: {
     input?: number;
     output?: number;
     cacheCreationInput?: number;
+    /** The part of `cacheCreationInput` kept for 1 hour; it only sets the price. */
+    cacheCreation1hInput?: number;
     cacheReadInput?: number;
   };
 }
@@ -250,23 +253,33 @@ function costOf(run: MinimalRunRecord, tuple: ItemTokenTuple): number {
       inputTokens: tuple.input,
       outputTokens: tuple.output,
       cacheCreationTokens: tuple.cacheCreation,
+      ...cacheWrite1hShare(tuple.cacheCreation, run.tokenUsage?.cacheCreation1hInput),
       cacheReadTokens: tuple.cacheRead,
     },
     pricing,
   ).totalRaw;
 }
 
+/**
+ * One run's tuple, from its `tokens` block when it has one.
+ *
+ * hench writes that block with a single combined `cached` count, which cannot
+ * be priced: writes and reads bill at very different rates. The split then
+ * comes from `tokenUsage`; the block's `total` already includes it.
+ */
 function tokensFromRecord(run: MinimalRunRecord): ItemTokenTuple {
+  const u = run.tokenUsage;
   if (run.tokens) {
-    const input = run.tokens.input ?? 0;
-    const output = run.tokens.output ?? 0;
-    const cacheCreation = run.tokens.cacheCreation ?? 0;
-    const cacheRead = run.tokens.cacheRead ?? 0;
-    const total = run.tokens.total ?? input + output + cacheCreation + cacheRead;
+    const block = run.tokens;
+    const input = block.input ?? 0;
+    const output = block.output ?? 0;
+    const total = block.total ?? input + output + (block.cacheCreation ?? 0) + (block.cacheRead ?? 0);
+    const hasSplit = block.cacheCreation !== undefined || block.cacheRead !== undefined;
+    const cacheCreation = (hasSplit ? block.cacheCreation : u?.cacheCreationInput) ?? 0;
+    const cacheRead = (hasSplit ? block.cacheRead : u?.cacheReadInput) ?? 0;
     const tuple = { input, output, cacheCreation, cacheRead, total };
     return { ...tuple, costUsd: costOf(run, tuple) };
   }
-  const u = run.tokenUsage;
   if (!u) return zeroTuple();
   const input = u.input ?? 0;
   const output = u.output ?? 0;

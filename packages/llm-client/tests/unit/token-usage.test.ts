@@ -3,6 +3,7 @@ import {
   accumulateTokenUsage,
   addTokenUsage,
   emptyAggregateTokenUsage,
+  mergeAggregateTokenUsage,
   parseApiTokenUsage,
   parseApiTokenUsageWithDiagnostic,
   parseCliTokenUsage,
@@ -11,6 +12,25 @@ import {
   parseStreamTokenUsageWithDiagnostic,
   mapCodexUsageToTokenUsage,
 } from "../../src/token-usage.js";
+
+describe("mergeAggregateTokenUsage", () => {
+  it("adds every count, and leaves cache fields absent while they are zero", () => {
+    const total = emptyAggregateTokenUsage();
+    mergeAggregateTokenUsage(total, { calls: 1, inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0 });
+    expect(total).toEqual({ calls: 1, inputTokens: 10, outputTokens: 5 });
+
+    const cached = {
+      calls: 2, inputTokens: 1, outputTokens: 1,
+      cacheCreationInputTokens: 30, cacheCreation1hInputTokens: 20, cacheReadInputTokens: 7,
+    };
+    mergeAggregateTokenUsage(total, cached);
+    mergeAggregateTokenUsage(total, cached);
+    expect(total).toEqual({
+      calls: 5, inputTokens: 12, outputTokens: 7,
+      cacheCreationInputTokens: 60, cacheCreation1hInputTokens: 40, cacheReadInputTokens: 14,
+    });
+  });
+});
 
 // ── parseApiTokenUsage (Anthropic SDK response.usage) ────────────────────────
 

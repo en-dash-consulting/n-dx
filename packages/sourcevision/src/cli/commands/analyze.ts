@@ -470,6 +470,8 @@ export function finalizeTokenUsage(
       cacheCreationInputTokens: (sum.cacheCreationInputTokens ?? 0) + (bucket.cacheCreationTokens ?? bucket.cacheCreationInputTokens ?? 0),
       cacheReadInputTokens: (sum.cacheReadInputTokens ?? 0) + (bucket.cacheReadTokens ?? bucket.cacheReadInputTokens ?? 0),
     }), emptyAnalyzeTokenUsage());
+    const cacheWrites1h = buckets.reduce((sum, bucket) => sum + (bucket.cacheCreation1hTokens ?? 0), 0);
+    if (cacheWrites1h > 0) ctx.tokenUsage.cacheCreation1hInputTokens = cacheWrites1h;
     const unmeasured = buckets.some(bucket => (bucket.unmeasuredCalls ?? 0) > 0);
     const hasMeasurement = buckets.some(bucket => (bucket.measuredCalls ?? 0) > 0)
       || ctx.tokenUsage.inputTokens + ctx.tokenUsage.outputTokens

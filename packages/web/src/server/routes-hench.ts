@@ -82,6 +82,7 @@ import {
   protectedConfigChanges,
   withConfigWriteLock,
   CLI_ERROR_CODES,
+  cacheWrite1hShare,
   type ManagedChild,
   type GitWorktree,
 } from "@n-dx/llm-client";
@@ -519,7 +520,7 @@ interface RunSummary {
   summary?: string;
   error?: string;
   model: string;
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheCreation1hInput?: number; cacheReadInput?: number };
   structuredSummary?: {
     counts?: {
       filesRead: number;
@@ -915,6 +916,7 @@ function priceRun(run: EstimateRun): number {
     inputTokens: run.tokenUsage.input,
     outputTokens: run.tokenUsage.output,
     cacheCreationTokens: run.tokenUsage.cacheCreationInput ?? 0,
+    ...cacheWrite1hShare(run.tokenUsage.cacheCreationInput ?? 0, run.tokenUsage.cacheCreation1hInput),
     cacheReadTokens: run.tokenUsage.cacheReadInput ?? 0,
   };
   try {

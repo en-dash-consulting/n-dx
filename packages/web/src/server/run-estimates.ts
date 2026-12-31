@@ -27,7 +27,7 @@ export interface EstimateRun {
   model: string;
   vendor?: string;
   weight?: string;
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheCreation1hInput?: number; cacheReadInput?: number };
 }
 
 export interface RunEstimate {

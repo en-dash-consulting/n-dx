@@ -36,6 +36,8 @@ import {
   DEFAULT_LLM_VENDOR,
   LLM_VENDOR,
   isLLMVendor,
+  addCacheWrite1h,
+  cacheWrite1hShare,
   type BillableTokens,
 } from "@n-dx/llm-client";
 import { extractRexTokenEvents, estimateCostFromTotals, type CostEstimate } from "./rex-gateway.js";
@@ -53,6 +55,8 @@ interface PackageTokenUsage {
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   cacheReadTokens: number;
   calls: number;
 }
@@ -74,6 +78,8 @@ interface AggregateTokenUsage {
   totalInputTokens: number;
   totalOutputTokens: number;
   totalCacheCreationTokens: number;
+  /** The 1-hour share of the cache writes. It only sets the price: never add it to a total. */
+  totalCacheCreation1hTokens?: number;
   totalCacheReadTokens: number;
   totalCalls: number;
   /**
@@ -93,6 +99,8 @@ interface TokenEvent {
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   cacheReadTokens: number;
   calls: number;
   vendor?: string;
@@ -205,6 +213,7 @@ function addEvent(target: PackageTokenUsage, ev: TokenEvent): void {
   target.inputTokens += ev.inputTokens;
   target.outputTokens += ev.outputTokens;
   target.cacheCreationTokens += ev.cacheCreationTokens;
+  addCacheWrite1h(target, ev);
   target.cacheReadTokens += ev.cacheReadTokens;
   target.calls += ev.calls;
 }
@@ -235,13 +244,14 @@ function attributeToModel(
   bucket.inputTokens += ev.inputTokens;
   bucket.outputTokens += ev.outputTokens;
   bucket.cacheCreationTokens += ev.cacheCreationTokens;
+  addCacheWrite1h(bucket, ev);
   bucket.cacheReadTokens += ev.cacheReadTokens;
 }
 
 /** Sum one field across every package bucket. */
 function sumPackages(
   breakdown: ToolBreakdown,
-  field: Exclude<keyof PackageTokenUsage, "diagnosticStatus">,
+  field: Exclude<keyof PackageTokenUsage, "diagnosticStatus" | "cacheCreation1hTokens">,
 ): number {
   let total = 0;
   for (const pkg of TOKEN_PACKAGES) total += breakdown[pkg][field];
@@ -371,6 +381,7 @@ function estimateCost(usage: AggregateTokenUsage): CostEstimate {
       inputTokens: usage.totalInputTokens,
       outputTokens: usage.totalOutputTokens,
       cacheCreationTokens: usage.totalCacheCreationTokens,
+      cacheCreation1hTokens: usage.totalCacheCreation1hTokens,
       cacheReadTokens: usage.totalCacheReadTokens,
       diagnosticStatus: usage.diagnosticStatus,
     },
@@ -410,6 +421,7 @@ interface HenchRunSummary {
     input: number;
     output: number;
     cacheCreationInput?: number;
+    cacheCreation1hInput?: number;
     cacheReadInput?: number;
   };
   turnTokenUsage?: Array<{
@@ -417,6 +429,7 @@ interface HenchRunSummary {
     input: number;
     output: number;
     cacheCreationInput?: number;
+    cacheCreation1hInput?: number;
     cacheReadInput?: number;
     vendor?: string;
     model?: string;
@@ -457,6 +470,7 @@ function extractHenchEvents(projectDir: string, since?: string, until?: string):
             inputTokens: turn.input ?? 0,
             outputTokens: turn.output ?? 0,
             cacheCreationTokens: turnHasCacheFields ? (turn.cacheCreationInput ?? 0) : 0,
+            ...cacheWrite1hShare(turn.cacheCreationInput ?? 0, turn.cacheCreation1hInput),
             cacheReadTokens: turnHasCacheFields ? (turn.cacheReadInput ?? 0) : 0,
             calls: 1,
             vendor: normalizeEventMetadata(turn.vendor),
@@ -485,6 +499,7 @@ function extractHenchEvents(projectDir: string, since?: string, until?: string):
               inputTokens: 0,
               outputTokens: 0,
               cacheCreationTokens: cc,
+              ...cacheWrite1hShare(cc, run.tokenUsage.cacheCreation1hInput),
               cacheReadTokens: cr,
               calls: 0,
               model: normalizeEventMetadata(run.model),
@@ -502,6 +517,7 @@ function extractHenchEvents(projectDir: string, since?: string, until?: string):
         inputTokens: run.tokenUsage.input ?? 0,
         outputTokens: run.tokenUsage.output ?? 0,
         cacheCreationTokens: run.tokenUsage.cacheCreationInput ?? 0,
+        ...cacheWrite1hShare(run.tokenUsage.cacheCreationInput ?? 0, run.tokenUsage.cacheCreation1hInput),
         cacheReadTokens: run.tokenUsage.cacheReadInput ?? 0,
         calls: 1,
         model: normalizeEventMetadata(run.model),
@@ -519,6 +535,7 @@ interface SvManifest {
     inputTokens?: number;
     outputTokens?: number;
     cacheCreationInputTokens?: number;
+    cacheCreation1hInputTokens?: number;
     cacheReadInputTokens?: number;
     vendor?: string;
     model?: string;
@@ -541,6 +558,7 @@ function extractSvEvents(projectDir: string, since?: string, until?: string): To
       inputTokens: manifest.tokenUsage.inputTokens ?? 0,
       outputTokens: manifest.tokenUsage.outputTokens ?? 0,
       cacheCreationTokens: manifest.tokenUsage.cacheCreationInputTokens ?? 0,
+      ...cacheWrite1hShare(manifest.tokenUsage.cacheCreationInputTokens ?? 0, manifest.tokenUsage.cacheCreation1hInputTokens),
       cacheReadTokens: manifest.tokenUsage.cacheReadInputTokens ?? 0,
       calls: manifest.tokenUsage.calls ?? 0,
       vendor: normalizeEventMetadata(manifest.tokenUsage.vendor) ?? "unknown",
@@ -573,6 +591,7 @@ function extractDashboardEvents(
       inputTokens: record.inputTokens,
       outputTokens: record.outputTokens,
       cacheCreationTokens: record.cacheCreationTokens,
+      ...cacheWrite1hShare(record.cacheCreationTokens, record.cacheCreation1hTokens),
       cacheReadTokens: record.cacheReadTokens,
       calls: record.calls,
       vendor: normalizeEventMetadata(record.vendor),
@@ -620,8 +639,10 @@ function eventsToAggregate(events: TokenEvent[]): AggregateTokenUsage {
   const packages = emptyToolBreakdown();
   const byModel: Record<string, MeasuredTokens> = {};
   const measurement: { diagnosticStatus?: UsageStatus } = {};
+  const share: Pick<BillableTokens, "cacheCreation1hTokens"> = {};
 
   for (const ev of events) {
+    addCacheWrite1h(share, ev);
     carryUsageStatus(measurement, ev.diagnosticStatus);
     addEvent(packages[ev.package], ev);
     attributeToModel(byModel, ev);
@@ -633,6 +654,7 @@ function eventsToAggregate(events: TokenEvent[]): AggregateTokenUsage {
     totalInputTokens: sumPackages(packages, "inputTokens"),
     totalOutputTokens: sumPackages(packages, "outputTokens"),
     totalCacheCreationTokens: sumPackages(packages, "cacheCreationTokens"),
+    ...(share.cacheCreation1hTokens ? { totalCacheCreation1hTokens: share.cacheCreation1hTokens } : {}),
     totalCacheReadTokens: sumPackages(packages, "cacheReadTokens"),
     totalCalls: sumPackages(packages, "calls"),
     byModel,

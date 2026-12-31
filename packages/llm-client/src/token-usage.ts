@@ -409,6 +409,16 @@ export function emptyAggregateTokenUsage(): AggregateTokenUsage {
   return { calls: 0, inputTokens: 0, outputTokens: 0 };
 }
 
+/** Add one aggregate to another, calls included; cache fields appear only when non-zero. */
+export function mergeAggregateTokenUsage(target: AggregateTokenUsage, source: AggregateTokenUsage): void {
+  target.calls += source.calls;
+  target.inputTokens += source.inputTokens;
+  target.outputTokens += source.outputTokens;
+  for (const key of ["cacheCreationInputTokens", "cacheCreation1hInputTokens", "cacheReadInputTokens"] as const) {
+    if (source[key]) target[key] = (target[key] ?? 0) + source[key];
+  }
+}
+
 /**
  * Accumulate a single call's token usage into the aggregate.
  *

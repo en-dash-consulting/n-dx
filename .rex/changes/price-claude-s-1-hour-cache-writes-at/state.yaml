@@ -11,9 +11,23 @@ items:
     lastModified: "2026-12-31T19:19:14.020Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "97d1c494-fc06-4d6f-ac39-a5ceb26bb290":
-    lastModified: "2026-12-31T19:10:29.087Z"
+    status: "completed"
+    startedAt: "2026-12-31T19:20:20.096Z"
+    completedAt: "2026-12-31T19:32:51.710Z"
+    endedAt: "2026-12-31T19:32:51.710Z"
+    activeIntervals: [{"end":"2026-12-31T19:32:51.710Z","start":"2026-12-31T19:20:20.096Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "1-hour cache writes are priced at their own rate on every cost surface; item rollup now prices cache tokens of hench records."
+    lastModified: "2026-12-31T19:32:51.710Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a019c680-a9b8-4102-a8cc-37b1c15e4d6b":
+    status: "completed"
+    startedAt: "2026-12-31T19:32:51.710Z"
+    completedAt: "2026-12-31T19:32:51.710Z"
+    endedAt: "2026-12-31T19:32:51.710Z"
+    activeIntervals: [{"end":"2026-12-31T19:32:51.710Z","start":"2026-12-31T19:32:51.710Z"}]
+    appliedAt: "2026-12-31T19:32:51.710Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2026-12-31T19:09:24.476Z"
-    lastModified: "2026-12-31T19:10:29.087Z"
+    lastModified: "2026-12-31T19:32:51.710Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -111,6 +111,21 @@ describe("buildLiveTaskSnapshot", () => {
     expect(failed).toMatchObject({ status: "failed", pid: null, startedFrom: null, outcome: "Tests failed", logTail: [] });
   });
 
+  it("prices the 1-hour share of a review's cache writes without counting it as tokens", () => {
+    writePrd();
+    const reviewSpend = { turns: 1, input: 0, output: 0, cacheCreationInput: 1_000_000, cacheReadInput: 0 };
+    const spendWith = (share: object) => {
+      writeRun("r1", { model: "claude-opus-5", reviewPlan: { model: "claude-opus-5", modelSource: "flag", optional: true }, reviewSpend: { ...reviewSpend, ...share } });
+      clearWorktreesCache();
+      return buildLiveTaskSnapshot(ctx(), "t1").runs[0]!.reviewSpend!;
+    };
+    const plain = spendWith({});
+    const split = spendWith({ cacheCreation1hInput: 1_000_000 });
+    expect(plain.costUsd).toBeCloseTo(6.25, 10);
+    expect(split.costUsd).toBeCloseTo(10, 10);
+    expect(split.tokens).toBe(plain.tokens);
+  });
+
   it("carries the review a run was launched with, its spend and — once written — its report", () => {
     writePrd();
     writeRun("r1", {

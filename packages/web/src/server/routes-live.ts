@@ -45,7 +45,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { resolveLayout, type MemoryPressure } from "@n-dx/llm-client";
+import { addCacheWrite1h, cacheWrite1hShare, resolveLayout, type BillableTokens, type MemoryPressure } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { jsonResponse } from "./response-utils.js";
 import type { WebSocketBroadcaster } from "./websocket.js";
@@ -566,14 +566,15 @@ function totalTokens(tokens: RunDigestTokens): number {
 
 /** USD for a set of runs, priced per model by rex's table. */
 function priceRuns(runs: readonly RunDigest[]): number {
-  const byModel: Record<string, { inputTokens: number; outputTokens: number; cacheCreationTokens: number; cacheReadTokens: number }> = {};
-  const totals = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+  const byModel: Record<string, BillableTokens> = {};
+  const totals: BillableTokens = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
   for (const run of runs) {
     const bucket = (byModel[run.model ?? "unknown"] ??= { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
     for (const target of [bucket, totals]) {
       target.inputTokens += run.tokens.input;
       target.outputTokens += run.tokens.output;
       target.cacheCreationTokens += run.tokens.cacheCreationInput;
+      addCacheWrite1h(target, cacheWrite1hShare(run.tokens.cacheCreationInput, run.tokens.cacheCreation1hInput));
       target.cacheReadTokens += run.tokens.cacheReadInput;
     }
   }

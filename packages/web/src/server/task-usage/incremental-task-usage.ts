@@ -57,7 +57,7 @@ import { join } from "node:path";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { priceTokens, resolveModelPricing } from "@n-dx/llm-client";
+import { cacheWrite1hShare, priceTokens, resolveModelPricing } from "@n-dx/llm-client";
 import type { ItemRunTokens } from "../rex-gateway.js";
 import type { TaskUsageAccumulator } from "../shared-types.js";
 
@@ -493,7 +493,13 @@ export class IncrementalTaskUsageAggregator {
       const model = typeof data.model === "string" ? data.model : undefined;
       const { pricing, known } = resolveModelPricing(model);
       const { totalRaw } = priceTokens(
-        { inputTokens, outputTokens, cacheCreationTokens, cacheReadTokens },
+        {
+          inputTokens,
+          outputTokens,
+          cacheCreationTokens,
+          ...cacheWrite1hShare(cacheCreationTokens, tokenUsage?.cacheCreation1hInput),
+          cacheReadTokens,
+        },
         pricing,
       );
 
