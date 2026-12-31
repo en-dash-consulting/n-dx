@@ -16,15 +16,18 @@ import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
 import { readTreeFacts } from "../../process/tree-files.js";
 import {
-  clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, gitDirOf, readCopies, removeCopy, UnsavedCopyError, worktreeName, type CopyList,
+  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, gitDirOf, readCopies, removeCopy, UnsavedCopyError, worktreeName,
+  type CopiedFile, type CopyList,
 } from "../../process/unsaved-copy.js";
+import { getCurrentHead } from "../../process/exec.js";
 import { readStash, stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import {
-  changedUnsavedFiles, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, type RecordedEntry,
+  committedUnsavedFiles, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, type RecordedEntry,
 } from "../../process/unsaved-files.js";
 import { readIgnored } from "../../process/unsaved-ignored.js";
 import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
-import { clearKeepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
+import { putIndexEntries } from "../../process/unsaved-put-back.js";
+import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
 import { info, warn } from "../../types/output.js";
 import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
 
@@ -94,6 +97,11 @@ export interface KeepUnsavedInvocation {
   /** The files that were unsaved, the plan's own left out: those are committed first. */
   unsavedBefore: UnsavedFile[];
   /**
+   * After the commit of `--reset-deferred` went through. Throws like
+   * {@link checkBeforeRun}. The plan's files are left out: the reset writes them.
+   */
+  checkAfterReset(): Promise<void>;
+  /**
    * After the plan's files were committed, or that failed. Throws a
    * {@link KeepUnsavedRefusal} naming a file that is no longer as it was.
    */
@@ -124,10 +132,11 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     } catch (err) {
       throw asRefusal(err) ?? err;
     }
-    return { unsavedBefore: [], checkBeforeRun: async () => {} };
+    return { unsavedBefore: [], checkAfterReset: async () => {}, checkBeforeRun: async () => {} };
   }
 
   const runId = randomUUID();
+  const head = getCurrentHead(projectDir);
   let theirs: RecordedEntry[];
   let plan: Set<string>;
   let copy: CopyList | undefined;
@@ -148,12 +157,34 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
 
   const unsavedBefore = theirs.map(({ path, file, index, flag }) => ({ path, file, index, ...(flag ? { flag } : {}) }));
 
+  /**
+   * The plan's files are the person's until a commit holds them: their index
+   * entries are set back to what they were, which a rejected planning commit
+   * leaves staged. Gives back those files.
+   */
+  const putPlanEntriesBack = async (): Promise<CopiedFile[]> => {
+    if (!copy) return [];
+    const files = copy.files.filter((file) => plan.has(file.path));
+    const committed = new Set(await committedUnsavedFiles(projectDir, head, files));
+    const uncommitted = files.filter((file) => !committed.has(file.path));
+    await putIndexEntries(projectDir, copy, uncommitted);
+    return uncommitted;
+  };
+
   endings.set(projectDir, async () => {
     try {
-      await unstageOwnWork(projectDir, unsavedBefore);
-      if (copy && copy.files.length > 0 && (await changedUnsavedFiles(projectDir, copy.files)).length === 0) {
+      await unstageOwnWork(projectDir, [...unsavedBefore, ...await putPlanEntriesBack()]);
+      if (!copy || copy.files.length === 0) return;
+      const changed = await changedCopiedFiles(projectDir, copy.files);
+      if (changed.length === 0) {
         await removeCopy(projectDir, runId);
+        return;
       }
+      const told = keepUnsavedStart(projectDir)?.told;
+      const untold = changed.filter((path) => !told?.has(path));
+      if (untold.length === 0) return;
+      const note = formatUnsavedFilesTouched({ changed: untold, stashed: await stashedSinceStart(projectDir) });
+      warn(withPutBackHint(projectDir, note));
     } catch (err) {
       // The copy stays: nobody could say the files are as they were.
       warn(`The unsaved files could not be checked at the end, so n-dx keeps its copy of them: ${(err as Error).message}`);
@@ -169,21 +200,30 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     copied: copy?.files.map((file) => file.path) ?? [],
     ignored: await readIgnored(projectDir, (path) => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix)),
     stash: await readStash(projectDir),
+    told: new Set(),
   };
   setKeepUnsavedStart(projectDir, start);
 
+  const refuseChanged = async (files: readonly CopiedFile[]): Promise<void> => {
+    const changed = await changedCopiedFiles(projectDir, files);
+    if (changed.length === 0) return;
+    for (const path of changed) start.told.add(path);
+    const note = formatUnsavedFilesTouched({ changed, stashed: await stashedSinceStart(projectDir) });
+    throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, note)}`);
+  };
+
   return {
     unsavedBefore,
+    checkAfterReset: () => refuseChanged(copy?.files.filter((file) => !plan.has(file.path)) ?? []),
     async checkBeforeRun(planCommitted) {
       // The commit holds the plan's files now, as the person's hooks left them.
       if (planCommitted && copy && plan.size > 0) {
         copy = await dropFromCopy(projectDir, copy, plan);
         start.copied = copy.files.map((file) => file.path);
       }
-      const changed = copy ? await changedUnsavedFiles(projectDir, copy.files) : [];
-      if (changed.length === 0) return;
-      const note = formatUnsavedFilesTouched({ changed, stashed: await stashedSinceStart(projectDir) });
-      throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, note)}`);
+      // What n-dx staged for a commit that was rejected is no change of theirs.
+      if (!planCommitted) await putPlanEntriesBack();
+      await refuseChanged(copy?.files ?? []);
     },
   };
 }

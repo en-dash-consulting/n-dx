@@ -15,7 +15,7 @@ import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
 import {
-  copyDir, copyTree, entryObjects, gitDirOf, gitdirAside, writeCopies, writeList, type CopiedFile, type CopyList,
+  copyDir, copyTree, entryObjects, gitDirOf, gitdirAside, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
   hashFile, hashUnsaved, INTENT_TO_ADD, isInnerRepository, listDirtyEntries, listInnerFiles, readIndexEntries, type RecordedEntry,
@@ -36,8 +36,14 @@ export interface CopyState {
 
 const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
 
-/** Mode and commit of a submodule's entry; what git says about its content is in its hash. */
-const bareEntry = (index: string): string => index.startsWith("160000 ") ? index.split(" ").slice(0, 2).join(" ") : index;
+/**
+ * Mode and commit of a submodule's entry; what git says about its content is in
+ * its hash. `""` for no entry: git gives zeros for one while HEAD has the file.
+ */
+const bareEntry = (index: string): string => {
+  if (/^0+ 0+( S\S*)?$/.test(index)) return "";
+  return index.startsWith("160000 ") ? index.split(" ").slice(0, 2).join(" ") : index;
+};
 
 /** The records of `files` as they stand in the folder now. */
 async function readNow(projectDir: string, files: readonly CopiedFile[]): Promise<Map<string, RecordedEntry>> {
@@ -55,7 +61,7 @@ async function readNow(projectDir: string, files: readonly CopiedFile[]): Promis
       ...(flag ? { flag } : {}),
       staged: entry?.staged ?? false,
       // One git was told not to look at may differ from the index without git saying so.
-      unstaged: entry?.unstaged ?? flag !== undefined,
+      unstaged: entry?.unstaged || flag !== undefined,
     });
   }
   return now;
@@ -67,12 +73,14 @@ const sameEntry = (was: CopiedFile, is: RecordedEntry): boolean =>
 /** Each copied file against the folder as it is now. Only reads. */
 export async function readCopyStates(projectDir: string, files: readonly CopiedFile[]): Promise<CopyState[]> {
   const now = await readNow(projectDir, files);
+  const otherMode = await otherModes((await readTreeFacts(projectDir)).root, files);
   return files.map((file) => {
     const is = now.get(file.path)!;
+    const same = is.file === file.file && !otherMode.has(file.path);
     return {
       path: file.path,
       kind: file.kind,
-      file: is.file === file.file ? "same" : is.file === ABSENT ? "gone" : "changed",
+      file: same ? "same" : is.file === ABSENT ? "gone" : "changed",
       index: sameEntry(file, is) ? "same" : "changed",
     };
   });
@@ -193,6 +201,16 @@ async function putIndexEntry(dir: string, root: string, file: CopiedFile): Promi
   });
 }
 
+/** Set the index entries of `files` of a copy to what they were, where they differ. The files stay as they are. */
+export async function putIndexEntries(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<void> {
+  if (files.length === 0) return;
+  const { root } = await readTreeFacts(projectDir);
+  const now = await readNow(projectDir, files);
+  for (const file of files) {
+    if (!sameEntry(file, now.get(file.path)!)) await putIndexEntry(copyDir(projectDir, list.run), root, file);
+  }
+}
+
 async function putFile(dir: string, root: string, replaced: string, file: CopiedFile): Promise<void> {
   const to = join(root, file.path);
   const blocked = await blockedBy(root, file.path);
@@ -225,9 +243,10 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
   const { root, trackMode } = await readTreeFacts(projectDir);
   const result: PutBackResult = { putBack: [], alreadySame: [], failed: [] };
   const now = await readNow(projectDir, files);
+  const otherMode = await otherModes(root, files);
+  const sameFile = (file: CopiedFile): boolean => now.get(file.path)!.file === file.file && !otherMode.has(file.path);
   const differ = files.filter((file) => {
-    const is = now.get(file.path)!;
-    const same = is.file === file.file && sameEntry(file, is);
+    const same = sameFile(file) && sameEntry(file, now.get(file.path)!);
     if (same) result.alreadySame.push(file.path);
     return !same;
   });
@@ -246,7 +265,7 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
       if (!isInnerRepository(file) && await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
         throw new Error("the copy of it was changed since it was made");
       }
-      if (now.get(file.path)!.file !== file.file) await putFile(dir, root, replaced, file);
+      if (!sameFile(file)) await putFile(dir, root, replaced, file);
       if (!sameEntry(file, now.get(file.path)!)) await putIndexEntry(dir, root, file);
     } catch (err) {
       result.failed.push({ path: file.path, reason: (err as Error).message });

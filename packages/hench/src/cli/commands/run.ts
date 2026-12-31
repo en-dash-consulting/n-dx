@@ -2386,6 +2386,8 @@ async function runInvocation(
       await unsaved?.checkBeforeRun(false);
       throw err;
     }
+    // So can a hook of one that went through, and the invocation may end before the next check.
+    await unsaved?.checkAfterReset();
     if (dryRun) {
       wouldResetIds = new Set(collectResettableTasks((await store.loadDocument()).items, assignee).map((t) => t.id));
     }
@@ -2808,6 +2810,7 @@ export async function shouldStopForUncommittedWork(
     const ignored = keepUnsavedStart(projectDir)?.ignored;
     if (ignored) leftover.paths = leftover.paths.filter((path) => !wasIgnored(ignored, path));
     if (touched.length > 0) info(`\n${colorWarn(withPutBackHint(projectDir, formatUnsavedFilesTouched({ changed: touched })))}`);
+    for (const path of touched) keepUnsavedStart(projectDir)?.told.add(path);
     leftover.paths = leftover.paths.filter((path) => !touched.includes(path));
     if (leftover.paths.length === 0) {
       info(colorWarn("Stopping before the next task."));

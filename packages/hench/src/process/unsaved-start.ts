@@ -24,6 +24,8 @@ export interface KeepUnsavedStart {
   ignored: IgnoredAtStart;
   /** Commits of the stash entries, newest first. */
   stash: string[];
+  /** Copied files already named as not as they were, so the end names only the others. */
+  told: Set<string>;
 }
 
 const DEFAULT_COMMIT_TIMEOUT = 30_000;

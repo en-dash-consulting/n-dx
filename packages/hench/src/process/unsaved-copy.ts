@@ -23,11 +23,14 @@ import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, ren
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
+import { warn } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { isPidAlive } from "./run-liveness.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
-import { hashFile, hashUnsaved, INTENT_TO_ADD, isInnerRepository, listInnerFiles, type RecordedEntry } from "./unsaved-files.js";
+import {
+  changedUnsavedFiles, hashFile, hashUnsaved, INTENT_TO_ADD, isInnerRepository, listInnerFiles, type RecordedEntry,
+} from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
 const PARTIAL_PREFIX = ".partial-";
@@ -235,7 +238,27 @@ export async function copyRefusal(projectDir: string): Promise<string | undefine
   return at ? access(at, constants.W_OK | constants.X_OK).then(() => undefined, (err: Error) => err.message) : undefined;
 }
 
-/** Every finished copy of this repository, oldest first. */
+/** Copied files whose permission bits are no longer what they were. Their hash holds only the owner's execute bit. */
+export async function otherModes(root: string, files: readonly CopiedFile[]): Promise<Set<string>> {
+  const paths = new Set<string>();
+  for (const { path, kind, mode } of files) {
+    if (kind !== "file") continue;
+    const entry = await lstat(join(root, path)).catch(() => undefined);
+    if (entry?.isFile() && (entry.mode & 0o7777) !== mode) paths.add(path);
+  }
+  return paths;
+}
+
+/** {@link changedUnsavedFiles}, and those with other permission bits. */
+export async function changedCopiedFiles(projectDir: string, files: readonly CopiedFile[]): Promise<string[]> {
+  if (files.length === 0) return [];
+  const { root } = await readTreeFacts(projectDir);
+  const changed = await otherModes(root, files);
+  for (const path of await changedUnsavedFiles(projectDir, files)) changed.add(path);
+  return files.map((file) => file.path).filter((path) => changed.has(path));
+}
+
+/** Every finished copy of this repository, oldest first. One that cannot be read is named and left out. */
 export async function readCopies(projectDir: string): Promise<CopyList[]> {
   const copies = copiesDir(projectDir);
   const names = copies ? await readdir(copies).catch((err: NodeJS.ErrnoException) => {
@@ -245,12 +268,19 @@ export async function readCopies(projectDir: string): Promise<CopyList[]> {
   const lists: CopyList[] = [];
   for (const name of names) {
     if (name.startsWith(".")) continue;
-    lists.push(JSON.parse(await readFile(join(copies!, name, LIST_FILE), "utf-8")) as CopyList);
+    const dir = join(copies!, name);
+    try {
+      lists.push(JSON.parse(await readFile(join(dir, LIST_FILE), "utf-8")) as CopyList);
+    } catch (err) {
+      // A build in another worktree may have removed its copy just now.
+      if (!(await lstat(dir).then(() => true, () => false))) continue;
+      warn(`n-dx could not read the copy of unsaved files in ${dir}: ${(err as Error).message}`);
+    }
   }
   return lists.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** Remove what a process stopped while still copying left: its run had not begun. */
+/** Remove what a process stopped while still copying left, its run had not begun, or while removing a copy. */
 export async function clearUnfinishedCopies(projectDir: string): Promise<void> {
   const copies = copiesDir(projectDir);
   for (const name of copies ? await readdir(copies).catch(() => []) : []) {
@@ -279,7 +309,15 @@ export async function dropFromCopy(projectDir: string, list: CopyList, paths: Re
   return left;
 }
 
-/** Delete a whole copy. */
+/** Delete a whole copy. It loses its name first, so one half deleted is never read, and {@link clearUnfinishedCopies} finds it. */
 export async function removeCopy(projectDir: string, run: string): Promise<void> {
-  await rm(copyDir(projectDir, run), REMOVAL);
+  const dir = copyDir(projectDir, run);
+  const partial = join(dirname(dir), `${PARTIAL_PREFIX}${process.pid}-${run}`);
+  try {
+    await rename(dir, partial);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  await rm(partial, REMOVAL);
 }

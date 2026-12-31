@@ -278,8 +278,13 @@ export async function recordUnsavedEntries(projectDir: string): Promise<Recorded
   }
   const entries = await listDirtyEntries(projectDir);
   const marked = new Map([...await readIndexEntries(root)].filter(([, entry]) => entry.flag));
-  const listed = new Set(entries.map((entry) => entry.path));
-  entries.push(...(await listHiddenEntries(projectDir, root, marked)).filter((entry) => !listed.has(entry.path)));
+  const listed = new Map(entries.map((entry) => [entry.path, entry]));
+  for (const hidden of await listHiddenEntries(projectDir, root, marked)) {
+    // One that is staged is listed, without a word of its edits in the folder.
+    const entry = listed.get(hidden.path);
+    if (entry) entry.unstaged = true;
+    else entries.push(hidden);
+  }
 
   const recorded: RecordedEntry[] = [];
   const unreadable: string[] = [];

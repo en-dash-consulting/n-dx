@@ -63,8 +63,12 @@ export class KeepUnsavedChecks {
 
   /** Put recorded files that are not as they were on the run's record, as told. */
   record(paths: readonly string[]): void {
-    const { run } = this.opts;
-    for (const path of paths) this.told.add(path);
+    const { run, projectDir } = this.opts;
+    const start = keepUnsavedStart(projectDir);
+    for (const path of paths) {
+      this.told.add(path);
+      start?.told.add(path);
+    }
     run.unsavedTouched = [...new Set([...(run.unsavedTouched ?? []), ...paths])];
   }
 
