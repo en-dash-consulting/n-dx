@@ -7,7 +7,11 @@ import { describe, it, expect, vi } from "vitest";
  */
 
 import { runQuickReviewStep } from "../../../../src/agent/lifecycle/quick-review-step.js";
-import type { QuickReviewReply, QuickReviewStepDeps } from "../../../../src/agent/lifecycle/quick-review-step.js";
+import type {
+  QuickFixSessionResult,
+  QuickReviewReply,
+  QuickReviewStepDeps,
+} from "../../../../src/agent/lifecycle/quick-review-step.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
 import type { RunRecord } from "../../../../src/schema/index.js";
 
@@ -280,5 +284,119 @@ describe("runQuickReviewStep — what it records", () => {
     const writeReport = vi.fn(async () => "x");
     await runQuickReviewStep(deps({ reviews: 1, writeReport }));
     expect(writeReport).not.toHaveBeenCalled();
+  });
+});
+
+describe("runQuickReviewStep: the fix session", () => {
+  const session = (over: Partial<QuickFixSessionResult> = {}): QuickFixSessionResult => ({
+    vendor: "claude", model: "opus-exec", changedFiles: ["src/a.ts"], ...over,
+  });
+  const answer = (...results: object[]) => JSON.stringify({ results });
+
+  it("gives one session every must-fix and should-fix finding from all reviewers, numbered, unmerged, and nothing else", async () => {
+    const fix = vi.fn(async () => session({
+      answer: answer({ n: 1, action: "fixed", reason: "guarded" }, { n: 2, action: "fixed", reason: "same" },
+        { n: 3, action: "skipped", reason: "intended" }),
+    }));
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 2,
+      review: async (_prompt, reviewer) => reply(reviewer === 1
+        ? [finding("A", "must-fix"), finding("C", "not-worth-fixing")]
+        : [finding("A", "must-fix"), finding("B", "should-fix")]),
+      fix,
+    }));
+    expect(fix).toHaveBeenCalledTimes(1);
+    const [message, given] = fix.mock.calls[0] as unknown as [string, { id: string }[]];
+    expect(given.map((f) => f.id)).toEqual(["q1", "q3", "q4"]);
+    expect(message).toMatch(/^1\. \[high\/must-fix\] A\n/);
+    expect(message).toContain("\n2. [high/must-fix] A\n");
+    expect(message).toContain("\n3. [high/should-fix] B\n");
+    expect(message).not.toMatch(/\bC\b|Add a|export const/);
+    expect(record.findings.map((f) => [f.id, f.outcome, f.reason])).toEqual([
+      ["q1", "fixed", "guarded"],
+      ["q2", "dropped", "the reviewer judged it not-worth-fixing"],
+      ["q3", "fixed", "same"],
+      ["q4", "dropped", "the fix session skipped it: intended"],
+    ]);
+    expect(record.fix).toMatchObject({ vendor: "claude", model: "opus-exec", findings: ["q1", "q3", "q4"], changedFiles: ["src/a.ts"] });
+    expect(record.fix?.error).toBeUndefined();
+  });
+
+  it("starts no fix session when no finding is must-fix or should-fix", async () => {
+    const fix = vi.fn(async () => session());
+    const { record } = await runQuickReviewStep(deps({
+      reviews: 1, review: async () => reply([finding("C", "not-worth-fixing")]), fix,
+    }));
+    expect(fix).not.toHaveBeenCalled();
+    expect(record.fix).toBeUndefined();
+  });
+
+  it("defers every finding with the reason when the session cannot start", async () => {
+    for (const fix of [
+      async () => session({ notStarted: "a cost limit was reached", changedFiles: [] }),
+      async () => { throw new Error("claude not found"); },
+    ]) {
+      const { record } = await runQuickReviewStep(deps({ reviews: 1, review: async () => reply([finding("A", "must-fix")]), fix }));
+      expect(record.findings[0]).toMatchObject({ outcome: "deferred" });
+      expect(record.findings[0]!.reason).toMatch(/^the fix session could not start: (a cost limit was reached|claude not found)$/);
+      expect(record.fix?.notStarted).toBeDefined();
+      expect(record.notRun).toBeUndefined();
+    }
+  });
+
+  it("defers findings an unreadable or partial answer cannot vouch for, and still records the changed files", async () => {
+    const unreadable = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      fix: async () => session({ answer: "I fixed it.", changedFiles: ["src/a.ts"] }),
+    }));
+    expect(unreadable.record.findings[0]).toMatchObject({
+      outcome: "deferred",
+      reason: "the fix session's answer could not be read: it held no JSON object with a results array",
+    });
+    expect(unreadable.record.fix?.changedFiles).toEqual(["src/a.ts"]);
+    expect(unreadable.record.fix?.error).toMatch(/answer could not be read/);
+
+    const crashed = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      fix: async () => session({ error: "it was stopped: SIGINT", changedFiles: ["src/a.ts"] }),
+    }));
+    expect(crashed.record.findings[0]).toMatchObject({
+      outcome: "deferred", reason: "the fix session's answer could not be read: it was stopped: SIGINT",
+    });
+    expect(crashed.record.fix?.error).toBe("it was stopped: SIGINT");
+
+    const partial = await runQuickReviewStep(deps({
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix"), finding("B", "should-fix")]),
+      fix: async () => session({ answer: answer({ n: 2, action: "fixed", reason: "r" }) }),
+    }));
+    expect(partial.record.findings.map((f) => [f.outcome, f.reason])).toEqual([
+      ["deferred", "the fix session's answer left it out"],
+      ["fixed", "r"],
+    ]);
+  });
+
+  it("counts the session's tokens in the step's cost, at its own model, on the run before the report is written", async () => {
+    const run = newRun();
+    let fixSpendAtWrite: unknown;
+    const { record } = await runQuickReviewStep(deps({
+      run,
+      reviews: 1,
+      review: async () => reply([finding("A", "must-fix")]),
+      fix: async () => session({
+        answer: answer({ n: 1, action: "fixed", reason: "r" }),
+        tokenUsage: { input: 1_000, output: 200, cacheReadInput: 50 },
+        turns: 4,
+      }),
+      price: (spend, model) => spend.output / (model === "opus-exec" ? 100 : 10),
+      writeReport: async () => { fixSpendAtWrite = run.quickReview?.fix?.spend; return "p"; },
+    }));
+    expect(record.fix?.spend).toEqual({ turns: 4, input: 1_000, output: 200, cacheCreationInput: 0, cacheReadInput: 50 });
+    expect(fixSpendAtWrite).toEqual(record.fix?.spend);
+    expect(record.fix?.costUsd).toBeCloseTo(2);
+    // Reviewers: 10 output at the review model (/10) = 1; fix: 200 at /100 = 2.
+    expect(record.costUsd).toBeCloseTo(3);
   });
 });

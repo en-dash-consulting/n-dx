@@ -2,9 +2,11 @@
  * The quick review step: several fresh reviewers read a validated diff at the
  * same time, and every finding they report gets an outcome.
  *
- * For now the step only reports: must-fix and should-fix findings are
- * deferred, the rest dropped. The fix, the re-validation and the check of the
- * fix come later.
+ * Must-fix and should-fix findings, from every reviewer, numbered and not
+ * merged, go to one fresh fix session, which settles each as fixed or skipped
+ * with a reason. The rest are dropped. A finding the session's answer does not
+ * vouch for stays deferred. The re-validation and the check of the fix come
+ * later.
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -17,14 +19,19 @@
  */
 
 import {
+  buildQuickFixMessage,
   buildQuickReviewMessage,
   countQuickReviewers,
   formatQuickReviewFindings,
+  isQuickFixable,
   numberQuickFindings,
+  readQuickFixAnswer,
   readQuickReviewReply,
+  settleQuickFix,
 } from "../analysis/quick-review.js";
 import type { QuickReviewDiff, UnnumberedQuickFinding } from "../analysis/quick-review.js";
 import type {
+  RunQuickFixRecord,
   RunQuickReviewFinding,
   RunQuickReviewRecord,
   RunRecord,
@@ -37,6 +44,28 @@ import { info, subsection, warn } from "../../types/output.js";
 export interface QuickReviewReply {
   text: string;
   tokenUsage?: TokenUsage;
+}
+
+/** What one fix session did. */
+export interface QuickFixSessionResult {
+  vendor: string;
+  model: string;
+  /** Set when no session started; nothing was changed or spent. */
+  notStarted?: string;
+  /** Set when the session started but ended in an error. Its changes still count. */
+  error?: string;
+  /** The session's answer: the file it wrote, else its final message. */
+  answer?: string;
+  /** Where the answer was read from, when it was the file. */
+  answerPath?: string;
+  /** Files the session changed, outside hench's records and pre-run dirt. */
+  changedFiles: string[];
+  /** Pre-run dirty files it changed too: reported, never committed with the fix. */
+  preRunDirtyFiles?: string[];
+  /** Tokens the session spent, already charged to the run by the caller. */
+  tokenUsage?: TokenUsage;
+  /** Turns those tokens were spent over. */
+  turns?: number;
 }
 
 export interface QuickReviewStepDeps {
@@ -67,8 +96,15 @@ export interface QuickReviewStepDeps {
    * limits see it before anything else is spent.
    */
   charge?: (usage: TokenUsage) => void;
-  /** The step's spend in USD at the review model's price. */
-  price?: (spend: RunReviewSpend) => number;
+  /** Spend in USD at a model's price: the reviewers' at the review model, the fix's at its own. */
+  price?: (spend: RunReviewSpend, model: string) => number;
+  /**
+   * Run one fresh fix session on the must-fix and should-fix findings. Gets
+   * the message (the numbered findings, nothing else) and the findings in
+   * that order. Absent means no fix session can run, and they stay deferred.
+   * A throw is recorded as the session not starting.
+   */
+  fix?: (message: string, findings: readonly RunQuickReviewFinding[]) => Promise<QuickFixSessionResult>;
   /**
    * Write the findings in full (`.hench/reviews/<run-id>-quick.json`) and
    * return the path. A throw is printed; the findings stay on the run.
@@ -111,7 +147,12 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
         warn(`Could not write the quick review report: ${(err as Error).message}. The findings are on the run record.`);
       }
     }
-    if (record.spend && deps.price) record.costUsd = deps.price(record.spend);
+    if (deps.price) {
+      if (record.fix?.spend) record.fix.costUsd = deps.price(record.fix.spend, record.fix.model);
+      if (record.spend || record.fix?.costUsd !== undefined) {
+        record.costUsd = (record.spend ? deps.price(record.spend, model) : 0) + (record.fix?.costUsd ?? 0);
+      }
+    }
     record.durationMs = Math.max(0, now() - startedAt);
     for (const line of formatQuickReviewFindings(record)) info(line);
     return { record, usage };
@@ -206,7 +247,69 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
   }
   if (failures.length > 0) record.failures = failures;
   if (record.usable === 0) record.notRun = `none of the ${reviews} reviewer(s) returned a usable report`;
+
+  const fixable = record.findings.filter(isQuickFixable);
+  if (fixable.length > 0 && deps.fix) await runFix(deps, record, fixable);
   return done();
+}
+
+/**
+ * Hand the fixable findings to one fix session and settle each from what it
+ * did. The findings' outcomes and `record.fix` are written in place.
+ */
+async function runFix(
+  deps: QuickReviewStepDeps,
+  record: RunQuickReviewRecord,
+  given: RunQuickReviewFinding[],
+): Promise<void> {
+  subsection(`Quick review fix (${given.length} finding${given.length === 1 ? "" : "s"})`);
+  let result: QuickFixSessionResult;
+  try {
+    result = await deps.fix!(buildQuickFixMessage(given), given);
+  } catch (err) {
+    result = { vendor: "", model: "", notStarted: (err as Error).message, changedFiles: [] };
+  }
+  const fix: RunQuickFixRecord = {
+    vendor: result.vendor,
+    model: result.model,
+    findings: given.map((f) => f.id),
+    changedFiles: result.changedFiles,
+    ...(result.preRunDirtyFiles?.length ? { preRunDirtyFiles: result.preRunDirtyFiles } : {}),
+    ...(result.answerPath ? { answerPath: result.answerPath } : {}),
+  };
+  // On the run before anything else is awaited, so the spend gate prices it.
+  record.fix = fix;
+  if (result.tokenUsage) {
+    const t = result.tokenUsage;
+    fix.spend = {
+      turns: result.turns ?? 1,
+      input: t.input ?? 0,
+      output: t.output ?? 0,
+      cacheCreationInput: t.cacheCreationInput ?? 0,
+      cacheReadInput: t.cacheReadInput ?? 0,
+    };
+  }
+
+  if (result.notStarted) {
+    fix.notStarted = result.notStarted;
+    for (const f of given) {
+      f.outcome = "deferred";
+      f.reason = `the fix session could not start: ${result.notStarted}`;
+    }
+    return;
+  }
+
+  const answer = result.answer === undefined ? null : readQuickFixAnswer(result.answer);
+  const unreadable = answer !== null
+    ? undefined
+    : result.answer === undefined || !result.answer.trim()
+      ? result.error ?? "it gave none"
+      : "it held no JSON object with a results array";
+  const problems: string[] = [];
+  if (result.error) problems.push(result.error);
+  if (answer === null && unreadable !== result.error) problems.push(`its answer could not be read: ${unreadable}`);
+  if (problems.length > 0) fix.error = problems.join("; ");
+  settleQuickFix({ given, answer, unreadable, changedFiles: result.changedFiles });
 }
 
 /** Save an unusable reply, so its cause can be found; returns what to add to the failure line. */

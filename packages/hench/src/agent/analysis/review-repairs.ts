@@ -1,6 +1,7 @@
 /**
- * Review-repair tracking — which files the adversarial review pass changed,
- * and the commit that keeps those changes from being orphaned.
+ * Review-repair tracking — which files the adversarial review pass (or the
+ * quick review's fix session) changed, and the commit that keeps those
+ * changes from being orphaned.
  *
  * On the autoCommit path the executor commits its own work *before* the
  * review pass runs, the reviewer is barred from committing, and the
@@ -100,6 +101,11 @@ export interface CommitReviewRepairsOptions {
   /** Co-authorship trailer line, supplied by the caller to avoid a lifecycle import. */
   trailer: string;
   /**
+   * What the paths are, for the subject line and the `N-DX:` trailer.
+   * Default: the review pass's repairs.
+   */
+  source?: { subject: string; provenance: string };
+  /**
    * Checkout the run started in. When the working tree has since moved to
    * another branch or worktree this commit is refused. Omitted means there is
    * nothing to enforce (non-git project, or a run record predating the field).
@@ -121,6 +127,7 @@ export async function commitReviewRepairs(
   opts: CommitReviewRepairsOptions,
 ): Promise<string | undefined> {
   const { paths, runId, taskId, trailer, origin, timeout = GIT_TIMEOUT } = opts;
+  const source = opts.source ?? { subject: "apply adversarial-review repairs", provenance: "review-pass repairs" };
   if (paths.length === 0) return undefined;
 
   // Checked before anything is staged so a refusal leaves the tree untouched.
@@ -148,9 +155,9 @@ export async function commitReviewRepairs(
     [
       "commit",
       "-m",
-      `fix(review): apply adversarial-review repairs (run ${runId})`,
+      `fix(review): ${source.subject} (run ${runId})`,
       "-m",
-      `N-DX: review-pass repairs (task ${taskId})\nN-DX-Item: ${taskId}\n${trailer}`,
+      `N-DX: ${source.provenance} (task ${taskId})\nN-DX-Item: ${taskId}\n${trailer}`,
       "--",
       ...paths,
     ],

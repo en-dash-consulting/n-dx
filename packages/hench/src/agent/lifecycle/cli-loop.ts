@@ -70,8 +70,15 @@ import {
 import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
+import type { QuickFixSessionResult } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
-import { collectQuickReviewDiff, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
+import {
+  buildQuickFixSystemPrompt,
+  collectQuickReviewDiff,
+  quickFixAnswerPath,
+  writeQuickReviewReply,
+  writeQuickReviewReport,
+} from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -1807,6 +1814,9 @@ export function currentRunSpendUsd(opts: {
     + (run.reviewSpend ? priceRunUsd({ tokenUsage: run.reviewSpend, model: reviewModel ?? model }) : 0)
     + (run.quickReview?.spend
       ? priceRunUsd({ tokenUsage: run.quickReview.spend, model: run.quickReview.model || model })
+      : 0)
+    + (run.quickReview?.fix?.spend
+      ? priceRunUsd({ tokenUsage: run.quickReview.fix.spend, model: run.quickReview.fix.model || model })
       : 0);
 }
 
@@ -1965,6 +1975,144 @@ async function runExecutorFix(
   return { ok: true, sessionId: spawned.sessionId ?? sessionId };
 }
 
+/** What the quick review's fix session runs with: the executor's vendor, model and bounds. */
+export interface QuickFixSessionContext {
+  adapter: VendorAdapter;
+  vendor: LLMVendor;
+  cliBinary: string;
+  cliEnv: NodeJS.ProcessEnv;
+  policy: ExecutionPolicy;
+  /** Model label for token accounting. */
+  model: string;
+  /** Model flag the work spawn used, when it sent one. */
+  spawnModel?: string;
+  effort?: string;
+  mcpConfigPath?: string;
+  henchDir: string;
+  projectDir: string;
+  /** Paths dirty before the run: the operator's, never committed with the fix. */
+  baselineDirty: readonly string[];
+  pidHolder?: Pick<LiveSpawnProgress, "vendorPid">;
+  spawnBounds?: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate">;
+  configBackstop?: ConfigBackstop;
+}
+
+/**
+ * The quick review's fix session: a fresh session of the executor's vendor
+ * and model (never the work session resumed, which would defend its own
+ * code), given only the numbered findings. It edits and never commits; what
+ * it changed is read from working-tree snapshots taken around it, so the
+ * operator's pre-run dirt is told apart and left out.
+ *
+ * Never throws: whatever goes wrong is in the result, and any file the
+ * session changed is still reported, so it is still handled as a fix.
+ */
+async function runQuickFixSession(
+  ctx: QuickFixSessionContext,
+  run: RunRecord,
+  message: string,
+  findings: number,
+): Promise<QuickFixSessionResult> {
+  const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
+  const abort = ctx.spawnBounds?.abortSignal;
+  if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
+
+  const answerPath = quickFixAnswerPath(ctx.henchDir, run.id);
+  let before: DirtySnapshot;
+  try {
+    // A stale answer from an earlier attempt must not read as this session's.
+    await rm(answerPath, { force: true });
+    await mkdir(dirname(answerPath), { recursive: true, mode: 0o700 });
+    before = await snapshotDirtyState(ctx.projectDir);
+  } catch (err) {
+    return { ...base, notStarted: `could not prepare the working-tree snapshot: ${(err as Error).message}` };
+  }
+  const headBefore = captureStartingHead(ctx.projectDir);
+
+  const envelope = createPromptEnvelope([
+    { name: "system" as PromptSectionName, content: buildQuickFixSystemPrompt(answerPath) } as PromptSection,
+    { name: "brief" as PromptSectionName, content: message } as PromptSection,
+  ]);
+  const spawnConfig = ctx.adapter.buildSpawnConfig(envelope, ctx.policy, {
+    model: ctx.spawnModel,
+    effort: ctx.effort,
+    // The session has to edit; `plan` would leave it able to describe a fix only.
+    permissionMode: "acceptEdits",
+    mcpConfigPath: ctx.mcpConfigPath,
+  });
+  stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
+  emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
+
+  let spawned: SpawnResult | undefined;
+  let thrown: string | undefined;
+  try {
+    spawned = await withHeartbeat(
+      "waiting on quick review fix",
+      spawnWithAdapter({
+        adapter: ctx.adapter,
+        spawnConfig,
+        cliBinary: ctx.cliBinary,
+        cliEnv: ctx.cliEnv,
+        cwd: ctx.projectDir,
+        tokenMetadata: { vendor: ctx.vendor, model: ctx.model },
+        pidHolder: ctx.pidHolder,
+        ...ctx.spawnBounds,
+        configBackstop: ctx.configBackstop,
+      }),
+    );
+  } catch (err) {
+    thrown = (err as Error).message;
+  }
+  if (spawned?.budgetExceeded) return { ...base, notStarted: spawned.budgetExceeded.message };
+
+  // What changed, whatever became of the session: a fix that died halfway
+  // still left its edits, and they need an owner.
+  let changed: string[] = [];
+  let snapshotError: string | undefined;
+  try {
+    changed = diffDirtyState(before, await snapshotDirtyState(ctx.projectDir))
+      .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS));
+  } catch (err) {
+    snapshotError = `could not tell which files it changed: ${(err as Error).message}`;
+  }
+  const preRunDirty = new Set(ctx.baselineDirty);
+  const changedFiles = changed.filter((path) => !preRunDirty.has(path));
+  const preRunDirtyFiles = changed.filter((path) => preRunDirty.has(path));
+  if (thrown !== undefined && changed.length === 0) return { ...base, notStarted: thrown };
+
+  const errors: string[] = [];
+  if (thrown !== undefined) errors.push(thrown);
+  if (spawned) {
+    chargeSpawnToRun(run, spawned, ctx.model);
+    if (spawned.aborted) errors.push(`it was stopped: ${spawned.aborted.reason}`);
+    else if (spawned.timedOut) errors.push(`it ran past the session time limit (${spawned.timedOut.timeoutMs} ms)`);
+    else if (spawned.error) errors.push(spawned.error);
+  }
+  if (snapshotError) errors.push(snapshotError);
+  const headAfter = captureStartingHead(ctx.projectDir);
+  if (headBefore && headAfter && headAfter !== headBefore) {
+    errors.push(`it committed although told not to (HEAD moved from ${headBefore.slice(0, 8)} to ${headAfter.slice(0, 8)}); that commit is left as it is`);
+  }
+
+  let answer: string | undefined;
+  let answeredInFile = false;
+  try {
+    answer = await readFile(answerPath, "utf-8");
+    answeredInFile = true;
+  } catch {
+    answer = spawned?.summary;
+  }
+  return {
+    ...base,
+    changedFiles,
+    ...(preRunDirtyFiles.length > 0 ? { preRunDirtyFiles } : {}),
+    ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
+    ...(answer !== undefined ? { answer } : {}),
+    ...(answeredInFile ? { answerPath } : {}),
+    ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
+  };
+}
+
 /**
  * Run the adversarial review pass for a completed task.
  *
@@ -2057,6 +2205,7 @@ export async function runAdversarialReviewPass(
       startingHead: inv.startingHead,
       reportPath,
       resumed: !!resumeSessionId,
+      changedAfterSession: inv.run.quickReview?.fix?.changedFiles,
       autonomous: ctx.autonomous,
       testGateFollows: ctx.testGateFollows,
       prdTreeDir,
@@ -3044,6 +3193,21 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
             })
           : undefined;
+        // The fix session is the executor's vendor, binary, model and
+        // environment, started fresh.
+        const fixContext: QuickFixSessionContext = {
+          adapter, vendor, cliBinary, cliEnv, policy,
+          model: eventModel,
+          spawnModel: opts.spawnModel,
+          effort: executionEffort,
+          mcpConfigPath,
+          henchDir,
+          projectDir,
+          baselineDirty,
+          pidHolder: liveProgress,
+          spawnBounds,
+          configBackstop: opts.configBackstop,
+        };
         return async (run: RunRecord) => {
           await runQuickReviewStep({
             run, reviews: quickReviewOpts.reviews, model,
@@ -3056,7 +3220,8 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
             review: (prompt) => reviewer!(prompt),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
-            price: (spend) => priceRunUsd({ tokenUsage: spend, model }),
+            price: (spend, priceModel) => priceRunUsd({ tokenUsage: spend, model: priceModel }),
+            fix: (message, findings) => runQuickFixSession(fixContext, run, message, findings.length),
             writeReport: (findings) =>
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
             saveReply: (reviewerNumber, text) => writeQuickReviewReply(henchDir, run.id, reviewerNumber, text),

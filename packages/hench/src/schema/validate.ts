@@ -541,6 +541,17 @@ export const RunRecordSchema = z.object({
       spend: z.object({}).passthrough().optional(),
       costUsd: z.number().optional(),
       reportPath: z.string().optional(),
+      // The fix session. The commit paths read changedFiles, so it is typed;
+      // the rest rides along.
+      fix: z
+        .object({
+          vendor: z.string().optional(),
+          model: z.string().optional(),
+          changedFiles: z.array(z.string()).optional(),
+          commit: z.string().optional(),
+        })
+        .passthrough()
+        .optional(),
     })
     .passthrough()
     .optional(),

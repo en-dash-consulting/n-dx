@@ -368,8 +368,8 @@ export const DEFAULT_QUICK_REVIEWS = 3;
 
 /**
  * `hench.quickReview.*` — the experimental quick review step: several fresh
- * reviewers read a validated diff. For now their findings are only reported;
- * the fix and its check come later. One rung below `--quick-review` /
+ * reviewers read a validated diff, and one fresh session fixes their must-fix
+ * and should-fix findings; the check of the fix comes later. One rung below `--quick-review` /
  * `--no-quick-review`. No zod defaults, like `review`: the run-settings
  * resolver applies them so `--resolve` can tell a set value from an absent one.
  * The reviewers use the review model (`llm.<vendor>.reviewModel`, then
@@ -1701,8 +1701,12 @@ export interface RunReviewRound {
   reportPath?: string;
 }
 
-/** What happened to a quick review finding. */
-export type QuickReviewOutcome = "deferred" | "dropped";
+/**
+ * What happened to a quick review finding. `fixed`: the fix session fixed it.
+ * `dropped`: the reviewer judged it not worth fixing, or the fix session
+ * skipped it and gave a reason. `deferred`: nobody settled it.
+ */
+export type QuickReviewOutcome = "fixed" | "deferred" | "dropped";
 
 /** One quick reviewer's finding, as hench settled it. See {@link RunQuickReviewRecord}. */
 export interface RunQuickReviewFinding {
@@ -1725,9 +1729,45 @@ export interface RunQuickReviewFinding {
 }
 
 /**
+ * The quick review's fix session: one fresh session of the executor's vendor
+ * and model, given every must-fix and should-fix finding. See
+ * {@link RunQuickReviewRecord.fix}.
+ */
+export interface RunQuickFixRecord {
+  vendor: string;
+  /** Model the session ran on; its tokens are priced at it. */
+  model: string;
+  /** Findings it was given, by `q` id, in the order it numbered them 1, 2, …. */
+  findings: string[];
+  /** Set when the session could not start; every finding stays deferred. */
+  notStarted?: string;
+  /** Set when the session started but ended in an error, or its answer could not be read. */
+  error?: string;
+  /**
+   * Repo-relative files the session changed, from working-tree snapshots taken
+   * around it. hench's and rex's own records are left out, and so are files
+   * that were dirty before the run (see {@link preRunDirtyFiles}). The fix is
+   * committed with the task's work, or on its own with run-scoped trailers
+   * when the executor had already committed.
+   */
+  changedFiles: string[];
+  /** Files dirty before the run that the session also changed. Never committed with the fix. */
+  preRunDirtyFiles?: string[];
+  /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
+  commit?: string;
+  /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */
+  spend?: RunReviewSpend;
+  /** {@link spend} priced at {@link model}, in USD. */
+  costUsd?: number;
+  /** `.hench/reviews/<run-id>-quick-fix.json`: the session's answer, when it wrote one. */
+  answerPath?: string;
+}
+
+/**
  * The quick review step (`hench.quickReview`). See {@link RunRecord.quickReview}.
- * Findings are only reported for now: must-fix and should-fix ones are
- * deferred, the rest dropped.
+ * Must-fix and should-fix findings go to one fix session ({@link fix}), which
+ * settles each as fixed or dropped; the rest are dropped. A finding nobody
+ * settled is deferred.
  */
 export interface RunQuickReviewRecord {
   /** Model the reviewers ran on. */
@@ -1758,10 +1798,15 @@ export interface RunQuickReviewRecord {
    * share can be shown and the spend gate can price it at the review model.
    */
   spend?: RunReviewSpend;
-  /** {@link spend} priced at {@link model}, in USD. */
+  /**
+   * The step's cost in USD: the reviewers' {@link spend} priced at
+   * {@link model}, plus the fix session's {@link RunQuickFixRecord.costUsd}.
+   */
   costUsd?: number;
   /** `.hench/reviews/<run-id>-quick.json`: every finding in full. Absent when no finding was written. */
   reportPath?: string;
+  /** The fix session. Absent when no finding was must-fix or should-fix, or no reviewer reported. */
+  fix?: RunQuickFixRecord;
 }
 
 /** Reviewer spend. See {@link RunRecord.reviewSpend}. */

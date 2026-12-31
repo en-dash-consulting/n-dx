@@ -501,8 +501,8 @@ export const CONFIG_FIELDS: ConfigFieldMeta[] = [
     path: "quickReview.enabled",
     label: "Quick Review (experimental)",
     description:
-      "Experimental: after a task validates, fresh reviewers read the diff. For now their " +
-      "findings are only reported, not fixed (true or false, default false)",
+      "Experimental: after a task validates, fresh reviewers read the diff and one fresh " +
+      "session fixes their must-fix and should-fix findings (true or false, default false)",
     type: "boolean",
     category: "review",
     impact: (v) =>

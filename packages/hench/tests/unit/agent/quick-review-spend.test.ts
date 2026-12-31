@@ -71,6 +71,21 @@ describe("currentRunSpendUsd — the spend gate's view of the run", () => {
     expect(withQuick - executorOnly).toBeCloseTo(priceRunUsd({ tokenUsage: spend, model: REVIEW_MODEL }), 9);
   });
 
+  it("adds the fix session's spend at its own model", () => {
+    const spend = { turns: 3, input: 60_000, output: 6_000, cacheCreationInput: 0, cacheReadInput: 0 };
+    const fixSpend = { turns: 5, input: 90_000, output: 9_000, cacheCreationInput: 0, cacheReadInput: 0 };
+    const reviewersOnly = currentRunSpendUsd({
+      accumulated, run: { quickReview: quick(spend) }, model: EXECUTOR_MODEL, reviewModel: undefined,
+    });
+    const withFix = currentRunSpendUsd({
+      accumulated,
+      run: { quickReview: { ...quick(spend), fix: { vendor: "claude", model: EXECUTOR_MODEL, findings: ["q1"], changedFiles: [], spend: fixSpend } } },
+      model: EXECUTOR_MODEL,
+      reviewModel: undefined,
+    });
+    expect(withFix - reviewersOnly).toBeCloseTo(priceRunUsd({ tokenUsage: fixSpend, model: EXECUTOR_MODEL }), 9);
+  });
+
   it("refuses the next call once the quick reviewers pass the run's cost limit", async () => {
     const spend = { turns: 3, input: 60_000, output: 6_000, cacheCreationInput: 0, cacheReadInput: 0 };
     const r: Pick<RunRecord, "quickReview"> = {};

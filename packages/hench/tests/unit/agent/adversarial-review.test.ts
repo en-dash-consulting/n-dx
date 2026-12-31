@@ -110,6 +110,16 @@ describe("buildReviewBrief", () => {
     expect(brief).toMatch(/`out-of-scope`/);
   });
 
+  it("tells a resumed reviewer which files the quick review fix changed after its session ended", () => {
+    const brief = buildReviewBrief({ ...BASE_CTX, changedAfterSession: ["src/fetch.ts", "src/retry.ts"] });
+
+    expect(brief).toContain("## Changed after the work session ended");
+    expect(brief).toMatch(/Nothing in this conversation shows those edits: read each file from disk/);
+    expect(brief).toContain("- src/fetch.ts\n- src/retry.ts");
+    expect(buildReviewBrief(BASE_CTX)).not.toContain("Changed after the work session ended");
+    expect(buildReviewBrief({ ...BASE_CTX, changedAfterSession: [] })).not.toContain("Changed after the work session ended");
+  });
+
   it("falls back to working-tree scope and says so when the pre-run HEAD is unknown", () => {
     const brief = buildReviewBrief({ ...BASE_CTX, startingHead: undefined });
 

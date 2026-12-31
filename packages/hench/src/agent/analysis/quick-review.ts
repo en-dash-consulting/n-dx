@@ -8,6 +8,10 @@
  * cannot open them. Changed test files are named, not shown, as in the trials.
  * An over-long diff is cut between files, and the files left out are named.
  *
+ * The fix session's prompt and message, and how its answer settles each
+ * finding, are here too; the session itself is `runQuickFixSession` in
+ * `agent/lifecycle/cli-loop.ts`.
+ *
  * The sequencing (starting the reviewers together, settling what they found)
  * is `agent/lifecycle/quick-review-step.ts`.
  *
@@ -19,7 +23,7 @@ import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
-import type { RunQuickReviewFinding, RunQuickReviewRecord } from "../../schema/index.js";
+import type { RunQuickReviewFinding, RunQuickReviewRecord, RunReviewSpend } from "../../schema/index.js";
 import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
 import { listUntrackedPaths } from "./review.js";
@@ -324,9 +328,8 @@ export function extractReplyJson(text: string): string | null {
   return null;
 }
 
-/** Why findings are deferred while the step only reports. */
-export const QUICK_REVIEW_DEFERRED_REASON =
-  "quick review only reports findings for now; the fix step is not built yet";
+/** A must-fix or should-fix finding's reason until the fix session settles it. */
+export const QUICK_REVIEW_DEFERRED_REASON = "no fix session settled it";
 
 /** A settled finding before the step numbers it. */
 export type UnnumberedQuickFinding = Omit<RunQuickReviewFinding, "id">;
@@ -346,7 +349,7 @@ export function readQuickReviewReply(text: string, reviewer: number): Unnumbered
 }
 
 function settleQuickFinding(f: ReviewFinding, reviewer: number): UnnumberedQuickFinding {
-  const report = f.verdict === "must-fix" || f.verdict === "should-fix";
+  const report = isQuickFixable(f);
   return {
     reviewer,
     title: f.title,
@@ -358,6 +361,11 @@ function settleQuickFinding(f: ReviewFinding, reviewer: number): UnnumberedQuick
     outcome: report ? "deferred" : "dropped",
     reason: report ? QUICK_REVIEW_DEFERRED_REASON : `the reviewer judged it ${f.verdict}`,
   };
+}
+
+/** True for the findings the fix session is given: must-fix and should-fix. */
+export function isQuickFixable(f: Pick<RunQuickReviewFinding, "verdict">): boolean {
+  return f.verdict === "must-fix" || f.verdict === "should-fix";
 }
 
 /** Give the findings their `q` ids, in order. */
@@ -399,6 +407,116 @@ export function countQuickReviewers(findings: readonly UnnumberedQuickFinding[])
     if (title) byTitle.push([title, f.reviewer]);
   }
   return { byFile: countDistinct(byFile), byTitle: countDistinct(byTitle) };
+}
+
+// ── The fix ──────────────────────────────────────────────────────────────
+
+/**
+ * The fix session's system prompt: the trials' fixer prompt (2026-12-29 to
+ * 2026-12-30), with two changes for `ndx work`. The trial fixer could not run
+ * commands; this one may run the scoped checks for the files it touches, and
+ * is told not to commit. And its answer goes to a file as well as its final
+ * message, because hench keeps only the first 500 characters of a session's
+ * last message, and a long list of results runs past that.
+ */
+export function buildQuickFixSystemPrompt(answerPath: string): string {
+  return `You are the engineer who wrote this change. Reviewers sent you findings. Fix the ones that are right.
+
+For each finding, first read the code it names and decide whether the problem is real. Skip a finding that is wrong or that describes intended behaviour, and say why. For a real one, make the smallest correct fix, in the style of the surrounding code. Fix the cause, not the symptom. Do not refactor, rename or tidy anything else. When two findings describe the same problem, fix it once.
+
+You can read, search and edit files in the current folder, and run the scoped checks for the files you touch. Do not commit, stage or revert anything, and do not change the task's status. Do not add new test files; change an existing test only when a correct fix makes its expectation wrong. Never leave the code in a state that would not compile.
+
+When done, write one JSON object and nothing else to ${answerPath}, and answer with the same object and nothing else:
+{"results":[{"n":<finding number>,"action":"fixed"|"skipped","reason":"<one sentence>"}]}`;
+}
+
+/**
+ * The fix session's message: only the findings, numbered from 1 in the order
+ * given. Findings from different reviewers are listed apart even when they
+ * look alike; the session fixes a shared problem once.
+ */
+export function buildQuickFixMessage(findings: readonly RunQuickReviewFinding[]): string {
+  const parts = findings.map((f, index) => [
+    `${index + 1}. [${f.severity}/${f.verdict}] ${f.title}`,
+    ...(f.location ? [`   Location: ${f.location}`] : []),
+    `   Scenario: ${f.scenario}`,
+    ...(f.expected ? [`   Expected: ${f.expected}`] : []),
+  ].join("\n"));
+  return `${parts.join("\n\n")}\n`;
+}
+
+/** `.hench/reviews/<run-id>-quick-fix.json`: the fix session's answer. */
+export function quickFixAnswerPath(henchDir: string, runId: string): string {
+  return join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick-fix.json`);
+}
+
+/** One result from the fix session's answer. */
+export interface QuickFixResult {
+  action: "fixed" | "skipped";
+  reason: string;
+}
+
+/**
+ * Read the fix session's answer into its results by finding number. An entry
+ * with no whole-number `n` or an unknown `action` is left out, so its finding
+ * reads as one the answer did not cover. The first entry for a number wins.
+ *
+ * @returns null when the text holds no object with a `results` array.
+ */
+export function readQuickFixAnswer(text: string): Map<number, QuickFixResult> | null {
+  const json = extractReplyJson(text);
+  if (json === null) return null;
+  const results = (JSON.parse(json) as { results?: unknown }).results;
+  if (!Array.isArray(results)) return null;
+  const answer = new Map<number, QuickFixResult>();
+  for (const entry of results) {
+    if (!entry || typeof entry !== "object") continue;
+    const { n, action, reason } = entry as { n?: unknown; action?: unknown; reason?: unknown };
+    if (typeof n !== "number" || !Number.isInteger(n) || answer.has(n)) continue;
+    if (action !== "fixed" && action !== "skipped") continue;
+    answer.set(n, { action, reason: typeof reason === "string" && reason.trim() ? reason.trim() : "(no reason given)" });
+  }
+  return answer;
+}
+
+export interface SettleQuickFixInput {
+  /** The findings given to the session, in the order it numbered them. */
+  given: readonly RunQuickReviewFinding[];
+  /** The session's answer, or null when it could not be read. */
+  answer: Map<number, QuickFixResult> | null;
+  /** Why the answer could not be read, when it could not. */
+  unreadable?: string;
+  /** Files the session changed. */
+  changedFiles: readonly string[];
+}
+
+/**
+ * Settle each given finding from the session's answer: fixed, dropped with
+ * the session's reason, or deferred when the answer cannot vouch for it. A
+ * "fixed" with no file changed is not believed.
+ */
+export function settleQuickFix(input: SettleQuickFixInput): void {
+  input.given.forEach((f, index) => {
+    if (input.answer === null) {
+      f.outcome = "deferred";
+      f.reason = `the fix session's answer could not be read${input.unreadable ? `: ${input.unreadable}` : ""}`;
+      return;
+    }
+    const result = input.answer.get(index + 1);
+    if (!result) {
+      f.outcome = "deferred";
+      f.reason = "the fix session's answer left it out";
+    } else if (result.action === "skipped") {
+      f.outcome = "dropped";
+      f.reason = `the fix session skipped it: ${result.reason}`;
+    } else if (input.changedFiles.length === 0) {
+      f.outcome = "deferred";
+      f.reason = `the fix session said it fixed it, but changed no file: ${result.reason}`;
+    } else {
+      f.outcome = "fixed";
+      f.reason = result.reason;
+    }
+  });
 }
 
 // ── The report file ──────────────────────────────────────────────────────
@@ -462,9 +580,37 @@ export async function readQuickReviewReport(
 
 // ── Output ───────────────────────────────────────────────────────────────
 
-function countOutcomes(record: RunQuickReviewRecord): { deferred: number; dropped: number } {
-  const deferred = record.findings.filter((f) => f.outcome === "deferred").length;
-  return { deferred, dropped: record.findings.length - deferred };
+function countOutcomes(record: RunQuickReviewRecord): { fixed: number; deferred: number; dropped: number } {
+  const count = (outcome: string) => record.findings.filter((f) => f.outcome === outcome).length;
+  return { fixed: count("fixed"), deferred: count("deferred"), dropped: count("dropped") };
+}
+
+function outcomeCounts(record: RunQuickReviewRecord): string {
+  const { fixed, deferred, dropped } = countOutcomes(record);
+  return `${fixed} fixed, ${deferred} deferred, ${dropped} dropped`;
+}
+
+/** What the fix session did, in a line or two; empty when there was none. */
+function formatQuickFix(record: RunQuickReviewRecord): string[] {
+  const fix = record.fix;
+  if (!fix) return [];
+  const who = `${fix.vendor}, ${fix.model || "the loaded model"}`;
+  if (fix.notStarted) {
+    return [`⚠ The fix session (${who}) could not start: ${fix.notStarted}. Its ${fix.findings.length} finding(s) are deferred.`];
+  }
+  const lines = [
+    fix.changedFiles.length > 0
+      ? `Fix session (${who}) changed ${fix.changedFiles.length} file(s): ${fix.changedFiles.join(", ")}`
+      : `Fix session (${who}) changed no file.`,
+  ];
+  if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
+  if (fix.preRunDirtyFiles?.length) {
+    lines.push(
+      `⚠ The fix session also changed file(s) that were dirty before the run, which are not committed with the fix: ` +
+        fix.preRunDirtyFiles.join(", "),
+    );
+  }
+  return lines;
 }
 
 /**
@@ -486,18 +632,17 @@ export function formatQuickReviewFindings(record: RunQuickReviewRecord): string[
     lines.push("  The task's own validation still passed — continuing without quick review findings.");
     return lines;
   }
-  const { deferred, dropped } = countOutcomes(record);
   lines.push(
-    `${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s): ` +
-      `${deferred} deferred, ${dropped} dropped`,
+    `${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s): ${outcomeCounts(record)}`,
   );
   for (const f of record.findings) {
     const where = f.location ? ` (${f.location})` : "";
     lines.push(`• ${f.id} [${f.severity}/${f.verdict} → ${f.outcome}] ${f.title}${where} — reviewer ${f.reviewer}`);
     lines.push(`    ${f.scenario}`);
+    lines.push(`    ${f.outcome}: ${f.reason}`);
   }
   for (const failure of record.failures ?? []) lines.push(`⚠ ${failure}`);
-  if (deferred > 0) lines.push("Quick review only reports findings for now: none of them was fixed.");
+  lines.push(...formatQuickFix(record));
   const cost = formatQuickReviewCost(record);
   if (cost) lines.push(cost);
   return lines;
@@ -514,11 +659,12 @@ export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefi
   if (record.notRun) {
     return [`Quick review: ⚠ DID NOT RUN — ${record.notRun}`, ...(cost ? [`        ${cost}`] : [])];
   }
-  const { deferred, dropped } = countOutcomes(record);
+  const { deferred } = countOutcomes(record);
   const lines = [
     `Quick review: ${record.findings.length} finding(s) from ${record.usable} of ${record.reviews} reviewer(s) ` +
-      `(${record.model || "the loaded model"}) — ${deferred} deferred, ${dropped} dropped; reported only, not fixed`,
+      `(${record.model || "the loaded model"}) — ${outcomeCounts(record)}`,
   ];
+  for (const line of formatQuickFix(record)) lines.push(`        ${line}`);
   if (cost) lines.push(`        ${cost}`);
   if (record.omittedFiles?.length) {
     lines.push(`        ${record.omittedFiles.length} file(s) left out of the diff: ${record.omittedFiles.join(", ")}`);
@@ -533,11 +679,9 @@ export function formatRunQuickReviewStatus(record: RunQuickReviewRecord | undefi
 export function formatQuickReviewCost(record: RunQuickReviewRecord): string {
   const parts: string[] = [];
   if (record.costUsd !== undefined) parts.push(`$${record.costUsd.toFixed(2)}`);
-  if (record.spend) {
-    const s = record.spend;
-    const input = s.input + s.cacheCreationInput + s.cacheReadInput;
-    parts.push(`${s.turns} call(s), ${input} in / ${s.output} out tokens`);
-  }
+  const tokens = (s: RunReviewSpend) => `${s.input + s.cacheCreationInput + s.cacheReadInput} in / ${s.output} out tokens`;
+  if (record.spend) parts.push(`${record.spend.turns} call(s), ${tokens(record.spend)}`);
+  if (record.fix?.spend) parts.push(`fix ${record.fix.spend.turns} turn(s), ${tokens(record.fix.spend)}`);
   if (record.durationMs !== undefined) parts.push(`${(record.durationMs / 1000).toFixed(1)}s`);
   return parts.length > 0 ? `Cost: ${parts.join(", ")}` : "";
 }

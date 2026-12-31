@@ -1959,13 +1959,12 @@ export function quarantinePendingCommitMessage(
  * which withdraws the completion claim rather than committing a partial task.
  */
 async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<Error | undefined> {
-  const review = run.review;
-  if (!review || review.failed !== undefined) return;
-  if (!review.repairedFiles || review.repairedFiles.length === 0) return;
+  const repairs = runRepairFiles(run);
+  if (repairs.length === 0) return;
 
   try {
-    await execGitMutation(projectDir, ["add", "--", ...review.repairedFiles], 10_000);
-    detail(`Staged ${review.repairedFiles.length} review repair(s)`);
+    await execGitMutation(projectDir, ["add", "--", ...repairs], 10_000);
+    detail(`Staged ${repairs.length} review repair(s)`);
   } catch (err) {
     const error = err as Error;
     detail(`Warning: could not stage review repairs: ${error.message}`);
@@ -2027,35 +2026,64 @@ async function countStagedFiles(
  * completion claim rather than leave the repair for a later task to absorb.
  */
 export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRecord): Promise<void> {
+  const paths = runRepairFiles(run);
+  if (paths.length === 0) return;
   const review = run.review;
-  if (!review || review.failed !== undefined) return;
-  if (!review.repairedFiles || review.repairedFiles.length === 0) return;
+  const reviewRepairs = reviewPassRepairs(run).length > 0;
+  const fix = run.quickReview?.fix;
+  const quickFix = (fix?.changedFiles.length ?? 0) > 0;
+  const source = quickFix && reviewRepairs
+    ? { subject: "apply quick review fixes and adversarial-review repairs", provenance: "quick review fix and review-pass repairs" }
+    : quickFix
+      ? { subject: "apply quick review fixes", provenance: "quick review fix" }
+      : undefined;
 
   try {
     const sha = await commitReviewRepairs(projectDir, {
-      paths: review.repairedFiles,
+      paths,
       runId: run.id,
       taskId: run.taskId,
       trailer: buildCoAuthoredByTrailerLine(),
+      ...(source ? { source } : {}),
       // A moved checkout makes commitReviewRepairs throw, which the catch
       // below reports — the repairs stay in the tree, as for any other
       // commit failure here.
       origin: run,
     });
     if (sha) {
-      review.repairCommit = sha;
+      if (reviewRepairs && review && review.failed === undefined) review.repairCommit = sha;
+      if (quickFix) fix!.commit = sha;
       detail(
-        `Committed review repairs (${review.repairedFiles.length} file(s), ${sha.slice(0, 8)})`,
+        `Committed ${quickFix && !reviewRepairs ? "the quick review fix" : "review repairs"} ` +
+          `(${paths.length} file(s), ${sha.slice(0, 8)})`,
       );
     }
   } catch (err) {
     const error = err as Error;
     info(
       `⚠ Review repairs could not be committed (${error.message}). ` +
-        `They remain in the working tree: ${review.repairedFiles.join(", ")}`,
+        `They remain in the working tree: ${paths.join(", ")}`,
     );
     throw error;
   }
+}
+
+/** The review pass's repairs, when it produced a usable report. */
+function reviewPassRepairs(run: RunRecord): string[] {
+  const review = run.review;
+  return review && review.failed === undefined ? review.repairedFiles ?? [] : [];
+}
+
+/**
+ * Every file a step after the work session changed and this run must still
+ * commit: the review pass's repairs and the quick review fix's changes. They
+ * share every path to the commit: staged into the task's commit on the
+ * commit-prompt path, committed on their own with run-scoped trailers when the
+ * executor had already committed, and discounted by the uncommitted-work gate
+ * only where one of those follows.
+ */
+export function runRepairFiles(run: RunRecord): string[] {
+  return [...new Set([...reviewPassRepairs(run), ...(run.quickReview?.fix?.changedFiles ?? [])])];
 }
 
 /**
@@ -3543,8 +3571,7 @@ async function settleAfterTestGateFailure(
     await withdrawCompletionClaim(opts.store, run, run.error ?? "Test gate failed", opts.projectDir, opts.baselineDirty);
   }
 
-  const review = run.review;
-  const repairs = review && review.failed === undefined ? review.repairedFiles ?? [] : [];
+  const repairs = runRepairFiles(run);
   if (repairs.length === 0) return;
   if (opts.autoCommit === true) {
     try {
@@ -4318,8 +4345,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   if (run.status === "completed") {
     const autoCommit = opts.autoCommit === true;
     const commitPromptFollows = !autoCommit && pendingCommitMessageExists(projectDir);
-    const review = run.review;
-    const repairs = review && review.failed === undefined ? review.repairedFiles ?? [] : [];
+    const repairs = runRepairFiles(run);
     const pendingRepairs = autoCommit || commitPromptFollows ? repairs : [];
 
     // Neither path above owns the repairs: autoCommit is off, so
