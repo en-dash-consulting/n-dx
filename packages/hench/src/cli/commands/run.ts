@@ -2809,7 +2809,10 @@ export async function shouldStopForUncommittedWork(
     const touched = leftover.unsavedBefore ?? [];
     const ignored = keepUnsavedStart(projectDir)?.ignored;
     if (ignored) leftover.paths = leftover.paths.filter((path) => !wasIgnored(ignored, path));
-    if (touched.length > 0) info(`\n${colorWarn(withPutBackHint(projectDir, formatUnsavedFilesTouched({ changed: touched })))}`);
+    if (touched.length > 0) {
+      const note = await formatUnsavedFilesTouched(projectDir, { changed: touched });
+      info(`\n${colorWarn(withPutBackHint(projectDir, note))}`);
+    }
     for (const path of touched) keepUnsavedStart(projectDir)?.told.add(path);
     leftover.paths = leftover.paths.filter((path) => !touched.includes(path));
     if (leftover.paths.length === 0) {

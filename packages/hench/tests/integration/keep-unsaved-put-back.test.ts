@@ -1,7 +1,8 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { COPY_KEPT } from "../../src/process/unsaved-messages.js";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 
 /**
@@ -140,6 +141,100 @@ describe("put-back names a file it cannot put back, and brings the others back",
     expect((await unsaved("put-back")).failed).toEqual([]);
     expect(p.stateOf(["other.txt", "keep.txt", "notes.txt"])).toEqual(before);
   });
+});
+
+describe("a commit made after put-back undoes nobody's work", () => {
+  const stagedPaths = () => p.git("diff", "--cached", "--name-only").split("\n").filter(Boolean);
+  const commitNewer = () => {
+    p.put("other.txt", "somebody else's newer version\n");
+    p.git("commit", "-qm", "newer", "--", "other.txt");
+  };
+
+  it("a file that was not staged is not staged afterwards, and the newer version is told", async () => {
+    p.leaveUnsavedFiles();
+    p.git("reset", "-q");
+    await buildThat(() => p.put("other.txt", "the build's\n"));
+    commitNewer();
+
+    const outcome = await unsaved("put-back");
+
+    expect(outcome).toMatchObject({ putBack: ["other.txt"], newer: ["other.txt"], failed: [] });
+    expect(p.read("other.txt")).toBe("the person's edit\n");
+    expect(stagedPaths()).toEqual([]);
+    expect((await unsaved("list")).copies[0].files.find((f: any) => f.path === "other.txt")).toMatchObject({ file: "same", index: "same" });
+  });
+
+  it("a new file the agent committed is not staged as deleted", async () => {
+    p.leaveUnsavedFiles();
+    p.git("reset", "-q");
+    await buildThat(() => {
+      p.put("notes.txt", "the build's\n");
+      p.git("add", "notes.txt");
+      p.git("commit", "-qm", "feat: notes");
+    });
+
+    const outcome = await unsaved("put-back");
+
+    expect(outcome).toMatchObject({ putBack: ["notes.txt"], newer: ["notes.txt"], failed: [] });
+    expect(p.git("ls-files", "notes.txt")).toBe("notes.txt\n");
+    expect(stagedPaths()).toEqual([]);
+  });
+
+  it("a file the person had staged is staged again, and the newer version is told", async () => {
+    p.leaveUnsavedFiles();
+    p.put("other.txt", "staged by the person\n");
+    p.git("add", "other.txt");
+    const [staged] = p.git("ls-files", "-s", "other.txt").split("\t");
+    await buildThat(() => p.put("other.txt", "the build's\n"));
+    commitNewer();
+
+    expect(await unsaved("put-back")).toMatchObject({ putBack: ["other.txt"], newer: ["other.txt"], failed: [] });
+
+    expect(p.git("ls-files", "-s", "other.txt").split("\t")[0]).toBe(staged);
+  });
+
+  it("nothing is told when the project did not move on", async () => {
+    p.leaveUnsavedFiles();
+    await buildThat(() => p.put("other.txt", "the build's\n"));
+    expect((await unsaved("put-back")).newer).toEqual([]);
+  });
+});
+
+describe("a run says it kept a copy only when the copy is still what it was", () => {
+  const spoil = (alsoDo: (copy: string) => void) => {
+    p.leaveUnsavedFiles();
+    p.cli.script(p.agent(() => {
+      p.put("other.txt", "the build's\n");
+      p.remove("notes.txt");
+      alsoDo(join(p.copiesDir(), readdirSync(p.copiesDir())[0]!));
+    }));
+    return p.run({ keepUnsaved: true });
+  };
+
+  it("not when the build deleted it", async () => {
+    const run = await spoil((copy) => rmSync(copy, { recursive: true }));
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("  other.txt");
+    expect(run.error).not.toContain(COPY_KEPT);
+    expect(run.error).toMatch(/it was changed or deleted while the build was running, so it can't give them back/);
+  });
+
+  it("and names the ones the build changed in it", async () => {
+    const run = await spoil((copy) => writeFileSync(join(copy, "files", "other.txt"), "tampered\n"));
+
+    expect(run.error).toContain(`${COPY_KEPT}\nIts copy of these was changed or deleted while the build was running, ` +
+      "so it can't give them back:\n  other.txt");
+  });
+});
+
+it("list says how much was moved into the copy by putting back, which done deletes as well", async () => {
+  p.leaveUnsavedFiles();
+  await buildThat(() => { p.put("other.txt", "the build's\n"); });
+  expect((await unsaved("list")).copies[0].replaced).toBe(0);
+  p.put("other.txt", "words after the build\n");
+  await unsaved("put-back");
+  expect((await unsaved("list")).copies[0].replaced).toBe(1);
 });
 
 it("put-back keeps what the person wrote after the build, each time it is used", async () => {

@@ -142,6 +142,15 @@ export interface IndexEntry {
   flag?: string;
 }
 
+/** Mode and object of every file a commit holds, by its repository path; empty when there is no such commit. */
+export async function readCommitEntries(root: string, commit: string | undefined): Promise<Map<string, string>> {
+  const lines = commit === undefined ? [] : await readList(root, ["ls-tree", "-r", "-z", "--full-tree", commit]);
+  return new Map(lines.map((line) => {
+    const [, mode, object, path] = /^(\d{6}) \w+ ([0-9a-f]+)\t([^]*)$/.exec(line)!;
+    return [path!, `${mode} ${object}`];
+  }));
+}
+
 /** Every index entry of the repository, unmerged ones left out. */
 export async function readIndexEntries(root: string): Promise<Map<string, IndexEntry>> {
   const entries = new Map<string, IndexEntry>();

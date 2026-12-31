@@ -4,7 +4,8 @@
  *
  * - `files/<path>`: each file as it was in the folder.
  * - `index/<object id>`: the staged version, where the folder holds another one.
- * - `list.json`: path, kind, mode, index entry and hash of each.
+ * - `list.json`: path, kind, mode, index entry and hash of each, and the commit
+ *   the folder was at.
  * - `replaced/<n>/`: the same again, for what stood there when a person put
  *   files back (unsaved-put-back.ts).
  *
@@ -24,7 +25,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { warn } from "../types/output.js";
-import { execStdout } from "./exec.js";
+import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { isPidAlive } from "./run-liveness.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
@@ -44,6 +45,8 @@ export interface CopiedFile extends UnsavedFile {
   kind: CopiedKind;
   /** Permission bits; null for a link and a missing file. */
   mode: number | null;
+  /** The person had staged it. One that was not has the index entry of whatever commit the folder is at. */
+  staged: boolean;
   /** Object ids saved under `index/`. */
   objects?: string[];
 }
@@ -59,6 +62,8 @@ export interface CopyList {
   worktree: string;
   /** The process that made it. */
   pid: number;
+  /** The commit the folder was at; left out before the first one. */
+  head?: string;
   files: CopiedFile[];
 }
 
@@ -166,7 +171,7 @@ export async function writeCopies(
       if (now !== file.file) throw new Error("it changed while n-dx was copying it");
       const objects = staged && unstaged ? entryObjects(file.index) : [];
       for (const id of objects) await saveObject(gitDir, dir, id);
-      files.push({ ...file, ...facts, ...(objects.length > 0 ? { objects } : {}) });
+      files.push({ ...file, ...facts, staged, ...(objects.length > 0 ? { objects } : {}) });
     } catch (err) {
       if (!onFailure) throw new UnsavedCopyError([file.path], err);
       onFailure(file.path, err as Error);
@@ -186,6 +191,7 @@ export async function createCopy(projectDir: string, run: string, entries: reado
   const copies = copiesDir(projectDir);
   if (!copies) throw new UnsavedCopyError([], new Error("git could not say where its directory is"));
   const partial = join(copies, `${PARTIAL_PREFIX}${process.pid}-${run}`);
+  const head = getCurrentHead(projectDir);
   try {
     await mkdir(copies, { recursive: true, mode: 0o700 });
     await chmod(copies, 0o700);
@@ -195,6 +201,7 @@ export async function createCopy(projectDir: string, run: string, entries: reado
       folder: (await readTreeFacts(projectDir)).root,
       worktree: worktreeName(projectDir, await gitDirOf(projectDir)),
       pid: process.pid,
+      ...(head ? { head } : {}),
       files: await writeCopies(projectDir, partial, entries),
     };
     await writeList(partial, list);
@@ -263,6 +270,21 @@ export async function clearUnfinishedCopies(projectDir: string): Promise<void> {
     const pid = name.startsWith(PARTIAL_PREFIX) ? Number.parseInt(name.slice(PARTIAL_PREFIX.length), 10) : 0;
     if (pid && !isPidAlive(pid)) await rm(join(copies!, name), REMOVAL);
   }
+}
+
+/** Those of `paths` a copy was made of that it no longer holds as it was made: somebody changed or deleted it. */
+export async function lostFromCopy(projectDir: string, run: string, paths: readonly string[]): Promise<string[]> {
+  const dir = copyDir(projectDir, run);
+  const { trackMode } = await readTreeFacts(projectDir);
+  const files = await readFile(join(dir, LIST_FILE), "utf-8")
+    .then((text) => new Map((JSON.parse(text) as CopyList).files.map((file) => [file.path, file])), () => undefined);
+  const lost: string[] = [];
+  for (const path of paths) {
+    const file = files?.get(path);
+    const holds = file && (file.kind === "missing" || await hashFile(join(dir, "files", path), trackMode).catch(() => "") === file.file);
+    if (!holds) lost.push(path);
+  }
+  return lost;
 }
 
 /** The folder of one copy. */

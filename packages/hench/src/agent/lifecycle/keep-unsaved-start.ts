@@ -209,7 +209,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
       const told = keepUnsavedStart(projectDir)?.told;
       const untold = changed.filter((path) => !told?.has(path));
       if (untold.length === 0) return;
-      const note = formatUnsavedFilesTouched({ changed: untold, stashed: await stashedSinceStart(projectDir) });
+      const note = await formatUnsavedFilesTouched(projectDir, { changed: untold, stashed: await stashedSinceStart(projectDir) });
       warn(withPutBackHint(projectDir, note));
     } catch (err) {
       // The copy stays: nobody could say the files are as they were.
@@ -234,7 +234,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     const changed = await changedCopiedFiles(projectDir, files);
     if (changed.length === 0) return;
     for (const path of changed) start.told.add(path);
-    const note = formatUnsavedFilesTouched({ changed, stashed: await stashedSinceStart(projectDir) });
+    const note = await formatUnsavedFilesTouched(projectDir, { changed, stashed: await stashedSinceStart(projectDir) });
     throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, note)}`);
   };
 

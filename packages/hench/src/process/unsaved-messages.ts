@@ -7,11 +7,28 @@
  * @module hench/process/unsaved-messages
  */
 
+import { lostFromCopy } from "./unsaved-copy.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
 
 export const COPY_KEPT = "n-dx kept a copy of them as they were before the build, on this computer.";
 
 const list = (paths: readonly string[]): string => paths.map((path) => `  ${path}`).join("\n");
+
+/**
+ * What is true of the copy of `paths` right now: the build can have changed or
+ * deleted it, since it lies in the project's own git directory.
+ */
+export async function sayCopyKept(projectDir: string, paths: readonly string[]): Promise<string> {
+  const start = keepUnsavedStart(projectDir);
+  if (!start) return COPY_KEPT;
+  const copied = paths.filter((path) => start.copied.includes(path));
+  const lost = await lostFromCopy(projectDir, start.runId, copied);
+  if (lost.length === 0) return COPY_KEPT;
+  if (lost.length === copied.length) {
+    return "n-dx had kept a copy of them, but it was changed or deleted while the build was running, so it can't give them back.";
+  }
+  return `${COPY_KEPT}\nIts copy of these was changed or deleted while the build was running, so it can't give them back:\n${list(lost)}`;
+}
 
 /** `text` as a terminal shows it: the line after {@link COPY_KEPT} says how to get the files back. */
 export function withPutBackHint(projectDir: string, text: string, isTTY = Boolean(process.stdout.isTTY)): string {
@@ -31,8 +48,8 @@ export interface UnsavedFilesNote {
   stashed?: boolean;
 }
 
-/** Recorded files that are not as they were, and that a copy of them is kept. */
-export function formatUnsavedFilesTouched(note: UnsavedFilesNote): string {
+/** Recorded files that are not as they were, and whether a copy of them is kept. */
+export async function formatUnsavedFilesTouched(projectDir: string, note: UnsavedFilesNote): Promise<string> {
   const { changed, committed = [], own = [], stashed } = note;
   const parts: string[] = [];
   if (committed.length > 0) {
@@ -49,7 +66,7 @@ export function formatUnsavedFilesTouched(note: UnsavedFilesNote): string {
   }
   if (parts.length > 0) {
     if (stashed) parts.push("Git's stash got a new entry while the build was running. The files may be in it.");
-    parts.push(COPY_KEPT);
+    parts.push(await sayCopyKept(projectDir, [...committed, ...changed]));
   }
   if (own.length > 0) {
     parts.push(`The build's own work is not committed. It is still in the folder:\n${list(own)}`);

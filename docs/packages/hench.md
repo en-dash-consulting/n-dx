@@ -283,8 +283,11 @@ hench unsaved done <run-id> .                     # delete the copy; --yes outsi
 ```
 
 `put-back` restores the content, mode and staged version, and first keeps what
-stands there under `replaced/` in the same copy. Each command takes
-`--format=json`, and none runs while a build runs in the folder.
+stands there under `replaced/` in the same copy. A file you had not staged is
+not staged afterwards either, and `newer` names the files the project got
+another version of since: a commit of yours would undo that one. `list` and
+`done` say how much is under `replaced/`, which `done` deletes too. Each command
+takes `--format=json`, and none runs while a build runs in the folder.
 
 ### Run verdict
 

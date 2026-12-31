@@ -138,7 +138,7 @@ export class KeepUnsavedChecks {
       const changed = (left?.unsavedBefore ?? []).filter((path) => !this.told.has(path) && !committed.includes(path));
       if (changed.length > 0 || committed.length > 0) {
         this.record([...changed, ...committed]);
-        await this.fail(formatUnsavedFilesTouched({ changed, committed, stashed: await this.stashed() }));
+        await this.fail(await formatUnsavedFilesTouched(projectDir, { changed, committed, stashed: await this.stashed() }));
       }
     }
     const ignored = await this.committedIgnored();

@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { askYesNoWithSuspendedSigint } from "../../agent/lifecycle/shared.js";
 import { collectLiveLocks, locksDirOf } from "../../process/run-liveness.js";
 import { gitDirOf, readCopies, removeCopy, worktreeName, type CopyList } from "../../process/unsaved-copy.js";
-import { putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";
+import { countReplaced, putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";
 import { resolveHenchPaths } from "../../store/paths.js";
 import { loadRun } from "../../store/runs.js";
 import { CLIError } from "../errors.js";
@@ -29,6 +29,8 @@ export interface UnsavedCopyReport {
   run: string;
   createdAt: string;
   files: CopyState[];
+  /** Files that stood in the folder when files were put back, kept in the same copy. */
+  replaced: number;
 }
 
 /** Whether a positional names a folder, not a run: a run id has no separator and no dot. */
@@ -80,12 +82,15 @@ function describeState(state: CopyState): string {
 
 async function list(dir: string, copies: readonly CopyList[], json: boolean): Promise<void> {
   const reports: UnsavedCopyReport[] = [];
-  for (const { run, createdAt, files } of copies) reports.push({ run, createdAt, files: await readCopyStates(dir, files) });
+  for (const { run, createdAt, files } of copies) {
+    reports.push({ run, createdAt, files: await readCopyStates(dir, files), replaced: await countReplaced(dir, run) });
+  }
   if (json) return result(JSON.stringify({ copies: reports }, null, 2));
   if (reports.length === 0) return result("There is no copy of unsaved files for this folder.");
   for (const report of reports) {
     result(`Run ${report.run}, copied ${report.createdAt}:`);
     for (const state of report.files) result(describeState(state));
+    if (report.replaced > 0) result(`  and ${report.replaced} file(s) that stood there when files were put back`);
   }
   result("Put files back: hench unsaved put-back <run-id> [--path=<file>]");
   result("Finished with a copy: hench unsaved done <run-id>");
@@ -102,6 +107,10 @@ async function putFilesBack(dir: string, copy: CopyList, path: string | undefine
   for (const file of outcome.putBack) result(`Put back: ${file}`);
   for (const file of outcome.alreadySame) result(`Already as it was: ${file}`);
   for (const { path: file, reason } of outcome.failed) result(`Not put back: ${file} (${reason})`);
+  if (outcome.newer.length > 0) {
+    result("The project got another version of these since. Compare before you commit yours, or the commit undoes it:");
+    for (const file of outcome.newer) result(`  ${file}`);
+  }
   if (outcome.putBack.length > 0) result("What stood there is kept in the same copy, until you are done with it.");
 }
 
@@ -110,8 +119,12 @@ async function done(dir: string, copy: CopyList, flags: Record<string, string>, 
     if (json || !process.stdin.isTTY) throw new CLIError("Deleting a copy cannot be undone.", "Pass --yes to delete it.");
     const states = await readCopyStates(dir, copy.files);
     const differ = states.filter((state) => state.file !== "same" || state.index !== "same").length;
+    const replaced = await countReplaced(dir, copy.run);
+    const also = replaced > 0
+      ? ` It also holds ${replaced} file(s) that stood there when files were put back, with any edits made after the build.`
+      : "";
     const sure = await askYesNoWithSuspendedSigint(
-      `Delete the copy of ${copy.files.length} file(s) for run ${copy.run}? ${differ} of them are not as they were. [y/N] `,
+      `Delete the copy of ${copy.files.length} file(s) for run ${copy.run}? ${differ} of them are not as they were.${also} [y/N] `,
       { defaultYes: false },
     );
     if (!sure) return result("The copy is still there.");

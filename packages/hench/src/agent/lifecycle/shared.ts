@@ -62,7 +62,7 @@ import { commitReviewRepairs } from "../analysis/review-repairs.js";
 import { repairPathspecs, repoPathspec } from "../../process/tree-files.js";
 import { commitStagedWork, settleOwnCommit } from "../../process/unsaved-commits.js";
 import { dirtyPathsExcept, listDirtyEntries, recordedPaths, stagedPathsExcept } from "../../process/unsaved-files.js";
-import { COPY_KEPT, formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
+import { formatUnsavedFilesTouched, sayCopyKept, withPutBackHint } from "../../process/unsaved-messages.js";
 import { commitTimeout, keepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
 import { KeepUnsavedChecks } from "./keep-unsaved-checks.js";
 import {
@@ -2048,7 +2048,7 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
   if (repairs.length === 0) return;
 
   try {
-    refuseRepairsToUnsavedFiles(run, repairs);
+    await refuseRepairsToUnsavedFiles(projectDir, run, repairs);
     // Repository-relative paths, read from the root; a removed file git never
     // tracked has nothing to stage and is left out (it would fail the add).
     const { add } = await repairPathspecs(projectDir, repairs);
@@ -2065,10 +2065,10 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
  * Throw when a repair changed a file that was unsaved before the run: staging
  * or committing the path would take the person's own edits along with it.
  */
-function refuseRepairsToUnsavedFiles(run: RunRecord, repairs: readonly string[]): void {
+async function refuseRepairsToUnsavedFiles(projectDir: string, run: RunRecord, repairs: readonly string[]): Promise<void> {
   const touched = repairs.filter(recordedPaths(run.unsavedBefore ?? []));
   if (touched.length > 0) {
-    throw new Error(`the review changed ${touched.join(", ")}, which held changes that were unsaved before the run. ${COPY_KEPT}`);
+    throw new Error(`the review changed ${touched.join(", ")}, which held changes that were unsaved before the run. ${await sayCopyKept(projectDir, touched)}`);
   }
 }
 
@@ -2139,7 +2139,7 @@ export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRe
       : undefined;
 
   try {
-    refuseRepairsToUnsavedFiles(run, paths);
+    await refuseRepairsToUnsavedFiles(projectDir, run, paths);
     const sha = await commitReviewRepairs(projectDir, {
       paths,
       runId: run.id,
@@ -4547,7 +4547,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         const own = repairCommitError ? undefined : await unsaved.read(() => findUncommittedWork({
           projectDir, discountPaths: PRD_COMMIT_PATHS, unsavedBefore: run.unsavedBefore,
         }));
-        reasons.push(formatUnsavedFilesTouched({
+        reasons.push(await formatUnsavedFilesTouched(projectDir, {
           changed: [...touched].filter((path) => !committedUnsaved.includes(path)),
           committed: committedUnsaved,
           own: own?.paths.filter((path) => !touched.has(path) && !committedUnsaved.includes(path)),

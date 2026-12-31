@@ -10,15 +10,16 @@
 import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, rename, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
 import {
   copyDir, copyTree, entryObjects, otherModes, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
-  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readIndexEntries, UnsavedFilesUnreadableError,
-  type RecordedEntry,
+  hashFile, hashUnsaved, INTENT_TO_ADD, listDirtyEntries, listInnerFiles, readCommitEntries, readIndexEntries,
+  UnsavedFilesUnreadableError, type RecordedEntry,
 } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -38,6 +39,19 @@ const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, 
 
 /** An index entry, `""` for none: git gives zeros for one while HEAD has the file. */
 const bareEntry = (index: string): string => (/^0+ 0+( S\S*)?$/.test(index) ? "" : index);
+
+/**
+ * The index entry a file goes back to. One the person had not staged had HEAD's,
+ * so it gets HEAD's of now: with the old one it would look staged, and the next
+ * commit would undo what others committed since.
+ */
+function entryBack(file: CopiedFile, committed: ReadonlyMap<string, string>): string {
+  const now = committed.get(file.path) ?? "";
+  if (file.staged || (file.index === INTENT_TO_ADD && now === "")) return bareEntry(file.index);
+  return now;
+}
+
+const readHead = (root: string): Promise<Map<string, string>> => readCommitEntries(root, getCurrentHead(root));
 
 /** Instead of a hash: what stands there cannot be read. */
 const UNREAD = "unread";
@@ -74,13 +88,15 @@ async function readNow(projectDir: string, files: readonly CopiedFile[]): Promis
   return now;
 }
 
-const sameEntry = (was: CopiedFile, is: RecordedEntry): boolean =>
-  bareEntry(was.index) === bareEntry(is.index) && was.flag === is.flag;
+const sameEntry = (was: CopiedFile, is: RecordedEntry, committed: ReadonlyMap<string, string>): boolean =>
+  entryBack(was, committed) === bareEntry(is.index) && was.flag === is.flag;
 
 /** Each copied file against the folder as it is now. Only reads. */
 export async function readCopyStates(projectDir: string, files: readonly CopiedFile[]): Promise<CopyState[]> {
   const now = await readNow(projectDir, files);
-  const otherMode = await otherModes((await readTreeFacts(projectDir)).root, files);
+  const { root } = await readTreeFacts(projectDir);
+  const otherMode = await otherModes(root, files);
+  const committed = await readHead(root);
   return files.map((file) => {
     const is = now.get(file.path)!;
     const same = is.file === file.file && !otherMode.has(file.path);
@@ -88,7 +104,7 @@ export async function readCopyStates(projectDir: string, files: readonly CopiedF
       path: file.path,
       kind: file.kind,
       file: same ? "same" : is.file === ABSENT ? "gone" : "changed",
-      index: sameEntry(file, is) ? "same" : "changed",
+      index: sameEntry(file, is, committed) ? "same" : "changed",
     };
   });
 }
@@ -147,10 +163,9 @@ async function withoutHooks<T>(use: (hooksPath: string) => Promise<T>): Promise<
   }
 }
 
-/** Set a file's index entry to what it was. */
-async function putIndexEntry(dir: string, root: string, file: CopiedFile): Promise<void> {
+/** Set a file's index entry to `index`, with the marks it had. */
+async function putIndexEntry(dir: string, root: string, file: CopiedFile, index: string): Promise<void> {
   const { path, flag } = file;
-  const index = bareEntry(file.index);
   await withoutHooks(async (hooksPath) => {
     const git = (args: string[], input?: string) =>
       execCheckedGit(root, args, GIT_TIMEOUT, undefined, { hooksPath, ...(input === undefined ? {} : { input }) });
@@ -177,13 +192,27 @@ async function putIndexEntry(dir: string, root: string, file: CopiedFile): Promi
   });
 }
 
+/** How many files each time of putting back moved into the copy: what stood in the folder, edits made after the build among them. */
+export async function countReplaced(projectDir: string, run: string): Promise<number> {
+  const dir = join(copyDir(projectDir, run), "replaced");
+  let count = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])) {
+    // Not the lists, and not the staged versions of files counted already.
+    const [, within] = relative(dir, entry.parentPath).split(sep);
+    if (!entry.isDirectory() && (within === "files" || within === "in-the-way")) count++;
+  }
+  return count;
+}
+
 /** Set the index entries of `files` of a copy to what they were, where they differ. The files stay as they are. */
 export async function putIndexEntries(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<void> {
   if (files.length === 0) return;
   const { root } = await readTreeFacts(projectDir);
   const now = await readNow(projectDir, files);
+  const committed = await readHead(root);
   for (const file of files) {
-    if (!sameEntry(file, now.get(file.path)!)) await putIndexEntry(copyDir(projectDir, list.run), root, file);
+    if (sameEntry(file, now.get(file.path)!, committed)) continue;
+    await putIndexEntry(copyDir(projectDir, list.run), root, file, entryBack(file, committed));
   }
 }
 
@@ -208,6 +237,8 @@ export interface PutBackResult {
   putBack: string[];
   /** Nothing to do. */
   alreadySame: string[];
+  /** Of those two, the ones the project has another version of than when they were copied: a commit of theirs would undo it. */
+  newer: string[];
   failed: Array<{ path: string; reason: string }>;
 }
 
@@ -218,15 +249,20 @@ export interface PutBackResult {
 export async function putBack(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<PutBackResult> {
   const dir = copyDir(projectDir, list.run);
   const { root, trackMode } = await readTreeFacts(projectDir);
-  const result: PutBackResult = { putBack: [], alreadySame: [], failed: [] };
+  const result: PutBackResult = { putBack: [], alreadySame: [], newer: [], failed: [] };
+  const committed = await readHead(root);
+  // One git no longer has can't be compared with, so nothing is said then.
+  const before = await readCommitEntries(root, list.head).catch(() => undefined);
+  const isNewer = (path: string): boolean => before !== undefined && before.get(path) !== committed.get(path);
   const now = await readNow(projectDir, files);
   const otherMode = await otherModes(root, files);
   const sameFile = (file: CopiedFile): boolean => now.get(file.path)!.file === file.file && !otherMode.has(file.path);
   const differ = files.filter((file) => {
-    const same = sameFile(file) && sameEntry(file, now.get(file.path)!);
+    const same = sameFile(file) && sameEntry(file, now.get(file.path)!, committed);
     if (same) result.alreadySame.push(file.path);
     return !same;
   });
+  result.newer.push(...result.alreadySame.filter(isNewer));
   if (differ.length === 0) return result;
 
   await mkdir(join(dir, "replaced"), { recursive: true });
@@ -257,7 +293,7 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
         throw new Error("it changed while files were being put back");
       }
       if (!sameFile(file)) await putFile(dir, root, replaced, file);
-      if (!sameEntry(file, now.get(file.path)!)) await putIndexEntry(dir, root, file);
+      if (!sameEntry(file, now.get(file.path)!, committed)) await putIndexEntry(dir, root, file, entryBack(file, committed));
     } catch (err) {
       fail(file.path, err as Error);
     }
@@ -266,5 +302,6 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
     if (state.file === "same" && state.index === "same") result.putBack.push(state.path);
     else result.failed.push({ path: state.path, reason: "it is still not as it was" });
   }
+  result.newer.push(...result.putBack.filter(isNewer));
   return result;
 }
