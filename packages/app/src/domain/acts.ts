@@ -199,12 +199,11 @@ const carryOn = defineMutation("carry-on", {
   },
 });
 
-/** Settles what a build did to the person's own files. Why it went wrong stays when something else did too. */
+/** Settles what a build did to the person's own files. Why goes with them, since it is about them. Other trouble stays. */
 const settleFiles = (ctx: Doing, id: string) => {
   mustBe(ctx, id, ["idea", "ready", "trying", "kept", "out"], "You can settle this when the build has ended.");
-  const was = nodeOf(ctx, id);
-  if (!was?.["filesKept"]) throw new ActRefusal("n-dx has no copy of files of yours from this build anymore.");
-  ctx.patchNode(id, { filesKept: undefined, ...(was["trouble"] ? {} : { troubleWhy: undefined }) });
+  if (!nodeOf(ctx, id)?.["filesKept"]) throw new ActRefusal("n-dx has no copy of files of yours from this build anymore.");
+  ctx.patchNode(id, { filesKept: undefined, troubleWhy: undefined });
 };
 
 const filesBack = defineMutation("files-back", {

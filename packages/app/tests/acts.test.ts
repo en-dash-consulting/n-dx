@@ -74,12 +74,12 @@ describe("the acts", () => {
 
   const fieldsOf = (state: AppState, id: string, fields: string[]) => fields.map((field) => recordOf(state, id)?.[field]);
 
-  it.each(["files-back", "files-fine"] as const)("%s lets go of the files, and of why unless more went wrong", async (name) => {
+  it.each(["files-back", "files-fine"] as const)("%s lets go of the files and of why, and leaves what else went wrong", async (name) => {
     const fields = ["filesKept", "troubleWhy", "trouble"], trouble = "Some tests do not pass.";
     const alone = await done(having("distance", OWN), name, { id: "distance" });
     expect(fieldsOf(alone, "distance", fields)).toEqual([undefined, undefined, undefined]);
     const both = await done(having("search", { ...OWN, trouble }), name, { id: "search" });
-    expect(fieldsOf(both, "search", fields)).toEqual([undefined, WHY, trouble]);
+    expect(fieldsOf(both, "search", fields)).toEqual([undefined, undefined, trouble]);
   });
 
   it.each(["files-back", "files-fine"] as const)("refuse %s while it is being built, and when there are no such files", async (name) => {
