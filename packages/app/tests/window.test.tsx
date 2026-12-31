@@ -4,7 +4,6 @@ import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppState } from "../src/contract.js";
 import { fixture } from "../src/source/fixture.js";
-import { NOTHING_YET } from "../src/source/store.js";
 import { draw, type Drawn } from "./draw.js";
 
 const PATHS = [
@@ -81,13 +80,6 @@ describe("what a page may not say or offer", () => {
     expect(main).toContain(said);
     expect(main).not.toContain("Nothing is being built");
     expect(main).not.toContain("Nothing is waiting");
-  });
-
-  it("does not draw an empty project before it has read one", async () => {
-    const { page } = await open(NOTHING_YET);
-    expect(page.querySelector("main")!.textContent).toContain("can't read your project yet");
-    expect(page.querySelector(".nx-board")).toBeNull();
-    expect(page.querySelectorAll("h1")).toHaveLength(1);
   });
 
   it("uses none of n-dx's own words for its parts, and no em dash", async () => {

@@ -1892,7 +1892,7 @@ const DOCUMENTED_DYNAMIC_IMPORTS = new Map([
   // Graview face — the published bin answers --help before Vite is loaded, so the loadability policy can run it from a bare tarball
   ["packages/graview-face/bin/serve.js", "Lazy-loads vite only once the arguments say the face is being served — `--help` answers without it, which is what lets the published-package loadability check run the bin from an extracted tarball with no dependencies installed"],
   // Desktop pages — the invented project of `pnpm dev`, which a built site must not hold
-  ["packages/app/src/main.tsx", "Loads the test fixture under `import.meta.env.DEV` only, so Vite drops both the branch and the fixture from the built site; a static import would ship it"],
+  ["packages/app/src/main.tsx", "Loads the tests' fake server and its fixture under `import.meta.env.DEV` only, so Vite drops the branch and both of them from the built site; a static import would ship them"],
 ]);
 
 describe("architecture policy: dynamic import audit", () => {

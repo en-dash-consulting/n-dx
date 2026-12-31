@@ -1,6 +1,5 @@
 import { createMemoryAdapter, type Principal } from "@graview/core";
 import { openStore } from "@graview/ship/browser";
-import { createContext } from "react";
 import type { AppState } from "../contract.js";
 import { app, type AppStore } from "../domain/app.js";
 import { policy } from "../domain/policy.js";
@@ -11,36 +10,35 @@ export const YOU: Principal = { kind: "human", id: "you", roles: ["owner"] };
 /** What an answer says besides its records: the clock, what could not be read, and what this server can do. */
 export type Said = Pick<AppState, "now" | "gaps" | "can" | "more">;
 
-/**
- * What the pages read before a project answers. It says so itself, about
- * everything there is to read, so an empty page never reads as an empty project.
- */
-export const NOTHING_YET: AppState = {
-  contract: 1,
-  version: "",
-  now: new Date().toISOString(),
-  nodes: [],
-  edges: [],
-  gaps: (["plan", "runs", "usage", "code", "computer", "history"] as const)
-    .map((about) => ({ about, said: "These pages can't read your project yet, so nothing is shown here." })),
-  can: [],
-  more: {},
-};
-
-export const AnswerContext = createContext<Said>(NOTHING_YET);
+export interface Records {
+  store: AppStore;
+  /** Puts an answer's records in place of the ones here, as one change. The only way anything gets in. */
+  take: (answer: AppState) => void;
+}
 
 /**
- * A store holding an answer's records. In memory and new every time: the
- * records are the server's, and remembering them in this browser would only
- * keep an old copy.
+ * An empty store and the way answers get into it. In memory and new every
+ * time: the records are the server's, and remembering them in this browser
+ * would only keep an old copy.
  */
-export async function storeOf(answer: AppState): Promise<AppStore> {
+export async function openRecords(): Promise<Records> {
+  let now = new Date().toISOString();
   const { store } = await openStore({
-    app,
-    adapter: createMemoryAdapter(),
-    seed: { nodes: answer.nodes, edges: answer.edges } as never,
-    fresh: true,
-    storeOptions: { principal: YOU, policy, now: () => answer.now, invariantOptions: { context: { today: answer.now.slice(0, 10) } } },
+    app, adapter: createMemoryAdapter(), fresh: true, storeOptions: { principal: YOU, policy, now: () => now },
   });
+  return {
+    store,
+    take(answer) {
+      now = answer.now;
+      // No history comes with it, so a window left open for days holds one answer and not every one it read.
+      store.adopt({ snapshot: { nodes: answer.nodes, edges: answer.edges } as never, log: [] });
+    },
+  };
+}
+
+/** A store holding one answer's records. */
+export async function storeOf(answer: AppState): Promise<AppStore> {
+  const { store, take } = await openRecords();
+  take(answer);
   return store;
 }

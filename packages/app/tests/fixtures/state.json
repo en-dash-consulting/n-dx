@@ -3,7 +3,7 @@
   "version": "fixture-1",
   "now": "2026-06-17T09:40:00Z",
   "nodes": [
-    { "id": "trailnotes", "kind": "project", "label": "trailnotes", "summary": "A hiking log for a walking club.", "users": "The club's members", "runsOn": "The club's own server", "atMost": 0.5 },
+    { "id": "trailnotes", "kind": "project", "label": "trailnotes", "summary": "A hiking log for a walking club.", "users": "The club's members", "runsOn": "The club's own server", "atMost": 0.5, "open": true, "firstKept": "2026-02-11" },
     { "id": "claude", "kind": "assistant", "label": "Claude", "state": "connected", "role": "Builds and reviews", "began": "2026-06-15T09:00:00", "resets": "2026-06-22T09:00:00" },
     { "id": "codex", "kind": "assistant", "label": "Codex", "state": "signed out" },
     { "id": "use-here", "kind": "use", "label": "trailnotes builds", "share": 0.18 },
@@ -16,21 +16,21 @@
     { "id": "see-route", "kind": "ability", "label": "See a route on a map", "state": "works", "order": 0 },
     { "id": "private-walks", "kind": "rule", "label": "A private walk is never shown to anybody else" },
 
-    { "id": "photos", "kind": "request", "label": "Photos on a walk", "said": "let me add pictures to a walk", "stage": "building", "done": ["A walk can hold up to ten photos", "A photo can be removed"], "size": 3, "order": 0 },
+    { "id": "photos", "kind": "request", "label": "Photos on a walk", "said": "let me add pictures to a walk", "stage": "building", "done": "A walk can hold up to ten photos\nA photo can be removed", "size": 3, "order": 0 },
     { "id": "photos-1", "kind": "step", "label": "Keep photos with a walk", "state": "done", "stage": "saving", "order": 0, "seconds": 212, "log": ["09:21:04 building: Added a place for photos"] },
     { "id": "photos-2", "kind": "step", "label": "Pick photos on the page", "state": "working", "stage": "reviewing", "order": 1, "log": ["09:31:10 building: Added the picker", "09:36:42 reviewing: Reading the picker"] },
     { "id": "photos-3", "kind": "step", "label": "Remove a photo", "state": "next", "order": 2 },
     { "id": "photos-run", "kind": "run", "label": "Build", "state": "working" },
     { "id": "photos-review", "kind": "review", "label": "Reviewer 1", "reads": "the change", "state": "reading", "order": 0 },
 
-    { "id": "distance", "kind": "request", "label": "Distance in miles", "said": "show miles too", "stage": "trying", "done": ["Every distance shows miles beside kilometers"], "lines": [{ "said": "Every distance shows miles beside kilometers", "by": "you" }], "size": 1, "order": 1, "used": 0.02 },
+    { "id": "distance", "kind": "request", "label": "Distance in miles", "said": "show miles too", "stage": "trying", "done": "Every distance shows miles beside kilometers", "lines": [{ "said": "Every distance shows miles beside kilometers", "by": "you" }], "size": 1, "order": 1, "used": 0.02 },
     { "id": "distance-1", "kind": "step", "label": "Show both distances", "state": "done", "stage": "saving", "order": 0, "seconds": 95 },
 
     { "id": "sharing", "kind": "request", "label": "Share a route by link", "said": "send a route to a friend", "stage": "idea", "question": "Should a link stop working after a while?", "order": 2 },
-    { "id": "search", "kind": "request", "label": "Search the logbook", "said": "find an old walk", "stage": "ready", "done": ["Typing a place lists the walks there"], "size": 2, "order": 3 },
-    { "id": "export", "kind": "request", "label": "Print a year of walks", "said": "print my year", "stage": "ready", "done": ["One page lists every walk of a year"], "size": 4, "order": 4 },
-    { "id": "weather", "kind": "request", "label": "Weather on the day", "said": "note the weather", "stage": "kept", "done": ["A walk says what the weather was"], "keptOn": "2026-06-16", "where": "here", "size": 1, "order": 5 },
-    { "id": "sign-in", "kind": "request", "label": "Sign in with a code", "said": "no more passwords", "stage": "kept", "done": ["A code by mail signs a member in"], "keptOn": "2026-06-04", "where": "pushed", "size": 2, "order": 6 },
+    { "id": "search", "kind": "request", "label": "Search the logbook", "said": "find an old walk", "stage": "ready", "done": "Typing a place lists the walks there", "size": 2, "order": 3 },
+    { "id": "export", "kind": "request", "label": "Print a year of walks", "said": "print my year", "stage": "ready", "done": "One page lists every walk of a year", "size": 4, "order": 4 },
+    { "id": "weather", "kind": "request", "label": "Weather on the day", "said": "note the weather", "stage": "kept", "done": "A walk says what the weather was", "keptOn": "2026-06-16", "where": "here", "size": 1, "order": 5 },
+    { "id": "sign-in", "kind": "request", "label": "Sign in with a code", "said": "no more passwords", "stage": "kept", "done": "A code by mail signs a member in", "keptOn": "2026-06-04", "where": "pushed", "size": 2, "order": 6 },
 
     { "id": "pages-code", "kind": "code", "label": "Pages", "one": "What members see.", "files": 24, "tier": "seen", "order": 0 },
     { "id": "walks-code", "kind": "code", "label": "Walks", "one": "Keeps the walks.", "files": 11, "tier": "underneath", "order": 1 },

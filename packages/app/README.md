@@ -11,14 +11,17 @@ pnpm --filter @n-dx/app test       # reads the built files, so build first
 ```
 
 Only the frame and Home are drawn so far; the other pages have a title. A built
-site has no project's records yet, and says so on Home.
+site reads the project it is served for and keeps in step with it. That server
+can't do any of the acts yet, so a built site draws no button for one; under
+`pnpm dev` a fake server does them.
 
 | Path | What is there |
 |------|---------------|
 | `src/contract.ts` | What the server sends and what can be asked of it |
-| `src/domain/` | The kinds of record, the acts, and how usage is counted |
-| `src/source/` | Where the records come from |
+| `src/domain/` | The kinds of record, and how usage is counted |
+| `src/source/` | Where the records come from, and how acts are sent |
 | `src/ui/` | The window, its parts and the pages |
+| `tests/fake/server.ts` | The server of `pnpm dev` and the tests |
 | `tests/fixtures/state.json` | The invented project |
 
 The rules the pages keep to are in [AGENTS.md](AGENTS.md).

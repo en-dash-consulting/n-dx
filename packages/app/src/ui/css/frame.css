@@ -17,7 +17,7 @@
   --lift: color-mix(in oklab, var(--panel) 92%, var(--ink) 8%);
   height: 100dvh;
   display: grid;
-  grid-template-rows: 2.9rem minmax(0, 1fr) 1.85rem;
+  grid-template-rows: 2.9rem auto minmax(0, 1fr) 1.85rem;
   background: var(--ground);
   color: var(--ink);
   font: 400 .875rem/1.5 var(--graview-font-body, system-ui);
@@ -29,7 +29,7 @@
 .nx :is(ul, ol) { list-style: none; }
 .nx a { color: inherit; text-decoration: none; }
 .nx button { font: inherit; color: inherit; background: none; border: 0; padding: 0; box-shadow: none; cursor: pointer; text-align: start; }
-.nx button:disabled { cursor: default; opacity: .5; }
+.nx button:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: .5; }
 .nx small { display: block; font-size: .8125rem; font-weight: 400; color: var(--dim); }
 .nx :focus-visible { outline: 2px solid var(--press); outline-offset: 2px; border-radius: 8px; }
 .nx .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -52,6 +52,18 @@
 .nx-title .project b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-title .find { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .nx-title .find > * { flex: 0 1 26rem; min-width: 0; }
+
+/* How it stands with the server, when there is something to say. A row of its own, so the page under it keeps its place. */
+.nx-line:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem 1rem;
+  padding: .4rem 1rem;
+  border-bottom: 1px solid var(--edge);
+  background: color-mix(in oklab, var(--ask) 8%, var(--panel));
+}
 
 /* the page beside the sidebar */
 .nx-body { position: relative; min-height: 0; display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); }

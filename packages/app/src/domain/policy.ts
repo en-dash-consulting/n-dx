@@ -1,11 +1,9 @@
 import type { Policy } from "@graview/core";
 
 /**
- * WHO DECIDES. Everything in these pages is done by the person at this
- * computer. A build reports what it did to n-dx, and the server's answer
- * brings it here, so no act lets a page say what a build did.
+ * WHO DECIDES. The project's server does. It is asked by `send`
+ * (src/source/live.ts), and what came of it arrives with its next answer, so
+ * nobody may write to the store here: not a page of ours, and not a form or a
+ * button Graview draws for a record.
  */
-export const policy: Policy = {
-  roles: ["owner"],
-  grants: [{ roles: ["owner"], mutations: "*" }],
-};
+export const policy: Policy = { roles: ["owner"], grants: [] };

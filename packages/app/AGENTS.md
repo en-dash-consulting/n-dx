@@ -12,12 +12,18 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   so (`tests/unit/app-contract-parity.test.js`).
 - **Records go server answer → store → `src/ui/model.ts` → page.** No page
   reads the store itself. A sentence said on two pages is in `src/ui/words.ts`.
-- **An act writes down what the person decided** (`src/domain/acts.ts`), one for
-  each in the contract that changes a record. It never invents the steps,
-  reviews or saves of a build: those come only from the server.
-- **`src/source/fixture.ts` is for `pnpm dev` and the tests.** `main.tsx` loads
-  it in a branch Vite drops from a build; `tests/built-site.test.ts` reads the
-  built files to be sure.
+- **What the server composes must fit `src/domain/schema.ts`**, with no field or
+  link the pages don't declare (`tests/unit/app-state-fits-pages.test.js`).
+- **Only an answer changes the store.** `src/source/live.ts` reads the answer
+  over and over while the page can be seen and puts each one in whole. Our
+  policy refuses every other write.
+- **An act is an `ActButton`** (`src/ui/act-button.tsx`). It sends the act, says
+  it is on its way, and says a refusal with its ways on. What the act did
+  arrives with the next answer; never change the page ahead of it.
+- **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
+  `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.
+  `main.tsx` loads it in a branch Vite drops from a build;
+  `tests/built-site.test.ts` reads the built files to be sure.
 - **No absolute address.** Vite's `base` is `./`, the server points the page's
   links up to where it is mounted, and `src/base.ts` reads the router's base
   from the address. Router pieces come from `@graview/pages`; never add

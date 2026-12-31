@@ -1,10 +1,10 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import { useContext } from "react";
-import type { AppActName, AppActs } from "../contract.js";
+import type { AppActName } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { stoppedBy, weekOf, type Rec, type Records } from "../domain/usage.js";
-import { AnswerContext, YOU, type Said } from "../source/store.js";
+import type { Said } from "../source/store.js";
+import { useLive } from "./live-context.js";
 
 /*
  * THE GRAPH, IN THE WORDS THE PAGES USE. Every page reads the project through
@@ -45,7 +45,9 @@ const lineOf = (raw: string): Line => {
   const [, at = "", stage = "", said = raw] = /^([\d:]+) ([a-z ]+): (.*)$/.exec(raw) ?? [];
   return { at, stage, said };
 };
-const byOrder = (a: Rec, b: Rec) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0);
+/** Finish lines are recorded as one text, a line for each. */
+const finishLines = (done: unknown) => (typeof done === "string" ? done.split("\n").map((l) => l.trim()).filter(Boolean) : []);
+const byOrder =(a: Rec, b: Rec) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0);
 
 /** Where a request stands, from its own fields and what it is linked to. */
 function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: Rec | undefined, ai: Rec | undefined): Standing {
@@ -88,7 +90,7 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     const part = out(r.id, "about")[0], after = out(r.id, "after").find((x) => x["stage"] !== "kept");
     const standing = standingOf(r, part, after, run, ai), finished = steps.filter((s) => s.state === "done").length;
     return {
-      ...(r as unknown as Req), standing, steps, adds: out(r.id, "adds"), done: (r["done"] as string[] | undefined) ?? [],
+      ...(r as unknown as Req), standing, steps, adds: out(r.id, "adds"), done: finishLines(r["done"]),
       ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}), ...(standing === "ready" ? { rank: ++rank } : {}),
       at: Math.min(finished + 1, Math.max(steps.length, 1)),
       progress: standing === "trying" || standing === "kept" ? 1 : steps.length ? finished / steps.length : 0,
@@ -130,18 +132,7 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
 export type Shop = ReturnType<typeof read>;
 
 export function useShop(context: Ctx): Shop {
-  const said = useContext(AnswerContext);
+  const { said } = useLive();
   useStoreTick(context.store);
   return read(context.store, said);
-}
-
-/** Does one act as the person at this computer. Answers why not when it is refused, and nothing when it was done. */
-export function act<Name extends AppActName>(store: Ctx["store"], name: Name, args: AppActs[Name]): string | undefined {
-  try {
-    store.apply({ name, args: args as Record<string, unknown> }, { author: YOU });
-    return undefined;
-  } catch (refused) {
-    if (refused instanceof Error && ["PermissionDeniedError", "ActRefusal"].includes(refused.name)) return refused.message;
-    throw refused;
-  }
 }

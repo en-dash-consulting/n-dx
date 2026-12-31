@@ -1,5 +1,5 @@
 import { Link } from "@graview/pages";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { Icon } from "./icon.js";
 import { session, useSession } from "./session.js";
 
@@ -12,7 +12,7 @@ export const Chip = ({ tone = "", children }: { tone?: Tone; children: ReactNode
   <span className={`nx-chip ${tone}`}>{children}</span>;
 export const Dot = ({ tone = "go" }: { tone?: Tone | "off" }) => <span className={`nx-dot ${tone}`} aria-hidden="true" />;
 
-type ButtonProps = { look?: Look; small?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>;
+type ButtonProps = { look?: Look; small?: boolean } & ComponentPropsWithRef<"button">;
 export function Button({ look = "", small, className = "", ...rest }: ButtonProps) {
   return <button type="button" className={`nx-btn ${look} ${small ? "small" : ""} ${className}`} {...rest} />;
 }

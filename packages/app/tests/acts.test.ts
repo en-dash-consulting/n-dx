@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { AppActName, AppActs } from "../src/contract.js";
+import type { AppActName, AppActs, AppState } from "../src/contract.js";
 import { APP_KINDS } from "../src/contract.js";
 import { acts } from "../src/domain/acts.js";
 import { schema } from "../src/domain/schema.js";
-import { fixture, fixtureStore } from "../src/source/fixture.js";
-import { act } from "../src/ui/model.js";
+import { fixture } from "../src/source/fixture.js";
+import { storeOf, YOU } from "../src/source/store.js";
+import { actOn } from "./fake/server.js";
+
+/** What the records are after an act that must not be refused. */
+async function done<Name extends AppActName>(state: AppState, name: Name, args: AppActs[Name]): Promise<AppState> {
+  const after = await actOn(state, name, args);
+  if (typeof after === "string") throw new Error(after);
+  return after;
+}
+const recordOf = (state: AppState, id: string) => state.nodes.find((n) => n.id === id);
 
 /** The acts that change no record: they start something or read something. */
 type Elsewhere = "read" | "try-it" | "stop-trying";
@@ -42,23 +51,36 @@ describe("the acts", () => {
   });
 
   it.each(Object.entries(USES))("%s works with the contract's arguments", async (name, { args, first = [] }) => {
-    const store = await fixtureStore();
-    for (const [before, its] of first) expect(act(store as never, before, its as never)).toBeUndefined();
-    const records = () => JSON.stringify([store.graph.allNodes(), store.graph.allEdges()]), was = records();
-    expect(act(store as never, name as LocalAct, args as never)).toBeUndefined();
-    expect(records()).not.toBe(was);
+    let was = fixture;
+    for (const [before, its] of first) was = await done(was, before, its as never);
+    const after = await done(was, name as LocalAct, args as never);
+    expect([after.nodes, after.edges]).not.toEqual([was.nodes, was.edges]);
   });
 
-  it("say why not, and change nothing, when they are refused", async () => {
-    const store = await fixtureStore();
-    expect(act(store as never, "keep", { id: "search" })).toBe("Only a finished result can be kept.");
-    expect((store.graph.getNode("search") as { stage?: string }).stage).toBe("ready");
+  it("say why not when they are refused", async () => {
+    expect(await actOn(fixture, "keep", { id: "search" })).toBe("Only a finished result can be kept.");
   });
 
   it("keep a result on the server's day, not this computer's", async () => {
-    const store = await fixtureStore();
-    act(store as never, "keep", { id: "distance" });
-    expect(store.graph.getNode("distance")).toMatchObject({ stage: "kept", keptOn: fixture.now.slice(0, 10) });
+    const after = await done(fixture, "keep", { id: "distance" });
+    expect(recordOf(after, "distance")).toMatchObject({ stage: "kept", keptOn: fixture.now.slice(0, 10) });
+  });
+
+  it("write finish lines as the server does, one text with a line for each", async () => {
+    const after = await done(fixture, "agree", { id: "sharing", done: ["A link opens the route", "It stops after a month"] });
+    expect(recordOf(after, "sharing")).toMatchObject({ stage: "ready", done: "A link opens the route\nIt stops after a month" });
+  });
+});
+
+describe("the pages' own store", () => {
+  it("refuses every write that did not come from the server", async () => {
+    const store = await storeOf(fixture);
+    for (const act of ["edit-request", "add-request", "remove-request", "connect-about"]) {
+      expect(store.permits({ name: act, args: { id: "search", label: "x" } }, YOU).ok, act).toBe(false);
+    }
+    expect(() => store.apply({ name: "edit-request", args: { id: "search", label: "x" } }, { author: YOU })).toThrow();
+    expect(store.graph.getNode("search")).toMatchObject({ label: "Search the logbook" });
+    expect(store.permittedMutations(YOU)).toEqual([]);
   });
 });
 

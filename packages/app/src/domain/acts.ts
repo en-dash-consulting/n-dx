@@ -2,13 +2,14 @@ import { ActRefusal, bindSchema, nodeRef, z } from "@graview/core";
 import { schema } from "./schema.js";
 
 /*
- * WHAT A PERSON CAN DO TO THE RECORDS, one act for each in the contract's
- * AppActs that changes one, under the same name and with the same arguments.
- * `read`, `try-it` and `stop-trying` change no record, so they have none here.
+ * WHAT EACH ACT DOES TO THE RECORDS, for the fake server of the tests and
+ * `pnpm dev` (tests/fake/server.ts). The built site has none of this: there an
+ * act is sent to the project's own server (src/source/live.ts).
  *
- * An act writes down what the person decided and nothing about what a build
- * then does: the steps, reviews and saves of a build come only from the
- * server's records. Today an act changes this window's store and no more.
+ * One for each in the contract's AppActs that changes a record, under the same
+ * name and with the same arguments. `read`, `try-it` and `stop-trying` change
+ * none, so they are not here. An act writes down what the person decided and
+ * nothing about what a build then does.
  */
 
 const { defineMutation } = bindSchema(schema);
@@ -37,6 +38,9 @@ const text = z.string().trim().min(1);
 const oneRequest = z.object({ id: nodeRef(["request"]) });
 const onRequest = { kinds: ["request"], arg: "id" } as const;
 
+/** Finish lines as a record holds them: one text, a line for each. */
+const linesOf = (done: string[]) => done.join("\n");
+
 /** What a request adds to the product is built, planned or working as the request is. */
 const abilities = (ctx: Doing, id: string, state: "works" | "building" | "planned") => {
   for (const ability of graphOf(ctx.graph).out(id, "adds")) ctx.patchNode(ability.id, { state });
@@ -62,10 +66,10 @@ const save = defineMutation("save", {
   connects: ["about"],
   input: z.object({ said: text, answer: text.optional(), draft, build: z.boolean().optional() }),
   describe: (args) => `${args.build ? "Build" : "Save"} “${args.draft.label}”`,
-  apply(ctx, { said, answer, draft: { part, plan, ...drafted }, build }) {
+  apply(ctx, { said, answer, draft: { part, plan, done, ...drafted }, build }) {
     const id = ctx.freshId(drafted.label, "request");
     ctx.addNode({
-      id, kind: "request", ...drafted, said, plan, size: plan.length, stage: build ? "building" : "ready",
+      id, kind: "request", ...drafted, done: linesOf(done), said, plan, size: plan.length, stage: build ? "building" : "ready",
       order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : {}),
     });
     if (part) ctx.addEdge({ kind: "about", from: id, to: part });
@@ -80,11 +84,11 @@ const agree = defineMutation("agree", {
   input: oneRequest.extend({ done: z.array(text).min(1).optional(), answer: text.optional() }),
   describe: (args, graph) => `Agree what ${quoted(graph, args.id)} is`,
   apply(ctx, { id, done, answer }) {
-    const was = nodeOf(ctx, id), known = done ?? (was?.["done"] as string[] | undefined) ?? [];
+    const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"];
     ctx.patchNode(id, {
-      ...(done ? { done } : {}),
+      ...(done ? { done: linesOf(done) } : {}),
       ...(answer ? { answer, question: undefined } : {}),
-      ...(was?.["stage"] === "idea" && known.length ? { stage: "ready" } : {}),
+      ...(was?.["stage"] === "idea" && known ?{ stage: "ready" } : {}),
     });
   },
 });

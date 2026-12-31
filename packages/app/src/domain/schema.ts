@@ -30,6 +30,10 @@ export const project = defineNode("project", {
     runsOn: z.string().optional(),
     /** The most of a week's plan it may use. Without one it may use whatever is left. */
     atMost: share.optional(),
+    /** The project this window is about. */
+    open: z.boolean().optional(),
+    /** The day its first result was kept, counting the older ones an answer leaves out. */
+    firstKept: isoDate.optional(),
     keptSinceAnalysis: z.number().int().min(0).optional(),
   }),
   edges: {
@@ -100,8 +104,8 @@ export const request = defineNode("request", {
     stage: z.enum(["idea", "ready", "building", "trying", "kept", "out"]),
     /** What it was when it was undone or stopped. All of it is set aside whole, so it goes back as it was. */
     outWas: z.enum(["building", "trying", "kept"]).optional(),
-    /** How anybody will know it is finished, one line each. Empty until it is agreed. */
-    done: z.array(z.string()).optional(),
+    /** How anybody will know it is finished: one text, a line for each. Empty until it is agreed. ui/model.ts splits it. */
+    done: z.string().optional(),
     /** The same lines once it is built, with who can say each is so. */
     lines: z.array(agreedLine).optional(),
     plain: z.string().optional(),

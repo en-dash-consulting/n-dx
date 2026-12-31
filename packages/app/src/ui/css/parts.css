@@ -70,6 +70,15 @@
 .nx-bar i { display: block; height: 100%; border-radius: 4px; background: var(--press); }
 .nx-bar.stop i { background: var(--stop); }
 
+/* Why something was not done, on a line of its own under the button that asked. */
+.nx-refused { flex: 1 1 100%; display: grid; gap: .5rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-refused p { font-size: .8125rem; }
+
+/* Where a page will be, before the first answer. It holds still. */
+.nx-outline { display: grid; gap: 1rem; }
+.nx-outline i { height: 6rem; border-radius: 14px; background: var(--panel); border: 1px solid var(--edge); }
+.nx-outline i:first-child { width: min(46rem, 100%); height: 3.6rem; margin: 2rem auto .8rem; }
+
 .nx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .nx-facts { display: grid; gap: .45rem; }
 .nx-facts > div { display: grid; grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr); gap: 1rem; }

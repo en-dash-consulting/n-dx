@@ -1,8 +1,9 @@
 import { Link, useNavigate } from "@graview/pages";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { ActButton } from "./act-button.js";
 import { Icon } from "./icon.js";
 import { Bar, Button, Chip, Go, More } from "./kit.js";
-import { act, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { StageIcon, type Stage } from "./stage-icon.js";
 import { ago, count, list, needs, whereOf } from "./words.js";
 
@@ -21,7 +22,7 @@ export function Home({ context }: { context: Ctx }) {
           <Go look="primary" to={first.to}>{first.action}</Go>
         </section>
       ) : null}
-      {shop.project ? <Board context={context} shop={shop} /> : null}
+      {shop.project ? <Board shop={shop} /> : null}
     </div>
   );
 }
@@ -50,7 +51,7 @@ function Ask({ shop }: { shop: Shop }) {
 
 /* ------------------------------------------------------ the three columns */
 
-function Board({ context, shop }: { context: Ctx; shop: Shop }) {
+function Board({ shop }: { shop: Shop }) {
   const ideas = [...shop.pending.filter((r) => r.standing === "question"), ...shop.pending.filter((r) => r.rank)];
   const under = [...shop.inFlight, ...shop.trying], kept = shop.kept.length + shop.more("request");
   const progress = under.length ? under.reduce((n, r) => n + r.progress, 0) / under.length : 0;
@@ -60,7 +61,7 @@ function Board({ context, shop }: { context: Ctx; shop: Shop }) {
         kind="ideas" name="Ideas" said="They wait for you." count={shop.pending.length}
         more={<More to="/pending">See all pending work</More>}
       >
-        {ideas.slice(0, 3).map((r) => <Idea key={r.id} context={context} shop={shop} r={r} />)}
+        {ideas.slice(0, 3).map((r) => <Idea key={r.id} shop={shop} r={r} />)}
         {shop.pending.length ? null : <None unread={shop.missing("plan") && "The plan can't be read right now."}>Nothing is waiting.</None>}
       </Column>
       <Column
@@ -121,20 +122,17 @@ function Card({ r, said, chip, action, hot }: CardProps) {
   );
 }
 
-function Idea({ context, shop, r }: { context: Ctx; shop: Shop; r: Req }) {
-  const [refused, setRefused] = useState("");
+function Idea({ shop, r }: { shop: Shop; r: Req }) {
   if (r.standing === "question") {
     const answer = <Go small to={`/ask/${r.id}`}>Answer</Go>;
     return <Card r={r} said={r.question ?? ""} chip={<Chip tone="ask">needs an answer</Chip>} action={answer} />;
   }
-  const build = () => setRefused(act(context.store, "build-now", { id: r.id }) ?? "");
-  const button = <Button small disabled={!!shop.stopped} onClick={build} aria-label={`Build ${r.label}`}>Build it</Button>;
-  return (
-    <Card
-      r={r} said={refused || list(r.done)} chip={r.size ? <Chip>{count(r.size, "step")}</Chip> : null}
-      action={shop.can("build-now") ? button : null}
-    />
+  const build = (
+    <ActButton small act="build-now" args={{ id: r.id }} name={`Build ${r.label}`} busy="Starting…" disabled={!!shop.stopped}>
+      Build it
+    </ActButton>
   );
+  return <Card r={r} said={list(r.done)} chip={r.size ? <Chip>{count(r.size, "step")}</Chip> : null} action={build} />;
 }
 
 /** One build, the same wherever builds are listed. */

@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { brand } from "../domain/brand.js";
 import { Icon } from "./icon.js";
 import { Dot } from "./kit.js";
+import { LinkLine } from "./link-line.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { isRail, NARROW, session, useSession } from "./session.js";
 import { pathOfSection, Sidebar } from "./sidebar.js";
@@ -38,6 +39,7 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
   return (
     <div className={`nx ${rail ? "is-rail" : s.narrow ? "is-over" : ""}`}>
       <TopBar context={context} shop={shop} rail={rail} />
+      <LinkLine />
       <div className="nx-body">
         <Sidebar shop={shop} waiting={needs(shop)} here={pathOfSection(section) ?? pathname} />
         <main className="nx-main" ref={page} tabIndex={-1}>{children}</main>

@@ -1,5 +1,4 @@
 import { defineApp, readerSettings, type GraviewApp, type Store } from "@graview/core";
-import { acts } from "./acts.js";
 import { brand } from "./brand.js";
 import { policy } from "./policy.js";
 import { schema, type AppSchema } from "./schema.js";
@@ -12,7 +11,8 @@ export const app: GraviewApp<AppSchema> = defineApp({
   name: "n-dx",
   address: "@en-dash-consulting/ndx-app",
   schema,
-  mutations: acts,
+  // Acts go to the server, so the store has none of its own (policy.ts).
+  mutations: [],
   invariants: [],
   policy,
   brand,
