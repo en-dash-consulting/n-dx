@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { applyRepoTrust, formatTrustWarningForRun, trustSummaryForRun } from "../../../src/store/trust.js";
@@ -12,6 +12,7 @@ import { loadConfig } from "../../../src/store/config.js";
 import { resolveApiKey } from "../../../src/store/project-config.js";
 import { HENCH_OVERRIDE_FIELD_CHECKS } from "@n-dx/llm-client";
 import { resolveTestCommand } from "../../../src/tools/test-command-resolver.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 let repo: string;
 let home: string;
@@ -27,8 +28,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(repo, { recursive: true, force: true });
-  rmSync(home, { recursive: true, force: true });
+  removeTempDirSync(repo);
+  removeTempDirSync(home);
 });
 
 describe("applyRepoTrust", () => {

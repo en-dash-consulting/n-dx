@@ -5,7 +5,7 @@
  * caused, or the guard's afterEach would fail it.
  */
 import { exec, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createRequire } from "node:module";
 import { connect, createServer } from "node:net";
@@ -29,6 +29,7 @@ import {
 } from "../unit-tier-guard.mjs";
 import { findPromiseWaits } from "../unit-tier-wait-scan.mjs";
 import { buildWindowsCliCommandLine } from "../../packages/core/win-spawn.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const RULE = /Unit-tier rule: a test in tests\/unit\/ must not .*Move the test to tests\/integration\//s;
 
@@ -317,7 +318,7 @@ describe("unit-tier guard: allowed work", () => {
       writeFileSync(join(dir, "note.txt"), "ok");
       expect(readFileSync(join(dir, "note.txt"), "utf-8")).toBe("ok");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
     expect(drained()).toEqual([]);
   });
@@ -399,7 +400,7 @@ describe("unit-tier guard: decisions", () => {
       writeFileSync(path, `${table}| \`tests/unit/a.test.js\` | sleeps | all |  |\n`);
       expect(readRegister(path).map((r) => r.file)).toEqual(["tests/unit/a.test.js"]);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 

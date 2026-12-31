@@ -12,10 +12,11 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const RUNNER = join(ROOT, "scripts/run-vitest-bind-aware.mjs");
@@ -41,7 +42,7 @@ syncBuiltinESMExports();
 
 const dirs = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) removeTempDirSync(d);
 });
 
 function runRefused(profile) {

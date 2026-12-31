@@ -37,6 +37,7 @@ import {
   contentHash,
   currentCommit,
 } from "../../scripts/prompt-census.mjs";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CENSUS = join(ROOT, "scripts/prompt-census.mjs");
@@ -422,7 +423,7 @@ describe("prompt census: baseline", () => {
       expect(out).toContain("TOTAL per-call");
       expect(out).toContain("TOTAL unique fixed text");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 
@@ -452,7 +453,7 @@ describe("prompt census: baseline", () => {
       expect(out).toContain("buildLongGonePrompt");
       expect(out).toContain("REMOVED");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 
@@ -530,7 +531,7 @@ describe("prompt census: baseline", () => {
       ).toBe(before);
     } finally {
       rmSync(marker, { force: true });
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 
@@ -574,7 +575,7 @@ describe("prompt census: baseline", () => {
       git(wt, "checkout", "-q", "--detach");
       expect(currentCommit(wt), "linked worktree, detached HEAD").toBe(sideSha);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 

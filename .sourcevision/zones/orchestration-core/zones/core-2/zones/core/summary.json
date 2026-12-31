@@ -1,0 +1,21 @@
+{
+  "id": "core/core-2/core",
+  "name": "Core",
+  "description": "4 files, primarily JavaScript",
+  "files": [
+    "packages/core/ci.js",
+    "packages/core/config.js",
+    "packages/core/file-permissions.js",
+    "packages/core/pair-programming.js"
+  ],
+  "entryPoints": [
+    "packages/core/ci.js",
+    "packages/core/config.js",
+    "packages/core/file-permissions.js",
+    "packages/core/pair-programming.js"
+  ],
+  "cohesion": 0.38,
+  "coupling": 0.63,
+  "fileCount": 4,
+  "lineCount": 8389
+}

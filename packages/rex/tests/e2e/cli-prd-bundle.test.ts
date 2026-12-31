@@ -21,7 +21,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { cp, mkdtemp, rm, readdir, readFile, writeFile, symlink, realpath } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, writeFile, symlink, realpath } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -32,6 +32,7 @@ import { PRD_TREE_DIRNAME } from "../../src/store/index.js";
 import { SCHEMA_VERSION } from "../../src/schema/index.js";
 import type { PRDItem } from "../../src/schema/index.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -252,7 +253,7 @@ describe("rex export / import-bundle", { timeout: 120_000 }, () => {
   });
 
   afterAll(async () => {
-    await rm(templateDir, { recursive: true, force: true });
+    await removeTempDir(templateDir);
   });
 
   beforeEach(async () => {
@@ -263,8 +264,8 @@ describe("rex export / import-bundle", { timeout: 120_000 }, () => {
   });
 
   afterEach(async () => {
-    await rm(sourceDir, { recursive: true, force: true });
-    await rm(targetDir, { recursive: true, force: true });
+    await removeTempDir(sourceDir);
+    await removeTempDir(targetDir);
   });
 
   async function readBundle(path = bundlePath): Promise<Record<string, unknown>> {

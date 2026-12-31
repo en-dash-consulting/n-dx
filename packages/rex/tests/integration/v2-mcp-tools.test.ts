@@ -18,6 +18,7 @@ import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { indexTree } from "../../src/schema/v2-rules.js";
 import { computeV2Health } from "../../src/cli/commands/health.js";
 import { copyV2Fixture, editText } from "../helpers/v2-fixture.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CHANGE = "c0000000-0000-4000-8000-000000000001";
 const TASK = "c0000000-0000-4000-8000-000000000002";
@@ -37,7 +38,7 @@ beforeEach(async () => {
   ws =await openRexWorkspace(tmp, "startup", tmp);
 });
 afterEach(async () => {
-  await rm(tmp, { recursive: true, force: true });
+  await removeTempDir(tmp);
 });
 
 async function call(name: string, args: Record<string, unknown> = {}) {

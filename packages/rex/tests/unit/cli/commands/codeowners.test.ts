@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLIError } from "../../../../src/cli/errors.js";
 import { cmdCodeOwners } from "../../../../src/cli/commands/codeowners.js";
+import { removeTempDirSync } from "../../../../../../tests/temp-dir.mjs";
 
 const FIXTURE = join(import.meta.dirname, "../../../fixtures/v2-tree");
 
@@ -32,7 +33,7 @@ describe("cmdCodeOwners", () => {
 
   afterEach(() => {
     for (const spy of spies) spy.mockRestore();
-    rmSync(repo, { recursive: true });
+    removeTempDirSync(repo);
   });
 
   it("generates nothing unless the project opts in", async () => {

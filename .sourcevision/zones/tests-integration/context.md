@@ -5,45 +5,70 @@
 <zone>
 
 Zone: Tests Integration (`tests-integration`)
-Files: 31, Cohesion: 1.00, Coupling: 0.00
+Files: 56, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in tests: assistant-integration.test.js, ci-structure-health.test.js, claude-config-validation.test.js (+28 more)
-Lines: 9642
+Lines: 13169
 
 </zone>
 
 <files>
 
+tests/integration/analyze-fresh-repo.test.js (JavaScript, 115 lines, test)
+tests/integration/analyze-help-parity.test.js (JavaScript, 27 lines, test)
 tests/integration/assistant-integration.test.js (JavaScript, 145 lines, test)
-tests/integration/ci-structure-health.test.js (JavaScript, 85 lines, test)
+tests/integration/bind-aware-exclude-env.test.js (JavaScript, 109 lines, test)
+tests/integration/check-analysis-age.test.js (JavaScript, 76 lines, test)
+tests/integration/ci-docs-build-env.test.js (JavaScript, 96 lines, test)
+tests/integration/ci-structure-health.test.js (JavaScript, 86 lines, test)
+tests/integration/ci-unlistable-exclude-dirs.test.js (JavaScript, 96 lines, test)
 tests/integration/claude-config-validation.test.js (JavaScript, 521 lines, test)
 tests/integration/codex-config-validation.test.js (JavaScript, 625 lines, test)
-tests/integration/command-effects-manifest-contract.test.js (JavaScript, 132 lines, test)
-tests/integration/cross-package-contracts.test.js (JavaScript, 1576 lines, test)
-tests/integration/effective-agent-config-contract.test.js (JavaScript, 473 lines, test)
-tests/integration/exec-interrupt-forwarding.test.js (JavaScript, 235 lines, test)
+tests/integration/codex-hub-probe-evidence.test.js (JavaScript, 49 lines, test)
+tests/integration/command-effects-manifest-contract.test.js (JavaScript, 133 lines, test)
+tests/integration/core-sv-bin-pnpm-store.test.js (JavaScript, 129 lines, test)
+tests/integration/cross-package-contracts.test.js (JavaScript, 1735 lines, test)
+tests/integration/desktop-preview-workflow.test.js (JavaScript, 308 lines, test)
+tests/integration/effective-agent-config-contract.test.js (JavaScript, 539 lines, test)
+tests/integration/exec-interrupt-forwarding.test.js (JavaScript, 260 lines, test)
 tests/integration/gateway-pipeline.test.js (JavaScript, 197 lines, test)
 tests/integration/google-config-validation.test.js (JavaScript, 377 lines, test)
+tests/integration/hench-mcp-cli-capability.test.js (JavaScript, 43 lines, test)
 tests/integration/hench-rex-gateway-pipeline.test.js (JavaScript, 296 lines, test)
+tests/integration/hermetic-worker-dirs.test.js (JavaScript, 143 lines, test)
+tests/integration/hostile-profile.test.js (JavaScript, 89 lines, test)
+tests/integration/hub-port-identification.test.js (JavaScript, 181 lines, test)
+tests/integration/init-subprocess.test.js (JavaScript, 64 lines, test)
 tests/integration/late-arrival-child-cleanup.test.js (JavaScript, 76 lines, test)
-tests/integration/layout-resolver-contract.test.js (JavaScript, 532 lines, test)
+tests/integration/layout-resolver-contract.test.js (JavaScript, 535 lines, test)
 tests/integration/light-tier-routes.test.js (JavaScript, 85 lines, test)
 tests/integration/llm-client-adapter.test.js (JavaScript, 60 lines, test)
-tests/integration/llm-routing-config-roundtrip.test.js (JavaScript, 129 lines, test)
-tests/integration/mcp-shim-bridge.test.js (JavaScript, 273 lines, test)
-tests/integration/pair-programming-env-failure.test.js (JavaScript, 97 lines, test)
-tests/integration/pair-programming-shell-test-env.test.js (JavaScript, 123 lines, test)
-tests/integration/pair-programming.test.js (JavaScript, 1349 lines, test)
-tests/integration/prd-delta-cli-agreement.test.js (JavaScript, 154 lines, test)
+tests/integration/llm-routing-config-roundtrip.test.js (JavaScript, 144 lines, test)
+tests/integration/macos-tests.test.js (JavaScript, 176 lines, test)
+tests/integration/managed-codex-ledger.test.js (JavaScript, 44 lines, test)
+tests/integration/mcp-shim-bridge.test.js (JavaScript, 272 lines, test)
+tests/integration/mcp-shim-token-hub.test.js (JavaScript, 123 lines, test)
+tests/integration/needs-work-agreement.test.js (JavaScript, 153 lines, test)
+tests/integration/pair-programming-env-failure.test.js (JavaScript, 99 lines, test)
+tests/integration/pair-programming-shell-test-env.test.js (JavaScript, 230 lines, test)
+tests/integration/pair-programming.test.js (JavaScript, 1497 lines, test)
+tests/integration/pr6-review-routing.test.js (JavaScript, 29 lines, test)
+tests/integration/pr6-usage-provenance.test.js (JavaScript, 156 lines, test)
+tests/integration/prd-delta-cli-agreement.test.js (JavaScript, 155 lines, test)
 tests/integration/primer-fingerprint-contract.test.js (JavaScript, 248 lines, test)
-tests/integration/run-all-tests-selection.test.js (JavaScript, 212 lines, test)
+tests/integration/run-all-tests-selection.test.js (JavaScript, 496 lines, test)
 tests/integration/scheduler-startup.test.js (JavaScript, 426 lines, test)
+tests/integration/sealed-loader.test.js (JavaScript, 160 lines, test)
 tests/integration/self-heal-capture-only.test.js (JavaScript, 137 lines, test)
+tests/integration/setup-session-git-ignore.test.js (JavaScript, 60 lines, test)
+tests/integration/sidecar-provider-probe-checks.test.js (JavaScript, 79 lines, test)
 tests/integration/skill-commit-behavior.test.js (JavaScript, 554 lines, test)
-tests/integration/task-class-registry.test.js (JavaScript, 125 lines, test)
-tests/integration/task-class-sync.test.js (JavaScript, 81 lines, test)
+tests/integration/start-stop-hub-refusal.test.js (JavaScript, 116 lines, test)
+tests/integration/task-class-registry.test.js (JavaScript, 126 lines, test)
+tests/integration/task-class-sync.test.js (JavaScript, 91 lines, test)
 tests/integration/terminate-tree-liveness.test.js (JavaScript, 145 lines, test)
-tests/integration/vendor-cli-env-trust.test.js (JavaScript, 62 lines, test)
+tests/integration/unit-tier-guard-inactive-listen.test.js (JavaScript, 35 lines, test)
+tests/integration/vendor-cli-env-trust.test.js (JavaScript, 111 lines, test)
 tests/integration/web-server-viewer-boundary.test.js (JavaScript, 112 lines, test)
 
 </files>
@@ -52,9 +77,11 @@ tests/integration/web-server-viewer-boundary.test.js (JavaScript, 112 lines, tes
 
 
 Outgoing (this zone → other zones):
-  → core: tests/integration/assistant-integration.test.js → packages/core/assistant-integration.js; tests/integration/ci-structure-health.test.js → packages/core/ci.js; tests/integration/claude-config-validation.test.js → packages/core/assistant-assets.js; tests/integration/claude-config-validation.test.js → packages/core/claude-integration.js; tests/integration/codex-config-validation.test.js → packages/core/assistant-assets.js; tests/integration/codex-config-validation.test.js → packages/core/codex-integration.js; tests/integration/command-effects-manifest-contract.test.js → packages/core/command-effects.js; tests/integration/command-effects-manifest-contract.test.js → packages/core/layout.js; tests/integration/google-config-validation.test.js → packages/core/config.js; tests/integration/late-arrival-child-cleanup.test.js → packages/core/child-lifecycle.js; tests/integration/layout-resolver-contract.test.js → packages/core/layout.js; tests/integration/mcp-shim-bridge.test.js → packages/core/mcp-shim.js; tests/integration/pair-programming-env-failure.test.js → packages/core/pair-programming.js; tests/integration/pair-programming-shell-test-env.test.js → packages/core/pair-programming.js; tests/integration/pair-programming.test.js → packages/core/config.js; tests/integration/pair-programming.test.js → packages/core/pair-programming.js; tests/integration/primer-fingerprint-contract.test.js → packages/core/pair-programming.js; tests/integration/task-class-sync.test.js → packages/core/config.js; tests/integration/terminate-tree-liveness.test.js → packages/core/child-lifecycle.js; tests/integration/vendor-cli-env-trust.test.js → packages/core/config.js
-  → tests-e2e: tests/integration/self-heal-capture-only.test.js → tests/e2e/e2e-helpers.js
-  → tests-helpers: tests/integration/exec-interrupt-forwarding.test.js → tests/helpers/posix-shell.js; tests/integration/late-arrival-child-cleanup.test.js → tests/helpers/real-process-tree.js; tests/integration/terminate-tree-liveness.test.js → tests/helpers/real-process-tree.js
+  → orchestration-core: tests/integration/analyze-help-parity.test.js → packages/core/help.js; tests/integration/assistant-integration.test.js → packages/core/assistant-integration.js; tests/integration/check-analysis-age.test.js → scripts/check-analysis-age.mjs; tests/integration/ci-docs-build-env.test.js → packages/core/ci.js; tests/integration/ci-structure-health.test.js → packages/core/ci.js; tests/integration/ci-unlistable-exclude-dirs.test.js → packages/core/ci.js; tests/integration/claude-config-validation.test.js → packages/core/assistant-assets.js; tests/integration/claude-config-validation.test.js → packages/core/claude-integration.js; tests/integration/codex-config-validation.test.js → packages/core/assistant-assets.js; tests/integration/codex-config-validation.test.js → packages/core/codex-integration.js; tests/integration/codex-hub-probe-evidence.test.js → packages/web/scripts/codex-hub-probe-evidence.mjs; tests/integration/command-effects-manifest-contract.test.js → packages/core/command-effects.js; tests/integration/command-effects-manifest-contract.test.js → packages/core/layout.js; tests/integration/google-config-validation.test.js → packages/core/config.js; tests/integration/hostile-profile.test.js → scripts/hostile-profile.mjs; tests/integration/hostile-profile.test.js → scripts/lib/evals-exclude.mjs; tests/integration/hub-port-identification.test.js → packages/core/web.js; tests/integration/late-arrival-child-cleanup.test.js → packages/core/child-lifecycle.js; tests/integration/layout-resolver-contract.test.js → packages/core/layout.js; tests/integration/macos-tests.test.js → scripts/lib/macos-tests.mjs; tests/integration/macos-tests.test.js → scripts/lib/select-suites.mjs; tests/integration/macos-tests.test.js → scripts/lib/workspace-manifests.mjs; tests/integration/mcp-shim-bridge.test.js → packages/core/mcp-shim.js; tests/integration/mcp-shim-token-hub.test.js → packages/core/mcp-shim.js; tests/integration/pair-programming-env-failure.test.js → packages/core/pair-programming.js; tests/integration/pair-programming-shell-test-env.test.js → packages/core/pair-programming.js; tests/integration/pair-programming.test.js → packages/core/config.js; tests/integration/pair-programming.test.js → packages/core/pair-programming.js; tests/integration/primer-fingerprint-contract.test.js → packages/core/pair-programming.js; tests/integration/run-all-tests-selection.test.js → scripts/lib/validation-slot.mjs; tests/integration/task-class-registry.test.js → packages/core/config.js; tests/integration/task-class-sync.test.js → packages/core/config.js; tests/integration/terminate-tree-liveness.test.js → packages/core/child-lifecycle.js; tests/integration/vendor-cli-env-trust.test.js → packages/core/config.js
+  → tests-2: tests/integration/analyze-fresh-repo.test.js → tests/hermetic-harness.mjs; tests/integration/ci-structure-health.test.js → tests/hermetic-harness.mjs; tests/integration/core-sv-bin-pnpm-store.test.js → tests/hermetic-harness.mjs; tests/integration/hermetic-worker-dirs.test.js → tests/hermetic-harness.mjs; tests/integration/llm-routing-config-roundtrip.test.js → tests/hermetic-harness.mjs; tests/integration/pair-programming-shell-test-env.test.js → tests/hermetic-harness.mjs; tests/integration/prd-delta-cli-agreement.test.js → tests/hermetic-harness.mjs
+  → tests-e2e: tests/integration/hub-port-identification.test.js → tests/e2e/e2e-helpers.js; tests/integration/mcp-shim-token-hub.test.js → tests/e2e/e2e-helpers.js; tests/integration/self-heal-capture-only.test.js → tests/e2e/e2e-helpers.js; tests/integration/start-stop-hub-refusal.test.js → tests/e2e/e2e-helpers.js
+  → tests-helpers: tests/integration/command-effects-manifest-contract.test.js → tests/helpers/listen-loopback.js; tests/integration/desktop-preview-workflow.test.js → tests/helpers/github-workflow.js; tests/integration/exec-interrupt-forwarding.test.js → tests/helpers/posix-shell.js; tests/integration/late-arrival-child-cleanup.test.js → tests/helpers/real-process-tree.js; tests/integration/mcp-shim-bridge.test.js → tests/helpers/listen-loopback.js; tests/integration/terminate-tree-liveness.test.js → tests/helpers/real-process-tree.js
+  → web-scripts: tests/integration/sidecar-provider-probe-checks.test.js → packages/web/scripts/sidecar-provider-probe-checks.mjs
 
 </imports>
 
@@ -67,6 +94,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 319 internal calls, 247 outgoing, 0 incoming (cohesion: 0.56, coupling: 0.44)
+- [call graph] 640 internal calls, 382 outgoing, 0 incoming (cohesion: 0.63, coupling: 0.37)
 
 </insights>

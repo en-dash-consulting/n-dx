@@ -1,0 +1,21 @@
+{
+  "id": "viewer/web-hooks/viewer",
+  "name": "Viewer",
+  "description": "4 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/constants.ts",
+    "packages/web/src/viewer/components/zone-slideout.ts",
+    "packages/web/src/viewer/visualization/colors.ts",
+    "packages/web/src/viewer/visualization/flow.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/constants.ts",
+    "packages/web/src/viewer/components/zone-slideout.ts",
+    "packages/web/src/viewer/visualization/colors.ts",
+    "packages/web/src/viewer/visualization/flow.ts"
+  ],
+  "cohesion": 0.6,
+  "coupling": 0.4,
+  "fileCount": 4,
+  "lineCount": 555
+}

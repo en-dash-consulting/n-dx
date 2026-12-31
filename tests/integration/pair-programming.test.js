@@ -22,6 +22,7 @@ import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 const { recordRepoTrust } = await import("../../packages/llm-client/dist/public.js");
 
@@ -65,7 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  try { removeTempDirSync(tmpDir); } catch { /* ignore */ }
 });
 
 function writeRexConfig(dir, config) {
@@ -178,7 +179,7 @@ describe("readRexTestCommand", () => {
     ndxHome = mkdtempSync(join(tmpdir(), "ndx-pair-prog-home-"));
   });
   afterEach(() => {
-    try { rmSync(ndxHome, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { removeTempDirSync(ndxHome); } catch { /* ignore */ }
   });
   const trusted = () => {
     recordRepoTrust(tmpDir, { ndxHome });
@@ -787,7 +788,7 @@ describe("runCrossVendorReview — contextFiles stored in result", () => {
 
 describe("getChangedFiles", () => {
   it("returns empty array in a non-git directory", () => {
-    rmSync(join(tmpDir, ".git"), { recursive: true, force: true });
+    rmSync(join(tmpDir, ".git"), { ...RM_RETRY, recursive: true, force: true });
     // Do not let git discover the enclosing checkout when TMPDIR is local.
     vi.stubEnv("GIT_CEILING_DIRECTORIES", dirname(tmpDir));
     try {

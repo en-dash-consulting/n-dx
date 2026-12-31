@@ -1,0 +1,39 @@
+{
+  "id": "viewer/web-components/viewer",
+  "name": "Viewer",
+  "description": "13 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/viewer/components/prd-tree/compute.ts",
+    "packages/web/src/viewer/components/prd-tree/durations.ts",
+    "packages/web/src/viewer/components/prd-tree/facet-filter.ts",
+    "packages/web/src/viewer/components/prd-tree/progressive-loader.ts",
+    "packages/web/src/viewer/components/prd-tree/prune-diff-tree.ts",
+    "packages/web/src/viewer/components/prd-tree/tree-event-delegate.ts",
+    "packages/web/src/viewer/components/prd-tree/types.ts",
+    "packages/web/src/viewer/components/set-toggle.ts",
+    "packages/web/src/viewer/hooks/use-item-selection.ts",
+    "packages/web/src/viewer/hooks/use-persistent-filter.ts",
+    "packages/web/src/viewer/hooks/use-prd-actions.ts",
+    "packages/web/src/viewer/hooks/use-prd-websocket.ts",
+    "packages/web/src/viewer/views/status-filter.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/viewer/components/prd-tree/compute.ts",
+    "packages/web/src/viewer/components/prd-tree/durations.ts",
+    "packages/web/src/viewer/components/prd-tree/facet-filter.ts",
+    "packages/web/src/viewer/components/prd-tree/progressive-loader.ts",
+    "packages/web/src/viewer/components/prd-tree/prune-diff-tree.ts",
+    "packages/web/src/viewer/components/prd-tree/tree-event-delegate.ts",
+    "packages/web/src/viewer/components/prd-tree/types.ts",
+    "packages/web/src/viewer/components/set-toggle.ts",
+    "packages/web/src/viewer/hooks/use-item-selection.ts",
+    "packages/web/src/viewer/hooks/use-persistent-filter.ts",
+    "packages/web/src/viewer/hooks/use-prd-actions.ts",
+    "packages/web/src/viewer/hooks/use-prd-websocket.ts",
+    "packages/web/src/viewer/views/status-filter.ts"
+  ],
+  "cohesion": 0.53,
+  "coupling": 0.47,
+  "fileCount": 13,
+  "lineCount": 2901
+}

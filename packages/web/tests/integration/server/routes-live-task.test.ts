@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerContext } from "../../../src/server/types.js";
@@ -14,6 +14,7 @@ import { handleHenchRoute } from "../../../src/server/routes-hench.js";
 import { clearWorktreesCache } from "../../../src/server/routes-worktrees.js";
 import { readLogTailLines } from "../../../src/server/run-tail.js";
 import { startRouteTestServer, type RouteTestServer } from "../../helpers/server-route-test-support.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 let dir: string;
 
@@ -56,7 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 describe("readLogTailLines", () => {

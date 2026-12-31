@@ -1,6 +1,6 @@
 /** Synthetic Responses transport; real codec, tool guard, store and run finalization. */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { commitGitFixtureBaseline, disableMemoryGuard } from "../helpers/index.js";
@@ -10,6 +10,7 @@ import { ExecutionQueue } from "../../src/queue/execution-queue.js";
 import { agentLoop } from "../../src/agent/lifecycle/loop.js";
 import { createStore } from "@n-dx/rex/dist/store/index.js";
 import type { HenchConfig } from "../../src/schema/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const call = (id: string, name: string, args: Record<string, unknown>) => ({
   type: "function_call", call_id: id, name, arguments: JSON.stringify(args), status: "completed",
@@ -55,7 +56,7 @@ describe("direct OpenAI agent execution", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
   const scriptFor = (file: string) => [
     [call("write", "write_file", { path: file, content: "export const result = true;\n" }),

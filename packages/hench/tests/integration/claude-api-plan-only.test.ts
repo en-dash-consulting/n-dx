@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -25,6 +25,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
 
 import { commitGitFixtureBaseline, disableMemoryGuard } from "../helpers/index.js";
 import { initConfig } from "../../src/store/config.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const usage = { input_tokens: 100, output_tokens: 20 };
 
@@ -83,7 +84,7 @@ describe("Claude API loop plan-only detection", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   function script(turns: Record<string, unknown>[]): void {

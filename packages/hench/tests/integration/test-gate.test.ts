@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { chmod, mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { chmod, mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -14,6 +14,7 @@ import {
 } from "../../src/process/validation-slot.js";
 import { describeValidationSlotWait, runInValidationSlot, type ValidationSlotRunOptions } from "../../src/process/validation-run.js";
 import { describeNeedsPosixShell } from "../helpers/posix-shell.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 describe("Test Suite Gate Integration", () => {
   let projectDir: string;
@@ -38,7 +39,7 @@ describe("Test Suite Gate Integration", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   it("skips gate when no files changed", async () => {
@@ -250,7 +251,7 @@ describeNeedsPosixShell("validation commands inside the host slot", () => {
   });
 
   afterEach(async () => {
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   const slot = (extra: Partial<ValidationSlotRunOptions> = {}): ValidationSlotRunOptions =>

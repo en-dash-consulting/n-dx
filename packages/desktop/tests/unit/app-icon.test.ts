@@ -64,7 +64,8 @@ describe("app icon", () => {
     expect(pixel(committed.rgba, 200, y)).toEqual(colour(COLORS.G));
   });
 
-  it("matches what the script generates", () => {
+  // Renders and decodes 1024 x 1024 pixels: ~1 s under --coverage, past 5 s on a loaded machine.
+  it("matches what the script generates", { timeout: 30_000 }, () => {
     // A Windows checkout without eol rules may hold CRLF; the generator writes LF.
     expect(readFileSync(join(build, "icon.svg"), "utf8").replace(/\r\n/g, "\n")).toBe(renderSvg());
     // Pixels, not bytes: the deflate stream is zlib's and may differ between Node releases.

@@ -20,10 +20,11 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { hermeticEnv } from "../hermetic-harness.mjs";
+import { removeTempDir } from "../temp-dir.mjs";
 
 const REX_CLI = join(import.meta.dirname, "../../packages/rex/dist/cli/index.js");
 
@@ -116,7 +117,7 @@ describe("PRD delta and rex tree-diff agree", () => {
   });
 
   afterAll(async () => {
-    if (root) await rm(root, { recursive: true, force: true });
+    if (root) await removeTempDir(root);
   });
 
   const ids = (entries) => entries.map((e) => e.id).sort();
