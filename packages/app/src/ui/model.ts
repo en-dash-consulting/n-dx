@@ -149,9 +149,10 @@ function standingOf(r: Rec, part: Rec | undefined, after: Rec | undefined, run: 
   return r["turn"] && !r["stuck"] ? "ready" : "parked";
 }
 
-/** Whether it would be started when a person asks for it. One that is blocked or waits would only be refused. */
-export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) =>
-  turn !== undefined || held === "failed" || held === "put off" || held === "no part";
+/** Whether it would be started when a person asks for it. One that is blocked, waits or is in no part would only be refused. */
+export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || held === "failed" || held === "put off";
+/** Whether something keeps it from being built that doesn't end when what it waits for is kept. */
+export const isBarred = ({ held }: Pick<Req, "held">) => held === "blocked" || held === "no part";
 /** Whether there is a "Build it" for a request that was agreed on. */
 export const canBuild = (r: Req) => (r.standing === "ready" || r.standing === "parked") && isStartable(r);
 

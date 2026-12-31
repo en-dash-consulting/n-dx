@@ -1,6 +1,6 @@
 import { dayHere } from "../domain/day.js";
 import type { Week } from "../domain/usage.js";
-import { isWrong, type Req, type Shop, type Standing } from "./model.js";
+import { isBarred, isWrong, type Req, type Shop, type Standing } from "./model.js";
 
 /* The sentences more than one page says, so they are said the same way. */
 
@@ -164,7 +164,7 @@ const NOT_IN_LINE: Record<NonNullable<Req["held"]>, string> = {
   "put off": "It was put off, so it won't start on its own.",
   blocked: "It is marked as blocked, so it can't be built yet.",
   waits: "It waits for something that isn't finished yet.",
-  "no part": "It isn't in a part of the project yet, so it won't start on its own.",
+  "no part": "It isn't in a part of the project yet, so it can't be built yet.",
 };
 /** Why a request that was agreed on has no number in line. Empty when it has one, or when its page says all there is to say already. */
 export function whyNotInLine({ standing, held, stuck }: Pick<Req, "standing" | "held" | "stuck">): string {
@@ -172,7 +172,7 @@ export function whyNotInLine({ standing, held, stuck }: Pick<Req, "standing" | "
   if (standing !== "parked" && !(standing === "waiting" && (stuck || (held && held !== "waits")))) return "";
   if (!stuck) return held ? NOT_IN_LINE[held] : "It has no place in line.";
   // One that failed too often can still have a turn in the plan. What keeps a person from building it is said too.
-  if (held === "blocked" || (held === "waits" && standing === "parked")) return `${NOT_IN_LINE.failed} ${NOT_IN_LINE[held]}`;
+  if (held && (isBarred({ held }) || (held === "waits" && standing === "parked"))) return `${NOT_IN_LINE.failed} ${NOT_IN_LINE[held]}`;
   return NOT_IN_LINE.failed;
 }
 

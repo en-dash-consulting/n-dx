@@ -32,11 +32,12 @@ const BUILD = "Build it: Print a year of walks";
 const ON_A_PRESS: [string | undefined, string][] = [
   ["failed", "It won't start on its own again."],
   ["put off", "It was put off, so it won't start on its own."],
-  ["no part", "It isn't in a part of the project yet, so it won't start on its own."],
 ];
+/** A build of these would be refused, whoever asks for it. */
 const NOT_AT_ALL: [string | undefined, string][] = [
   ["blocked", "It is marked as blocked, so it can't be built yet."],
   ["waits", "It waits for something that isn't finished yet."],
+  ["no part", "It isn't in a part of the project yet, so it can't be built yet."],
   [undefined, "It has no place in line."],
 ];
 
@@ -52,6 +53,12 @@ describe("the numbers on pending work", () => {
     drawn = await draw(changed("search", { turn: 7 }, changed("export", { turn: 3 })), "/", { shown: ["ideas"] });
     const lined = [...drawn.page.querySelectorAll(".nx-side a")].map((a) => a.textContent!).filter((said) => said.includes("in line"));
     expect(lined.map((said) => /Number \d+/.exec(said)![0])).toEqual(["Number 3", "Number 7"]);
+  });
+
+  it("decide which ideas Home shows first", async () => {
+    await open(changed("search", { turn: 7 }, changed("export", { turn: 3 })), "/");
+    const cards = [...main().querySelectorAll('section[aria-label="Ideas"] h3')].map((h) => h.textContent);
+    expect(cards).toEqual(["Share a route by link", "Print a year of walks", "Search the logbook"]);
   });
 
   it("go to nothing that was given up on after failing again and again, though the plan has a turn for it", async () => {
@@ -117,6 +124,13 @@ describe("a request without a number", () => {
     const waiting = (why: string) => ({ ...held(why), edges: [...fixture.edges, { kind: "after", from: "export", to: "search" }] });
     await open(waiting("waits"));
     expect(row("export").textContent).toContain("Starts once Search the logbook is kept.");
+    for (const why of ["blocked", "no part"]) {
+      await open(waiting(why));
+      expect(row("export").textContent).toContain("so it can't be built yet. It also waits for Search the logbook.");
+      expect(row("export").textContent).not.toContain("once");
+    }
+    await open(changed("export", { stuck: true, trouble: "The tests failed." }, waiting("waits")));
+    expect(row("export").textContent).toContain("It won't start on its own again. It can be built once Search the logbook is kept.");
     await open(waiting("put off"));
     expect(row("export").textContent).toContain("It can be built once Search the logbook is kept.");
     expect(row("export").textContent).toContain("It was put off, so it won't start on its own.");
@@ -145,6 +159,15 @@ describe("a request whose build failed", () => {
     expect(reply("Print a year of walks", await shopOf(failed)).text).toBe(
       "The last build of “Print a year of walks” failed. The tests failed. It won't start on its own again.",
     );
+  });
+
+  it("says what keeps it from being built after it failed too often", async () => {
+    for (const [why, said] of NOT_AT_ALL.filter(([why]) => why)) {
+      for (const path of ["/pending", "/requests/export", "/building/export"]) {
+        await open(held(why, { stuck: true, trouble: "The tests failed." }), path);
+        expect(main().textContent, `${why} on ${path}`).toContain(said);
+      }
+    }
   });
 
   it("says so once on its build's page when the records say it too", async () => {

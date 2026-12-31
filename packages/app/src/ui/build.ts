@@ -1,6 +1,6 @@
 import type { AppActName } from "../contract.js";
 import { STAGE, type StageName } from "../domain/schema.js";
-import { canBuild, cantWork, isStartable, pathOf } from "./model.js";
+import { canBuild, cantWork, isBarred, isStartable, pathOf } from "./model.js";
 import type { Outcome, Problem, Req, Review, Run, Shop, Step } from "./model.js";
 import { BRICKS, LAMPS, type Act, type Work } from "./rex/wall.js";
 import { count, list, sentence, stageWord, whyNotInLine } from "./words.js";
@@ -106,8 +106,8 @@ export function wayOn(r: Req, shop: Shop): WayOn | undefined {
   if (r.after) {
     const first = shop.requests.find((x) => x.id === r.after!.id);
     return {
-      // A blocked one still can't be built once that one is kept.
-      said: r.held === "blocked" ? `It also waits for “${r.after.label}”.` : `It can be built again once “${r.after.label}” is kept.`,
+      // Such a one still can't be built once that one is kept.
+      said: isBarred(r) ? `It also waits for “${r.after.label}”.` : `It can be built again once “${r.after.label}” is kept.`,
       ...(first ? { to: { path: pathOf(first), label: "Open that one" } } : {}),
     };
   }

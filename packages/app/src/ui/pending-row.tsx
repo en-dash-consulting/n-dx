@@ -3,7 +3,7 @@ import { useState, type RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
 import { Button, Chip, Go } from "./kit.js";
-import { canBuild, pathOf, type Req, type Shop } from "./model.js";
+import { canBuild, isBarred, pathOf, type Req, type Shop } from "./model.js";
 import { brief, figure, sentence, STANDING, whyNotInLine } from "./words.js";
 
 /*
@@ -64,8 +64,8 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   const why = whyNotInLine(r);
   if (!first) return why ? <p>{why}</p> : null;
   const link = <Link to={pathOf(first)}>{brief(first.label, 100)}</Link>;
-  // A blocked one still can't be built once the others are kept.
-  if (r.held === "blocked") return <p>{why} It also waits for {link}{more ? ` and ${figure(more)} more` : ""}.</p>;
+  // Such a one still can't be built once the others are kept.
+  if (isBarred(r)) return <p>{why} It also waits for {link}{more ? ` and ${figure(more)} more` : ""}.</p>;
   const lead = why ? `${why} It can be built once` : "Starts once";
   return <p>{lead} {link} {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
 }
