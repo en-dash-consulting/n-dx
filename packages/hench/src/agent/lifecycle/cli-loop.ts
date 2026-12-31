@@ -162,6 +162,7 @@ import {
   captureBaselineDirectories,
   type DirectoryBaseline,
   captureBaselineDirty,
+  hasPreRunWorkOutsidePrd,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -170,6 +171,7 @@ import {
   commitMsgWatcherOptions,
 } from "./shared.js";
 import type { SharedLoopOptions } from "./shared.js";
+import { claudeManagedHooks } from "./claude-managed-hooks.js";
 import { executeGateOnlyRetry, planGateOnlyRetry } from "./gate-only-retry.js";
 import type { VendorAdapter, SpawnConfig } from "./vendor-adapter.js";
 import { parseLineEvents } from "./vendor-adapter.js";
@@ -278,6 +280,12 @@ export interface SpawnResult {
    * reply in full (its completion result, else its last assistant message).
    */
   finalText?: string;
+  /**
+   * With {@link SpawnWithAdapterOptions.keepFinalText}: whether the session
+   * sent its terminal completion event. Without one the stream ended early,
+   * and {@link finalText} may be no more than a draft.
+   */
+  completed?: boolean;
   /**
    * Set when the spawn was terminated early because the agent emitted an
    * `ExitPlanMode` tool_use. The outer cliLoop reads this signal, surfaces
@@ -1137,6 +1145,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
     // The last reply, for `keepFinalText`.
     let finalCompletionText: string | undefined;
     let finalAssistantText: string | undefined;
+    let sawCompletion = false;
 
     const vendorLabel = formatModelLabel(
       tokenMetadata.model,
@@ -1422,6 +1431,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       }
       const finalText = finalCompletionText ?? finalAssistantText;
       if (opts.keepFinalText && finalText !== undefined) result.finalText = finalText;
+      if (opts.keepFinalText) result.completed = sawCompletion;
       resolve(result);
     });
 
@@ -1481,6 +1491,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         opts.keepFinalText ? { textLimit: Infinity } : {});
       for (const event of events) {
         onToolEvent(event);
+        if (event.type === "completion") sawCompletion = true;
         if (event.type === "completion" && event.completionSummary !== undefined) finalCompletionText = event.completionSummary;
         else if (event.type === "assistant" && event.text) finalAssistantText = event.text;
       }
@@ -2088,6 +2099,11 @@ async function runQuickFixSession(
   const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
+  // Managed settings load whatever `--setting-sources` says, hooks included.
+  if (ctx.vendor === "claude") {
+    const managed = await claudeManagedHooks();
+    if (managed) return { ...base, notStarted: `it cannot be kept from running commands: ${managed}` };
+  }
 
   let before: DirtySnapshot;
   try {
@@ -2172,6 +2188,8 @@ async function runQuickFixSession(
     else if (spawned.error) errors.push(spawned.error);
     else if (spawned.backgroundWait) {
       errors.push(`it ended before its turn finished (${spawned.backgroundWait.tool}: ${spawned.backgroundWait.detail})`);
+    } else if (!spawned.completed && !spawned.plainOutputOnly) {
+      errors.push("it ended without a final result");
     }
   }
   if (snapshotError) errors.push(snapshotError);
@@ -2186,7 +2204,7 @@ async function runQuickFixSession(
   // a draft, so nothing is settled from it and the findings stay deferred
   // while its edits are still handled.
   const endedCleanly = spawned !== undefined && thrown === undefined &&
-    !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly && !spawned.backgroundWait;
+    !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly && !spawned.backgroundWait && spawned.completed === true;
   const answer = endedCleanly ? spawned?.finalText : undefined;
   return {
     ...base,
@@ -2996,7 +3014,16 @@ async function processErrorResult(ctx: ErrorContext): Promise<ErrorAction> {
 // ── Main CLI loop ─────────────────────────────────────────────────────────
 
 export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
-  const { config, store, projectDir, henchDir, dryRun } = opts;
+  const { store, projectDir, henchDir, dryRun } = opts;
+  let config = opts.config;
+  // The executor's own commit cannot keep an operator's pre-run edit out of a
+  // file it also changes, so with pre-run work in the tree hench commits:
+  // the executor stages and leaves a message, and the commit prompt holds the
+  // pre-run paths out of the task's commit.
+  if (config.autoCommit === true && !dryRun && await hasPreRunWorkOutsidePrd(projectDir)) {
+    info("The tree already holds changes from before this run: hench commits the task's work itself, leaving them out.");
+    config = { ...config, autoCommit: false };
+  }
 
   // Merge CLI flag with config file, giving precedence to CLI flags
   const autonomous = opts.autonomous === true || config.autonomous === true;

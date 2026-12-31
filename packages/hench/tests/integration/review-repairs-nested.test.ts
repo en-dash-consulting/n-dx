@@ -158,9 +158,28 @@ describe("review repairs in a nested project", () => {
       runId: "run-1",
       taskId: "task-1",
       trailer: "Co-Authored-By: t <t@example.com>",
-    })).rejects.toThrow(/take changes staged under them: apps\/example\/assets\/operator\.txt/);
+    })).rejects.toThrow(/would also take these paths beneath them: apps\/example\/assets\/operator\.txt/);
     expect(git("log", "-1", "--format=%s").trim()).toBe("assets");
     expect(git("diff", "--cached", "--name-status")).toBe("D\tapps/example/assets/operator.txt\n");
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a repair whose path would sweep in an unstaged deletion beneath it", async () => {
+    mkdirSync(join(project, "assets"));
+    writeFileSync(join(project, "assets", "operator.txt"), "operator\n", "utf-8");
+    git("add", "-A");
+    git("commit", "-qm", "assets");
+    // The operator deleted the file without staging it; a repair then puts a symlink there.
+    rmSync(join(project, "assets"), { recursive: true });
+    symlinkSync("generated/output", join(project, "assets"));
+
+    await expect(commitReviewRepairs(project, {
+      paths: ["apps/example/assets"],
+      runId: "run-1",
+      taskId: "task-1",
+      trailer: "Co-Authored-By: t <t@example.com>",
+    })).rejects.toThrow(/would also take these paths beneath them: apps\/example\/assets\/operator\.txt/);
+    expect(git("log", "-1", "--format=%s").trim()).toBe("assets");
+    expect(git("diff", "--cached", "--name-status")).toBe("");
   });
 
   it("commits a deletion already staged, which is only in HEAD", async () => {

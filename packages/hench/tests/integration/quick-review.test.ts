@@ -29,9 +29,15 @@ describe("cliLoop — quick review", () => {
   let henchDir: string;
   let rexDir: string;
   let cli: ScriptedClaudeCli;
+  /** What the managed-settings check reports; this machine's own settings never reach the test. */
+  let managedHooks: string | undefined;
 
   beforeEach(async () => {
     vi.resetModules();
+    managedHooks = undefined;
+    vi.doMock("../../src/agent/lifecycle/claude-managed-hooks.js", () => ({
+      claudeManagedHooks: async () => managedHooks,
+    }));
     ({ projectDir, henchDir, rexDir } = await setupScriptedProject("hench-quick-review-"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -43,6 +49,7 @@ describe("cliLoop — quick review", () => {
 
   afterEach(async () => {
     vi.doUnmock("node:child_process");
+    vi.doUnmock("../../src/agent/lifecycle/claude-managed-hooks.js");
     vi.restoreAllMocks();
     await cleanupProjectDir(projectDir);
   });
@@ -296,6 +303,38 @@ describe("cliLoop — quick review", () => {
     expect(run.quickReview!.fix).toMatchObject({ changedFiles: ["feature.ts"] });
   });
 
+  it("commits through hench, not the executor, when the operator changed a file before an autoCommit run", async () => {
+    // The scripted project runs with autoCommit on. The operator's edit to a
+    // file the task also changes would ride in any commit the executor made.
+    writeFileSync(join(projectDir, "shared.ts"), "export const a = 1;\n", "utf-8");
+    execFileSync("git", ["add", "shared.ts"], { cwd: projectDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-qm", "test: shared"], { cwd: projectDir, stdio: "ignore" });
+    writeFileSync(join(projectDir, "shared.ts"), "export const a = 1; // the operator's\n", "utf-8");
+    execFileSync("git", ["add", "shared.ts"], { cwd: projectDir, stdio: "ignore" });
+    const work: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "shared.ts"), "export const a = 1; // the operator's\nexport const b = 2;\n", "utf-8");
+      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 1;\n", "utf-8");
+      execFileSync("git", ["add", "--", "feature.ts"], { cwd: projectDir, stdio: "ignore" });
+      writeFileSync(join(projectDir, ".hench-commit-msg.txt"), "feat: the feature\n", "utf-8");
+      return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Done.")] };
+    };
+    cli.script(work);
+
+    const { run } = await runLoop({ allowDirty: true });
+
+    // The executor was told to leave the commit to hench.
+    const told = JSON.stringify(cli.invocations[0]);
+    expect(told).toContain("Do NOT run `git commit`");
+    expect(told).not.toContain("Commit your work with git");
+    // Hench cannot split the task's edit from the operator's in one file, so
+    // it commits neither and says so, rather than take the operator's.
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/still uncommitted\.\n\s+shared\.ts/);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+    expect(git("log", "-1", "--format=%s").trim()).toBe("test: shared");
+    expect(git("diff", "--cached", "--", "shared.ts")).toContain("+export const a = 1; // the operator's");
+  });
+
   it("leaves both sides of a rename the operator staged before the run out of the task's commit", async () => {
     const config = await loadConfig(henchDir);
     await saveConfig(henchDir, { ...config, autoCommit: false });
@@ -405,6 +444,41 @@ describe("cliLoop — quick review", () => {
     expect(quick.findings[0]!.reason).toMatch(/^the fix session's answer could not be read: .*before its turn finished/);
     expect(quick.fix!.changedFiles).toEqual(["feature.ts"]);
     expect(quick.fix!.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("settles nothing from a draft when the fix session's stream ends with no result event, and still commits its edit", async () => {
+    const endsEarly: ScriptedTurn = () => {
+      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 1;\n", "utf-8");
+      return {
+        lines: [
+          initLine(FIX_SESSION),
+          textLine(FIX_SESSION, '{"results":[{"n":1,"action":"fixed","reason":"added the guard"}]}'),
+          toolUseLine(FIX_SESSION, "Read", { file_path: "feature.ts" }),
+        ],
+      };
+    };
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS), endsEarly);
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+    const quick = run.quickReview!;
+
+    expect(quick.findings[0]).toMatchObject({ outcome: "deferred" });
+    expect(quick.findings[0]!.reason).toMatch(/^the fix session's answer could not be read: .*without a final result/);
+    expect(quick.fix!.changedFiles).toEqual(["feature.ts"]);
+    expect(quick.fix!.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("does not start the fix session when managed Claude settings define hooks, and defers the findings", async () => {
+    managedHooks = "the managed Claude settings in /managed/managed-settings.json define hooks, which run commands";
+    cli.script(workWritesNewFile, reviewerSays(FINDINGS));
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(2);
+    expect(run.status).toBe("completed");
+    expect(run.quickReview!.fix!.notStarted).toMatch(/cannot be kept from running commands: .*define hooks/);
+    expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+    expect(run.quickReview!.findings[0]!.reason).toMatch(/^the fix session could not start: /);
   });
 
   it("completes the task, defers the findings and says the fix session could not start when its CLI fails at startup", async () => {

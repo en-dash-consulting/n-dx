@@ -58,7 +58,7 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs, repairPathspecs, repoPathspec, snapshotDirtyState } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, hashRepoPaths, refuseRepairSweep, repairPathspecs, repoPathspec } from "../analysis/review-repairs.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
 import {
   formatMissingReviewRefusal,
@@ -956,10 +956,33 @@ export async function captureBaselineDirty(projectDir: string): Promise<string[]
   return baseline;
 }
 
-/** The pre-run PRD files of one baseline: their content then, and which were staged. */
+/**
+ * Whether the tree already holds work outside the PRD (and hench's runtime
+ * files) before a run. With `autoCommit` the executor commits for itself, and
+ * a pathspec commit of a file the operator had already changed takes their
+ * edit with the task's: git commits the whole file. Such a run commits
+ * through the commit prompt instead, which holds the pre-run paths out.
+ */
+export async function hasPreRunWorkOutsidePrd(projectDir: string): Promise<boolean> {
+  const lines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(projectDir), projectDir);
+  if (lines.length === 0) return false;
+  const prefix = await repoRelativePrefix(projectDir);
+  return lines.some((line) => {
+    const source = porcelainSourcePath(line);
+    return [parsePorcelainPath(line), ...(source === undefined ? [] : [source])]
+      .some((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, prefix));
+  });
+}
+
+/**
+ * The pre-run PRD files of one baseline: their working-tree content then (a
+ * path missing from the tree, a rename's source, as absent), and their exact
+ * index entry (`mode,sha`; absent when the index held none, as for a staged
+ * deletion or an untracked file).
+ */
 interface BaselinePrdState {
-  snapshot: DirtySnapshot;
-  staged: ReadonlySet<string>;
+  hashes: DirtySnapshot;
+  index: ReadonlyMap<string, string>;
 }
 
 /**
@@ -975,31 +998,53 @@ async function captureBaselinePrdState(projectDir: string, baseline: readonly st
     const prefix = await repoRelativePrefix(projectDir);
     const prd = baseline.filter((path) => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix));
     if (prd.length === 0) return;
-    const all = await snapshotDirtyState(projectDir);
-    const staged = new Set(await listStagedPaths(projectDir));
-    baselinePrdStates.set(baseline, {
-      snapshot: new Map(prd.filter((path) => all.has(path)).map((path) => [path, all.get(path)!])),
-      staged: new Set(prd.filter((path) => staged.has(path))),
+    const hashes = await hashRepoPaths(projectDir, prd);
+    const listed = await execStdout("git", ["ls-files", "-s", "--full-name", "-z", "--", ...prd.map(repoPathspec)], {
+      cwd: projectDir,
+      timeout: 15_000,
     });
-  } catch {
-    // Without it the commit prompt treats every PRD path as the run's, as before.
+    const index = new Map<string, string>();
+    for (const record of listed.split("\0").filter(Boolean)) {
+      const tab = record.indexOf("\t");
+      const [mode, sha, stage] = record.slice(0, tab).split(" ");
+      if (stage === "0") index.set(record.slice(tab + 1), `${mode},${sha}`);
+    }
+    baselinePrdStates.set(baseline, { hashes, index });
+  } catch (err) {
+    detail(`Could not record the pre-run PRD files (${(err as Error).message}); the commit prompt treats every PRD path as the run's.`);
   }
 }
 
 /**
  * Pre-run PRD files the run has not changed since: the operator's, which the
- * task's commit must leave alone. Those the run did change (the task's own
- * completion) are its own and commit.
+ * task's commit must leave alone, so their pre-run index entries are restored
+ * and they are returned for the caller to hold. Those the run did change (the
+ * task's own completion) are its own and commit.
  */
-async function unchangedBaselinePrd(
+async function restoreOperatorPrd(
   projectDir: string,
   baseline: readonly string[] | undefined,
-): Promise<{ paths: string[]; staged: ReadonlySet<string> }> {
+): Promise<string[]> {
   const state = baseline ? baselinePrdStates.get(baseline) : undefined;
-  if (!state) return { paths: [], staged: new Set() };
-  const now = await snapshotDirtyState(projectDir);
-  const paths = [...state.snapshot.keys()].filter((path) => now.get(path) === state.snapshot.get(path));
-  return { paths, staged: state.staged };
+  if (!state) return [];
+  const now = await hashRepoPaths(projectDir, [...state.hashes.keys()]);
+  const paths = [...state.hashes.keys()].filter((path) => now.get(path) === state.hashes.get(path));
+  // Their index entries go back exactly as they were before the run, hunks
+  // the operator staged and left unstaged included: the directory-level PRD
+  // staging replaced them with the whole working-tree file.
+  const prefix = await repoRelativePrefix(projectDir);
+  for (const path of paths) {
+    const local = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+    const entry = state.index.get(path);
+    await execGitMutation(
+      projectDir,
+      entry
+        ? ["update-index", "--add", "--cacheinfo", `${entry},${local}`]
+        : ["update-index", "--force-remove", "--", local],
+      10_000,
+    );
+  }
+  return paths;
 }
 
 /** What {@link stageRunWork} did, for the caller to report or fail on. */
@@ -2022,7 +2067,10 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
   try {
     // Repository-relative paths, read from the root; a removed file git never
     // tracked has nothing to stage and is left out (it would fail the add).
-    const { add } = await repairPathspecs(projectDir, repairs);
+    const { add, commit } = await repairPathspecs(projectDir, repairs);
+    // The `--only` commit later names these same paths: nothing beneath them
+    // that is not a repair may ride along, a pre-run deletion included.
+    await refuseRepairSweep(projectDir, repairs, commit, "stage");
     if (add.length > 0) await execGitMutation(projectDir, ["add", "--", ...add], 10_000);
     detail(`Staged ${repairs.length} review repair(s)`);
   } catch (err) {
@@ -3219,15 +3267,13 @@ export async function performCommitPromptIfNeeded(
     // pathspecs commits exactly that. The PRD paths are hench's, staged above
     // with the completion, even when they were dirty before the run; except
     // a pre-run PRD edit the run never changed, which is the operator's. The
-    // directory-level staging above took it too, so it is put back as it was.
+    // directory-level staging above took it too, so its index entry is put
+    // back as it was.
     const prefix = baselineDirty?.length ? await repoRelativePrefix(projectDir) : "";
-    const operatorPrd = await unchangedBaselinePrd(projectDir, baselineDirty);
-    for (const path of operatorPrd.paths) {
-      if (!operatorPrd.staged.has(path)) await execGitMutation(projectDir, ["reset", "-q", "--", repoPathspec(path)], 10_000);
-    }
+    const operatorPrd = await restoreOperatorPrd(projectDir, baselineDirty);
     const held = new Set([
       ...(baselineDirty ?? []).filter((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, prefix)),
-      ...operatorPrd.paths,
+      ...operatorPrd,
     ]);
     const staged = held.size > 0 ? await listStagedPaths(projectDir) : [];
     const runStaged = staged.filter((path) => !held.has(path));

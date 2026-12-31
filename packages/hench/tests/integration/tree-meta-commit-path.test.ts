@@ -210,4 +210,82 @@ describe("tree-meta sidecar — commit paths", () => {
     const { stdout } = await execAsync(`git status --porcelain -- .rex/${PRD_TREE_DIRNAME}/other-slug`, { cwd: projectDir });
     expect(stdout).toBe(` M .rex/${PRD_TREE_DIRNAME}/other-slug/index.md\n`);
   });
+
+  /** Commit-prompt run: pre-run state set up by `before`, then the executor's staged work. */
+  async function runCommitPromptAfter(before: () => Promise<void>, runExtra: Partial<RunRecord> = {}): Promise<RunRecord> {
+    await before();
+    const { captureBaselineDirty, finalizeRun } = await import("../../src/agent/lifecycle/shared.js");
+    const baselineDirty = await captureBaselineDirty(projectDir);
+    await writeFile(join(projectDir, "src.ts"), "export const a = 1;\n", "utf-8");
+    await execAsync("git add src.ts", { cwd: projectDir });
+    await writeFile(join(projectDir, PENDING_COMMIT_FILE), "feat: the work\n", "utf-8");
+    const run = {
+      ...buildCompletedRun(),
+      startHead: (await execAsync("git rev-parse HEAD", { cwd: projectDir })).stdout.trim(),
+      ...runExtra,
+    };
+    await (finalizeRun as Function)({
+      run, henchDir, projectDir, autoCommit: false, skipFullTestGate: true,
+      autonomous: true, yes: true, store: buildStore(), baselineDirty,
+    });
+    return run;
+  }
+
+  async function commitOther(files: Record<string, string>): Promise<void> {
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(join(projectDir, path, ".."), { recursive: true });
+      await writeFile(join(projectDir, path), content, "utf-8");
+    }
+    await execAsync("git add . && git commit -qm other", { cwd: projectDir });
+  }
+
+  it("keeps both sides of a pre-run PRD rename, its source gone from the tree, out of the task's commit", async () => {
+    const oldPath = `.rex/${PRD_TREE_DIRNAME}/unrelated/old.md`;
+    const newPath = `.rex/${PRD_TREE_DIRNAME}/unrelated/new.md`;
+    const run = await runCommitPromptAfter(async () => {
+      await commitOther({ [oldPath]: "# Unrelated\n" });
+      await execAsync(`git mv ${oldPath} ${newPath}`, { cwd: projectDir });
+    });
+
+    expect(run.status).toBe("completed");
+    const committed = await filesInHeadCommit();
+    expect(committed).toContain("src.ts");
+    expect(committed).not.toContain(oldPath);
+    expect(committed).not.toContain(newPath);
+    const { stdout } = await execAsync(`git status --porcelain -- .rex/${PRD_TREE_DIRNAME}/unrelated`, { cwd: projectDir });
+    expect(stdout).toBe(`R  ${oldPath} -> ${newPath}\n`);
+  });
+
+  it("leaves a pre-run PRD file's partial staging exactly as it was", async () => {
+    const path = `.rex/${PRD_TREE_DIRNAME}/unrelated/index.md`;
+    const run = await runCommitPromptAfter(async () => {
+      await commitOther({ [path]: "one\ntwo\n" });
+      await writeFile(join(projectDir, path), "one, staged\ntwo\n", "utf-8");
+      await execAsync(`git add ${path}`, { cwd: projectDir });
+      await writeFile(join(projectDir, path), "one, staged\ntwo, unstaged\n", "utf-8");
+    });
+
+    expect(run.status).toBe("completed");
+    expect(await filesInHeadCommit()).not.toContain(path);
+    const { stdout: staged } = await execAsync(`git diff --cached -- ${path}`, { cwd: projectDir });
+    expect(staged).toContain("+one, staged");
+    expect(staged).not.toContain("two, unstaged");
+    const { stdout: unstaged } = await execAsync(`git diff -- ${path}`, { cwd: projectDir });
+    expect(unstaged).toContain("+two, unstaged");
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a repair symlink whose path would take a pre-run staged deletion beneath it", async () => {
+    const { symlinkSync } = await import("node:fs");
+    const run = await runCommitPromptAfter(async () => {
+      await commitOther({ "assets/operator.txt": "operator\n" });
+      await execAsync("git rm -q assets/operator.txt", { cwd: projectDir });
+      symlinkSync("generated/output", join(projectDir, "assets"));
+    }, { quickReview: { fix: { vendor: "claude", model: "m", changedFiles: ["assets"] } } } as Partial<RunRecord>);
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/would also take these paths beneath them: assets\/operator\.txt/);
+    expect((await execAsync("git log -1 --format=%s", { cwd: projectDir })).stdout.trim()).toBe("other");
+    const { stdout } = await execAsync("git diff --cached --name-status -- assets", { cwd: projectDir });
+    expect(stdout).toBe("D\tassets/operator.txt\n");
+  });
 });
