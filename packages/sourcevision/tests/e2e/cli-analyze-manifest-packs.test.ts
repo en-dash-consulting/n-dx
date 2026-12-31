@@ -9,12 +9,13 @@
 
 import { spawnSync } from "node:child_process";
 import { withHarnessEnv } from "../../../../tests/hermetic-harness.mjs";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { skipUnlessPackRuns } from "../helpers/workspace-pack.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const LANG_PHP_VERSION = (JSON.parse(readFileSync(join(import.meta.dirname, "../../../lang-php/package.json"), "utf-8")) as { version: string }).version;
@@ -45,7 +46,7 @@ function withoutTimestamps(manifest: Record<string, unknown>): Record<string, un
 
 describe("sv analyze --fast records the packs that ran in manifest.json", { timeout: 240_000 }, () => {
   afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs.splice(0)) removeTempDirSync(dir);
   });
 
   it("lists php at lang-php's version for a PHP project, sorted, the same on a second run", async (ctx) => {

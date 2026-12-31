@@ -11,13 +11,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { commitGitFixtureBaseline, disableMemoryGuard } from "../helpers/index.js";
 import { initConfig } from "../../src/store/config.js";
 import { defaultRegistry } from "../../src/prd/llm-gateway.js";
 import type { GeminiToolProvider, GeminiGenerateResult } from "../../src/prd/llm-gateway.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 describe("spend caps in the API agent loop", () => {
   let projectDir: string;
@@ -59,7 +60,7 @@ describe("spend caps in the API agent loop", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    await rm(projectDir, { recursive: true, force: true });
+    await removeTempDir(projectDir);
   });
 
   /** Every turn reads a file and reports a million input tokens. */

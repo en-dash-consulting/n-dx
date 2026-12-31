@@ -1,0 +1,29 @@
+{
+  "id": "tests-desktop",
+  "name": "Tests Desktop",
+  "description": "Non-source files in packages: hub-fixtures.ts, temp-scripts.ts, hub-connection.test.ts (+4 more)",
+  "files": [
+    "packages/desktop/tests/helpers/hub-fixtures.ts",
+    "packages/desktop/tests/helpers/temp-scripts.ts",
+    "packages/desktop/tests/integration/hub-connection.test.ts",
+    "packages/desktop/tests/integration/ndx-locate-probes.test.ts",
+    "packages/desktop/tests/integration/sealed-app.test.ts",
+    "packages/desktop/tests/integration/update-hub.test.ts",
+    "packages/desktop/tests/smoke/desktop.smoke.mjs"
+  ],
+  "entryPoints": [
+    "packages/desktop/tests/helpers/hub-fixtures.ts",
+    "packages/desktop/tests/helpers/temp-scripts.ts"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 7,
+  "lineCount": 1011,
+  "riskMetrics": {
+    "cohesion": 1,
+    "coupling": 0,
+    "riskScore": 0,
+    "riskLevel": "healthy",
+    "failsThreshold": false
+  }
+}

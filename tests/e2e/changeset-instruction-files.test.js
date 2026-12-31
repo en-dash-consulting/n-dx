@@ -22,10 +22,11 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const config = JSON.parse(readFileSync(join(ROOT, ".changeset/config.json"), "utf-8"));
@@ -140,7 +141,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (repo) rmSync(repo, { recursive: true, force: true });
+  if (repo) removeTempDirSync(repo);
 });
 
 describe("instruction files need no changeset", () => {

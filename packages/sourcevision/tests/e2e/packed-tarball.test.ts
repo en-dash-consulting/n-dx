@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { KNOWN_PACKS } from "../../src/language/pack-loader.js";
 import type { SkippableTest } from "../helpers/workspace-pack.js";
+import { RM_RETRY, removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PACKAGES = dirname(PACKAGE_ROOT);
@@ -87,7 +88,7 @@ describe("packed tarballs", () => {
   beforeAll(() => {
     work = mkdtempSync(join(tmpdir(), "sv-packed-"));
   });
-  afterAll(() => rmSync(work, { recursive: true, force: true }));
+  afterAll(() => removeTempDirSync(work));
 
   /** `pnpm pack` the package under packages/`dirName`, once. */
   function pack(dirName: string): Packed {
@@ -200,7 +201,7 @@ describe("packed tarballs", () => {
           prepare(ctx);
           const stripped = mkdtempSync(join(work, `packs-${known.id}-stripped-`));
           installInto(dirName, stripped);
-          rmSync(join(stripped, "node_modules", "@n-dx", dirName, "build"), { recursive: true, force: true });
+          rmSync(join(stripped, "node_modules", "@n-dx", dirName, "build"), { ...RM_RETRY, recursive: true, force: true });
           const report = loadAndRun(known.id, stripped);
           expect(report.status).toBe("loaded");
           expect(report.degraded?.remedy).toBe(

@@ -7,11 +7,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, cp } from "node:fs/promises";
+import { mkdtemp, cp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const CLI_PATH = join(import.meta.dirname, "../../dist/cli/index.js");
 const SMALL_FIXTURE = join(import.meta.dirname, "../fixtures/small-ts-project");
@@ -66,7 +67,7 @@ describe("sourcevision CLI hint surfacing and follow-through", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   describe("typo-correction hints", () => {

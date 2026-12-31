@@ -1,0 +1,18 @@
+---
+id: "85e94840-7b68-4623-a0e8-f2a97982cb96"
+type: "task"
+title: "Stop a test hub only after proving the suite owns it"
+slug: "stop-a-test-hub-only-after-proving-the"
+shortTitle: "Stop test hub only after proving suite owns it"
+summary: "After a test suite stops its server, another suite can start one on the same port, and cleanup would then shut that one down. Cleanup will first prove the server is its own."
+description: "MUST FIX from review of PR 1265. stopSuiteHub in tests/e2e/hub-teardown.js asks whatever answers on `port` for its health, and on any answer with a pid lists its project servers, runs `ndx hub stop --port`, and adds that pid as a target it may signal; its confirm() then asks the same stranger again. The last test in cli-start-hub.test.js stops the suite's hub, so another suite can hold the port by afterAll. With PID 111 on disk and PID 222 answering, both `hub stop` and SIGTERM went to 222.\n\nRULE: before anything is listed, stopped or added as a target, the answer on `port` must be this suite's hub. The proof is the suite's own record: `hub.pid` in its private home ({ pid, port, startedAt }, written by packages/web/src/hub/hub.ts) must exist and parse, its port must equal `port`, and /api/hub/health (packages/web/src/hub/routes.ts) must report the same pid AND startedAt. The health answer also names registryPath, which lies in the hub's home: require it to be inside this `home` too, compared as real paths.\n- No record, or an unreadable one: whatever answers is not ours. No stop, no listing, no signal. Report it when something does answer; a silent port is the normal passing case and reports nothing.\n- A record that does not match the answer: same, and the report names both pids. The recorded pid stays a target to wait for, never to signal unless its own confirm() holds, and confirm() uses the full match, not the pid alone.\n- Check again right before `ndx hub stop`, after the listing, so the window is as small as it can be.\n- A record whose port differs from `port` is a mismatch.\nProcesses passed in as `recorded` keep their own confirm and are handled as today. hubProjectServers is also called by extension-fixture.test.js while its hub runs: give it the same ownership check, or have it take a proven hub, whichever is simpler. Send the token header only after the match, or say in a comment why health needs it.\n\nTESTS (a new file under tests/unit, since they do no real I/O beyond a temp home): inject the HTTP getter, the spawn, the signal and the exit wait as an optional last parameter with real defaults. Cover, with spies: missing hub.pid and a listener; mismatched pid; same pid but another startedAt; same pid with a registryPath in another home; a record naming another port; the hub replaced between the listing and the stop. Each asserts ZERO stop calls and ZERO signals and a report line. Also the owned case: one stop, its project servers awaited, nothing signalled when they exit; and an owned survivor is signalled. Then run the four suites that use it: cli-start-hub, cli-start-auth-token, cli-mcp-shim, extension-fixture (they need the network; if the sandbox refuses it, say so and leave them to the caller).\n\nUpdate the header comment and any TESTING.md line that describes this. No changeset."
+acceptanceCriteria:
+  - "With no hub.pid, or one that does not match the listener, there are zero stop calls and zero signals, shown by spies"
+  - "A reused pid with another start time or another home does not count as a match"
+  - "The suite's own hub is still stopped, and a survivor is still signalled"
+  - "A mismatch is reported with both pids"
+priority: "critical"
+tags:
+  - "trust-in-ci"
+source: "ndx-capture"
+---

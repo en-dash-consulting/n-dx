@@ -16,6 +16,7 @@ import { loadPrdModel } from "../../src/store/prd-model-reader.js";
 import { INIT_LAYOUT_ENV } from "../../src/cli/commands/init.js";
 import { LEGACY_LAYOUT_NOTICE, LEGACY_NOTICE_ENV } from "../../src/cli/legacy-layout-notice.js";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const cliPath = join(
   fileURLToPath(import.meta.url),
@@ -49,7 +50,7 @@ describe("rex init", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("creates .rex/ with all files", async () => {
@@ -283,7 +284,7 @@ describe("rex init on a new project (v2 default)", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("writes product/index.md stamped rex/v2, no prd_tree/, and v2 next steps", async () => {

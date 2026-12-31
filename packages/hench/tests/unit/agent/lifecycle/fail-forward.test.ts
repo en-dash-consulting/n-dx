@@ -22,6 +22,7 @@ import {
   commitGitFixtureBaseline,
   gitCommitTrailers,
 } from "../../../helpers/index.js";
+import { removeTempDirSync } from "../../../../../../tests/temp-dir.mjs";
 
 function git(dir: string, args: string[]): string {
   return execFileSync("git", args, { cwd: dir, encoding: "utf-8" });
@@ -38,7 +39,7 @@ describe("commitFailForward", () => {
   });
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDirSync(dir);
   });
 
   // ── What it commits ────────────────────────────────────────────────
@@ -252,7 +253,7 @@ describe("commitFailForward", () => {
       }).trim();
       expect(remoteAfter).toBe(remoteBefore);
     } finally {
-      rmSync(remote, { recursive: true, force: true });
+      removeTempDirSync(remote);
     }
   }, 30_000);
 });

@@ -31,6 +31,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, execSync } from "node:child_process";
+import { RM_RETRY, removeTempDirSync } from "../temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -200,7 +201,7 @@ for (const { name, subject, makeChange } of FILE_MODIFYING_SKILLS) {
     let dir;
     const commitMessage = buildSkillCommitMessage(name, subject);
     beforeEach(() => { dir = makeGitRepo(); });
-    afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+    afterEach(() => { removeTempDirSync(dir); });
 
     it("produces exactly one new commit when the skill modifies files", () => {
       const before = countCommits(dir);
@@ -248,7 +249,7 @@ for (const { name, subject, makeChange } of FILE_MODIFYING_SKILLS) {
 describe("/ndx-capture: MCP-side-effect dirtiness is detected and committed", () => {
   let dir;
   beforeEach(() => { dir = makeGitRepo(); });
-  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => { removeTempDirSync(dir); });
 
   it("commits the new prd_tree/index.md when MCP add_item is the only writer", () => {
     // Pre-track an existing prd_tree slug so `git status` reports a real
@@ -325,7 +326,7 @@ describe("skill commit step: the user's in-progress work is not staged", () => {
   // to the task.
   let dir;
   beforeEach(() => { dir = makeGitRepo(); });
-  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => { removeTempDirSync(dir); });
 
   it("commits only the skill's paths and leaves the user's modified and untracked files unstaged", () => {
     writeFileSync(join(dir, "README.md"), "# test\n\nthe user's edit\n");
@@ -433,7 +434,7 @@ describe("/ndx-capture: a parent index.md the user had already edited", () => {
     // The user's own uncommitted edit to the parent.
     writeFileSync(join(dir, PARENT), "# Feature\n\nThe user's edit.\n\n## Children\n");
   });
-  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => { removeTempDirSync(dir); });
 
   /** What add_item writes: the task file and a Children row in its parent. */
   function addItem() {
@@ -481,12 +482,12 @@ describe("skill commit step: works in a linked worktree", () => {
   beforeEach(() => {
     dir = makeGitRepo();
     worktree = mkdtempSync(join(tmpdir(), "skill-commit-worktree-"));
-    rmSync(worktree, { recursive: true, force: true });
+    rmSync(worktree, { ...RM_RETRY, recursive: true, force: true });
     execFileSync("git", ["worktree", "add", "-q", "-b", "skill-branch", worktree], { cwd: dir });
   });
   afterEach(() => {
-    rmSync(worktree, { recursive: true, force: true });
-    rmSync(dir, { recursive: true, force: true });
+    removeTempDirSync(worktree);
+    removeTempDirSync(dir);
   });
 
   it("commits from the project-root scratch file where a .git/ scratch path cannot be written", () => {
@@ -525,7 +526,7 @@ describe("hench run-loop: performCommitPromptIfNeeded does not double-commit", (
    */
   let dir;
   beforeEach(() => { dir = makeGitRepo(); });
-  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => { removeTempDirSync(dir); });
 
   it("skill commit leaves no .hench-commit-msg.txt sentinel", () => {
     const commitMessage = "ndx-config: update llm.vendor configuration";

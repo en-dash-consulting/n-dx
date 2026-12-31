@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { resolveWorkspaceFromRoots } from "../../src/workspace-roots.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 /**
  * resolveWorkspaceFromRoots against real repositories: whether two
@@ -60,7 +61,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (tmpRoot) rmSync(tmpRoot, { recursive: true, force: true });
+  if (tmpRoot) removeTempDirSync(tmpRoot);
 });
 
 const resolveFor = (...roots: string[]) =>

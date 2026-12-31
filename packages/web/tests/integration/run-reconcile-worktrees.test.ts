@@ -18,6 +18,7 @@ import { handleHenchRoute, resetHenchRouteStateForTests } from "../../src/server
 import { RUN_END_ERROR_PREFIX } from "../../src/server/run-end.js";
 import { startRouteTestServer, type RouteTestServer } from "../helpers/server-route-test-support.js";
 import { removeTempDir } from "../helpers/temp-dir.js";
+import { RM_RETRY } from "../../../../tests/temp-dir.mjs";
 
 const MINUTE = 60_000;
 /** Above every platform's pid limit, so `kill(pid, 0)` is ESRCH. */
@@ -100,7 +101,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   resetHenchRouteStateForTests();
-  for (const wt of [repo, linked]) rmSync(join(wt, ".hench"), { recursive: true, force: true });
+  for (const wt of [repo, linked]) rmSync(join(wt, ".hench"), { ...RM_RETRY, recursive: true, force: true });
   const now = Date.now();
   // Served worktree
   writeRun(repo, { id: "alive", lastActivityAt: now - 5_000, pid: process.pid });
