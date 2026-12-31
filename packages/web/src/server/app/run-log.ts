@@ -24,6 +24,8 @@ export type SecondOpinion = "reading" | "finished" | "failed";
 export interface RunLog {
   /** Only stages something was recorded for. */
   stages: Set<Stage>;
+  /** The stage of the latest thing recorded. A build can go back to an earlier one. */
+  stage?: Stage;
   /** Newest last, as `"09:38:30 building: Changed 3 files"`. */
   lines: string[];
   /** How the pass by another assistant went, when one started. */
@@ -117,6 +119,7 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
   }
   return {
     stages,
+    ...(stages.size > 0 ? { stage } : {}),
     lines: lines.slice(-LOG_LINES_SENT).map((l) => `${clockOf(l.at)}${l.stage}: ${l.said}`),
     ...(secondOpinion ? { secondOpinion } : {}),
   };

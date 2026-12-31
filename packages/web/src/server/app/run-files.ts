@@ -150,7 +150,8 @@ function recordNames(runsDir: string): string[] {
 
 /**
  * The file as one character a byte, for {@link decoded} to finish. Empty when
- * it was deleted since it was listed: the next reading drops it.
+ * it was deleted since it was listed: the next reading drops it. Empty too
+ * when it cannot be read, so it counts as a damaged one.
  *
  * Most of a record is the assistant's tool calls, which nothing here keeps.
  * JSON's own characters are the same in both encodings, so decoding only what
@@ -159,9 +160,8 @@ function recordNames(runsDir: string): string[] {
 async function textOf(path: string): Promise<string> {
   try {
     return (await readFile(path)).toString("latin1");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "";
-    throw err;
+  } catch {
+    return "";
   }
 }
 

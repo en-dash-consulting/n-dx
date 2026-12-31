@@ -19,7 +19,7 @@ import { identityKey, parseIdentity } from "../../shared/index.js";
 import type { AppEdge, AppNode, WhereItIs } from "../../shared/index.js";
 import { agreedLines } from "./agreed-lines.js";
 import {
-  buildRecords, buildsByRequest, isLive, stepProgress, troubleWith, type JudgedRun, type Owner, type RequestBuilds,
+  buildRecords, buildsByRequest, isLive, makersOf, stepProgress, troubleWith, type JudgedRun, type Owner, type RequestBuilds,
 } from "./builds.js";
 import { areaOf, clip, textOf, type Composed, type Plan } from "./plan.js";
 import { addedAbilities } from "./product.js";
@@ -118,6 +118,8 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   const shut = staged.filter((s) => isShut(s.stage));
   const sent = [...staged.filter((s) => !isShut(s.stage)), ...shut.slice(0, CLOSED_REQUESTS_SENT)];
 
+  const makers = makersOf(sent.flatMap((s) => s.its ?? []));
+
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
   sent.forEach(({ request, its, stage }, order) => {
@@ -130,7 +132,7 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
       edges.push({ kind: "step-of", from: step.id, to: request.node.id });
     }
     if (!its) return;
-    const records = buildRecords(request.node.id, its, (run) =>
+    const records = buildRecords(request.node.id, its, makers, (run) =>
       owners.get(run.taskId)?.step ?? (request.steps.length === 0 ? steps[0]?.id : undefined));
     nodes.push(...records.nodes);
     edges.push(...records.edges);

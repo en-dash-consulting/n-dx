@@ -76,7 +76,7 @@ function isStuck(newestFirst: readonly JudgedRun[], after: number): boolean {
 export function stepProgress(run: JudgedRun): Partial<AppNode> {
   const live = isLive(run);
   const stages = stagesOf(run);
-  const stage = live && run.quick?.stage ? run.quick.stage : furthest(stages);
+  const stage = (live ? run.quick?.stage ?? run.log.stage : undefined) ?? furthest(stages);
   const seconds = secondsOf(run);
   return {
     ...(live ? { state: "working" } : {}),
@@ -109,18 +109,35 @@ function undoneSaid(why: string): string {
   return "The fix did not hold.";
 }
 
-/** The records of one request's runs. `stepOf` is the step a run is shown under, when it has one. */
-export function buildRecords(request: string, builds: RequestBuilds, stepOf: (run: JudgedRun) => string | undefined): Composed {
+/** The run that made each commit, by sha: the earliest of those that recorded it, whatever request they are for. */
+export function makersOf(builds: readonly RequestBuilds[]): Map<string, JudgedRun> {
+  const makers = new Map<string, JudgedRun>();
+  for (const run of builds.flatMap((b) => b.runs)) {
+    for (const { sha } of run.commits) {
+      const known = makers.get(sha);
+      if (!known || timeOf(run.startedAt) <= timeOf(known.startedAt)) makers.set(sha, run);
+    }
+  }
+  return makers;
+}
+
+/**
+ * The records of one request's runs. `makers` is {@link makersOf} every request
+ * sent. `stepOf` is the step a run is shown under, when it has one.
+ */
+export function buildRecords(
+  request: string, builds: RequestBuilds, makers: ReadonlyMap<string, JudgedRun>, stepOf: (run: JudgedRun) => string | undefined,
+): Composed {
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
   const shown = new Set(builds.newest.values());
   const saved = new Set<string>();
-  // Oldest first, so a commit two runs both record belongs to the one that made it.
+  // Oldest first.
   for (const run of [...builds.runs].reverse()) {
     nodes.push(runNode(run));
     edges.push({ kind: "run-of", from: run.id, to: request });
     for (const { sha, subject } of run.commits) {
-      if (saved.has(sha)) continue;
+      if (saved.has(sha) || makers.get(sha) !== run) continue;
       saved.add(sha);
       nodes.push({ id: sha, kind: "save", label: clip(subject, 80), ref: sha.slice(0, 8) });
       edges.push({ kind: "saved-by", from: sha, to: run.id });
@@ -179,15 +196,15 @@ function reviewsOf(run: JudgedRun): Composed {
     const by = `${run.id}:${finding.reviewer === undefined ? `check-${finding.check ?? 1}` : `reviewer-${finding.reviewer}`}`;
     const id = `${run.id}:${finding.id}`;
     const where = fileNameOf(finding.location) ?? "";
-    nodes.push({ id, kind: "problem", label: clip(finding.title, 120), where, order, ...ending(finding, quick!) });
+    nodes.push({ id, kind: "problem", label: clip(finding.title, 120), where, order, ...ending(finding, quick!, live) });
     if (raisers.has(by)) edges.push({ kind: "raised-by", from: id, to: by });
   });
   return { nodes, edges };
 }
 
 /** What became of a problem. While the fix is under way, the recorded outcome is not final and is not said. */
-function ending(finding: RecordedFinding, quick: QuickReviewFacts): { state: string; why?: string } {
-  if (finding.outcome === "deferred" && quick.stage) {
+function ending(finding: RecordedFinding, quick: QuickReviewFacts, live: boolean): { state: string; why?: string } {
+  if (live && finding.outcome === "deferred" && quick.stage) {
     if (quick.stage === "fixing" && !quick.fixed) return { state: "fixing" };
     if (finding.check !== undefined || quick.stage === "reviewing") return { state: quick.stage === "fixing" ? "fixing" : "open" };
   }

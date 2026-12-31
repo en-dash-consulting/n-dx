@@ -18,8 +18,12 @@ items:
     lastModified: "2026-12-31T06:11:21.045Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ea45ac8c-118e-4a62-a874-1715d78a6597":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T06:15:39.968Z"
-    activeIntervals: [{"start":"2026-12-31T06:15:39.968Z"}]
-    lastModified: "2026-12-31T06:15:40.686Z"
+    completedAt: "2026-12-31T06:39:46.037Z"
+    endedAt: "2026-12-31T06:39:46.037Z"
+    activeIntervals: [{"end":"2026-12-31T06:39:46.037Z","start":"2026-12-31T06:15:39.968Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The app's answer is kept in groups per workspace, and now holds runs, step progress, reviews, problems, saves, lines and where."
+    lastModified: "2026-12-31T06:39:46.037Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

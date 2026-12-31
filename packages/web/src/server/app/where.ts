@@ -4,7 +4,8 @@
  *
  * Git is asked in the background, and only when the branch, its upstream or
  * the commits asked about have changed. An answer that is not in yet is
- * "unknown", and the next poll has it.
+ * "unknown", and the next poll has it. When git fails, the last answers stay
+ * and it is asked again after a pause.
  *
  * @module web/server/app/where
  */
@@ -16,11 +17,13 @@ import { errorMessage } from "../response-utils.js";
 import { stampOf } from "./kept.js";
 
 const GIT_TIMEOUT_MS = 5_000;
+/** How long to leave git alone after it failed. */
+const RETRY_MS = 30_000;
 /** Commits git is asked about at once: enough for the requests sent, within any command line's limit. */
 const MOST_COMMITS = 400;
 const SHA = /^[0-9a-f]{40,64}$/;
 
-/** Asks git, or says null when it could not answer. */
+/** Asks git. Null when it ran and refused, as for a branch with no upstream; throws when it did not finish. */
 export type AskGit = (projectDir: string, args: string[]) => Promise<string | null>;
 
 const askGit: AskGit = async (projectDir, args) => {
@@ -30,6 +33,7 @@ const askGit: AskGit = async (projectDir, args) => {
     // A partial clone would otherwise fetch what it lacks.
     env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
   });
+  if (!result.launched || result.exitCode === null) throw result.error ?? new Error(`git ${args[0]} did not finish`);
   return result.exitCode === 0 && !result.error ? result.stdout.trim() : null;
 };
 
@@ -39,6 +43,8 @@ export class Whereabouts {
   private refs: string[] = [];
   private found = new Map<string, WhereItIs>();
   private asking: Promise<void> | null = null;
+  /** When git may be asked again after it failed; 0 when it last answered. */
+  private retryAt = 0;
 
   /** Differs whenever an answer changed. */
   id = 0;
@@ -49,9 +55,17 @@ export class Whereabouts {
   check(projectDir: string, commits: readonly string[]): void {
     const shas = [...new Set(commits)].filter((sha) => SHA.test(sha)).slice(0, MOST_COMMITS);
     const key = JSON.stringify([projectDir, shas]);
-    if (this.asking || this.stamp(key) === this.asked) return;
+    if (this.asking || Date.now() < this.retryAt || this.stamp(key) === this.asked) return;
     this.asking = this.look(projectDir, shas, key)
-      .catch((err: unknown) => console.warn(`[app-state] could not tell where the work is: ${errorMessage(err)}`))
+      .then(() => {
+        this.retryAt = 0;
+      })
+      .catch((err: unknown) => {
+        // Said once, not at every retry.
+        if (this.retryAt === 0) console.warn(`[app-state] could not tell where the work is: ${errorMessage(err)}`);
+        this.asked = "";
+        this.retryAt = Date.now() + RETRY_MS;
+      })
       .finally(() => {
         this.asking = null;
       });
@@ -91,8 +105,7 @@ export class Whereabouts {
 
   /** The files that change when the branch or its upstream moves, or another branch is checked out. */
   private async refsOf(projectDir: string): Promise<string[]> {
-    const dirs = await this.ask(projectDir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
-    if (!dirs) return [];
+    const dirs = await this.answer(projectDir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
     const [gitDir, commonDir] = dirs.split("\n") as [string, string];
     const branch = await this.ask(projectDir, ["rev-parse", "--symbolic-full-name", "HEAD"]);
     const upstream = await this.ask(projectDir, ["rev-parse", "--symbolic-full-name", "@{upstream}"]);
@@ -105,21 +118,27 @@ export class Whereabouts {
 
   private async placesOf(projectDir: string, shas: string[]): Promise<Map<string, WhereItIs>> {
     const known = await this.commitsIn(projectDir, ["--no-walk=unsorted", "--ignore-missing", ...shas]);
-    const asked = shas.filter((sha) => known?.has(sha));
+    const asked = shas.filter((sha) => known.has(sha));
     if (asked.length === 0) return new Map();
     const hasUpstream = await this.ask(projectDir, ["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"]) !== null;
     const notOnBranch = await this.commitsIn(projectDir, [...asked, "--not", "HEAD"]);
     const notPushed = hasUpstream
       ? await this.commitsIn(projectDir, [...asked, "--not", "@{upstream}"])
       // A project with no shared copy has pushed nothing. A branch with no upstream might have.
-      : await this.ask(projectDir, ["remote"]) === "" ? new Set(asked) : null;
-    if (!notOnBranch || !notPushed) return new Map();
+      : await this.answer(projectDir, ["remote"]) === "" ? new Set(asked) : null;
+    if (!notPushed) return new Map();
     return new Map(asked.flatMap((sha): Array<[string, WhereItIs]> =>
       !notPushed.has(sha) ? [[sha, "pushed"]] : notOnBranch.has(sha) ? [] : [[sha, "here"]]));
   }
 
-  private async commitsIn(projectDir: string, args: string[]): Promise<Set<string> | null> {
-    const out = await this.ask(projectDir, ["rev-list", ...args]);
-    return out === null ? null : new Set(out.split("\n"));
+  private async commitsIn(projectDir: string, args: string[]): Promise<Set<string>> {
+    return new Set((await this.answer(projectDir, ["rev-list", ...args])).split("\n"));
+  }
+
+  /** For a question git has no reason to refuse: a refusal is a failure too. */
+  private async answer(projectDir: string, args: string[]): Promise<string> {
+    const out = await this.ask(projectDir, args);
+    if (out === null) throw new Error(`git ${args[0]} failed`);
+    return out;
   }
 }

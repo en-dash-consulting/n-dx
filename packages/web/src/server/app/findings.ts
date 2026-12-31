@@ -58,8 +58,8 @@ interface Place {
   symbols: string[];
 }
 
-/** `L12`, `12-30`, `line 12`: where in the file, but not what. */
-const LINE_NUMBER = /^(?:lines?\s*)?L?\d+(?:\s*[-–]\s*L?\d+)?$/i;
+/** `L12`, `12-30`, `line 12`, `12:5`: where in the file, but not what. */
+const LINE_NUMBER = /^(?:lines?\s*)?L?\d+(?::\d+)?(?:\s*[-–]\s*L?\d+(?::\d+)?)?$/i;
 
 /** A location is a path, a colon, then symbols separated by commas or slashes. Null when it names no symbol. */
 function placeOf(location: string | undefined): Place | null {
