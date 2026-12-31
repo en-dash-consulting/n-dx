@@ -66,7 +66,8 @@ export function modelFor(projectDir: string, options: AskModelOptions = {}): Ask
       if (doesNotKnowASetting(errorMessage(err))) throw new CantReadHere(ai, "this version does not know a setting that is needed");
       const known = err instanceof ClaudeClientError ? err : undefined;
       record(known?.tokenUsage, known?.reason === "timeout" ? "timeout" : "error", 1);
-      console.warn(`[app-read] no answer from the model: ${errorMessage(err)}`);
+      // Its own words can hold what was typed, or an address in the person's settings.
+      console.warn(`[app-read] no answer from the model: ${known?.reason ?? "it could not be asked"}`);
       return null;
     } finally {
       // Nobody waits for it anymore, so it is not to be sent again either.

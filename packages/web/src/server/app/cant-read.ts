@@ -1,6 +1,6 @@
 /**
- * When an AI can't be kept to the text it is given, and what is looked at to
- * tell. See `closed-call.ts`.
+ * When an AI can't be kept to the text it is given, and what every command is
+ * given and looked at for. See `closed-call.ts`.
  *
  * @module web/server/app/cant-read
  */
@@ -25,9 +25,27 @@ export interface CallPlace {
   machine?: string;
 }
 
-/** What a file says, or null when there is none. One that can't be read throws. */
+/** What a file says, or null when there is none or it is blank. One that can't be read throws. */
 export function textOf(path: string): string | null {
-  return existsSync(path) ? readFileSync(path, "utf-8") : null;
+  // `trim` takes the mark some editors put before Unicode text too.
+  return (existsSync(path) && readFileSync(path, "utf-8").trim()) || null;
+}
+
+/** What any command needs: to be found and start, to find the person's folders, and to reach the network the way it always does. */
+const NEEDED = new RegExp(`^(${[
+  "PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "OS", "HOME", "HOMEDRIVE", "HOMEPATH", "USERPROFILE", "USERNAME",
+  "USER", "LOGNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES.*", "PROGRAMW6432", "TMPDIR", "TEMP", "TMP", "TZ", "LANG",
+  "LC_\\w+", "XDG_\\w+", "DBUS_SESSION_BUS_ADDRESS", "HTTPS?_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+  "NODE_EXTRA_CA_CERTS",
+].join("|")})$`, "i");
+
+/**
+ * The environment a command gets: what {@link NEEDED} names, and what `own`
+ * does. A variable can add a plugin, an instruction or a report, and the next
+ * version can have more of them, so one nobody here knows is left out.
+ */
+export function onlyNeeded(env: NodeJS.ProcessEnv, own: RegExp): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => NEEDED.test(name) || own.test(name)));
 }
 
 /** What a company set on this Mac for `app`, for everybody and for this person. It is there or not: its text is not plain. */

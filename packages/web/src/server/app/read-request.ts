@@ -99,7 +99,8 @@ export function promptFor(said: string, answer: string | undefined, facts: ReadF
       + " Answer in one to three sentences from the DATA, or say plainly that it does not tell you.",
     '3. {"of":"question","ask":"...","why":"...","picks":["..."]} when it is too vague to plan.'
       + " Ask the one question whose answer would change the plan. picks holds up to 3 short likely answers.",
-    '4. {"of":"draft","label":"...","plain":"...","done":["..."],"steps":["..."],"part":"P1","fix":false} when it is clear enough to build.',
+    '4. {"of":"draft","label":"...","plain":"...","done":["..."],"steps":["..."],"part":"P1","fix":false}'
+      + " when it is clear enough to build.",
     `   label: a name of at most ${LABEL_WORDS} words. plain: what will be different, in one or two sentences, said to them.`,
     "   done: 1 to 6 lines, each something a person can see or try to know it is finished.",
     "   steps: 1 to 5 short steps it would be built in, in order. part: the id of the part it changes, left out when unsure.",

@@ -222,6 +222,9 @@ describe("troublesOf", () => {
 
   it("is signed out only when a run says its sign-in failed", () => {
     expect(at(facts({ troubles: troublesOf([run(SIGNED_OUT)]) })).claude.state).toBe("signed out");
+    // What it did before that is not work it did since, whatever the record says of its end.
+    const unended = { ...SIGNED_OUT, startedAt: iso(NOW - 2 * HOUR), finishedAt: undefined, lastActivityAt: undefined };
+    expect(troublesOf([run(unended, { workedAt: iso(NOW - HOUR) })])).toHaveProperty("claude");
     const confined = { ...SIGNED_OUT, diagnosis: { ...SIGNED_OUT.diagnosis, actions: [{ kind: "sandbox-login", label: "l" }] } };
     expect(troublesOf([run(confined)])).toEqual({});
     expect(troublesOf([])).toEqual({});

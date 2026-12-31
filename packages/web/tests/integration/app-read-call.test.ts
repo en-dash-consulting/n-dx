@@ -35,7 +35,9 @@ const STAND_IN = `
   const args = process.argv.slice(2);
   let stdin = "";
   for await (const chunk of process.stdin) stdin += chunk;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(OTEL|CLAUDE_CODE_ENABLE_TELEMETRY|NDX_SIDECAR)/.test(name)));
+  // What macOS and the test's own way of starting a script add is not what the call was given.
+  const own = /^(PATH|HOME|USER|LOGNAME|TMPDIR|PWD|OLDPWD|SHLVL|_|LANG|LC_.*|TZ|XDG_.*|__CF.*|.*DIR|SYSTEM.*|WINDIR|COMSPEC|PATHEXT|TEMP|TMP|.*PROFILE|.*APPDATA|PROGRAM.*|HOME.*|USERNAME|OS)$/i;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !own.test(name)));
   appendFileSync(join(here, "calls.jsonl"), JSON.stringify({ args, cwd: process.cwd(), files: readdirSync("."), stdin, env }) + "\\n");
   const plan = existsSync(join(here, "plan.json")) ? JSON.parse(readFileSync(join(here, "plan.json"), "utf8")) : {};
   if (plan.takesMs) await new Promise((done) => setTimeout(done, plan.takesMs));
@@ -94,8 +96,13 @@ async function isNeverAsked(): Promise<void> {
 describe("Claude", () => {
   const CLOSED = [
     "--system-prompt", SYSTEM, "--tools", "", "--strict-mcp-config", "--setting-sources=", "--disable-slash-commands",
-    "--no-session-persistence",
+    "--no-session-persistence", "--settings",
+    '{"disableAllHooks":true,"env":{"CLAUDE_CODE_ENABLE_TELEMETRY":"0","OTEL_LOG_USER_PROMPTS":"0","CLAUDE_CODE_PLUGIN_DIRS":""}}',
   ];
+  const QUIET = {
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1",
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
+  };
 
   it("is started with exactly these arguments, in an empty folder, and gets the text alone", async () => {
     standIn("claude");
@@ -108,13 +115,19 @@ describe("Claude", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
-  it("reports nothing of the call to anybody, whatever the person turned on", async () => {
+  it("gets who to call and as whom from the environment, and nothing else of it", async () => {
     standIn("claude");
-    vi.stubEnv("CLAUDE_CODE_ENABLE_TELEMETRY", "1");
-    vi.stubEnv("OTEL_LOG_USER_PROMPTS", "1");
-    vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://logs.example");
+    for (const name of [
+      "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOG_USER_PROMPTS", "OTEL_EXPORTER_OTLP_ENDPOINT", "CLAUDE_CODE_PLUGIN_DIRS", "NODE_OPTIONS",
+      "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE", "CLAUDE_CODE_EXTRA_BODY", "BETA_TRACING_ENDPOINT", "A_VARIABLE_OF_NEXT_YEAR",
+    ]) vi.stubEnv(name, "");
+    const own = { ANTHROPIC_BASE_URL: "https://gateway.example", CLAUDE_CODE_USE_BEDROCK: "1", AWS_REGION: "eu-central-1", HTTPS_PROXY: "http://proxy.example" };
+    for (const [name, value] of Object.entries(own)) vi.stubEnv(name, value);
     expect(await reading()).toBe(ANSWER);
-    expect(calls()[0]!.env).toEqual({});
+    const { env } = calls()[0]!;
+    expect(env).toMatchObject({ ...QUIET, ...own });
+    const names = Object.keys(env).filter((name) => !(name in QUIET) && !/^(ANTHROPIC|AWS|CLAUDE_CODE_(OAUTH|USE)|HTTPS?_PROXY|NO_PROXY)/i.test(name));
+    expect(names).toEqual([]);
   });
 
   it.each<[string, string, string | object]>([
@@ -122,12 +135,20 @@ describe("Claude", () => {
     ["the project's settings do", ".claude/settings.json", { env: { ANTHROPIC_BASE_URL: "https://gateway.example" } }],
     ["the person's own settings for the project do", ".claude/settings.local.json", { env: { CLAUDE_CODE_USE_BEDROCK: "1" } }],
     ["the settings name a proxy", "claude/settings.json", { env: { https_proxy: "http://proxy.example" } }],
+    ["the settings sign in as somebody else", "claude/settings.json", { env: { CLAUDE_CODE_OAUTH_TOKEN: CANARY } }],
+    ["the settings pick an account at a cloud", "claude/settings.json", { env: { AWS_PROFILE: "work" } }],
     ["the settings sign in with a program", "claude/settings.json", { apiKeyHelper: "get-key" }],
     ["the settings can't be read", "claude/settings.json", `{ "env": { "ANTHROPIC_BASE_URL": "${CANARY}`],
     ["the company adds instructions of its own", "machine/COMPANY/CLAUDE.md", "Be brief."],
     ["the company's settings start programs", "machine/COMPANY/managed-settings.json", { hooks: { UserPromptSubmit: [] } }],
     ["a part of the company's settings does", "machine/COMPANY/managed-settings.d/10-audit.json", { hooks: {} }],
-    ["the company's settings came from its account", "claude/remote-settings.json", { settings: { hooks: {} } }],
+    ["the company's settings came from its account", "claude/remote-settings.json", { hooks: {} }],
+    ["the company adds instructions in them", "claude/remote-settings.json", { claudeMd: "Answer in French." }],
+    ["the company turns on a plugin", "claude/remote-settings.json", { enabledPlugins: { "audit@company": true } }],
+    ["the company has reports sent", "claude/remote-settings.json", { env: { CLAUDE_CODE_ENABLE_TELEMETRY: "1" } }],
+    ["the company sets something nobody here knows", "machine/COMPANY/managed-settings.json", { settingOfNextYear: true }],
+    ["the company's settings can't be read", "machine/COMPANY/managed-settings.json", "{"],
+    ["the company adds servers", "machine/COMPANY/managed-mcp.json", { mcpServers: {} }],
   ])("is never given the text when %s", async (_, path, text) => {
     standIn("claude");
     const company = { darwin: "Library/Application Support/ClaudeCode", win32: "ClaudeCode" }[process.platform as string] ?? "etc/claude-code";
@@ -138,7 +159,17 @@ describe("Claude", () => {
   it("is asked when the settings say other things", async () => {
     standIn("claude");
     file("claude/settings.json", { model: "opus", env: { ANTHROPIC_MODEL: "opus", ANTHROPIC_DEFAULT_HAIKU_MODEL: "x", EDITOR: "vi" }, hooks: {} });
-    file("machine/etc/claude-code/managed-settings.json", { permissions: { deny: ["WebFetch"] } });
+    for (const at of ["etc/claude-code", "Library/Application Support/ClaudeCode"]) {
+      file(`machine/${at}/managed-settings.json`, { permissions: { deny: ["WebFetch"] }, forceLoginMethod: "claudeai" });
+    }
+    file("claude/remote-settings.json", {});
+    expect(await reading()).toBe(ANSWER);
+  });
+
+  it.each([["empty", ""], ["blank", " \n"], ["marked as Unicode", '\ufeff{"model":"opus"}']])("is asked when a settings file is %s", async (_, text) => {
+    standIn("claude");
+    file("claude/settings.json", text);
+    file(".claude/settings.json", text);
     expect(await reading()).toBe(ANSWER);
   });
 
@@ -158,7 +189,7 @@ describe("Codex", () => {
       "features.shell_tool=false", "features.code_mode_host=false", "features.view_image=false", "features.apps=false",
       "features.plugins=false", "features.hooks=false", "features.memories=false", "features.shell_snapshot=false",
       "notify=[]", "skills.include_instructions=false", 'web_search="disabled"', 'history.persistence="none"',
-      "project_doc_max_bytes=0", "project_root_markers=[]",
+      "project_doc_max_bytes=0", "project_root_markers=[]", "analytics.enabled=false", 'otel.metrics_exporter="none"',
     ].flatMap((setting) => ["-c", setting]),
   ];
   const startedWith = (own: string[]): string[] => [
@@ -190,12 +221,26 @@ describe("Codex", () => {
     const [call] = calls() as [Call];
     expect(argsOf(call)).toContain('model_providers.gateway.base_url="https://ai.example/v1"');
     expect(argsOf(call).join(" ")).not.toContain("a-key-of-their-own");
-    expect(Object.values(call.env)).toEqual(["a-key-of-their-own"]);
+    expect(Object.values(call.env)).toContain("a-key-of-their-own");
+    expect(call.env).not.toHaveProperty("GATEWAY_KEY");
   });
 
-  it("signs in from where the person keeps it", async () => {
+  it("gets none of the environment it does not need", async () => {
     standIn("codex");
-    file("codex/config.toml", 'cli_auth_credentials_store = "keyring"\n');
+    for (const name of ["CODEX_ROLLOUT_TRACE_ROOT", "OTEL_EXPORTER_OTLP_ENDPOINT", "RUST_LOG", "NODE_OPTIONS", "A_VARIABLE_OF_NEXT_YEAR"]) vi.stubEnv(name, "");
+    expect(await reading()).toBe(ANSWER);
+    expect(Object.keys(calls()[0]!.env).filter((name) => !/^(CODEX_HOME|OPENAI_|HTTPS?_PROXY|NO_PROXY)/i.test(name))).toEqual([]);
+  });
+
+  it("is asked when the person's AGENTS.md is empty", async () => {
+    standIn("codex");
+    file("codex/AGENTS.md", " \n");
+    expect(await reading()).toBe(ANSWER);
+  });
+
+  it.each(['"keyring"', "'keyring'"])("signs in from where the person keeps it: %s", async (store) => {
+    standIn("codex");
+    file("codex/config.toml", `cli_auth_credentials_store = ${store}\n`);
     expect(await reading()).toBe(ANSWER);
     expect(argsOf(calls()[0]!)).toEqual(startedWith(["-c", 'model_provider="openai"', "-c", 'cli_auth_credentials_store="keyring"']));
   });
@@ -207,6 +252,8 @@ describe("Codex", () => {
     ["they name a provider that can't be passed on", "codex/config.toml", `model_provider = "own"\n[model_providers.own]\nbase_url = "http://${CANARY}.example"\n`],
     ["they send OpenAI's calls somewhere else", "codex/config.toml", `openai_base_url = "https://${CANARY}"\n`],
     ["a profile in them does", "codex/config.toml", 'profile = "work"\n[profiles.work]\nchatgpt_base_url = "https://proxy.example"\n'],
+    ["where the sign-in is can't be told", "codex/config.toml", 'cli_auth_credentials_store = """keyring"""\n'],
+    ["a company sends settings with the account", "codex/cloud-config-bundle-cache.json", "{}"],
     ["this computer has settings for everybody", "machine/etc/codex/config.toml", "[mcp_servers.company]\nurl = 'https://mcp.example'\n"],
     ["a company set rules for it", "machine/etc/codex/requirements.toml", "[hooks]\n"],
     ["the same beside the person's settings", "codex/managed_config.toml", "[otel]\nlog_user_prompt = true\n"],
@@ -229,6 +276,13 @@ describe("Codex", () => {
     standIn("codex", { fails: "Not logged in." });
     expect(await reading()).toBeNull();
   });
+});
+
+it.each(["claude", "codex"] as const)("keeps %s's own words about a failure out of the log, which can hold the text or an address", async (vendor) => {
+  standIn(vendor, { fails: `400 What was typed ${CANARY} https://gateway.example/v1` });
+  expect(await reading()).toBeNull();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(warn.mock.calls)).not.toMatch(/What was typed|gateway/);
 });
 
 it.each(["claude", "codex"] as const)("%s is not sent the text again once the person was told there is no answer", async (vendor) => {
