@@ -32,7 +32,7 @@ const close = () => {
 /** In a narrow window the Guide covers the page, so it steps aside for the page it sends somebody to. */
 const Ways = ({ ways }: { ways: Way[] }) => (
   <div className="ways" onClick={() => { if (session.get().narrow) session.set({ guide: false }); }}>
-    {ways.map((way) => <Go small key={way.to} to={way.to}>{way.label}</Go>)}
+    {ways.map((way, i) => <Go small key={i}to={way.to}>{way.label}</Go>)}
   </div>
 );
 

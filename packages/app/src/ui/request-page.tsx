@@ -32,7 +32,9 @@ export function RequestPage({ context }: { context: Ctx }) {
 }
 
 function Request({ shop, r }: { shop: Shop; r: Req }) {
-  const { said, tone } = STANDING[r.standing], failed = r.trouble && r.standing !== "out";
+  const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" ? undefined : r.trouble;
+  /** Back in line after a build that failed. Anywhere else, trouble doesn't change where it stands. */
+  const failed = r.rank && trouble;
   const steps = r.steps.length ? r.steps : (r.plan ?? []).map((label, i) => ({ id: String(i), label, state: "next" }));
   const facts = factsOf(shop, r);
   return (
@@ -40,7 +42,7 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
       narrow trail={[PENDING, { label: r.label }]} title={r.label} sub={r.plain}
       chips={<Chip tone={failed ? "stop" : tone}>{failed ? "build failed" : said}</Chip>} actions={<Acts shop={shop} r={r} />}
     >
-      {failed ? <Settle tone="stop" said={r.trouble!} to={pathOf(r)} action="Look at it" /> : null}
+      {trouble ? <Settle tone="stop" said={trouble}to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}

@@ -1,7 +1,7 @@
 import type { AppGap } from "../contract.js";
 import { pathOf, type Part, type Req, type Shop } from "./model.js";
 import { needs } from "./needs.js";
-import { ago, count, countText, healthLine, list, machineLine, planLine, sentence, whereItIs, whereOf } from "./words.js";
+import { ago, count, countText, healthLine, list, machineLine, noAiLine, planLine, sentence, whereItIs, whereOf } from "./words.js";
 
 /*
  * WHAT THE GUIDE SAYS. Every answer comes from the records or from the list of
@@ -57,7 +57,11 @@ function aboutRequest(r: Req, shop: Shop): Reply {
   const say = (...said: string[]): Reply => ({ text: said.filter(Boolean).join(" "), ways });
   switch (r.standing) {
     case "question": return say(`${name} can't start until one thing is settled.`, sentence(r.question ?? ""));
-    case "sort": case "shape": return say(`${name} is an idea. Nobody has said yet how to tell when it's finished.`);
+    case "sort": case "shape":
+      return say(
+        `${name} is an idea${r.standing === "sort" ? " that hasn't been sorted yet" : ""}.`,
+        r.done.length ? "" : "Nobody has said yet how to tell when it's finished.",
+      );
     case "ready":
       if (r.trouble) return say(`The last build of ${name} failed.`, sentence(r.trouble));
       return say(`${name} is ready to build${r.size ? `, in ${count(r.size, "step")}` : ""}.`);
@@ -87,10 +91,14 @@ function theProject(shop: Shop): Reply {
 
 function whatNeedsMe(shop: Shop): Reply {
   const waiting = needs(shop), gap = unread(shop, "plan", "runs");
-  if (!waiting.length) return gap ?? { text: "Nothing needs you right now." };
+  // An AI that was signed out needs the person too, and which ones are is read from this computer.
+  const ais = shop.missing("computer") && !shop.assistants.length ? sentence(noAiLine(shop)) : "";
+  if (!waiting.length) return gap ?? { text: ais ? `Nothing that could be read needs you. ${ais}` : "Nothing needs you right now." };
   const said = waiting.length === 1 ? "One thing needs you:" : `${count(waiting.length, "thing")} need you:`;
+  const gaps = shop.gaps.filter(({ about }) => about === "plan" || about === "runs").map((x) => sentence(x.said));
+  const unsaid = [...gaps, ais].filter(Boolean).join(" ");
   return {
-    text: [said, ...waiting.map((n) => sentence(n.title))].join("\n\n"),
+    text: [said, ...waiting.map((n) => sentence(n.title)), ...(unsaid ? [`There may be more. ${unsaid}`] : [])].join("\n\n"),
     ways: waiting.slice(0, 3).map((n) => ({ label: n.title, to: n.to })),
   };
 }
@@ -157,18 +165,15 @@ const ASKED: [RegExp, (shop: Shop) => Reply][] = [
 ];
 
 /** Questions to start with. Each is offered only while this project's records hold its answer. */
-export function suggested(shop: Shop): string[] {
-  const { missing } = shop, readable = !missing("plan") && !missing("runs");
-  const all: [string, boolean][] = [
-    ["What is this project?", !!shop.project?.["summary"] || shop.parts.length > 0],
-    ["What is being built?", !missing("runs")],
-    ["Does anything need me?", readable],
-    ["How do I undo something?", shop.can("put-back") && shop.kept.length > 0],
-    ["How much of my plan is used?", shop.plan !== undefined],
-    ["What does pending work mean?", !missing("plan")],
-  ];
-  return all.flatMap(([ask, known]) => (known ? [ask] : [])).slice(0, 4);
-}
+const SUGGESTED: [string, (shop: Shop) => boolean][] = [
+  ["What is this project?", (shop) => !!shop.project?.["summary"] || shop.parts.length > 0],
+  ["What is being built?", ({ missing }) => !missing("runs")],
+  ["Does anything need me?", ({ missing }) => !missing("plan") && !missing("runs")],
+  ["How do I undo something?", (shop) => shop.can("put-back") && shop.kept.length > 0],
+  ["How much of my plan is used?", (shop) => shop.plan !== undefined],
+  ["What does pending work mean?", ({ missing }) => !missing("plan")],
+];
+export const suggested = (shop: Shop): string[] => SUGGESTED.flatMap(([ask, known]) => (known(shop) ? [ask] : [])).slice(0, 4);
 
 function dontKnow(shop: Shop): Reply {
   const change = shop.can("read") ? "\n\nTo change something, say what you want on Home." : "";
@@ -180,10 +185,11 @@ function dontKnow(shop: Shop): Reply {
 }
 
 export function reply(question: string, shop: Shop): Reply {
-  const asked = plain(question), request = namedIn(asked, shop.requests);
-  if (request) return aboutRequest(request, shop);
-  const word = wordIn(asked), known = word && WORDS.find(([is]) => is.test(word));
+  const asked = plain(question), word = wordIn(asked), known = word && WORDS.find(([is]) => is.test(word));
   if (known) return { text: known[1], ...(known[2] ? { ways: [known[2]] } : {}) };
+  // A request can be named after a word in one of the Guide's own questions, which are never about that request.
+  const own = SUGGESTED.some(([ask]) => plain(ask) === asked), request = own ? undefined : namedIn(asked, shop.requests);
+  if (request) return aboutRequest(request, shop);
   if (shop.project && word === plain(shop.project.label)) return theProject(shop);
   const part = namedIn(asked, shop.parts), answer = ASKED.find(([is]) => is.test(asked))?.[1];
   if (answer) return answer(shop);

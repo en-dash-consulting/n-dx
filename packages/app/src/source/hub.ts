@@ -56,6 +56,11 @@ export function followHub(door: Pick<Door, "fetch" | "project">): Hub {
   const hidden = () => document.visibilityState === "hidden";
   const ask = (path: string) => door.fetch(path, { cache: "no-store", signal: AbortSignal.timeout(PATIENCE) });
 
+  const queued = async () => {
+    const res = await ask(HUB_QUEUE_PATH);
+    return res.ok ? listIn(await res.json(), "entries") : undefined;
+  };
+
   const read = async () => {
     const res = await ask(HUB_PROJECTS_PATH);
     // Signed out: the sign-in notice has the page. 404: there is no hub, and there won't be one at this address.
@@ -65,8 +70,8 @@ export function followHub(door: Pick<Door, "fetch" | "project">): Hub {
     if (!all) return stop();
     const me = idOf(door.project, all);
     const near = me === undefined ? [] : all.filter((p) => p.id !== me);
-    const queue = near.length ? await ask(HUB_QUEUE_PATH) : undefined;
-    const entries = queue?.ok ? listIn(await queue.json(), "entries") : undefined;
+    // The projects are shown without what waits when only the queue could not be read.
+    const entries = near.length ? await queued().catch(() => undefined) : undefined;
     const now = near.map((p) => (entries ? { ...p, waiting: entries.filter((e) => e["projectId"] === p.id).length } : p));
     failed = false;
     if (JSON.stringify(now) === JSON.stringify(others)) return;

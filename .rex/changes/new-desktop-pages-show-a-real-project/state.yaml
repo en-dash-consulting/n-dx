@@ -31,11 +31,14 @@ items:
     lastModified: "2026-12-31T05:54:19.796Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c68a62c5-4673-4bb9-8699-0dca02180688":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T06:47:20.274Z"
-    activeIntervals: [{"end":"2026-12-31T06:47:27.151Z","start":"2026-12-31T06:47:20.274Z"},{"start":"2026-12-31T08:42:36.994Z"}]
-    failureReason: "No recorded signal explains this run's failure."
-    lastModified: "2026-12-31T08:42:37.763Z"
+    completedAt: "2026-12-31T08:58:11.877Z"
+    endedAt: "2026-12-31T08:58:11.877Z"
+    activeIntervals: [{"end":"2026-12-31T06:47:27.151Z","start":"2026-12-31T06:47:20.274Z"},{"end":"2026-12-31T08:58:11.877Z","start":"2026-12-31T08:42:36.994Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Home, Needs you, notices, the first-change line, a request's own page, the Guide and the hub's projects are drawn from the project's records. Card heights are computed from the style sheet; no browser was available."
+    lastModified: "2026-12-31T08:58:17.781Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d03e8813-8014-4684-b0da-ef3d61698baf":
     createdAt: "2026-12-31T05:54:05.677Z"
