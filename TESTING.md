@@ -959,6 +959,11 @@ concurrently.
   which files share a worker depends on machine load. Route modules that hold
   such state export a reset hook for this (for example
   `resetHenchRouteStateForTests()`).
+- Never `vi.spyOn` a timer function under fake timers; count with
+  `vi.getTimerCount()`. Vitest restores the spy again when the file ends, which
+  leaves the dead fake for the next file in the worker. In web,
+  `tests/setup/real-interval-guard.ts` fails a file that starts with a
+  `setInterval` left that way.
 
 ### Family 3 — Subprocess guardrails too tight for a loaded machine
 

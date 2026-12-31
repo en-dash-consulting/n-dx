@@ -136,20 +136,20 @@ describe("single interval", () => {
   });
 
   it("shares a single setInterval across multiple subscribers", () => {
-    const spy = vi.spyOn(globalThis, "setInterval");
-    const initialCallCount = spy.mock.calls.length;
+    // Counted, not spied: a spy on a fake timer outlives this file
+    // (tests/setup/real-interval-guard.ts).
+    const initialTimerCount = vi.getTimerCount();
 
     const unsub1 = onTick(vi.fn());
     const unsub2 = onTick(vi.fn());
     const unsub3 = onTick(vi.fn());
 
     // Only one setInterval should have been created
-    expect(spy.mock.calls.length - initialCallCount).toBe(1);
+    expect(vi.getTimerCount() - initialTimerCount).toBe(1);
 
     unsub1();
     unsub2();
     unsub3();
-    spy.mockRestore();
   });
 
   it("does not call listeners after they unsubscribe", () => {
