@@ -200,7 +200,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   const putPlanEntriesBack = async (): Promise<CopiedFile[]> => {
     if (!copy) return [];
     const files = copy.files.filter((file) => plan.has(file.path));
-    const committed = new Set(await committedUnsavedFiles(projectDir, head ? [head] : [], files));
+    const committed = new Set(await committedUnsavedFiles(projectDir, { tips: head ? [head] : [] }, files));
     const uncommitted = files.filter((file) => !committed.has(file.path));
     await putIndexEntries(projectDir, copy, uncommitted);
     return uncommitted;

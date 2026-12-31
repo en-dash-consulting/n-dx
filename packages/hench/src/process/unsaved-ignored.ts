@@ -8,7 +8,6 @@
  * @module hench/process/unsaved-ignored
  */
 
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,14 +16,12 @@ import { getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import { readCommitEntries, readIndexEntries } from "./unsaved-files.js";
-import { isTelling } from "./unsaved-history.js";
+import { isTelling, objectId, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
 
 const GIT_TIMEOUT = 60_000;
 const LIST_BUFFER = 64 * 1024 * 1024;
 /** Files up to this size are told apart by their bytes, larger ones by size and time. */
 const HASH_LIMIT = 1024 * 1024;
-
-type ObjectFormat = "sha1" | "sha256";
 
 export interface IgnoredAtStart {
   /** Ignored files outside ignored folders, each with a print of what it held. */
@@ -42,10 +39,6 @@ export interface IgnoredAtStart {
   /** Those of {@link folders} already told as gone. */
   gone: Set<string>;
 }
-
-/** The id git gives an object that holds `content`. */
-const objectId = (content: Buffer, format: ObjectFormat): string =>
-  createHash(format).update(`blob ${content.length}\0`).update(content).digest("hex");
 
 /** What a file holds, as the bytes of a small one, or words that are the same for as long as it does not change. */
 async function readContent(absPath: string): Promise<Buffer | string> {
@@ -82,10 +75,11 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
     GIT_TIMEOUT, { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER },
   );
   const prefix = await repoRelativePrefix(projectDir);
-  const format = await execCheckedGit(root, ["rev-parse", "--show-object-format"], GIT_TIMEOUT, undefined, { hooksPath: NO_HOOKS });
-  if (format.stdout.trim() === "sha256") ignored.format = "sha256";
+  ignored.format = await readObjectFormat(root);
   const paths = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
   const committed = new Set([...(await readCommitEntries(root, getCurrentHead(root))).values()].map((entry) => entry.split(" ")[1]!));
+  const inRoot = new Set(paths);
+  const known: string[] = [];
   for (const path of [...paths, ...await listIgnoredInSubmodules(root)]) {
     if (isHenchRuntimeArtifact(path, prefix) || isOwn(path)) continue;
     if (path.endsWith("/")) ignored.folders.push(path);
@@ -96,7 +90,12 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
       const objects = objectsOf(content, ignored.format);
       if (objects.some((object) => committed.has(object))) continue;
       for (const object of objects) if (!held.has(object)) held.set(object, path);
+      if (inRoot.has(path)) known.push(path);
     }
+  }
+  // Under a name of the same kind a filter can change what a commit holds of it.
+  for (const [object, path] of await objectsWhenCommitted(root, known, ignored.format)) {
+    if (!held.has(object) && !committed.has(object)) held.set(object, path);
   }
   return ignored;
 }

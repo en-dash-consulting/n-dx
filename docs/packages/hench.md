@@ -271,8 +271,11 @@ passwords.
   neither does content of under four characters, or `true`, `false` or `null`.
 - Commits on other branches, tags and refs made during the run are read too, by
   what they hold: one that holds what a file held that was unsaved or ignored
-  fails the run, which names it. A deletion, a link or a changed mode there is
-  not recognized. Commits from before the run never count, merged or not.
+  fails the run, which names it. A deletion or a changed mode there is not
+  recognized, nor a commit no branch, tag or ref leads to. What was committed
+  before the run does not count, also when it is merged, pulled or rebased.
+- A copy of an ignored file under a name for which `.gitattributes` has another
+  filter is not recognized once it is committed.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
