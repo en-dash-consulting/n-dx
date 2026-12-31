@@ -7,10 +7,10 @@ items:
     lastModified: "2026-12-31T02:45:46.443Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
-    status: "in_progress"
     startedAt: "2026-12-31T02:47:34.992Z"
-    activeIntervals: [{"start":"2026-12-31T02:47:34.992Z"}]
-    lastModified: "2026-12-31T02:47:35.657Z"
+    activeIntervals: [{"end":"2026-12-31T03:26:44.848Z","start":"2026-12-31T02:47:34.992Z"}]
+    failureReason: "The review left 6 must-fix finding(s) unrepaired."
+    lastModified: "2026-12-31T03:28:47.036Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
