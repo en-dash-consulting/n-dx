@@ -29,8 +29,18 @@ describe("the plan and its builds, answered", () => {
     expect(state(plan([change("a", { status: "completed" })])).version).not.toBe(first.version);
   });
 
-  it("offers no act, and leaves nothing out of a small plan", () => {
-    expect(state(plan([change("a")]))).toMatchObject({ contract: 1, can: [], more: {}, gaps: [] });
+  it("leaves nothing out of a small plan", () => {
+    expect(state(plan([change("a")]))).toMatchObject({ contract: 1, more: {}, gaps: [] });
+  });
+
+  it("offers only the acts that would do something now", () => {
+    const area = { type: "area", id: "p", title: "Checkout", slug: "checkout" };
+    const withPart = (changes: unknown[]): PlanRead => ({ ...plan([]), tree: { product: [area], changes } } as unknown as PlanRead);
+    expect(state(withPart([])).can).toEqual(["read", "save"]);
+    expect(state(withPart([change("a", { status: "completed" })])).can).toEqual(["read", "save"]);
+    expect(state(plan([change("a")])).can).toEqual(["read", "save", "agree"]);
+    expect(state(withPart([change("a"), change("b")])).can).toEqual(["read", "save", "agree", "sort-into", "build-sooner"]);
+    for (const of of ["none", "old", "broken"] as const) expect(state({ of }).can).toEqual([]);
   });
 
   it("counts closed requests left out, and drops an edge to one", () => {

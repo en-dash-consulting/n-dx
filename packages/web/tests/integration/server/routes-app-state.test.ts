@@ -93,7 +93,7 @@ describe("GET /api/app/state", () => {
       { kind: "step-of", from: task.id, to: CHANGE },
     ]));
     expect(planGaps(state)).toEqual([]);
-    expect(state).toMatchObject({ can: [], more: {} });
+    expect(state).toMatchObject({ can: ["read", "save", "agree", "sort-into"], more: {} });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {

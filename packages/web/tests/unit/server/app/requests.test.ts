@@ -47,6 +47,12 @@ describe("a request", () => {
     expect(one({ acceptanceCriteria: ["  "] }).stage).toBe("idea");
   });
 
+  it("lists its steps as they are built, not by name, and survives two that wait on each other", () => {
+    const steps = (children: Fields[]) => compose([change("c", { children })]).nodes.filter((n) => n.kind === "step").map((n) => n.id);
+    expect(steps([node("task", "a", { blockedBy: ["b"] }), node("task", "b", { blockedBy: ["c1"] }), node("task", "c1")])).toEqual(["c1", "b", "a"]);
+    expect(steps([node("task", "a", { blockedBy: ["b"] }), node("task", "b", { blockedBy: ["a"] })])).toHaveLength(2);
+  });
+
   it("takes its finish line from its tasks when splitting it moved the criteria there", () => {
     const children = [
       node("task", "t1", { acceptanceCriteria: ["One"] }),

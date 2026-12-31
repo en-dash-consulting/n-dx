@@ -64,6 +64,7 @@ export const TASK_CLASS_LABELS: Record<string, string> = {
   "finding.judge": "finding review",
   "zone.judge": "zone review",
   "sourcevision.ask": "Ask",
+  "app.read": "reading a request",
 };
 
 /**

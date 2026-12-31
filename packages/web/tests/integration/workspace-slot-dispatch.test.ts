@@ -76,12 +76,17 @@ const appProject = async (path) => JSON.parse((await probe(path)).text).nodes[0]
 out.anchorApp = await appProject("/api/app/state");
 out.slotApp = await appProject("/w/" + key + "/api/app/state");
 // A page elsewhere that resolves to loopback is refused as on every route.
-out.appForeignHost = await new Promise((done, fail) => {
-  request({ host: "127.0.0.1", port, path: "/api/app/state", setHost: false, headers: { Host: "evil.example" } }, (res) => {
+const foreignHost = (method, path) => new Promise((done, fail) => {
+  request({ host: "127.0.0.1", port, method, path, setHost: false, headers: { Host: "evil.example" } }, (res) => {
     res.resume();
     done(res.statusCode);
   }).on("error", fail).end();
 });
+out.appForeignHost = await foreignHost("GET", "/api/app/state");
+// Its acts: an empty body is refused by the act itself, a page elsewhere before it gets there.
+out.appAct = JSON.parse((await probe("/w/" + key + "/api/app/act/build-sooner", {}, "POST")).text);
+out.appActForeignHost = await foreignHost("POST", "/api/app/act/build-sooner");
+out.appActForeignOrigin = (await probe("/api/app/act/build-sooner", { Origin: "http://evil.example" }, "POST")).status;
 const page = await probe("/w/" + key + "/prd");
 out.slotPage = { status: page.status, html: page.type.includes("text/html") };
 const bare = await probe("/w/" + key);
@@ -222,6 +227,12 @@ describe("/w/<key>/ dispatch through the real server", () => {
     expect(result.anchorApp).toBe("app");
     expect(result.slotApp).toBe("app-feature");
     expect(result.appForeignHost).toBe(421);
+  });
+
+  it("the desktop app's acts are served under a slot, and refused to a page elsewhere", () => {
+    expect(result.appAct).toMatchObject({ ok: false, said: expect.any(String) });
+    expect(result.appActForeignHost).toBe(421);
+    expect(result.appActForeignOrigin).toBe(403);
   });
 
   it("the SPA is served under the slot, with and without a view, and at the anchor", () => {
