@@ -533,9 +533,11 @@ function claudeUsageEvent(
   if (!raw) return null;
 
   const payload = asRecord(raw.type === "result" ? raw.usage : asRecord(raw.message)?.usage);
-  if (!payload) return null;
-  const parsed = parseStreamTokenUsageWithDiagnostic(payload);
-  if (parsed.diagnosticStatus === "unavailable") return null;
+  const parsed = payload && parseStreamTokenUsageWithDiagnostic(payload);
+  if (!parsed || parsed.diagnosticStatus === "unavailable") {
+    seen.take(raw, null); // a `result` line without usage still ends its interval
+    return null;
+  }
 
   const usage = seen.take(raw, parsed.usage);
   return usage && tokenUsageEvent(LLM_VENDOR.CLAUDE, turn, { ...parsed, usage });

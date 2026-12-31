@@ -75,6 +75,31 @@ describe("a Claude turn's token usage", () => {
     expect(turn.events.filter((e) => e.type === "token_usage")).toHaveLength(1);
   });
 
+  describe.each([
+    ["no usage", { type: "result" }],
+    ["an empty usage object", { type: "result", usage: {} }],
+  ])("with a result line that has %s", (_name, unreported) => {
+    const first = messageLine("msg_1", [5, 16, 0, 0]);
+
+    it("counts the next result line in full", async () => {
+      const stream = { lines: [first, unreported, resultLine([7, 40, 0, 0])] };
+      const turn = await startVendorSession(options("claude", stream)).sendTurn("go");
+      expect(turn.tokenUsage).toEqual({ input: 12, output: 56 });
+    });
+
+    it("reduces the next result line only by the messages after it", async () => {
+      const stream = { lines: [first, unreported, messageLine("msg_2", [7, 2, 0, 0]), resultLine([7, 40, 0, 0])] };
+      const turn = await startVendorSession(options("claude", stream)).sendTurn("go");
+      expect(turn.tokenUsage).toEqual({ input: 12, output: 56 });
+    });
+
+    it("emits no token_usage event for it", async () => {
+      const turn = await startVendorSession(options("claude", { lines: [first, unreported] })).sendTurn("go");
+      const reported = turn.events.filter((e) => e.type === "token_usage").map((e) => e.tokenUsage);
+      expect(reported).toEqual([{ input: 5, output: 16 }]);
+    });
+  });
+
   it("is complete on the turn after one stopped before its result line", async () => {
     let started!: () => void;
     const running = new Promise<void>((resolve) => { started = resolve; });
