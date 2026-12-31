@@ -4,10 +4,10 @@
  * @see src/server/app/kept.ts
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Kept, type ReadFiles } from "../../../../src/server/app/kept.js";
+import { Kept, stampOf, type ReadFiles } from "../../../../src/server/app/kept.js";
 
 let dir: string;
 let file: string;
@@ -70,4 +70,13 @@ describe("Kept", () => {
     await kept.get("k", untracked);
     expect(reads).toBe(2);
   });
+});
+
+it.skipIf(process.platform === "win32")("sees a file whose permissions were repaired as changed, though its text is the same", () => {
+  chmodSync(file, 0o200);
+  const closed = stampOf(file);
+  const { ctimeMs } = statSync(file);
+  // Changes within one step of the disk's clock look like one, so repair it until that has moved on.
+  do chmodSync(file, 0o644); while (statSync(file).ctimeMs === ctimeMs);
+  expect(stampOf(file)).not.toBe(closed);
 });

@@ -38,10 +38,12 @@ export interface WorkFacts {
   building: Building;
   /** How many run records could not be read. */
   unreadRuns: number | "all";
+  /** How many builds' logs could not be read. */
+  unreadLogs: number;
 }
 
 /** The project, and every request with what was built for it. */
-export function composeWork({ project, plan, building, unreadRuns }: WorkFacts): GroupRecords {
+export function composeWork({ project, plan, building, unreadRuns, unreadLogs }: WorkFacts): GroupRecords {
   const { nodes, edges, leftOut, firstKept } = composeRequests(plan.requests, building);
   const all = [{ ...composeProject({ ...project, title: plan.title }), ...(firstKept ? { firstKept } : {}) }, ...nodes];
   const sent = new Set([...plan.product.nodes, ...all].map((n) => n.id));
@@ -49,7 +51,10 @@ export function composeWork({ project, plan, building, unreadRuns }: WorkFacts):
     nodes: all,
     // A request can come after one that was left out.
     edges: edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
-    gaps: unreadRuns !== 0 ? [{ about: "runs", said: runsGap(unreadRuns) }] : [],
+    gaps: [
+      ...(unreadRuns !== 0 ? [{ about: "runs" as const, said: runsGap(unreadRuns) }] : []),
+      ...(unreadLogs > 0 ? [{ about: "runs" as const, said: logsGap(unreadLogs) }] : []),
+    ],
     more: leftOut > 0 ? { request: leftOut } : {},
   };
 }
@@ -57,6 +62,10 @@ export function composeWork({ project, plan, building, unreadRuns }: WorkFacts):
 function runsGap(unread: number | "all"): string {
   if (unread === "all") return "The records of this project's builds could not be read.";
   return unread === 1 ? "The record of one build could not be read." : `The records of ${unread} builds could not be read.`;
+}
+
+function logsGap(unread: number): string {
+  return unread === 1 ? "The log of one build could not be read." : `The logs of ${unread} builds could not be read.`;
 }
 
 /** What a person is told is missing from the plan. */

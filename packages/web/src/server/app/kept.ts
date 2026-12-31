@@ -11,10 +11,21 @@
 
 import { statSync } from "node:fs";
 
-/** What a file looked like: its modified time and size, or `absent`. */
+/** The stamp of a file in a folder that may not be looked into. */
+export const CLOSED = "closed";
+
+/**
+ * What a file looked like: when its text and its permissions last changed, and
+ * its size. `absent` when it is not there. The permissions count because
+ * repairing them can make a file readable that was not.
+ */
 export function stampOf(path: string): string {
-  const stat = statSync(path, { throwIfNoEntry: false });
-  return stat ? `${stat.mtimeMs}:${stat.size}` : "absent";
+  try {
+    const stat = statSync(path, { throwIfNoEntry: false });
+    return stat ? `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` : "absent";
+  } catch {
+    return CLOSED;
+  }
 }
 
 /** The files one read depends on, stamped before each is opened. */

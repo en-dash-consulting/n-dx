@@ -1,6 +1,7 @@
 /**
  * One workspace's run records and event streams, each read once and again
- * only when its modified time or size changes.
+ * only when its stamp changes. A read that failed is never kept as the answer:
+ * it is tried again at the next poll, and what was read before stays till then.
  *
  * @module web/server/app/run-files
  */
@@ -10,20 +11,21 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isRecord } from "../../shared/index.js";
 import { readEventsAfter, resolveRunEventsFile } from "../run-tail.js";
-import { stampOf } from "./kept.js";
+import { CLOSED, stampOf } from "./kept.js";
 import { runFactsOf, type RunFacts } from "./run-facts.js";
 import { readLog, type RunLog } from "./run-log.js";
 
 interface RunFile {
-  stamp: string;
+  /** Null when reading it failed, so that no stamp matches it. */
+  stamp: string | null;
   /** Null for a file that is not a run record this answer can use. */
   facts: Omit<RunFacts, "log"> | null;
-  /** It could not be parsed, and no earlier reading of it is held. */
+  /** It could not be read, or could not be parsed and no earlier reading of it is held. */
   broken: boolean;
   /** What names its event stream: `resolveRunEventsFile` decides whether that may be read. */
   named: { id?: unknown; eventsPath?: unknown };
   /** Absent until its stream was looked for. */
-  stream?: { stamp: string; ended: boolean; log: RunLog };
+  stream?: { stamp: string | null; ended: boolean; log: RunLog };
 }
 
 const NO_LOG: RunLog = { stages: new Set(), lines: [] };
@@ -38,6 +40,8 @@ export interface RunsRead {
   runs: RunFacts[];
   /** How many records could not be read. */
   broken: number | "all";
+  /** How many builds that show their log have one that could not be read. */
+  silent: number;
   /** Differs whenever anything had to be read again. */
   id: number;
 }
@@ -60,6 +64,7 @@ export class RunFiles {
       return {
         runs: files.flatMap((f) => (f.facts ? [{ ...f.facts, log: f.stream?.log ?? NO_LOG }] : [])),
         broken: this.unlisted ? "all" : files.filter((f) => f.broken).length,
+        silent: this.newest.filter((name) => this.files.get(name)?.stream?.stamp === null).length,
         id: this.id,
       };
     });
@@ -85,7 +90,11 @@ export class RunFiles {
     for (let at = 0; at < changed.length; at += READ_AT_ONCE) {
       const batch = changed.slice(at, at + READ_AT_ONCE);
       const texts = await Promise.all(batch.map(({ name }) => textOf(join(runsDir, name))));
-      batch.forEach(({ name, stamp }, i) => this.keepRecord(name, stamp, parseRecord(texts[i]!)));
+      batch.forEach(({ name, stamp }, i) => {
+        const text = texts[i]!;
+        if (text === null) this.keepUnread(name);
+        else this.keepRecord(name, stamp, parseRecord(text));
+      });
     }
     if (this.id !== before) this.newest = newestOfEachTask(this.files);
   }
@@ -103,12 +112,19 @@ export class RunFiles {
     }
   }
 
+  private keepUnread(name: string): void {
+    const known = this.files.get(name);
+    if (known?.stamp === null) return;
+    this.id++;
+    this.files.set(name, { facts: null, named: {}, ...known, stamp: null, broken: true });
+  }
+
   private keepRecord(name: string, stamp: string, record: Record<string, unknown> | null): void {
     this.id++;
     const known = this.files.get(name);
     if (!record) {
       // One caught half written keeps what was read before; its finished write is a new stamp.
-      this.files.set(name, known ? { ...known, stamp } : { stamp, facts: null, broken: true, named: {} });
+      this.files.set(name, known ? { ...known, stamp, broken: !known.facts } : { stamp, facts: null, broken: true, named: {} });
       return;
     }
     const { id, eventsPath } = record;
@@ -118,20 +134,34 @@ export class RunFiles {
     this.files.set(name, { stamp, facts: decoded(runFactsOf(record)), broken: false, named: decoded(named), stream });
   }
 
-  /** True when the stream was read. Nothing follows the event that ends a run, so an ended one is not looked at again. */
+  /** True when what is known of the stream changed. Nothing follows the event that ends a run, so an ended one is not looked at again. */
   private refreshStream(runsDir: string, name: string, projectDir: string): boolean {
     const file = this.files.get(name)!;
     if (file.stream?.ended) return false;
     const stamp = stampOf(eventsPathOf(runsDir, name, file.named));
     if (file.stream?.stamp === stamp) return false;
-    const found = resolveRunEventsFile({ run: file.named, runsDir, worktreeRoot: projectDir }, [projectDir]);
-    const events = found.kind === "file" ? readEventsAfter(found.path, 0, Infinity).events : [];
+    const events = stamp === CLOSED ? null : eventsOf(file.named, runsDir, projectDir);
+    if (!events) {
+      if (file.stream?.stamp === null) return false;
+      file.stream = { stamp: null, ended: false, log: file.stream?.log ?? NO_LOG };
+      return true;
+    }
     file.stream = {
       stamp,
       ended: events.at(-1)?.kind === "run_finished",
       log: events.length > 0 ? readLog(events, file.facts!.worktreeRoot ?? projectDir) : NO_LOG,
     };
     return true;
+  }
+}
+
+/** None when there is no stream, or it is not one this project may read. Null when it could not be read. */
+function eventsOf(run: RunFile["named"], runsDir: string, projectDir: string): Array<Record<string, unknown>> | null {
+  try {
+    const found = resolveRunEventsFile({ run, runsDir, worktreeRoot: projectDir }, [projectDir]);
+    return found.kind === "file" ? readEventsAfter(found.path, 0, Infinity).events : [];
+  } catch {
+    return null;
   }
 }
 
@@ -161,19 +191,18 @@ function recordNames(runsDir: string): string[] | null {
 }
 
 /**
- * The file as one character a byte, for {@link decoded} to finish. Empty when
- * it was deleted since it was listed: the next reading drops it. Empty too
- * when it cannot be read, so it counts as a damaged one.
+ * The file as one character a byte, for {@link decoded} to finish. Null when it
+ * could not be read. One deleted since it was listed is dropped by the next reading.
  *
  * Most of a record is the assistant's tool calls, which nothing here keeps.
  * JSON's own characters are the same in both encodings, so decoding only what
  * is kept takes a third off reading a long history for the first time.
  */
-async function textOf(path: string): Promise<string> {
+async function textOf(path: string): Promise<string | null> {
   try {
     return (await readFile(path)).toString("latin1");
   } catch {
-    return "";
+    return null;
   }
 }
 

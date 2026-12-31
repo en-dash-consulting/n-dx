@@ -76,7 +76,7 @@ function isStuck(newestFirst: readonly JudgedRun[], after: number): boolean {
 export function stepProgress(run: JudgedRun): Partial<AppNode> {
   const live = isLive(run);
   const stages = stagesOf(run);
-  const stage = (live ? run.quick?.stage ?? run.log.stage : undefined) ?? furthest(stages);
+  const stage = (live ? stageNow(run) : undefined) ?? furthest(stages);
   const seconds = secondsOf(run);
   return {
     ...(live ? { state: "working" } : {}),
@@ -88,14 +88,30 @@ export function stepProgress(run: JudgedRun): Partial<AppNode> {
   };
 }
 
+/**
+ * Where a build is now. Its log has no event for the quick review's reviewing
+ * and checking, and hench stops naming a stage when that review ends, so until
+ * something later is recorded it is where the review left it. A log that tells
+ * of a second opinion is already past that.
+ */
+function stageNow({ quick, log }: RunFacts): Stage | undefined {
+  if (quick?.stage) return quick.stage;
+  const past = log.secondOpinion !== undefined || log.stage === "reviewing" || log.stage === "testing" || log.stage === "saving";
+  return (quick && !past ? furthest(reviewStages(quick)) : undefined) ?? log.stage;
+}
+
+/** The stages the quick review went through. */
+function reviewStages(quick: QuickReviewFacts): Set<Stage> {
+  const stages = new Set<Stage>(quick.stage ? [quick.stage] : []);
+  if (!quick.notRun) stages.add("reviewing");
+  if (quick.fixed) stages.add("fixing");
+  if (quick.checks.some((c) => c.ran && c.done)) stages.add("checking");
+  return stages;
+}
+
 /** The stages its events, its review and its gate recorded, and no other. */
 function stagesOf(run: RunFacts): Set<Stage> {
-  const stages = new Set(run.log.stages);
-  const { quick } = run;
-  if (quick?.stage) stages.add(quick.stage);
-  if (quick && !quick.notRun) stages.add("reviewing");
-  if (quick?.fixed) stages.add("fixing");
-  if (quick?.checks.some((c) => c.ran && c.done)) stages.add("checking");
+  const stages = new Set([...run.log.stages, ...(run.quick ? reviewStages(run.quick) : [])]);
   if (run.gate) stages.add("testing");
   if (run.commits.length > 0) stages.add("saving");
   return stages;

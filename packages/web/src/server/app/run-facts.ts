@@ -100,6 +100,7 @@ function findingOf(f: Record<string, unknown>): RecordedFinding[] {
     ...(typeof f.reviewer === "number" ? { reviewer: f.reviewer } : {}),
     ...(typeof f.check === "number" ? { check: f.check } : {}),
     ...(typeof f.location === "string" ? { location: f.location } : {}),
+    ...(typeof f.severity === "string" ? { severity: f.severity } : {}),
     ...(typeof f.verdict === "string" ? { verdict: f.verdict } : {}),
     ...(typeof f.reason === "string" ? { reason: f.reason } : {}),
     ...(typeof f.sameAs === "string" ? { sameAs: f.sameAs } : {}),

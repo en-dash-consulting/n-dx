@@ -33,6 +33,7 @@ describe("withoutRepeats, with nothing recorded about repeats", () => {
     ["only a line number", finding("q1", 1, "a.ts:12"), finding("q2", 2, "a.ts:12")],
     ["a line range", finding("q1", 1, "a.ts:12-30"), finding("q2", 2, "a.ts:12-30")],
     ["a line and column", finding("q1", 1, "a.ts:12:5"), finding("q2", 2, "a.ts:12:5")],
+    ["a line and column in another writing", finding("q1", 1, "a.ts:L12C4"), finding("q2", 2, "a.ts:L12C4")],
     ["no symbol", finding("q1", 1, "a.ts"), finding("q2", 2, "a.ts")],
     ["no location", finding("q1", 1), finding("q2", 2)],
     ["the check of the fix second", finding("q1", 1, "a.ts:one"), finding("q2", undefined, "a.ts:one")],
@@ -64,6 +65,27 @@ describe("withoutRepeats, once a finding names the one it repeats", () => {
     ["came from the check of the fix", finding("q2", undefined, "a.ts:one", { sameAs: "q1" })],
   ])("keeps one that %s", (_, second) => {
     expect(ids(finding("q1", 1, "a.ts:one"), second)).toEqual(["q1", "q2"]);
+  });
+});
+
+describe("the severity of a problem several reviewers raised", () => {
+  const severities = (...findings: RecordedFinding[]) => withoutRepeats(findings).map((f) => [f.id, f.severity]);
+
+  it("is the worst any of them gave it, whichever rule folded them", () => {
+    expect(severities(
+      finding("q1", 1, "a.ts:one", { severity: "low" }), finding("q2", 2, "a.ts:one", { severity: "critical" }),
+      finding("q3", 3, "a.ts:one", { severity: "medium" }),
+    )).toEqual([["q1", "critical"]]);
+    expect(severities(
+      finding("q1", 1, "a.ts:one", { severity: "medium" }), finding("q2", 2, "b.ts:two", { severity: "high", sameAs: "q1" }),
+    )).toEqual([["q1", "high"]]);
+  });
+
+  it("is not made up when nobody gave a known one, and does not change what was recorded", () => {
+    const first = finding("q1", 1, "a.ts:one", { severity: "odd" });
+    expect(severities(first, finding("q2", 2, "a.ts:one"))).toEqual([["q1", "odd"]]);
+    expect(severities(first, finding("q2", 2, "a.ts:one", { severity: "low" }))).toEqual([["q1", "low"]]);
+    expect(first.severity).toBe("odd");
   });
 });
 

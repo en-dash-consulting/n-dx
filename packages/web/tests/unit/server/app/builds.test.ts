@@ -75,6 +75,34 @@ describe("a request that is being built", () => {
     expect(compose([run("r1", {}, undefined, back)]).step.stage).toBe("saving");
   });
 
+  describe("once its quick review is over and the tests are running", () => {
+    const at = (kind: string, summary: string) => ({ kind, summary, at: "2026-12-30T09:01:00.000Z", detail: "a.ts" });
+    const built = [...events, at("file_edited", "Edited a.ts")];
+    const fixed = [...built, at("review_started", "Quick review fix: claude fixing 1 finding(s)"), at("file_edited", "Edited a.ts")];
+    const fix = { vendor: "v", model: "m", findings: ["q1"], changedFiles: ["a.ts"] };
+    const stageOf = (record: Record<string, unknown>, its: Record<string, unknown>[]) => compose([running("r1", record, "live", its)]).step.stage;
+
+    it.each<[string, Record<string, unknown>, Record<string, unknown>[], string]>([
+      ["reviewing when nothing was found", quick(), built, "reviewing"],
+      ["fixing when the fix was not checked", quick({ fix }), fixed, "fixing"],
+      ["checking when the check of the fix ran", quick({ fix: { ...fix, checks: [{ passed: true, findings: [] }] } }), fixed, "checking"],
+    ])("stays at %s, and does not go back or claim the tests", (_, record, its, stage) => {
+      expect(stageOf(record, its)).toBe(stage);
+    });
+
+    it.each<[string, Record<string, unknown>[], string]>([
+      ["a second opinion", [at("review_started", "Pair review (codex) started on x")], "second opinion"],
+      ["the fix round after it", [at("review_started", "Pair review (codex) started on x"), at("review_started", "Fix round 1/2: claude")], "fixing"],
+      ["the tests, once they are recorded", [at("gate", "Test gate passed")], "testing"],
+    ])("goes on to %s", (_, later, stage) => {
+      expect(stageOf(quick({ fix: { ...fix, checks: [{ passed: true, findings: [] }] } }), [...fixed, ...later])).toBe(stage);
+    });
+
+    it("is where its log says when no reviewer read anything", () => {
+      expect(stageOf(quick({ notRun: "no change to review" }), built)).toBe("building");
+    });
+  });
+
   it("says when a build has gone quiet, and keeps showing it", () => {
     const { request } = compose([running("r1", {}, "unknown")]);
     expect(request).toMatchObject({ stage: "building", trouble: "The build has gone quiet." });

@@ -72,19 +72,20 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   });
 
   const { henchDir } = resolveLayout(projectDir);
-  const { runs, broken, id: runsId } = await slot.runs.read(join(henchDir, "runs"), projectDir);
+  const { runs, broken, silent, id: runsId } = await slot.runs.read(join(henchDir, "runs"), projectDir);
   const judged = judge(runs, henchDir, projectDir, now);
   const stuckAfter = await slot.stuckAfter.get(henchDir, (files) => readStuckAfter(join(henchDir, "config.json"), files));
   const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
   slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
 
   const today = now.toISOString().slice(0, 10);
-  const key = [plan.id, project.id, runsId, broken, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
+  const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
   const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
     project: project.value,
     plan: plan.value,
     building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
     unreadRuns: broken,
+    unreadLogs: silent,
   })));
   return [work.value, plan.value.group];
 }
