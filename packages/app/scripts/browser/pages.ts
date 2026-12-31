@@ -1,0 +1,68 @@
+import type { ActReply } from "../../src/contract.js";
+import { fixture } from "../../src/source/fixture.js";
+import type { FakeServer } from "../../tests/fake/server.js";
+
+/*
+ * WHAT THE BROWSER CHECK OPENS: every page that is drawn, over the invented
+ * project. tests/browser-check.test.ts holds this list to src/ui/pages.tsx, so
+ * a page that is drawn and not here fails there.
+ */
+export interface Opened {
+  name: string;
+  /** The page's address as src/ui/pages.tsx has it. */
+  route: string;
+  /** Where it is opened, for a record the invented project has. */
+  path: string;
+  /** What is opened over it. */
+  over?: "find" | "guide";
+  /** What the server is made to answer while it is open. It is put back after. */
+  given?: (server: FakeServer) => void;
+}
+
+const asked = (said: string, more = "") => `/ask?said=${encodeURIComponent(said)}${more}`;
+const PICTURE = "Let me put a drawing on a walk";
+/** What a server says that may never read what was typed (packages/web/src/server/app/routes-app-act.ts). */
+const NEVER: ActReply = {
+  ok: false, said: "Claude can't read requests on this computer yet. You can save what you typed as it is, and agree on the details later.",
+  ways: [{ label: "Save it as it is", act: "save", args: { said: PICTURE } }, { label: "See pending work", open: "/pending" }],
+};
+const BUSY: ActReply = {
+  ok: false, said: "A build is using this project's plan right now.", needs: "busy",
+  ways: [{ label: "Try again", act: "read", args: { said: PICTURE } }],
+};
+/** The question about sharing, with nothing agreed on and no part. */
+const unsettled = (server: FakeServer) => server.change({ edges: fixture.edges.filter((e) => e.from !== "sharing") });
+
+export const PAGES: Opened[] = [
+  { name: "Home", route: "/", path: "/" },
+  { name: "Asking, before anything is typed", route: "/ask", path: "/ask" },
+  { name: "Asking, a draft", route: "/ask", path: asked(PICTURE) },
+  { name: "Asking, one question", route: "/ask", path: asked("Something nicer") },
+  { name: "Asking, an answer", route: "/ask", path: asked("Can I print a walk?") },
+  { name: "Asking, it is here already", route: "/ask", path: asked("Weather on the day") },
+  {
+    name: "Asking where nothing is read", route: "/ask", path: asked(PICTURE),
+    given: (server) => { server.replies.read = NEVER; },
+  },
+  { name: "Asking while a build has the plan", route: "/ask", path: asked(PICTURE), given: (server) => { server.replies.read = BUSY; } },
+  { name: "A request that lacks everything", route: "/ask/:id", path: "/ask/sharing", given: unsettled },
+  { name: "A request that lacks nothing", route: "/ask/:id", path: "/ask/search" },
+  { name: "Pending work, just saved", route: "/pending", path: "/pending?saved=search" },
+  { name: "About", route: "/about", path: "/about" },
+  { name: "A part", route: "/about/:part", path: "/about/logbook" },
+  { name: "What changed", route: "/about/changes", path: "/about/changes" },
+  { name: "Pending work", route: "/pending", path: "/pending" },
+  { name: "A request", route: "/requests/:id", path: "/requests/search" },
+  { name: "Builds", route: "/building", path: "/building" },
+  { name: "A build", route: "/building/:id", path: "/building/photos" },
+  { name: "Project health", route: "/health", path: "/health" },
+  { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
+  { name: "Usage", route: "/usage", path: "/usage" },
+  { name: "This computer", route: "/computer", path: "/computer" },
+  { name: "Find over Home", route: "/", path: "/", over: "find" },
+  { name: "The Guide over Home", route: "/", path: "/", over: "guide" },
+];
+
+export interface Look { width: number; height: number; scheme: "dark" | "light" }
+const SIZES = [{ width: 1360, height: 900 }, { width: 930, height: 700 }];
+export const LOOKS: Look[] = SIZES.flatMap((size) => [{ ...size, scheme: "dark" }, { ...size, scheme: "light" }]);

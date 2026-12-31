@@ -62,6 +62,12 @@ button {
   padding-right: calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100% - 138px)) + var(--space-3));
 }
 
+/* Gone and not only covered: a drag region counts for the window, so it would
+   take the presses meant for the page's own top bar. */
+.page-fills .strip {
+  display: none;
+}
+
 .strip-controls {
   display: flex;
   gap: var(--space-1);

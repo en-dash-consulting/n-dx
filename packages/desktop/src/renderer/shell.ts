@@ -248,6 +248,9 @@ document.documentElement.dataset.chrome = new URLSearchParams(location.search).g
 function render(state: ShellState): void {
   document.documentElement.setAttribute("data-theme", state.theme);
   document.body.classList.toggle("sidebar-closed", !state.sidebarOpen);
+  // Under the new pages: nothing here can be reached, and the strip may not drag what lies over it.
+  document.body.classList.toggle("page-fills", state.pageFills);
+  document.body.inert = state.pageFills;
   toggleButton.setAttribute("aria-pressed", String(state.sidebarOpen));
   backButton.disabled = !state.canGoBack;
   forwardButton.disabled = !state.canGoForward;

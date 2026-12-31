@@ -1,0 +1,93 @@
+/* Asking: what was typed, what was understood, and what can be done about it. */
+.nx .nx-heading:focus-visible { outline: 0; }
+
+.nx-said {
+  display: grid;
+  justify-items: start;
+  gap: .4rem;
+  margin: 0;
+  padding: .2rem 0 .2rem 1rem;
+  border-inline-start: 3px solid var(--works);
+}
+/* The way to change the words is beside them, so what was understood starts right below. */
+blockquote.nx-said { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; }
+blockquote.nx-said > * { grid-column: 1; }
+blockquote.nx-said > .nx-btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+blockquote.nx-said > div { display: grid; gap: .1rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-said p { font-size: 1.0625rem; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.nx-would { display: grid; gap: .3rem; }
+.nx-would > p { font-size: 1.25rem; line-height: 1.45; max-width: 46rem; overflow-wrap: anywhere; }
+.nx-would > .nx-granted { font-size: .9375rem; color: var(--dim); }
+.nx-would > .nx-granted b { font-weight: 600; color: var(--ink); }
+.nx-page .nx-would h2 { font: 600 .75rem/1.5 var(--graview-font-body); }
+
+form.nx-panel > label { font-weight: 600; }
+
+/* What is on its way can be read and not typed in. */
+.nx textarea.nx-field[readonly] { border-style: dashed; color: var(--dim); cursor: default; }
+
+/* what was typed and is in no saved request */
+.nx-unsaved li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: .4rem 1rem;
+  padding: .6rem 0;
+  border-top: 1px solid var(--edge);
+}
+.nx-unsaved li:first-child { border-top: 0; }
+.nx-unsaved li > div { flex: 1 1 16rem; display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-unsaved a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.nx .nx-main > .nx-at-risk { padding: .8rem 2rem 0; color: var(--dim); }
+.nx-strip > p > a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* finish lines, each as tall as what is in it where the browser can do that */
+.nx-finish { display: grid; gap: .45rem; }
+.nx-finish li { display: grid; grid-template-columns: minmax(0, 1fr) 2rem; gap: .4rem; align-items: start; }
+.nx-finish textarea { field-sizing: content; }
+@supports (field-sizing: content) { .nx-finish textarea { resize: none; } }
+
+.nx-choice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.nx-choice label { font-weight: 600; }
+.nx .nx-choice select { width: auto; max-width: min(24rem, 100%); }
+
+.nx-options { display: grid; gap: .5rem; }
+.nx .nx-options button {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .6rem 1rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--dim) 45%, var(--edge));
+  background: var(--panel);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nx .nx-options button:hover { border-color: var(--press); }
+
+/* The decision stays in view while the rest is longer than the window. It takes back the space at the end of the page. */
+.nx-decide {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem 1.5rem;
+  margin: 0 -1rem -3rem;
+  padding: .9rem 1rem 1.1rem;
+  border-top: 1px solid var(--edge);
+  background: var(--ground);
+}
+.nx-decide > .nx-refused { flex: 1 0 100%; }
+/* Whatever gets the keyboard is not left behind it. */
+.nx-main:has(.nx-decide) { scroll-padding-bottom: 9rem; }
+/* In a very low window, or at a very large size, it would cover what it is about. */
+@media (max-height: 30rem) { .nx-decide { position: static; } }
+
+/* A way on can be the name of something, which can be long: it wraps and is never cut. */
+.nx :is(.nx-ways, .nx-strip) .nx-btn { max-width: 100%; padding-block: .3rem; white-space: normal; overflow-wrap: anywhere; }
+
+.nx-strip.saved { border-color: color-mix(in oklab, var(--go) 45%, var(--edge)); }
+.nx-strip.saved > div { flex: 1 1 18rem; display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-strip.saved a:not(.nx-btn) { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

@@ -1,6 +1,6 @@
 import * as esbuild from "esbuild";
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, realpathSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, cpSync, existsSync, realpathSync, rmSync } from "node:fs";
+import { basename, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +31,13 @@ const landingJsEntryPoint = resolve(__dirname, "src/landing/landing.ts");
 const landingCssEntryPoint = resolve(__dirname, "src/landing/landing.css");
 const landingHtmlTemplatePath = resolve(__dirname, "src/landing/index.html");
 const landingOutDir = resolve(__dirname, "dist/landing");
+
+// ── Desktop app pages ─────────────────────────────────────────────────────────
+// @n-dx/app is private and is a Vite build of its own. This package ships what
+// it built, at dist/app/, so an install of n-dx pulls neither React nor Graview.
+// The devDependency on it is what makes a workspace build run it first.
+const appPagesDir = resolve(__dirname, "../app/dist");
+const appPagesOutDir = resolve(__dirname, "dist/app");
 
 const commonJsOptions = {
   entryPoints: [jsEntryPoint],
@@ -192,6 +199,23 @@ async function buildLanding() {
   console.log("Built landing: dist/landing/index.html");
 }
 
+/**
+ * Copy the built desktop pages. Replaced whole: their files are named by
+ * content, so files of an earlier build would only pile up. Someone building
+ * this package alone may have no pages yet, which is a warning and not a
+ * failure: the server then answers /app/ with a line saying so.
+ */
+export function copyAppPages(from = appPagesDir, to = appPagesOutDir) {
+  rmSync(to, { recursive: true, force: true });
+  if (!existsSync(resolve(from, "index.html"))) {
+    console.warn("Warning: the desktop pages are not built, so /app/ will say they are missing. Run `pnpm --filter @n-dx/app build`, then build this package again.");
+    return false;
+  }
+  cpSync(from, to, { recursive: true, filter: (file) => basename(file) !== ".build-stamp.json" });
+  console.log("Copied desktop pages: dist/app/index.html");
+  return true;
+}
+
 async function buildProduction() {
   if (landingOnly) {
     await buildLanding();
@@ -202,6 +226,7 @@ async function buildProduction() {
     await buildViewer();
     await buildHubSession();
     await buildLanding();
+    copyAppPages();
   }
 }
 

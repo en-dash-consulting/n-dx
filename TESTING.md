@@ -305,7 +305,7 @@ Every test runs on Linux and Windows. On macOS, CI runs one job, `Tests (macOS)`
 
 **Admission rule.** A root test belongs in `root-drift` when it reads a package source — or two packages' definitions of one thing — and fails on a *mismatch*. A root test that drives a package through its public API and asserts *behaviour* does not: those regressions are the package suite's job, and running them all here would be running `root`.
 
-Measured together: **~14 s** for the twenty-one files in `ROOT_DRIFT_TEST_FILES` (`prompt-census` alone is ~12 s of it; the other twenty fill the remaining workers beside it). `root-policy` is ~2 s for seven.
+Measured together: **~14 s** for the twenty-five files in `ROOT_DRIFT_TEST_FILES` (`prompt-census` alone is ~12 s of it; the others fill the remaining workers beside it). `root-policy` is ~2 s for seven.
 
 A checked-in artifact generated from a package source:
 
@@ -327,6 +327,8 @@ One definition, duplicated across a tier boundary where neither side may import 
 | `tests/e2e/catalog-runtime-contract.test.js` | `core/llm-model-catalog.js` vs llm-client's `DEFAULT_CLAUDE_MODEL` / `DEFAULT_CODEX_MODEL` |
 | `tests/e2e/run-liveness-parity.test.js` | `hench/src/process/run-liveness.ts` vs `web/src/server/run-liveness.ts` |
 | `tests/e2e/validation-slot-parity.test.js` | `hench/src/process/validation-slot.ts` vs `scripts/lib/validation-slot.mjs` |
+| `tests/unit/app-state-fits-pages.test.js` | the records `web/src/server/app/state.ts` composes vs the kinds `app/src/domain/schema.ts` declares |
+| `tests/unit/desktop-needs-parity.test.js` | "Needs you" in `app/src/ui/needs.ts` vs the Dock number in `desktop/src/shared/waiting.ts` |
 | `tests/integration/layout-resolver-contract.test.js` | `core/layout.js`, `llm-client/src/layout.ts`, sourcevision's iso bundle, web's `state-paths.ts` |
 | `tests/integration/task-class-sync.test.js` | `core/config.js`'s task-class list vs llm-client's `DEFAULT_ROUTES` |
 | `tests/integration/task-class-registry.test.js` | every package's `src/` task-class literals vs `DEFAULT_ROUTES` |

@@ -17,6 +17,15 @@ export interface Selection {
 /** First visit lands on Work → Now, whose route is `work`. */
 export const LANDING_VIEW = "work";
 
+/**
+ * One of the new pages (packages/web/src/server/routes-app-pages.ts), the home
+ * unless `page` names another ("/result/<id>", encoded), with what the page is
+ * told in its query.
+ */
+export function appView(query = "", page = "/"): string {
+  return `app${page}${query ? `?${query}` : ""}`;
+}
+
 /** The query parameter the dashboard's session script exchanges (shared/auth.ts `NONCE_QUERY_PARAM`). */
 export const NONCE_QUERY_PARAM = "ndx_nonce";
 
@@ -95,6 +104,29 @@ export function selectionFromUrl(url: string, origin: string): Selection | null 
   if (match[2] === undefined) return { projectId, worktreeKey: null };
   const worktreeKey = decodeSegment(match[2]);
   return worktreeKey === null ? null : { projectId, worktreeKey };
+}
+
+const APP_PAGES = /^\/p\/[^/]+(?:\/w\/[^/]+)?\/app(?:\/|$)/;
+
+/** Whether a URL is one of a project's new pages on this hub, and not its dashboard. */
+export function isAppPage(url: string, origin: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return parsed.origin === origin && APP_PAGES.test(parsed.pathname);
+}
+
+/** Whether a URL shows exactly this new page of this copy of a project. `page` is encoded, as for {@link appView}. */
+export function showsAppPage(url: string, origin: string, selection: Selection, page: string): boolean {
+  if (!isAppPage(url, origin) || !sameSelection(selectionFromUrl(url, origin), selection)) return false;
+  const path = new URL(url).pathname;
+  const mount = APP_PAGES.exec(path)?.[0].replace(/\/$/, "") ?? "";
+  const plain = (address: string) => decodeSegment(address.replace(/\/+$/, ""));
+  const shown = plain(path.slice(mount.length));
+  return shown !== null && shown === plain(page);
 }
 
 export function sameSelection(a: Selection | null, b: Selection | null): boolean {
