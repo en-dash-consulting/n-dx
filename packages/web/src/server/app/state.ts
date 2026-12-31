@@ -1,65 +1,79 @@
 /**
- * Puts the desktop app's answer together from what was read. Pure: the clock
- * is passed in, and is the only thing `version` does not cover.
+ * The two groups of records the desktop app gets from a project's plan and
+ * builds, and what it is told when either could not be read. Pure.
  *
  * @module web/server/app/state
  */
 
-import { createHash } from "node:crypto";
-import { APP_CONTRACT } from "../../shared/index.js";
-import type { AppState } from "../../shared/index.js";
+import type { AppGap } from "../../shared/index.js";
 import type { V2Tree } from "../rex-gateway.js";
-import { planOf, type Composed } from "./plan.js";
+import type { GroupRecords } from "./group.js";
+import { planOf } from "./plan.js";
 import { composeProduct, composeProject, type ProjectFacts } from "./product.js";
-import { composeRequests } from "./requests.js";
+import { composeRequests, readRequests, type Building, type PlanRequests } from "./requests.js";
 
 /** What reading the plan came to. `unread` counts the records in it that could not be read. */
 export type PlanRead =
   | { of: "plan"; title: string; tree: V2Tree; unread: number }
   | { of: "none" | "old" | "broken" };
 
-export interface AppFacts {
+/** The plan, read once: its product as a group, and its requests for {@link composeWork}. */
+export interface ReadPlan {
+  title?: string;
+  product: GroupRecords;
+  requests: PlanRequests;
+}
+
+/** `me` is the current git user, or null when that could not be told. */
+export function composePlan(read: PlanRead, me: string | null): ReadPlan {
+  const gaps = planGaps(read);
+  if (read.of !== "plan") return { product: { nodes: [], edges: [], gaps }, requests: { requests: [], owners: new Map() } };
+  const plan = planOf(read.tree);
+  return { title: read.title, product: { ...composeProduct(plan), gaps }, requests: readRequests(plan, me) };
+}
+
+export interface WorkFacts {
   project: Omit<ProjectFacts, "title">;
-  plan: PlanRead;
-  /** The current git user, or null when that could not be told. */
-  me: string | null;
+  plan: ReadPlan;
+  building: Building;
+  /** How many run records could not be read. */
+  unreadRuns: number | "all";
+  /** How many builds' logs could not be read. */
+  unreadLogs: number;
 }
 
-export function composeState({ project, plan: read, me }: AppFacts, now: Date): AppState {
-  const composed: Composed = { nodes: [], edges: [] };
-  const more: AppState["more"] = {};
-  let firstKept: string | undefined;
-
-  if (read.of === "plan") {
-    const plan = planOf(read.tree);
-    const product = composeProduct(plan);
-    const requests = composeRequests(plan, me);
-    composed.nodes.push(...product.nodes, ...requests.nodes);
-    composed.edges.push(...product.edges, ...requests.edges);
-    firstKept = requests.firstKept;
-    if (requests.leftOut > 0) more.request = requests.leftOut;
-  }
-
-  const nodes = [
-    { ...composeProject({ ...project, ...(read.of === "plan" ? { title: read.title } : {}) }), ...(firstKept ? { firstKept } : {}) },
-    ...composed.nodes,
-  ];
-  const sent = new Set(nodes.map((n) => n.id));
-  const said = planGap(read);
-  const body: Omit<AppState, "version" | "now"> = {
-    contract: APP_CONTRACT,
-    nodes,
+/** The project, and every request with what was built for it. */
+export function composeWork({ project, plan, building, unreadRuns, unreadLogs }: WorkFacts): GroupRecords {
+  const { nodes, edges, leftOut, firstKept } = composeRequests(plan.requests, building);
+  const all = [{ ...composeProject({ ...project, title: plan.title }), ...(firstKept ? { firstKept } : {}) }, ...nodes];
+  const sent = new Set([...plan.product.nodes, ...all].map((n) => n.id));
+  return {
+    nodes: all,
     // A request can come after one that was left out.
-    edges: composed.edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
-    gaps: said ? [{ about: "plan", said }] : [],
-    can: [],
-    more,
+    edges: edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
+    gaps: [
+      ...(unreadRuns !== 0 ? [{ about: "runs" as const, said: runsGap(unreadRuns) }] : []),
+      ...(unreadLogs > 0 ? [{ about: "runs" as const, said: logsGap(unreadLogs) }] : []),
+    ],
+    more: leftOut > 0 ? { request: leftOut } : {},
   };
-  const version = createHash("sha256").update(JSON.stringify(body)).digest("base64url");
-  return { ...body, version, now: now.toISOString() };
 }
 
-/** What a person is told is missing from the plan, or null when nothing is. */
+function runsGap(unread: number | "all"): string {
+  if (unread === "all") return "The records of this project's builds could not be read.";
+  return unread === 1 ? "The record of one build could not be read." : `The records of ${unread} builds could not be read.`;
+}
+
+function logsGap(unread: number): string {
+  return unread === 1 ? "The log of one build could not be read." : `The logs of ${unread} builds could not be read.`;
+}
+
+/** What a person is told is missing from the plan. */
+function planGaps(read: PlanRead): AppGap[] {
+  const said = planGap(read);
+  return said ? [{ about: "plan", said }] : [];
+}
+
 function planGap(read: PlanRead): string | null {
   switch (read.of) {
     case "none":

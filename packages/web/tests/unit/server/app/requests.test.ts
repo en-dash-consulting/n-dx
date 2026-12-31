@@ -6,14 +6,16 @@
 import { describe, it, expect } from "vitest";
 import type { V2Tree } from "../../../../src/server/rex-gateway.js";
 import { planOf } from "../../../../src/server/app/plan.js";
-import { CLOSED_REQUESTS_SENT, composeRequests } from "../../../../src/server/app/requests.js";
+import { CLOSED_REQUESTS_SENT, composeRequests, readRequests } from "../../../../src/server/app/requests.js";
 
 type Fields = Record<string, unknown>;
 const ME = "Ann Lee <ann@shop.io>";
 const node = (type: string, id: string, fields: Fields = {}) => ({ type, id, title: id, slug: id, ...fields });
 const change = (id: string, fields: Fields = {}) => node("change", id, fields);
 const compose = (changes: Fields[], product: Fields[] = [], me: string | null = ME) =>
-  composeRequests(planOf({ product, changes } as unknown as V2Tree), me);
+  composeRequests(readRequests(planOf({ product, changes } as unknown as V2Tree), me), {
+    runs: [], today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown",
+  });
 const one = (fields: Fields) => compose([change("c", fields)]).nodes[0]!;
 
 describe("a request", () => {

@@ -31,6 +31,7 @@ import { startMcpSchemaWatcher } from "./mcp-schema-watcher.js";
 import { debounce, guardWatcher } from "./watcher-guard.js";
 import { createSourcevisionMcpServer } from "./domain-gateway.js";
 import { handleProjectRoute } from "./routes-project.js";
+import { dropAppGroups } from "./app/app-groups.js";
 import { handleAppStateRoute } from "./app/routes-app-state.js";
 import { handleGitRoute } from "./routes-git.js";
 import { handleBranchHealthRoute } from "./routes-branch-health.js";
@@ -713,6 +714,7 @@ export function createWorkspaceHooks(
     setup(ctx: ServerContext): WorkspaceResources {
       const watcher = createDataWatcher(ctx);
       const handles = registerWatchers(ctx, watcher, ws, "");
+      handles.release = () => dropAppGroups(ctx);
       // The anchor writes its cache before listening; a worktree's is written
       // on the request that creates it, which the dispatcher holds on `ready`.
       const ready = isInScope(ctx.scope, "rex") && existsSync(ctx.rexDir)
@@ -736,6 +738,7 @@ function closeWatchers(handles: WatcherHandles): void {
     try { clearInterval(interval); } catch { /* ignore */ }
   }
   handles.monitorIntervals.length = 0;
+  handles.release?.();
   if (handles.prdCacheDir) {
     try {
       rmSync(handles.prdCacheDir, { recursive: true, force: true });

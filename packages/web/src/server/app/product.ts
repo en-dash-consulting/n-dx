@@ -100,7 +100,7 @@ function isUnderWay(change: RuleNode): boolean {
   return change.status === "in_progress" || (change.children ?? []).some((c) => c.type === "task" && c.status === "in_progress");
 }
 
-/** The work is finished, though an open change is not applied yet: its request is sent as kept. */
+/** The work is finished, though an open change is not applied yet: its request is sent as trying or kept. */
 function isBuilt(change: RuleNode): boolean {
   return change.status === "completed";
 }
