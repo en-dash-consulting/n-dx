@@ -10,7 +10,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { block, indentOf, jobScalar, matrixCombinations, meaningful, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
+import { block, indentOf, jobKeys, jobScalar, matrixCombinations, meaningful, parseJobs, parseSteps, substitute } from "../helpers/github-workflow.js";
 
 const ROOT = join(import.meta.dirname, "../..");
 const WORKFLOWS = join(ROOT, ".github/workflows");
@@ -68,6 +68,18 @@ function toleratedStepProblems(workflowText, tolerated) {
 }
 
 /**
+ * Jobs CI Gate needs that set continue-on-error at job level, any value. It
+ * reports a failed job's result as success, so the gate would pass it.
+ * jobKeys throws on a job-level line it cannot read, so none goes unchecked.
+ */
+function jobLevelProblems(workflowText) {
+  const all = parseJobs(workflowText);
+  return needsOf(all[GATE])
+    .filter((job) => "continue-on-error" in jobKeys(all[job] ?? []))
+    .map((job) => `${job}: job-level continue-on-error hides its failure from ${GATE_NAME}`);
+}
+
+/**
  * Lines outside comments that use the name CI Gate (any case), in
  * `files` ({ file, text }), except inside ci.yml's ci-gate job. The ruleset
  * matches a check by name and app, not by file, so any other job reporting
@@ -115,8 +127,15 @@ describe("ci.yml CI Gate", () => {
   // the gate would pass it. Step-level hides that step's failure, which on the
   // step that runs the tests passes every leg: only TOLERATED_STEPS may.
   it("no job it needs sets continue-on-error at job level", () => {
-    for (const job of needs) {
-      expect(jobScalar(jobs[job], "continue-on-error"), `${job}: job-level continue-on-error hides its failure from ${GATE}`).toBeNull();
+    expect(jobLevelProblems(text)).toEqual([]);
+  });
+
+  it("the job-level check catches a quoted continue-on-error on the test job", () => {
+    const header = "\n  test:\n";
+    expect(text).toContain(header);
+    for (const key of ['"continue-on-error": false', "'continue-on-error' : ${{ true }}"]) {
+      const planted = text.replace(header, `${header}    ${key}\n`);
+      expect(jobLevelProblems(planted)).toEqual([`test: job-level continue-on-error hides its failure from ${GATE_NAME}`]);
     }
   });
 
@@ -131,6 +150,12 @@ describe("ci.yml CI Gate", () => {
     expect(toleratedStepProblems(tolerantTests, TOLERATED_STEPS)).toEqual([
       `test / Run \${{ matrix.suites }}: continue-on-error hides its failure from ${GATE_NAME}`,
     ]);
+    for (const key of ['"continue-on-error": true', "'continue-on-error' : true"]) {
+      const quoted = text.replace(testStep, `${testStep}        ${key}\n`);
+      expect(toleratedStepProblems(quoted, TOLERATED_STEPS)).toEqual([
+        `test / Run \${{ matrix.suites }}: continue-on-error hides its failure from ${GATE_NAME}`,
+      ]);
+    }
 
     const unnamed = text.replace(testStep, `      - uses: actions/cache@v4\n        continue-on-error: \${{ true }}\n${testStep}`);
     expect(toleratedStepProblems(unnamed, TOLERATED_STEPS)).toEqual([
