@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { projectOf } from "../src/base.js";
 import { frameIn, wearFrame } from "../src/frame.js";
 import { fixture } from "../src/source/fixture.js";
-import { draw, type Drawn } from "./draw.js";
+import { draw, named, type Drawn } from "./draw.js";
 
 const css = readFileSync(join(import.meta.dirname, "../src/ui/css/frame.css"), "utf-8");
 const page = document.documentElement;
@@ -76,7 +76,7 @@ describe("the project's menu", () => {
     await drawn.press(NAME);
     await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     expect(menu()).toBeNull();
-    expect(document.activeElement!.getAttribute("aria-label")).toBe(NAME);
+    expect(named(document.activeElement!)).toBe(NAME);
   });
 
   it("closes when something else is pressed, and once it led somewhere", async () => {

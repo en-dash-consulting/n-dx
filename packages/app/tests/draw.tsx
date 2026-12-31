@@ -28,7 +28,12 @@ export interface Drawn {
   close: () => Promise<void>;
 }
 
-const named = (b: Element) => b.getAttribute("aria-label") ?? b.textContent!.trim();
+/** The name a person hears: the label, or else the words, without what is hidden from them. */
+export const named = (b: Element) => {
+  const said = b.cloneNode(true) as Element;
+  said.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+  return b.getAttribute("aria-label") ?? said.textContent!.trim();
+};
 
 /** Draws the app over a server. It waits for the first answer unless the server holds it back. */
 export async function drawOver(server: FakeServer, path = "/", remembered: Partial<Session> = {}, project = ""): Promise<Drawn> {

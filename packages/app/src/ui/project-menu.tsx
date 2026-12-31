@@ -34,10 +34,9 @@ export function ProjectMenu({ shop }: { shop: Shop }) {
   return (
     <div className="nx-project" ref={whole}>
       <button
-        type="button" className="project" ref={opener} aria-expanded={open} aria-label={`${name}, project menu`}
-        onClick={() => setOpen(!open)}
+        type="button" className="project" ref={opener} aria-expanded={open} onClick={() => setOpen(!open)}
       >
-        <AppMark brand={brand} /><b>{name}</b><Icon name="down" size={13} />
+        <AppMark brand={brand} /><b>{name}</b><span className="sr">, project menu</span><Icon name="down" size={13} />
       </button>
       {open ? (
         <nav className="nx-pop" aria-label="Project menu">
