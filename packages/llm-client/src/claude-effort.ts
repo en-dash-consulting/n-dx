@@ -36,11 +36,13 @@ export const EFFORT_CAPABLE_CLAUDE_MODELS: readonly string[] = [
   "claude-fable-5-2",
   "claude-fable-5-1",
   "claude-fable-5",
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-opus-5",
   "claude-opus-4-8",
   "claude-opus-4-7",
   "claude-opus-4-6",
+  "claude-sonnet-5-6",
   "claude-sonnet-5-5",
   "claude-sonnet-5",
   "claude-sonnet-4-6",
@@ -50,10 +52,13 @@ export const EFFORT_CAPABLE_CLAUDE_MODELS: readonly string[] = [
 /**
  * Effort sent when no `llm.effort` rule applies. Opus 5.5's API default is
  * `medium`, where Opus 5's was `high`; sending `high` keeps the heavy tier's
- * reasoning depth unchanged across the 5 → 5.5 move. Every key must be in
+ * reasoning depth unchanged across the 5 → 5.5 move, and Opus 5.6 keeps it.
+ * Sonnet 5.6 is left out on purpose: it follows its API default (`medium`),
+ * as chosen on 2026-12-30. Every key must be in
  * {@link EFFORT_CAPABLE_CLAUDE_MODELS}.
  */
 export const CLAUDE_DEFAULT_EFFORT: Readonly<Record<string, ClaudeEffort>> = {
+  "claude-opus-5-6": "high",
   "claude-opus-5-5": "high",
 };
 

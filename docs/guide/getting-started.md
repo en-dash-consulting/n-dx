@@ -78,9 +78,11 @@ ndx config llm.vendor claude .
 claude login
 ndx config llm.claude.cli_path claude .
 
-# Optionally pin a model (default: claude-sonnet-5-5)
-ndx config llm.claude.model claude-opus-5-5 .
+# Optionally pin a model (default: claude-sonnet-5-6)
+ndx config llm.claude.model claude-opus-5-6 .
 ```
+
+`claude-opus-5-6`, the default heavy tier and reviewer, needs 30-day data retention. Zero-data-retention organizations pin `claude-opus-5-5` instead: see [Configuration](./configuration.md#claude-configuration).
 
 ```sh
 # API mode (optional, best token accounting): the key goes in the per-user

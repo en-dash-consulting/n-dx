@@ -39,7 +39,7 @@ import {
  * entry that must stay aligned — enforced by the catalog-runtime contract
  * test in `tests/e2e/catalog-runtime-contract.test.js`.
  */
-export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6";
 
 /**
  * Canonical 'newest model' per vendor.
@@ -125,7 +125,7 @@ export const TIER_MODELS: Record<LLMVendor, Record<TaskWeight, string>> = {
   [LLM_VENDOR.CLAUDE]: {
     light: "claude-haiku-5-5",
     standard: NEWEST_MODELS.claude,
-    heavy: "claude-opus-5-5",
+    heavy: "claude-opus-5-6",
   },
   [LLM_VENDOR.CODEX]: {
     light: "gpt-6-luna",
@@ -188,6 +188,8 @@ export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   "claude-haiku-4-5": 200_000,
   "claude-fable-5-2": 1_000_000,
   "claude-fable-5-1": 1_000_000,
+  "claude-opus-5-6": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
   "claude-fable-5": 1_000_000,
@@ -227,7 +229,7 @@ export interface ModelCost {
  *
  * | Vendor | Cache write | Cache read |
  * |--------|-------------|------------|
- * | Claude | 1.25x input | 0.1x input (exceptions: Opus 5.5 and Sonnet 5.5 0.05x, Fable 5.1 and 5.2 0.025x) |
+ * | Claude | 1.25x input | 0.1x input (exceptions: Opus and Sonnet 5.5 and 5.6 0.05x, Fable 5.1 and 5.2 0.025x) |
  * | OpenAI | Model/duration-specific; see openai-model-metadata.ts | Model-specific |
  * | Google | 1x input (explicit cache write is billed as input) | 0.25x input (exceptions: Gemini 4 0.05x, 3.8 and 3.6 Flash 0.1x) |
  *
@@ -304,6 +306,16 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
     inputPerMToken: 10.00, outputPerMToken: 50.00,
     cacheWritePerMToken: 12.50, cacheReadPerMToken: 0.25,
   },
+  // Opus 5.6 and Sonnet 5.6 (verified 2026-12-30) kept their 5.5 prices,
+  // cache read at 0.05x input included.
+  "claude-opus-5-6": {
+    inputPerMToken: 4.00, outputPerMToken: 20.00,
+    cacheWritePerMToken: 5.00, cacheReadPerMToken: 0.20,
+  },
+  "claude-sonnet-5-6": {
+    inputPerMToken: 2.00, outputPerMToken: 10.00,
+    cacheWritePerMToken: 2.50, cacheReadPerMToken: 0.10,
+  },
   // Cache read at 0.05x input.
   "claude-opus-5-5": {
     inputPerMToken: 4.00, outputPerMToken: 20.00,
@@ -356,7 +368,7 @@ export const MODEL_COSTS: Readonly<Record<string, ModelCost>> = {
  */
 const MODEL_ALIASES: Record<string, string> = {
   sonnet: NEWEST_MODELS.claude,
-  opus: "claude-opus-5-5",
+  opus: "claude-opus-5-6",
   haiku: "claude-haiku-5-5",
   fable: "claude-fable-5-2",
 };
@@ -824,11 +836,13 @@ export function routesToTier(taskClass: string, config?: LLMConfig): boolean {
  *
  * ## Per-vendor rationale
  *
- * - **claude → `claude-opus-5-5`** ($4/$20 per MTok, 1M context). Opus-tier
- *   reasoning at 2x the price of the Sonnet 5.5 execution default ($2/$10),
+ * - **claude → `claude-opus-5-6`** ($4/$20 per MTok, 1M context). Opus-tier
+ *   reasoning at 2x the price of the Sonnet 5.6 execution default ($2/$10),
  *   and below Opus 5 ($5/$25). `claude-fable-5-2` is stronger still but costs
- *   2x Opus 5.5 ($8/$40) — available via override, not worth it as the
- *   default for a single-pass review.
+ *   2x Opus 5.6 ($8/$40) — available via override, not worth it as the
+ *   default for a single-pass review. Opus 5.6 requires 30-day data
+ *   retention; a zero-data-retention organization pins `claude-opus-5-5`
+ *   with `llm.reviewModel`.
  * - **codex → `gpt-6.2-sol`** for routine review; select the heavy review
  *   tier for `gpt-6.2-astra`. Workload recommendations verified against
  *   https://learn.chatgpt.com/docs/models on 2026-12-03,
