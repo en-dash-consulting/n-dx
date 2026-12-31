@@ -24,7 +24,14 @@ items:
     lastModified: "2026-12-31T04:30:20.503Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "915706d2-afb3-4e94-8c35-0ba4b3fea635":
-    lastModified: "2026-12-31T05:08:13.480Z"
+    status: "completed"
+    startedAt: "2026-12-31T05:10:22.095Z"
+    completedAt: "2026-12-31T05:28:08.852Z"
+    endedAt: "2026-12-31T05:28:08.852Z"
+    activeIntervals: [{"end":"2026-12-31T05:28:08.852Z","start":"2026-12-31T05:10:22.095Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The undo restores index entries, renames and file/folder swaps, saves a patch first and validates again; a failed full gate undoes the fix and runs once more; findings are resettled after a repair; the fix honours the turn cap and token budget."
+    lastModified: "2026-12-31T05:28:08.852Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"

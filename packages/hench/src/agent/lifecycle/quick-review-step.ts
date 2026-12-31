@@ -12,7 +12,8 @@
  * finding of the check, goes back to the session as its one repair, after
  * which validation and the check run again. What still fails undoes the fix
  * and defers the findings it had fixed. So a step starts at most the
- * reviewers, two fix sessions and two checks.
+ * reviewers, two fix sessions and two checks. A fix that stands can still be
+ * undone later, when the full test gate fails with it ({@link StandingQuickFix}).
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -80,9 +81,16 @@ export interface QuickFixSessionResult {
   resume?: (message: string) => Promise<QuickFixSessionResult>;
   /** This session's own diff, its resume included: from before it started to the tree now. */
   diff?: () => Promise<QuickReviewDiff>;
+  /** A hash of what the files this session and its resume touched hold now. */
+  contents?: () => Promise<string>;
   /**
-   * Put back every file this session and its resume touched, as they were
-   * before it started. Resolves to the files that now differ from HEAD and so
+   * Save the diff an undo would take out, as the files are on disk now.
+   * Resolves to its path, or undefined when there is nothing to save.
+   */
+  savePatch?: () => Promise<string | undefined>;
+  /**
+   * Put back every file this session and its resume touched, and what they
+   * staged, as they were before it started. Resolves to the files that now differ from HEAD and so
    * still have to be committed (HEAD moved under the session); otherwise none.
    */
   undo?: () => Promise<string[]>;
@@ -128,7 +136,8 @@ export interface QuickReviewStepDeps {
   fix?: (message: string, findings: readonly RunQuickReviewFinding[]) => Promise<QuickFixSessionResult>;
   /**
    * The task's validation, as the pair rounds run it. Run after a fix that
-   * changed a file; a failure gets one repair, then the fix is undone.
+   * changed a file; a failure gets one repair, then the fix is undone. Run
+   * once more after an undo, so files it builds are built from the task's work.
    */
   validate?: () => Promise<{ valid: boolean; reason?: string }>;
   /**
@@ -156,6 +165,16 @@ export interface QuickReviewStepResult {
   record: RunQuickReviewRecord;
   /** Token usage of each reviewer and check call that returned, for the run's accounting. */
   usage: TokenUsage[];
+  /** The fix, when it changed files and they are still in the tree. */
+  standing?: StandingQuickFix;
+}
+
+/** A fix the step left in the tree, which a later failure can still undo. */
+export interface StandingQuickFix {
+  /** A hash of its files' contents, to tell whether a later step changed one. */
+  contents: () => Promise<string>;
+  /** Undo it as the step would, recording `why`. Resolves to whether it is undone. */
+  undo: (why: string) => Promise<boolean>;
 }
 
 /**
@@ -195,20 +214,24 @@ interface StepContext {
   chargeCall: (tokens: TokenUsage) => void;
 }
 
+/** Write the findings in full, when there are any and somewhere to write them. */
+async function writeFindings(deps: QuickReviewStepDeps, record: RunQuickReviewRecord): Promise<void> {
+  if (record.findings.length === 0 || !deps.writeReport) return;
+  try {
+    record.reportPath = await deps.writeReport(record.findings);
+  } catch (err) {
+    warn(`Could not write the quick review report: ${(err as Error).message}. The findings are on the run record.`);
+  }
+}
+
 async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord): Promise<QuickReviewStepResult> {
   const { reviews, model } = deps;
   const now = deps.now ?? Date.now;
   const startedAt = now();
   subsection(`Quick review (${reviews} reviewer${reviews === 1 ? "" : "s"}, ${model || "the loaded model"})`);
   const usage: TokenUsage[] = [];
-  const done = async (): Promise<QuickReviewStepResult> => {
-    if (record.findings.length > 0 && deps.writeReport) {
-      try {
-        record.reportPath = await deps.writeReport(record.findings);
-      } catch (err) {
-        warn(`Could not write the quick review report: ${(err as Error).message}. The findings are on the run record.`);
-      }
-    }
+  const done = async (standing?: StandingQuickFix): Promise<QuickReviewStepResult> => {
+    await writeFindings(deps, record);
     if (deps.price) {
       if (record.fix?.spend) record.fix.costUsd = deps.price(record.fix.spend, record.fix.model);
       if (record.spend || record.fix?.costUsd !== undefined) {
@@ -217,7 +240,7 @@ async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord
     }
     record.durationMs = Math.max(0, now() - startedAt);
     for (const line of formatQuickReviewFindings(record)) info(line);
-    return { record, usage };
+    return { record, usage, ...(standing ? { standing } : {}) };
   };
   const chargeCall = (tokens: TokenUsage): void => {
     usage.push(tokens);
@@ -317,8 +340,7 @@ async function runStages(deps: QuickReviewStepDeps, record: RunQuickReviewRecord
   if (record.usable === 0) record.notRun = `none of the ${reviews} reviewer(s) returned a usable report`;
 
   const fixable = record.findings.filter(isQuickFixable);
-  if (fixable.length > 0 && deps.fix) await runFix(step, fixable);
-  return done();
+  return done(fixable.length > 0 && deps.fix ? await runFix(step, fixable) : undefined);
 }
 
 /** Why no model call may start now, or undefined to go ahead. */
@@ -333,8 +355,10 @@ async function refusal(deps: QuickReviewStepDeps): Promise<string | undefined> {
 /**
  * Hand the fixable findings to one fix session and settle each from what it
  * did. The findings' outcomes and `record.fix` are written in place.
+ *
+ * @returns the fix, when it is in the tree and can still be undone.
  */
-async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promise<void> {
+async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promise<StandingQuickFix | undefined> {
   const { deps, record } = step;
   await step.enter("fixing");
   subsection(`Quick review fix (${given.length} finding${given.length === 1 ? "" : "s"})`);
@@ -360,7 +384,7 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
       f.outcome = "deferred";
       f.reason = `the fix session could not start: ${result.notStarted}`;
     }
-    return;
+    return undefined;
   }
 
   const unreadable = settleFromAnswer(given, result);
@@ -368,7 +392,19 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
   if (result.error) problems.push(result.error);
   if (unreadable !== undefined && unreadable !== result.error) problems.push(`its answer could not be read: ${unreadable}`);
   if (problems.length > 0) fix.error = problems.join("; ");
-  if (result.changedFiles.length > 0 && deps.validate) await testFix(step, deps.validate, fix, given, result);
+  if (result.changedFiles.length === 0) return undefined;
+  if (deps.validate && !(await testFix(step, deps.validate, fix, given, result))) return undefined;
+  if (!result.undo || !result.contents) return undefined;
+  return {
+    contents: result.contents,
+    undo: async (why) => {
+      // The step is over: no stage is named, and the caller is finalizing the
+      // run, so it is not saved. The report is what `hench review pending` reads.
+      await undoFix({ ...step, enter: async () => {} }, fix, result, why);
+      await writeFindings(deps, record);
+      return fix.undone !== undefined;
+    },
+  };
 }
 
 /** Settle the findings a session was given from its answer. Returns why the answer could not be read, if so. */
@@ -381,6 +417,16 @@ function settleFromAnswer(given: readonly RunQuickReviewFinding[], result: Quick
       : "it held no JSON object with a results array";
   settleQuickFix({ given, answer, unreadable, changedFiles: result.changedFiles });
   return unreadable;
+}
+
+/**
+ * Settle the original findings again from the answer to a repair after a
+ * failed validation: the repair may have taken a fix back out. One the answer
+ * leaves out keeps its outcome, and so do all when it cannot be read.
+ */
+function resettleAfterRepair(given: readonly RunQuickReviewFinding[], fix: RunQuickFixRecord, repair: QuickFixSessionResult): void {
+  const answer = readQuickFixAnswer(repair.answer ?? "");
+  if (answer) settleQuickFix({ given, answer, changedFiles: fix.changedFiles, keepUncovered: true });
 }
 
 /** Add a session's tokens to the fix's spend, as the step's cost counts them. */
@@ -411,6 +457,8 @@ async function validationFailure(validate: NonNullable<QuickReviewStepDeps["vali
  * Validate the fix, then have it checked. The first failure of either goes
  * back to the fix session, which gets one repair for both; then validation and
  * the check run again. What still fails undoes the fix.
+ *
+ * @returns whether the fix stands.
  */
 async function testFix(
   step: StepContext,
@@ -418,7 +466,7 @@ async function testFix(
   fix: RunQuickFixRecord,
   given: readonly RunQuickReviewFinding[],
   session: QuickFixSessionResult,
-): Promise<void> {
+): Promise<boolean> {
   // Grows by the check's must-fix findings once a repair was asked to handle them.
   const asked = [...given];
   // At most twice round: the second time `fix.repair` is set, and a failure undoes.
@@ -428,7 +476,7 @@ async function testFix(
     let mustFix: RunQuickReviewFinding[] = [];
     if (failure === undefined) {
       mustFix = await checkFix(step, fix, asked, session);
-      if (mustFix.length === 0) return;
+      if (mustFix.length === 0) return true;
       warn(`The check of the quick review fix found ${mustFix.length} must-fix problem(s)`);
     } else {
       warn(`Validation failed after the quick review fix: ${failure}`);
@@ -444,6 +492,7 @@ async function testFix(
         asked.push(...mustFix);
       }
       repaired = repair.changedFiles.length > 0;
+      if (repaired && failure !== undefined) resettleAfterRepair(given, fix, repair);
     }
     // A repair that changed nothing leaves the same failure standing.
     if (repaired) continue;
@@ -452,7 +501,7 @@ async function testFix(
     await undoFix(step, fix, session, failure === undefined
       ? `the check of the fix${after} found ${mustFix.length} must-fix problem(s): ${clip(mustFix.map((f) => f.title).join("; "))}`
       : `validation failed after the fix${after}: ${clip(failure)}`);
-    return;
+    return false;
   }
 }
 
@@ -555,15 +604,22 @@ async function checkFix(
 }
 
 /**
- * Put back every file the fix touched. The findings it had fixed are deferred;
- * one it skipped with a reason stays dropped. What the check said about the
- * fix goes with it.
+ * Put back every file the fix touched, after saving what that takes out. The
+ * findings it had fixed are deferred; one it skipped with a reason stays
+ * dropped. What the check said about the fix goes with it. Validation then
+ * runs once more, so a file it built from the fix is built again without it.
  */
 async function undoFix(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, why: string): Promise<void> {
   let undoFailed: string | undefined;
   if (!session.undo) {
     undoFailed = "its files were not copied";
   } else {
+    try {
+      const saved = await session.savePatch?.();
+      if (saved) fix.undonePatch = saved;
+    } catch (err) {
+      warn(`Could not save the quick review fix before undoing it: ${(err as Error).message}`);
+    }
     try {
       fix.changedFiles = await session.undo();
     } catch (err) {
@@ -585,6 +641,12 @@ async function undoFix(step: StepContext, fix: RunQuickFixRecord, session: Quick
     }
   }
   warn(undoFailed ? `Quick review fix failed and could not be undone: ${undoFailed}` : `Quick review fix undone: ${why}`);
+  if (undoFailed || !step.deps.validate) return;
+  await step.enter("testing");
+  const failure = await validationFailure(step.deps.validate);
+  if (failure === undefined) return;
+  fix.undoneValidation = clip(failure);
+  warn(`Validation failed after the quick review fix was undone: ${failure}`);
 }
 
 /** Keep a recorded reason short; the whole output was printed and given to the repair. */

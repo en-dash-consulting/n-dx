@@ -1563,6 +1563,13 @@ export interface FinalizeRunOptions {
    * or post-task test run that is still waiting for the validation slot.
    */
   abortSignal?: AbortSignal;
+  /**
+   * Undo the quick review's fix, recording why; resolves to whether it is
+   * undone. Set only while that fix is in the tree and no later step changed
+   * its files. A failed test gate then undoes it and runs once more, on the
+   * task's own work.
+   */
+  undoQuickFix?: (why: string) => Promise<boolean>;
 }
 
 // ---------------------------------------------------------------------------
@@ -3963,7 +3970,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // well as everything still uncommitted at gate time. `undefined` means
   // git could not answer — distinct from "nothing changed" — and leaves the
   // model-reported list in place rather than overriding it with a guess.
-  if (run.structuredSummary) {
+  const refreshChangedFiles = async (): Promise<void> => {
+    if (!run.structuredSummary) return;
     const gitChangedFiles = await discoverChangedFiles({
       projectDir,
       startingHead: opts.startingHead,
@@ -3976,7 +3984,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         filesChanged: gitChangedFiles.length,
       };
     }
-  }
+  };
+  await refreshChangedFiles();
 
   // PHP projects: lint the changed PHP files and validate composer.json
   // before the test gate. A failure fails the run, so the task is not marked
@@ -4050,6 +4059,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // Rerun loop: gate can fail and be retried multiple times
     let testGateAttempt = 0;
     let gateComplete = false;
+    let undoQuickFix = opts.undoQuickFix;
 
     while (!gateComplete && testGateAttempt < 5 && run.status === "completed") {
       testGateAttempt++;
@@ -4169,6 +4179,26 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           const firstFailure = testGate.packages.find((p) => p.failureOutput);
           if (firstFailure?.failureOutput) {
             detail(firstFailure.failureOutput);
+          }
+
+          // The gate can be wider than validation, so the quick review's fix
+          // can pass one and fail the other. Take it out and run once more; a
+          // second failure is the task's own and is handled below.
+          if (undoQuickFix && !opts.abortSignal?.aborted) {
+            const undo = undoQuickFix;
+            undoQuickFix = undefined;
+            const failed = testGate.error ?? (failedPackages.join(", ") || "no per-package results were parsed");
+            if (await undo(`the full test gate failed with the fix: ${failed}`)) {
+              await refreshChangedFiles();
+              // These describe the tree with the fix in it.
+              delete run.diagnostics?.testGateOutputTail;
+              delete run.diagnostics?.testGateFailureDigest;
+              emitRunEvent("retry", "Re-running the test gate", {
+                detail: "quick review fix undone",
+                counts: { attempt: testGateAttempt },
+              });
+              continue;
+            }
           }
 
           // Prompt for action

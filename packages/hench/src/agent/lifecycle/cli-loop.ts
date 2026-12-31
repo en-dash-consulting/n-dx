@@ -36,7 +36,7 @@ import { parseCodexCliTokenUsage } from "./codex-cli-token-parser.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { saveRun } from "../../store/runs.js";
 import { emitRunEvent, recordFileWork } from "../../store/run-events.js";
-import { section, subsection, stream, info, detail, withHeartbeat } from "../../types/output.js";
+import { section, subsection, stream, info, detail, warn, withHeartbeat } from "../../types/output.js";
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
 import type { CreateToolSandboxOptions } from "../../guard/index.js";
 import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason, warnIfTreeKillIncomplete } from "../../process/run-interrupt.js";
@@ -71,7 +71,7 @@ import {
 import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
-import type { QuickFixSessionResult } from "./quick-review-step.js";
+import type { QuickFixSessionResult, StandingQuickFix } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
 import {
   QUICK_CHECK_PROMPT,
@@ -82,6 +82,7 @@ import {
   collectQuickReviewDiff,
   writeQuickReviewReply,
   writeQuickReviewReport,
+  writeQuickUndonePatch,
 } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
@@ -90,8 +91,8 @@ import type {
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
 import { snapshotDirtyState, diffDirtyState, committedPaths } from "../analysis/review-repairs.js";
-import { copyDirtyFiles, restoreFiles } from "../analysis/file-copies.js";
-import type { FileCopies } from "../analysis/file-copies.js";
+import { changedIndexPaths, copyDirtyFiles, hashFiles, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
+import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
 import { ensureWarmParent, ORIENTATION_LIFT_NOTICE } from "./orientation.js";
@@ -2070,6 +2071,11 @@ export interface QuickFixSessionContext {
   spawnModel?: string;
   effort?: string;
   projectDir: string;
+  henchDir: string;
+  /** The run's turn cap, for each session. */
+  maxTurns?: number;
+  /** Why the token budget allows no further session, or undefined. Asked before each one. */
+  budgetReached?: () => string | undefined;
   /**
    * True when the tree held changes outside the PRD before the run
    * (`--allow-dirty`). No fix session starts then: the fix would meet the
@@ -2096,6 +2102,9 @@ export interface QuickFixSessionContext {
  * Every file it may change is copied first, so its own diff can be shown to
  * the check ({@link QuickFixSessionResult.diff}) and a fix that still fails
  * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
+ * The index is read around each session too, because Codex can stage from its
+ * shell. A Claude session cannot, so what is staged during one is somebody
+ * else's and is left alone.
  *
  * Never throws: whatever goes wrong is in the result, and any file the
  * session changed is still reported, so it is still handled as a fix.
@@ -2113,16 +2122,31 @@ async function runQuickFixSession(
     return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
   }
 
+  const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
   let copies: FileCopies;
+  let index: IndexEntries = new Map();
   try {
     copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
+    if (canStage) index = await readIndex(copies.root);
   } catch (err) {
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
   }
 
   stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
   emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
-  const first = await spawnQuickFix(ctx, run, message);
+  // Paths whose index entry the fix or its repair changed.
+  const staged = new Set<string>();
+  const spawnAndNoteStaged = async (text: string, before: IndexEntries, resumeId?: string): ReturnType<typeof spawnQuickFix> => {
+    const spawned = await spawnQuickFix(ctx, run, text, resumeId);
+    if (!canStage) return spawned;
+    try {
+      for (const path of changedIndexPaths(before, await readIndex(copies.root))) staged.add(path);
+    } catch (err) {
+      warn(`Could not read what the quick review fix staged: ${(err as Error).message}`);
+    }
+    return spawned;
+  };
+  const first = await spawnAndNoteStaged(message, index);
   if (first.result.notStarted) return first.result;
 
   // Every file the fix or its repair touched, for its diff and the undo.
@@ -2131,6 +2155,7 @@ async function runQuickFixSession(
   const undo = async (): Promise<string[]> => {
     const paths = [...touched];
     await restoreFiles(copies, paths);
+    await restoreIndex(copies, index, [...staged]);
     // The session committed: the files put back differ from HEAD now, and are
     // committed again so the broken fix does not stay in HEAD.
     return captureStartingHead(ctx.projectDir) !== copies.head ? paths : [];
@@ -2143,12 +2168,14 @@ async function runQuickFixSession(
         resumed = true;
         stream("Fix", "Resuming the fix session for its one repair...");
         emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
-        const repair = await spawnQuickFix(ctx, run, repairMessage, sessionId);
+        const repair = await spawnAndNoteStaged(repairMessage, canStage ? await readIndex(copies.root) : index, sessionId);
         for (const path of repair.result.changedFiles) touched.add(path);
         return repair.result;
       }
     : undefined;
-  return { ...first.result, diff, undo,...(resume ? { resume } : {}) };
+  const contents = () => hashFiles(copies.root, [...touched]);
+  const savePatch = () => writeQuickUndonePatch(ctx.henchDir, run.id, copies, [...touched]);
+  return { ...first.result, diff, contents, savePatch, undo, ...(resume ? { resume } : {}) };
 }
 
 /**
@@ -2165,6 +2192,8 @@ async function spawnQuickFix(
   const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { result: { ...base, notStarted: describeAbortReason(abort.reason) } };
+  const overBudget = ctx.budgetReached?.();
+  if (overBudget) return { result: { ...base, notStarted: overBudget } };
   let before: DirtySnapshot;
   try {
     before = await snapshotDirtyState(ctx.projectDir);
@@ -2183,6 +2212,7 @@ async function spawnQuickFix(
     // The session has to edit; `plan` would leave it able to describe a fix only.
     permissionMode: "acceptEdits",
     onlyTools: QUICK_FIX_TOOLS,
+    maxTurns: ctx.maxTurns,
     ...(resumeSessionId ? { resumeSessionId } : {}),
   });
 
@@ -2200,6 +2230,7 @@ async function spawnQuickFix(
         tokenMetadata: { vendor: ctx.vendor, model: ctx.model },
         pidHolder: ctx.pidHolder,
         ...ctx.spawnBounds,
+        maxTurns: ctx.maxTurns,
         configBackstop: ctx.configBackstop,
         keepFinalText: true,
       }),
@@ -2745,8 +2776,14 @@ interface SuccessContext {
   /**
    * The quick review step, or undefined when it is off. Runs before the
    * review pass; `validate` is the task's validation, run again after its fix.
+   * Resolves to the fix when it is still in the tree.
    */
-  quickReview?: (run: RunRecord, validate: () => Promise<{ valid: boolean; reason?: string }>) => Promise<void>;
+  quickReview?: (
+    run: RunRecord,
+    validate: () => Promise<{ valid: boolean; reason?: string }>,
+  ) => Promise<StandingQuickFix | undefined>;
+  /** Called with a fix the test gate may still undo: in the tree, its files unchanged by the review pass. */
+  onStandingQuickFix?: (fix: StandingQuickFix) => void;
 }
 
 /**
@@ -2823,7 +2860,10 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
 
     // Quick review first: fresh reviewers read the validated diff. It never
     // fails the task; what it found is recorded on the run.
-    if (ctx.quickReview) await ctx.quickReview(run, revalidate);
+    const quickFix = await ctx.quickReview?.(run, revalidate);
+    // Files that cannot be read count as changed: an undo would be a guess.
+    const quickFixContents = () => quickFix?.contents().catch(() => undefined);
+    const beforeReview = await quickFixContents();
 
     // Adversarial review pass — runs BEFORE the diff gate and before the
     // commit prompt, so any must-fix repairs it makes are part of what the
@@ -2839,6 +2879,10 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
           run.backgroundResume !== undefined || result.backgroundWait !== undefined,
         validate: revalidate,
       });
+    }
+    // Undoing a file the review pass changed too would take its repair away.
+    if (quickFix && beforeReview !== undefined && beforeReview === (await quickFixContents())) {
+      ctx.onStandingQuickFix?.(quickFix);
     }
 
     // Diff-approval gate
@@ -3353,6 +3397,8 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // session of the run: its interrupt and time limit reach each call, and the
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
+  // Its fix, while the test gate may still undo it.
+  const standingQuickFix: { fix?: StandingQuickFix } = {};
   // Taken before the executor runs: changes already in the tree keep the fix
   // session from starting (see QuickFixSessionContext.preRunWork).
   const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
@@ -3370,26 +3416,33 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         const checker = reviewer && createQuickReviewer({ ...reviewerOptions, systemPrompt: QUICK_CHECK_PROMPT });
         // The fix session is the executor's vendor, binary, model and
         // environment, started fresh.
+        const budgetReached = (): string | undefined => {
+          const check = checkTokenBudget(run.tokenUsage, config.tokenBudget);
+          return check.exceeded ? formatBudgetExceeded(check) : undefined;
+        };
         const fixContext: QuickFixSessionContext = {
           adapter, vendor, cliBinary, cliEnv, policy,
           model: eventModel,
           spawnModel: opts.spawnModel,
           effort: executionEffort,
           projectDir,
+          henchDir,
+          maxTurns,
+          budgetReached,
           preRunWork,
           pidHolder: liveProgress,
           spawnBounds,
           configBackstop: opts.configBackstop,
         };
         return async (run: RunRecord, validate: () => Promise<{ valid: boolean; reason?: string }>) => {
-          await runQuickReviewStep({
+          const { standing } = await runQuickReviewStep({
             validate,
             run, reviews: quickReviewOpts.reviews, model,
             taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base: startingHead,
             preflight: async () => {
               if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
-              return (await spendGate?.())?.message;
+              return budgetReached() ?? (await spendGate?.())?.message;
             },
             collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, baselineUntracked }),
             review: (prompt) => reviewer!(prompt),
@@ -3402,6 +3455,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
             saveReply: (source, text) => writeQuickReviewReply(henchDir, run.id, source, text),
           });
+          return standing;
         };
       })()
     : undefined;
@@ -4100,6 +4154,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           approveDiff: opts.approveDiff,
           reviewPass: reviewPassContext,
           quickReview,
+          onStandingQuickFix: (fix) => { standingQuickFix.fix = fix; },
           selfHeal: config.selfHeal,
           rollbackOnFailure: opts.rollbackOnFailure,
           yes: opts.yes,
@@ -4221,6 +4276,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     reviewOptional: opts.reviewOptional,
     configBackstop: opts.configBackstop,
     abortSignal: opts.abortSignal,
+    undoQuickFix: standingQuickFix.fix?.undo,
   });
 
   // Retry overhead, recorded whatever the outcome: a task that took four

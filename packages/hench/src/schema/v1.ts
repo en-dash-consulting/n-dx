@@ -1784,11 +1784,16 @@ export interface RunQuickFixRecord {
   checks?: RunQuickCheckRecord[];
   /**
    * Why the fix was undone: validation or the check still failed with no
-   * repair left. Every file it touched was put back as it was before the fix,
-   * and the findings it had fixed are deferred. {@link changedFiles} then holds only files still to commit,
-   * because the session moved HEAD.
+   * repair left, or the full test gate failed with the fix in the tree. Every
+   * file it touched was put back as it was before the fix, with whatever it
+   * had staged, and the findings it had fixed are deferred. {@link changedFiles}
+   * then holds only files still to commit, because HEAD moved since.
    */
   undone?: string;
+  /** Patch of what the undo took out, later edits to the same files included. */
+  undonePatch?: string;
+  /** Why validation failed when it ran again after the undo. Absent when it passed. */
+  undoneValidation?: string;
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
   commit?: string;
   /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */

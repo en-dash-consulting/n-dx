@@ -3,16 +3,16 @@
  * byte for byte, modes and links included, whether they were dirty (the task's
  * uncommitted work, a staged edit) or clean (read back from HEAD), and files
  * the session created or deleted are removed or brought back. The index is
- * never written.
+ * written only where the session staged something.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyDirtyFiles, restoreFiles } from "../../src/agent/analysis/file-copies.js";
-import { collectQuickFixDiff } from "../../src/agent/analysis/quick-review.js";
+import { changedIndexPaths, copyDirtyFiles, hashFiles, readIndex, restoreFiles, restoreIndex } from "../../src/agent/analysis/file-copies.js";
+import { collectQuickFixDiff, writeQuickUndonePatch } from "../../src/agent/analysis/quick-review.js";
 import { diffDirtyState, snapshotDirtyState } from "../../src/agent/analysis/review-repairs.js";
 
 const BINARY = Buffer.from([0, 255, 1, 254, 0x80, 0x0a, 0x0d]);
@@ -132,5 +132,112 @@ describe("file copies and restore", () => {
 
     expect(state(["src/clean.ts"])).toEqual(expected);
     expect(git("status", "--porcelain", "--", "src/clean.ts")).toBe(" M src/clean.ts\n");
+  });
+
+  it("puts back the files and the index after a session staged, unstaged and renamed, and keeps what somebody else staged since", async () => {
+    const before = await snapshotDirtyState(repo);
+    const copies = await copyDirtyFiles(repo, before);
+    const index = await readIndex(copies.root);
+    const listed = git("ls-files", "--stage");
+    const all = ["src/clean.ts", "src/renamed.ts", "staged.ts", "src/work.ts", "blob.bin", "moved.bin", "src/deep/gone.ts"];
+    const expected = state(all);
+
+    git("mv", "src/clean.ts", "src/renamed.ts");
+    writeFileSync(at("staged.ts"), "broken\n");
+    git("add", "staged.ts", "src/work.ts");
+    git("rm", "-q", "--cached", "src/deep/gone.ts");
+    // Renamed with the new name only noted, which git reports as an unstaged rename.
+    renameSync(at("blob.bin"), at("moved.bin"));
+    git("add", "-N", "moved.bin");
+
+    const touched = diffDirtyState(before, await snapshotDirtyState(repo));
+    expect(touched).toEqual(expect.arrayContaining(["src/clean.ts", "src/renamed.ts", "staged.ts", "blob.bin", "moved.bin"]));
+    const staged = changedIndexPaths(index, await readIndex(copies.root));
+    writeFileSync(at("theirs.ts"), "theirs\n");
+    git("add", "theirs.ts");
+
+    await restoreFiles(copies, touched);
+    await restoreIndex(copies, index, staged);
+
+    expect(state(all)).toEqual(expected);
+    expect(git("ls-files", "--stage").split("\n").filter((line) => !line.endsWith("\ttheirs.ts")).join("\n")).toBe(listed);
+    expect(git("ls-files", "theirs.ts")).toBe("theirs.ts\n");
+  });
+
+  it("restores a file replaced by a folder and a folder replaced by a file, committed or not", async () => {
+    // Uncommitted ones of the task's own.
+    writeFileSync(at("plain"), "task's file\n");
+    mkdirSync(at("dir"));
+    writeFileSync(at("dir/a.ts"), "a\n");
+    const before = await snapshotDirtyState(repo);
+    const copies = await copyDirtyFiles(repo, before);
+    const all = ["staged.ts", "run.sh", "plain", "src/deep/gone.ts", "dir/a.ts"];
+    const expected = state(all);
+    const status = git("status", "--porcelain", "--untracked-files=all");
+
+    for (const file of ["staged.ts", "run.sh", "plain"]) {
+      rmSync(at(file));
+      mkdirSync(at(`${file}/inner`), { recursive: true });
+      writeFileSync(at(`${file}/inner/x.ts`), "x\n");
+    }
+    for (const folder of ["src/deep", "dir"]) {
+      rmSync(at(folder), { recursive: true });
+      writeFileSync(at(folder), "a file now\n");
+    }
+
+    const touched = diffDirtyState(before, await snapshotDirtyState(repo));
+    // The check can still be shown it.
+    expect((await collectQuickFixDiff(copies, touched)).files).toEqual(expect.arrayContaining(["dir", "dir/a.ts", "plain", "plain/inner/x.ts"]));
+    await restoreFiles(copies, touched);
+
+    expect(state(all)).toEqual(expected);
+    expect(git("status", "--porcelain", "--untracked-files=all")).toBe(status);
+  });
+
+  it.skipIf(process.platform === "win32")("removes nothing through a link that took a folder's place", async () => {
+    mkdirSync(at("other"));
+    writeFileSync(at("other/gone.ts"), "another file of the same name\n");
+    const before = await snapshotDirtyState(repo);
+    const copies = await copyDirtyFiles(repo, before);
+    rmSync(at("src/deep"), { recursive: true });
+    symlinkSync("../other", at("src/deep"));
+
+    await restoreFiles(copies, diffDirtyState(before, await snapshotDirtyState(repo)));
+
+    expect(readFileSync(at("other/gone.ts"), "utf-8")).toBe("another file of the same name\n");
+    expect(readFileSync(at("src/deep/gone.ts"), "utf-8")).toBe("gone\n");
+  });
+
+  it("saves a patch of the files as they are now, later edits and undecodable bytes included, that applies again", async () => {
+    const copies = await copyDirtyFiles(repo, await snapshotDirtyState(repo));
+    const henchDir = at(".hench");
+    const paths = ["staged.ts", "blob.bin", "src/new.ts", "latin.txt"];
+    expect(await writeQuickUndonePatch(henchDir, "run-1", copies, paths)).toBeUndefined();
+
+    writeFileSync(at("staged.ts"), "the fix\n");
+    writeFileSync(at("blob.bin"), Buffer.from([0, 9, 9]));
+    writeFileSync(at("src/new.ts"), "new\n");
+    writeFileSync(at("latin.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    const fixed = await hashFiles(repo, paths);
+    writeFileSync(at("staged.ts"), "the fix\nsomebody's later edit\n");
+    expect(await hashFiles(repo, paths)).not.toBe(fixed);
+    const now = state(paths);
+
+    const patch = await writeQuickUndonePatch(henchDir, "run-1", copies, paths);
+    expect(patch).toBe(join(henchDir, "reviews", "run-1-quick-undone.patch"));
+    expect(readFileSync(patch!, "latin1")).toContain("+somebody's later edit\n");
+
+    await restoreFiles(copies, paths);
+    git("apply", patch!);
+    expect(state(paths)).toEqual(now);
+  });
+
+  it("refuses to put back a repository made inside this one, and removes nothing", async () => {
+    const copies = await copyDirtyFiles(repo, await snapshotDirtyState(repo));
+    mkdirSync(at("inner"));
+    execFileSync("git", ["init", "-q"], { cwd: at("inner") });
+    writeFileSync(at("inner/a.ts"), "a\n");
+    await expect(restoreFiles(copies, ["src/work.ts", "inner/"])).rejects.toThrow(/inner\/ is a repository of its own/);
+    expect(readFileSync(at("inner/a.ts"), "utf-8")).toBe("a\n");
   });
 });

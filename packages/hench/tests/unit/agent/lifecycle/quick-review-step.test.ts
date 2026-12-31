@@ -12,6 +12,7 @@ import type {
   QuickReviewReply,
   QuickReviewStepDeps,
 } from "../../../../src/agent/lifecycle/quick-review-step.js";
+import { formatRunQuickReviewStatus } from "../../../../src/agent/analysis/quick-review.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
 import type { RunRecord } from "../../../../src/schema/index.js";
 
@@ -465,8 +466,11 @@ describe("runQuickReviewStep: testing the fix", () => {
       }),
     }));
     expect(resume).toHaveBeenCalledTimes(1);
-    expect(validate).toHaveBeenCalledTimes(2);
     expect(undo).toHaveBeenCalledTimes(1);
+    // The fix, its repair, and once more on the restored files.
+    expect(validate).toHaveBeenCalledTimes(3);
+    expect(record.fix?.undoneValidation).toBe("Tests failed: still broken");
+    expect(formatRunQuickReviewStatus(record).join("\n")).toContain("⚠ Validation failed after the undo: Tests failed: still broken");
     expect(record.notRun).toBeUndefined();
     expect(record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed: still broken");
     expect(record.fix?.changedFiles).toEqual([]);
@@ -479,16 +483,17 @@ describe("runQuickReviewStep: testing the fix", () => {
   });
 
   it("does not validate again after a repair that changed nothing, and hands on the files the undo says to commit", async () => {
-    const validate = vi.fn(async () => failed("Tests failed"));
+    const order: string[] = [];
+    const validate = vi.fn(async () => { order.push("validate"); return failed("Tests failed"); });
     const { record } = await runQuickReviewStep(deps({
       ...one, validate,
       fix: async () => ({
         vendor: "codex", model: "m", changedFiles: ["src/a.ts"], answer,
         resume: async () => ({ vendor: "codex", model: "m", changedFiles: [], error: "it ended without a final result" }),
-        undo: async () => ["src/a.ts"],
+        undo: async () => { order.push("undo"); return ["src/a.ts"]; },
       }),
     }));
-    expect(validate).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(["validate", "undo", "validate"]);
     expect(record.fix?.repair).toEqual({ after: "validation", changedFiles: [], error: "it ended without a final result" });
     expect(record.fix?.undone).toBe("validation failed after the fix and its repair: Tests failed");
     expect(record.fix?.changedFiles).toEqual(["src/a.ts"]);
@@ -515,6 +520,72 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(stuck.record.fix?.error).toMatch(/validation could not run: slot lost, and the fix could not be undone: EACCES$/);
     expect(stuck.record.findings[0]).toMatchObject({ outcome: "deferred" });
     expect(stuck.record.findings[0]!.reason).toMatch(/^the fix failed and could not be undone: /);
+    expect(stuck.standing).toBeUndefined();
+  });
+
+  it("settles the findings again from a repair's answer, and keeps what it leaves out or cannot say", async () => {
+    const results = (...entries: object[]) => JSON.stringify({ results: entries });
+    const settle = async (repairAnswer?: string) => {
+      const validate = vi.fn().mockResolvedValueOnce(failed("Tests failed")).mockResolvedValue({ valid: true });
+      const { record } = await runQuickReviewStep(deps({
+        reviews: 1,
+        review: async () => reply([finding("A", "must-fix"), finding("B", "should-fix")]),
+        validate,
+        fix: async () => ({
+          vendor: "claude", model: "m", changedFiles: ["src/a.ts"],
+          answer: results({ n: 1, action: "fixed", reason: "r1" }, { n: 2, action: "fixed", reason: "r2" }),
+          resume: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer: repairAnswer }),
+        }),
+      }));
+      return record.findings.map((f) => [f.outcome, f.reason]);
+    };
+    expect(await settle(results({ n: 1, action: "skipped", reason: "it broke the tests, so I took it out" }))).toEqual([
+      ["dropped", "the fix session skipped it: it broke the tests, so I took it out"],
+      ["fixed", "r2"],
+    ]);
+    for (const unreadable of [undefined, "Done."]) {
+      expect(await settle(unreadable)).toEqual([["fixed", "r1"], ["fixed", "r2"]]);
+    }
+  });
+
+  it("saves the diff before the undo writes anything, and undoes all the same when it cannot", async () => {
+    const order: string[] = [];
+    const run = (savePatch: () => Promise<string | undefined>) => runQuickReviewStep(deps({
+      ...one,
+      validate: async () => failed("Tests failed"),
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer,
+        savePatch, undo: async () => { order.push("undo"); return []; },
+      }),
+    }));
+    const saved = await run(async () => { order.push("save"); return "/p/.hench/reviews/run-1-quick-undone.patch"; });
+    expect(order).toEqual(["save", "undo"]);
+    expect(saved.record.fix?.undonePatch).toBe("/p/.hench/reviews/run-1-quick-undone.patch");
+    expect(formatRunQuickReviewStatus(saved.record).join("\n")).toContain("saved at /p/.hench/reviews/run-1-quick-undone.patch");
+
+    const lost = await run(async () => { throw new Error("ENOSPC"); });
+    expect(lost.record.fix?.undone).toBeDefined();
+    expect(lost.record.fix?.undonePatch).toBeUndefined();
+  });
+
+  it("hands back a fix that stands, and undoing it later defers its findings and rewrites the report without saving the run", async () => {
+    const save = vi.fn(async () => {});
+    const reports: string[][] = [];
+    const undo = vi.fn(async () => [] as string[]);
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one, save,
+      validate: async () => ({ valid: true }),
+      writeReport: async (findings) => { reports.push(findings.map((f) => f.outcome)); return "p"; },
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo, contents: async () => "hash" }),
+    }));
+    expect(undo).not.toHaveBeenCalled();
+    save.mockClear();
+
+    expect(await standing!.undo("the full test gate failed with the fix: web")).toBe(true);
+    expect(record.fix).toMatchObject({ undone: "the full test gate failed with the fix: web", changedFiles: [] });
+    expect(reports).toEqual([["fixed"], ["deferred"]]);
+    expect(save).not.toHaveBeenCalled();
+    expect(record).not.toHaveProperty("stage");
   });
 });
 

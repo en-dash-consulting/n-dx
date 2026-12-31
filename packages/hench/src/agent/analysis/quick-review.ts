@@ -27,7 +27,7 @@ import { isTestFilePath } from "../../tools/cleanup-transformations.js";
 import type { RunQuickCheckRecord, RunQuickReviewFinding, RunQuickReviewRecord, RunReviewSpend } from "../../schema/index.js";
 import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
-import { diffSinceCopies } from "./file-copies.js";
+import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
 import type { FileCopies } from "./file-copies.js";
 import { listUntrackedPaths } from "./review.js";
 
@@ -471,7 +471,7 @@ function findingLines(f: RunQuickReviewFinding, index: number): string[] {
  */
 export function buildQuickRepairMessage(failure: string): string {
   return `The task's validation failed after your fix:\n\n${failure.trim()}\n\n` +
-    "Fix your change so it passes. Answer as before, with one JSON object.\n";
+    "Fix your change so it passes. Answer as before, with one JSON object: what became of each finding now.\n";
 }
 
 /**
@@ -522,6 +522,8 @@ export interface SettleQuickFixInput {
   unreadable?: string;
   /** Files the session changed. */
   changedFiles: readonly string[];
+  /** Leave a finding the answer does not cover as it was settled before. */
+  keepUncovered?: boolean;
 }
 
 /**
@@ -537,6 +539,7 @@ export function settleQuickFix(input: SettleQuickFixInput): void {
       return;
     }
     const result = input.answer.get(index + 1);
+    if (!result && input.keepUncovered) return;
     if (!result) {
       f.outcome = "deferred";
       f.reason = "the fix session's answer left it out";
@@ -665,6 +668,22 @@ export async function writeQuickReviewReply(henchDir: string, runId: string, sou
   return path;
 }
 
+/**
+ * Save what an undo is about to take out to `.hench/reviews/<run-id>-quick-undone.patch`:
+ * the diff of `paths` from before the fix to the tree now, any edit made since included.
+ *
+ * @returns the path, or undefined when the files are as they were before the fix.
+ */
+export async function writeQuickUndonePatch(
+  henchDir: string,
+  runId: string,
+  copies: FileCopies,
+  paths: readonly string[],
+): Promise<string | undefined> {
+  const path = join(henchDir, REVIEW_REPORT_SUBDIR, `${runId}-quick-undone.patch`);
+  return (await writePatchSinceCopies(copies, paths, QUICK_REVIEW_GIT_DIFF_ARGS, path)) ? path : undefined;
+}
+
 /** Read a quick review report, or say why it cannot be read. */
 export async function readQuickReviewReport(
   path: string,
@@ -723,6 +742,8 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
   }
   for (const check of fix.checks ?? []) lines.push(...formatQuickCheck(check));
   if (fix.undone) lines.push(`⚠ Fix undone, its findings deferred: ${fix.undone}`);
+  if (fix.undonePatch) lines.push(`What the undo took out is saved at ${fix.undonePatch}`);
+  if (fix.undoneValidation) lines.push(`⚠ Validation failed after the undo: ${fix.undoneValidation}`);
   if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
   return lines;
 }

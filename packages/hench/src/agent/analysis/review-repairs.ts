@@ -49,7 +49,8 @@ export async function snapshotDirtyState(
   timeout = GIT_TIMEOUT,
 ): Promise<DirtySnapshot> {
   const [raw, top, fileMode] = await Promise.all([
-    execStdout("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd: projectDir, timeout }),
+    // Without rename detection a rename is a deletion and a new file, so both of its paths are recorded.
+    execStdout("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: projectDir, timeout }),
     execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout }),
     // Unset reads as true, git's default; only an explicit false turns it off.
     execStdout("git", ["config", "--bool", "core.fileMode"], { cwd: projectDir, timeout }).catch(() => ""),
@@ -57,16 +58,7 @@ export async function snapshotDirtyState(
   const root = top.trim() || projectDir;
   const trackMode = fileMode.trim() !== "false";
 
-  const fields = raw.split("\0").filter(Boolean);
-  const paths: string[] = [];
-  for (let i = 0; i < fields.length; i++) {
-    const entry = fields[i];
-    if (entry.length < 4) continue;
-    paths.push(entry.slice(3));
-    // Rename/copy entries carry the source path as a second NUL-separated
-    // field; consume it so it is not misread as a status entry.
-    if (entry[0] === "R" || entry[0] === "C") i++;
-  }
+  const paths = raw.split("\0").filter((entry) => entry.length >= 4).map((entry) => entry.slice(3));
 
   const snapshot: DirtySnapshot = new Map();
   for (const path of paths) {

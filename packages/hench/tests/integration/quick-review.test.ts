@@ -322,6 +322,159 @@ describe("cliLoop — quick review", () => {
       expect(git("show", "HEAD:old.ts")).toBe("old\n");
       expect(readFileSync(join(projectDir, "old.ts"), "utf-8")).toBe("old\n");
       expect(git("status", "--porcelain", "--", "feature.ts", "old.ts", "extra.ts")).toBe("");
+
+      // What it took out is kept, and the summary names the file.
+      expect(fix.undoneValidation).toBeUndefined();
+      expect(fix.undonePatch).toBe(join(henchDir, "reviews", `${run.id}-quick-undone.patch`));
+      expect(readFileSync(fix.undonePatch!, "utf-8")).toContain("+BROKEN");
+      const { formatRunQuickReviewStatus } = await import("../../src/agent/analysis/quick-review.js");
+      expect(formatRunQuickReviewStatus(run.quickReview, run.id).join("\n")).toContain(fix.undonePatch!);
+    });
+
+    it("builds a tracked file again from the restored source after an undo", async () => {
+      writeFileSync(join(projectDir, "built.js"), "built from nothing\n", "utf-8");
+      writeFileSync(
+        join(projectDir, "validate.js"),
+        'const fs = require("node:fs");\n' +
+          'const source = fs.readFileSync("feature.ts", "utf-8");\n' +
+          'fs.writeFileSync("built.js", "// built\\n" + source);\n' +
+          'if (source.includes("BROKEN")) process.exit(1);\n',
+        "utf-8",
+      );
+      execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "test: a build"], { cwd: projectDir, stdio: "ignore" });
+      cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), breaks);
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      expect([run.status, run.error]).toEqual(["completed", undefined]);
+      expect(run.quickReview!.fix!.undone).toBeDefined();
+      expect(readFileSync(join(projectDir, "built.js"), "utf-8")).toBe(`// built\n${WORK}`);
+      expect(execFileSync("git", ["show", "HEAD:built.js"], { cwd: projectDir, encoding: "utf-8" })).toBe(`// built\n${WORK}`);
+    });
+
+    describe("when the full test gate runs after it", () => {
+      const goodFix = fixSession([{ n: 1, action: "fixed", reason: "a number now" }], { "feature.ts": "export const feature = 1;\n" });
+      const checked = reviewerSays('{"findings":[],"summary":"checked"}');
+      /** A gate that notes each run and fails while feature.ts matches `rejects`. */
+      const gateRejects = async (rejects: string): Promise<void> => {
+        writeFileSync(
+          join(projectDir, "gate.js"),
+          'const fs = require("node:fs");\n' +
+            'fs.appendFileSync(".git/gate-runs", "x");\n' +
+            `if (fs.readFileSync("feature.ts", "utf-8").includes(${JSON.stringify(rejects)})) { console.error("wider test failed"); process.exit(1); }\n`,
+          "utf-8",
+        );
+        const config = await loadConfig(henchDir);
+        await saveConfig(henchDir, { ...config, fullTestCommand: "node gate.js" });
+        execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+        execFileSync("git", ["commit", "-qm", "test: a gate"], { cwd: projectDir, stdio: "ignore" });
+      };
+      const gateRuns = () => readFileSync(join(projectDir, ".git", "gate-runs"), "utf-8").length;
+
+      it("undoes a fix the gate rejects and completes on the task's own work", async () => {
+        await gateRejects("= 1;");
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(gateRuns()).toBe(2);
+        expect(run.testGate).toMatchObject({ ran: true, passed: true });
+        expect(run.diagnostics?.testGateOutputTail).toBeUndefined();
+        expect(run.quickReview!.fix!.undone).toMatch(/^the full test gate failed with the fix: /);
+        expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+        const report = JSON.parse(readFileSync(run.quickReview!.reportPath!, "utf-8"));
+        expect(report.findings[0].outcome).toBe("deferred");
+        expect(execFileSync("git", ["show", "HEAD:feature.ts"], { cwd: projectDir, encoding: "utf-8" })).toBe(WORK);
+      });
+
+      it("fails the task when the gate fails again without the fix", async () => {
+        await gateRejects("feature");
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(gateRuns()).toBe(2);
+        expect(run.status).toBe("failed");
+        expect(run.error).toMatch(/^Test gate failed/);
+        expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(WORK);
+      });
+
+      it("runs once and fails as before when there is no fix", async () => {
+        await gateRejects("feature");
+        cli.script(workLeavesItUncommitted, reviewerSays('{"findings":[],"summary":"none"}'));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(gateRuns()).toBe(1);
+        expect(run.status).toBe("failed");
+        expect(run.error).toMatch(/^Test gate failed/);
+      });
+
+      it("keeps the fix when the review pass changed one of its files", async () => {
+        await gateRejects("= 1;");
+        const reviewRepairsFeature: ScriptedTurn = (call) => {
+          writeFileSync(join(projectDir, "feature.ts"), "export const feature = 1; // repaired\n", "utf-8");
+          const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: true, summary: "s", findings: [] }), "utf-8");
+          return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")] };
+        };
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, checked, reviewRepairsFeature);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
+
+        expect(gateRuns()).toBe(1);
+        expect(run.status).toBe("failed");
+        expect(run.quickReview!.fix!.undone).toBeUndefined();
+        expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toContain("// repaired");
+      });
+    });
+
+    describe("within the run's turn cap and token budget", () => {
+      const withBudget = async (tokenBudget: number): Promise<void> => {
+        const config = await loadConfig(henchDir);
+        await saveConfig(henchDir, { ...config, tokenBudget });
+        execFileSync("git", ["commit", "-qam", "test: a budget"], { cwd: projectDir, stdio: "ignore" });
+      };
+
+      it("gives the fix session the executor's turn cap", async () => {
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), breaks);
+        await runLoop({ quickReview: { reviews: 1 }, maxTurns: 7 });
+        for (const session of [cli.invocations[0]!, cli.invocations[2]!, cli.invocations[3]!]) {
+          expect(session.args[session.args.indexOf("--max-turns") + 1]).toBe("7");
+        }
+      });
+
+      it("starts no fix session once the budget is reached", async () => {
+        await withBudget(50);
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS));
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+        expect(cli.invocations).toHaveLength(2);
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(run.quickReview!.fix!.notStarted).toMatch(/^Token budget exceeded: /);
+      });
+
+      it("starts no repair and no check once the fix reached it", async () => {
+        await withBudget(500);
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), breaks);
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+        expect(cli.invocations).toHaveLength(3);
+        expect(run.status).toBe("completed");
+        expect(run.quickReview!.fix!.repair!.error).toMatch(/^Token budget exceeded: /);
+        expect(run.quickReview!.fix!.undone).toBeDefined();
+      });
+
+      it("keeps a validated fix unchecked once the fix reached it", async () => {
+        await withBudget(500);
+        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS),
+          fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "export const feature = 1;\n" }));
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+        expect(cli.invocations).toHaveLength(3);
+        expect(run.status).toBe("completed");
+        expect(run.quickReview!.fix!.checks![0]!.notRun).toMatch(/^Token budget exceeded: /);
+      });
     });
 
     it("keeps a repair that passes", async () => {
@@ -671,6 +824,61 @@ describe("cliLoop — quick review", () => {
       expect(quick.findings[0]).toMatchObject({ outcome: "fixed", reason: "feature is a number now" });
       expect(quick.fix!.commit).toMatch(/^[0-9a-f]{40}$/);
       expect(quick.fix!.spend).toMatchObject({ input: 700, output: 70 });
+    });
+
+    it("undoes what a fix staged and renamed: index and files are as the task left them", async () => {
+      // Validation notes the index it sees, and fails while feature.ts says BROKEN.
+      writeFileSync(
+        join(projectDir, "validate.js"),
+        'const fs = require("node:fs");\n' +
+          'const index = require("node:child_process").execFileSync("git", ["ls-files", "--stage"], { encoding: "utf-8" });\n' +
+          'fs.appendFileSync(".git/index-seen", JSON.stringify(index) + "\\n");\n' +
+          'if (fs.readFileSync("feature.ts", "utf-8").includes("BROKEN")) process.exit(1);\n',
+        "utf-8",
+      );
+      writeFileSync(join(projectDir, "old.ts"), "old\n", "utf-8");
+      const rexConfigPath = join(rexDir, "config.json");
+      const rexConfig = JSON.parse(readFileSync(rexConfigPath, "utf-8")) as Record<string, unknown>;
+      writeFileSync(rexConfigPath, JSON.stringify({ ...rexConfig, test: "node validate.js" }), "utf-8");
+      await saveConfig(henchDir, { ...(await loadConfig(henchDir)), autoCommit: false });
+      execFileSync("git", ["add", "-A"], { cwd: projectDir, stdio: "ignore" });
+      execFileSync("git", ["commit", "-qm", "test: validation"], { cwd: projectDir, stdio: "ignore" });
+
+      const turn = (thread: string, text: string) => ({ lines: [
+        { type: "thread.started", thread_id: thread },
+        { type: "turn.started" },
+        { type: "item.completed", item: { id: "item_0", type: "agent_message", text } },
+        { type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 1 } },
+      ] });
+      const answer = JSON.stringify({ results: [{ n: 1, action: "fixed", reason: "r" }] });
+      cli.script(
+        () => {
+          writeFileSync(join(projectDir, "feature.ts"), "the task's work\n", "utf-8");
+          writeFileSync(join(projectDir, ".hench-commit-msg.txt"), "feat: the feature\n", "utf-8");
+          return turn("thread-work", "Done.");
+        },
+        () => {
+          writeFileSync(join(projectDir, "feature.ts"), "BROKEN\n", "utf-8");
+          execFileSync("git", ["add", "feature.ts"], { cwd: projectDir, stdio: "ignore" });
+          execFileSync("git", ["mv", "old.ts", "renamed.ts"], { cwd: projectDir, stdio: "ignore" });
+          return turn("thread-fix", answer);
+        },
+        () => turn("thread-fix", answer),
+      );
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      expect([run.status, run.error]).toEqual(["completed", undefined]);
+      expect(run.quickReview!.fix!.undone).toBeDefined();
+      const seen = readFileSync(join(projectDir, ".git", "index-seen"), "utf-8").trim().split("\n");
+      // The task's work, the bad fix, the restored tree, and the post-task tests.
+      expect(seen).toHaveLength(4);
+      expect(seen[1]).toContain("renamed.ts");
+      expect(seen[2]).toBe(seen[0]);
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      expect(git("show", "HEAD:feature.ts")).toBe("the task's work\n");
+      expect(git("ls-tree", "--name-only", "HEAD", "old.ts", "renamed.ts")).toBe("old.ts\n");
+      expect(git("status", "--porcelain", "--", "feature.ts", "old.ts", "renamed.ts")).toBe("");
     });
 
     it("settles none when the fix session's turn never completes, and still commits its edit", async () => {
