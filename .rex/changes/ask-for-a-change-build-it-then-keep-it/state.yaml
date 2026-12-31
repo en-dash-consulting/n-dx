@@ -32,10 +32,14 @@ items:
     lastModified: "2026-12-31T07:32:30.353Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f89ab3c6-303c-44f8-bb72-0684c95b8c6d":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2026-12-31T11:23:41.188Z"
-    activeIntervals: [{"start":"2026-12-31T11:23:41.188Z"}]
-    lastModified: "2026-12-31T11:23:41.909Z"
+    completedAt: "2026-12-31T11:45:05.783Z"
+    endedAt: "2026-12-31T11:45:05.783Z"
+    activeIntervals: [{"end":"2026-12-31T11:45:05.783Z","start":"2026-12-31T11:23:41.188Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "/ask and /ask/<id> are drawn over read, save, agree and sort-into, with every server refusal held by a test. Not yet looked at in a browser."
+    lastModified: "2026-12-31T11:45:05.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"

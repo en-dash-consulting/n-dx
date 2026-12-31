@@ -1,7 +1,7 @@
 import { useParams } from "@graview/pages";
 import { useId, useRef, type RefObject } from "react";
 import { ActButton } from "./act-button.js";
-import { Lines, PartChoice, Said, sendNothing, Title } from "./ask-parts.js";
+import { Lines, PartChoice, Said, sendNothing, Title, useLock } from "./ask-parts.js";
 import { linesOf } from "./asking.js";
 import { useKept } from "./kept.js";
 import { Go, Page, Panel } from "./kit.js";
@@ -68,15 +68,15 @@ function subOf(missing: Missing[], able: Missing[]): string {
 }
 
 function AnswerIt({ r, unsent, keep, settled }: PanelProps) {
-  const id = useId(), answer = unsent.answer.trim();
+  const id = useId(), answer = unsent.answer.trim(), lock = useLock(keep);
   return (
     <form className="nx-panel" onSubmit={sendNothing}>
       <h2><label htmlFor={id}>{r.question}</label></h2>
-      <textarea id={id} className="nx-field" rows={3} value={unsent.answer} onChange={(e) => keep({ answer: e.target.value })} />
+      <textarea id={id} className="nx-field" rows={3} value={unsent.answer} onChange={(e) => lock.keep({ answer: e.target.value })} />
       <div className="nx-actions">
         <ActButton
           submit act="agree" args={{ id: r.id, answer }} look="primary" busy="Saving…" disabled={!answer}
-          onDone={() => settled({ answer: "" })}
+          onHold={lock.onHold} onDone={() => settled({ answer: "" })}
         >
           Answer
         </ActButton>
@@ -86,14 +86,14 @@ function AnswerIt({ r, unsent, keep, settled }: PanelProps) {
 }
 
 function FinishIt({ r, unsent, keep, settled }: PanelProps) {
-  const done = linesOf(unsent.done);
+  const done = linesOf(unsent.done), lock = useLock(keep);
   return (
     <Panel title="How will you know it's finished?" sub="Something you can see or try. One line for each.">
-      <Lines lines={unsent.done} onChange={(next) => keep({ done: next })} />
+      <Lines lines={unsent.done} onChange={(next) => lock.keep({ done: next })} />
       <div className="nx-actions">
         <ActButton
           act="agree" args={{ id: r.id, done }} look="primary" busy="Saving…" disabled={!done.length}
-          onDone={() => settled({ done: [""] })}
+          onHold={lock.onHold} onDone={() => settled({ done: [""] })}
         >
           Agree on this
         </ActButton>
@@ -103,14 +103,14 @@ function FinishIt({ r, unsent, keep, settled }: PanelProps) {
 }
 
 function SortIt({ shop, r, unsent, keep, settled }: PanelProps & { heading: RefObject<HTMLSpanElement | null> }) {
-  const choice = useRef<HTMLSelectElement>(null), part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "";
+  const choice = useRef<HTMLSelectElement>(null), part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "", lock = useLock(keep);
   return (
     <Panel title="Where does it belong?">
-      <PartChoice shop={shop} ref={choice} none="Choose a part" part={part} onPick={(next) => keep({ part: next })} />
+      <PartChoice shop={shop} ref={choice} none="Choose a part" part={part} onPick={(next) => lock.keep({ part: next })} />
       <div className="nx-actions">
         <ActButton
           act="sort-into" args={{ id: r.id, part }} look="primary" busy="Sorting…" disabled={!part} place={choice}
-          onDone={() => settled({ part: "" })}
+          onHold={lock.onHold} onDone={() => settled({ part: "" })}
         >
           Put it there
         </ActButton>

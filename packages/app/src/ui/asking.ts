@@ -64,6 +64,14 @@ export function answered({ said, question, answer }: Typed, asked: string, own: 
 /** What somebody answers when their words were taken for a request that is here already. */
 export const ELSE = "No, it's something else.";
 
+/** Whether other words are typed there that aren't used yet. Saving would let go of them. */
+export const isChanging = ({ again = "" }: Read, { said }: Typed) => again.trim() !== "" && again.trim() !== said;
+
+/** What was typed on Home follows the words as they change, so it is let go of when the new ones are saved. */
+export function reworded(said: string, next: string, tab: Tab): void {
+  if (tab.get<{ said: string }>(TYPING)?.said.trim() === said) tab.set(TYPING, { said: next });
+}
+
 /** Lets go of words that were saved, and of everything that was read from them. Back then finds the request they became. */
 export function letGo(said: string, id: string | undefined, tab: Tab): void {
   tab.forget(startOf(said));

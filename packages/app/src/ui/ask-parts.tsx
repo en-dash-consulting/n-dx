@@ -1,11 +1,11 @@
 import { useNavigate } from "@graview/pages";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { addressOf, letGo, type Read, type Typed } from "./asking.js";
+import { addressOf, letGo, reworded, type Read, type Typed } from "./asking.js";
 import { Icon } from "./icon.js";
 import { Button } from "./kit.js";
 import { useTab } from "./kept.js";
 import type { Shop } from "./model.js";
-import type { Done } from "./refused.js";
+import type { Done, Hold } from "./refused.js";
 
 /* What the pages for asking are made of. Their looks are in css/ask.css. */
 
@@ -29,10 +29,20 @@ export function Title({ children, ref }: { children: ReactNode; ref?: Ref<HTMLSp
   return <span className="nx-heading" ref={both} tabIndex={-1}>{children}</span>;
 }
 
-/** The last line of a page, with what can be done about it. */
-export const Decide = ({ said, children }: { said?: string; children: ReactNode }) => (
-  <footer className="nx-decide">{said ? <p className="nx-dim">{said}</p> : null}{children}</footer>
+/** The last line of a page, with what can be done about it. Nothing can while the words are `changing`: saving would lose the new ones. */
+export const Decide = ({ said, changing, children }: { said?: string; changing?: boolean; children: ReactNode }) => (
+  <footer className="nx-decide">
+    {changing ? <p className="nx-dim" role="status">You're still changing your words. Use the new ones or cancel before you go on.</p> : (
+      <>{said ? <p className="nx-dim">{said}</p> : null}{children}</>
+    )}
+  </footer>
 );
+
+/** Changes nothing that was typed while an act is on its way: once it is done, what was typed is let go of. */
+export function useLock<Patch>(keep: (patch: Patch) => void) {
+  const [held, onHold] = useState<Hold>();
+  return { onHold, keep: (patch: Patch) => { if (held !== "sending") keep(patch); } };
+}
 
 /** What happens once words were saved, by any button on the way: they are let go of, and the page goes to where they went. */
 export function useSaved({ said }: Typed): (done: Done) => void {
@@ -104,7 +114,9 @@ export function TypedWords({ shop, typed, kept, keep }: TypedWordsProps) {
     e.preventDefault();
     if (!next) return;
     close();
-    if (next !== typed.said) go(addressOf({ ...typed, said: next }, tab));
+    if (next === typed.said) return;
+    reworded(typed.said, next, tab);
+    go(addressOf({ ...typed, said: next }, tab));
   };
   const type = (words: string) => {
     // Emptied on the way to other words: the field stays open.

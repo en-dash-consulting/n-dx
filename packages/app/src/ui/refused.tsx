@@ -1,5 +1,5 @@
 import { useLocation } from "@graview/pages";
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { AppActName, AppActs, Reading, WayOn } from "../contract.js";
 import type { Refusal } from "../source/live.js";
 import { Button, Go } from "./kit.js";
@@ -39,6 +39,13 @@ export function useAct({ about, onDone, onHold, place }: Asked): Acting {
   const { send } = useLive(), its = JSON.stringify(about), why = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState<Pressed>(), [last, setLast] = useState<{ about: string; refusal: Refusal }>();
   const leave = () => { if (why.current?.contains(document.activeElement)) place.current?.focus(); };
+  const latest = useRef(its);
+  useEffect(() => { latest.current = its; });
+  /** A refusal of what has changed since it was sent is said all the same, without the ways on that would send the old arguments. */
+  const lastOf = (refusal: Refusal) => {
+    const about = latest.current;
+    return { about, refusal: about === its ? refusal : { ...refusal, ways: refusal.ways.filter((way) => "open" in way) } };
+  };
   return {
     sending, why, refused: last?.about === its ? last.refusal : undefined,
     async ask(from, act, args) {
@@ -48,7 +55,7 @@ export function useAct({ about, onDone, onHold, place }: Asked): Acting {
       const reply = await send(act, args as AppActs[AppActName]);
       // The way on that was pressed goes away with its refusal.
       leave();
-      setLast(reply.ok ? undefined : { about: its, refusal: reply });
+      setLast(reply.ok ? undefined : lastOf(reply));
       setSending(undefined);
       onHold?.(reply.ok || reply.unanswered ? undefined : "refused");
       if (reply.ok) onDone?.({ act, args: args as Done["args"], ...reply });

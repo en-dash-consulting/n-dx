@@ -143,7 +143,7 @@ function standingOf(r: Rec, { part, after, run, ai, sorted }: Around): Standing 
   }
   if (stage === "trying" || stage === "kept" || stage === "out") return stage;
   if (r["question"]) return "question";
-  if (stage === "idea") return part ? "shape" : "sort";
+  if (stage === "idea") return part || !sorted ? "shape" : "sort";
   if (after) return "waiting";
   if (r["holder"]) return "held";
   // One that was agreed on and is in no part still has to be sorted. One that was built before was past that.
