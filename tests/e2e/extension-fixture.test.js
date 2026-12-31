@@ -260,6 +260,23 @@ function hubRequest(port, path, { method = "GET", headers = {}, body } = {}) {
   });
 }
 
+/**
+ * The launch secret an echo's sidecar holds in its own environment. The hub
+ * makes one per launch, so unlike a pid it never repeats after a restart.
+ */
+function launchSecret(echoed) {
+  const secret = echoed.env?.NDX_SIDECAR_SECRET;
+  expect(secret, "the sidecar reported no valid launch secret").toMatch(/^[0-9a-f]{64}$/);
+  return secret;
+}
+
+/** When a hub started, from its health answer or hub.pid. */
+function hubStartedAt({ startedAt }) {
+  expect(startedAt, "the hub reported no startedAt").toEqual(expect.any(String));
+  expect(Date.parse(startedAt), `the hub's startedAt is not a date: ${startedAt}`).not.toBeNaN();
+  return startedAt;
+}
+
 /** A WebSocket handshake through the hub; resolves to everything it sent back. */
 function upgradeThroughHub(port, path, headers) {
   return new Promise((resolve, reject) => {
@@ -483,20 +500,21 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
 
   it("restarts a crashed sidecar on the next request", async () => {
     if (!canBindPorts) return;
-    const before = (await echo()).pid;
-    const beforeProcess = await recordProcess(before);
+    const before = await echo();
+    const beforeProcess = await recordProcess(before.pid);
+    const beforeSecret = launchSecret(before);
     expect((await get("/x/fixture/die")).status).toBe(200);
     expect(await waitForRecordedExit(beforeProcess, 15_000)).toBe(true);
 
-    const after = (await echo()).pid;
-    expect(after).not.toBe(before);
+    expect(launchSecret(await echo()), "the crashed sidecar is still answering").not.toBe(beforeSecret);
     expect((await fixtureView()).sidecar.recentCrashes).toBeGreaterThanOrEqual(1);
   });
 
   it("stops it on POST /api/hub/extensions/:name/stop, and the next request starts it again", async () => {
     if (!canBindPorts) return;
-    const running = (await echo()).pid;
-    const runningProcess = await recordProcess(running);
+    const running = await echo();
+    const runningProcess = await recordProcess(running.pid);
+    const runningSecret = launchSecret(running);
     const stop = await hubRequest(port, "/api/hub/extensions/fixture/stop", { method: "POST", headers: auth() });
     expect(JSON.parse(stop.text)).toEqual({ apiVersion: 1, name: "fixture", stopped: true });
     expect(await waitForRecordedExit(runningProcess, 15_000)).toBe(true);
@@ -505,7 +523,7 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
     expect(JSON.parse(again.text).stopped).toBe(false);
     expect((await hubRequest(port, "/api/hub/extensions/Not_A_Name/stop", { method: "POST", headers: auth() })).status).toBe(404);
 
-    expect((await echo()).pid).not.toBe(running);
+    expect(launchSecret(await echo()), "the stopped sidecar is still answering").not.toBe(runningSecret);
   });
 
   it("answers 404 with the reason for an unknown or disabled name, and drops a disabled one's card and links", async () => {
@@ -582,12 +600,14 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
 
   it("exits its sidecar after an abrupt hub death and restarts without an orphan", async () => {
     if (!canBindPorts) return;
-    const sidecar = (await echo()).pid;
-    const sidecarProcess = await recordProcess(sidecar);
+    const sidecar = await echo();
+    const sidecarProcess = await recordProcess(sidecar.pid);
+    const sidecarSecret = launchSecret(sidecar);
     await recordProjectPids();
-    const hubPid = readJson(join(home, "hub.pid")).pid;
-    const hubProcess = await recordProcess(hubPid);
-    process.kill(hubPid, "SIGKILL");
+    const oldHub = readJson(join(home, "hub.pid"));
+    const hubProcess = await recordProcess(oldHub.pid);
+    const oldStartedAt = hubStartedAt(oldHub);
+    process.kill(oldHub.pid, "SIGKILL");
     expect(await waitForRecordedExit(hubProcess, 15_000)).toBe(true);
     expect(await waitForRecordedExit(sidecarProcess, 15_000)).toBe(true);
     const restarted = ndx(["start", "--hub", `--port=${port}`, repo], { cwd: repo });
@@ -601,8 +621,11 @@ describe("the fixture extension behind the hub", { timeout: 180_000 }, () => {
       ndxOk(["start", "--hub", `--port=${port}`, repo], { cwd: repo });
     }
     await recordProjectPids();
-    expect(readJson(join(home, "hub.pid")).pid).not.toBe(hubPid);
-    expect((await echo()).pid).not.toBe(sidecar);
+    const { body: hub } = await getJson("/api/hub/health");
+    expect(hubStartedAt(hub), "the killed hub is still answering").not.toBe(oldStartedAt);
+    expect(readJson(join(home, "hub.pid")), "hub.pid does not name the answering hub")
+      .toMatchObject({ pid: hub.pid, startedAt: hub.startedAt });
+    expect(launchSecret(await echo()), "the killed hub's sidecar is still answering").not.toBe(sidecarSecret);
   });
 
   it("ndx hub stop stops the sidecar with the hub", async () => {
