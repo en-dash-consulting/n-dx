@@ -30,6 +30,8 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   links up to where it is mounted, and `src/base.ts` reads the router's base
   from the address. Router pieces come from `@graview/pages`; never add
   `react-router`.
+- **In n-dx Desktop the top bar is the window's title bar** (`src/frame.ts`):
+  whatever can be pressed on it must be `no-drag` in `frame.css`.
 - **`src/ui/drop-in/` is Jeremy's file as he wrote it.** A newer one replaces it
   whole, with the one line marked "n-dx".
 

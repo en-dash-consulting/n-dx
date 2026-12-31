@@ -1,5 +1,6 @@
 import { PagesApp } from "@graview/pages";
 import { useMemo, useSyncExternalStore } from "react";
+import { projectOf } from "../base.js";
 import { app } from "../domain/app.js";
 import { brand } from "../domain/brand.js";
 import type { Hub } from "../source/hub.js";
@@ -33,7 +34,10 @@ export function AppWindow({ live, hub, basename, initialPath }: WindowProps) {
       {...(initialPath === undefined ? {} : { initialPath })}
     />
   ), [store, basename, initialPath]);
-  const following = useMemo(() => (said ? { said, link, others, look, send } : undefined), [said, link, others, look, send]);
+  const dashboard = `${projectOf(basename)}/`;
+  const following = useMemo(
+    () => (said ? { said, link, others, dashboard, look, send } : undefined), [said, link, others, dashboard, look, send],
+  );
   if (!following) return <Opening live={live} />;
   return <LiveContext.Provider value={following}>{all}</LiveContext.Provider>;
 }

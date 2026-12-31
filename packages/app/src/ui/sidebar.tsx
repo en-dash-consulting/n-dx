@@ -68,7 +68,7 @@ const STATE: Record<string, { said: string; tone: Tone | "off" }> = {
   unreachable: { said: "Not answering", tone: "stop" },
   stopped: { said: "Not open", tone: "off" },
 };
-function NeighborLine({ near: { id, name, state, waiting } }: { near: Neighbor }) {
+export function NeighborLine({ near: { id, name, state, waiting } }: { near: Neighbor }) {
   const is = STATE[state], sub = [is?.said, waiting ? `${count(waiting, "build")} waiting` : ""].filter(Boolean).join(" · ");
   return <Row href={`/p/${encodeURIComponent(id)}/app/`} tone={is?.tone ?? "off"} title={name} sub={sub} />;
 }

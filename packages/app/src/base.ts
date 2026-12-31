@@ -8,3 +8,6 @@
  * itself be called "app", so the parts are matched in order.
  */
 export const mountOf = (pathname: string): string => /^((?:\/p\/[^/]+)?(?:\/w\/[^/]+)?\/app)(?:\/|$)/.exec(pathname)?.[1] ?? "";
+
+/** The project's own address, one step above its pages: its server's root, `/p/<id>` or `…/w/<key>`. */
+export const projectOf = (mount: string): string => mount.replace(/\/app$/, "");

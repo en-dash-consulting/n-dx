@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { mountOf } from "./base.js";
+import { mountOf, projectOf } from "./base.js";
+import { wearFrame } from "./frame.js";
 import { followHub } from "./source/hub.js";
 import { follow } from "./source/live.js";
 import { reloadFor } from "./source/reload.js";
@@ -39,8 +40,9 @@ const signedOut = () => {
 
 if (await signedIn()) {
   wearTheme();
+  wearFrame();
   const basename = mountOf(window.location.pathname);
-  const fetch = await door(), project = basename.replace(/\/app$/, "");
+  const fetch = await door(), project = projectOf(basename);
   const live = follow(await openRecords(), { fetch, project, signedOut, reloadFor }), hub = followHub({ fetch, project });
   live.start();
   hub.start();

@@ -27,6 +27,8 @@ export function wearTheme(): void {
     worn = scheme;
     sheet.replaceSync(themeCss(scheme, brand));
     document.documentElement.dataset["graviewScheme"] = scheme;
+    // n-dx Desktop reads this one, as it does on the dashboard, and draws the window's frame to match.
+    document.documentElement.dataset["theme"] = scheme;
     if (first) return;
     try {
       localStorage.setItem(KEPT, scheme);

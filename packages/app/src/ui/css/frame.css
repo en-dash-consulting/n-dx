@@ -54,6 +54,31 @@
 .nx-title .find { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .nx-title .find > * { flex: 0 1 26rem; min-width: 0; }
 
+/* the project's menu, under its name */
+.nx-project { position: relative; min-width: 0; }
+.nx-title .project { max-width: 100%; }
+.nx-pop {
+  position: absolute;
+  top: calc(100% + .4rem);
+  inset-inline-start: 0;
+  width: 19rem;
+  max-height: calc(100dvh - 6rem);
+  overflow: hidden auto;
+  padding: .4rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--graview-float);
+  box-shadow: 0 24px 60px -12px #000a;
+}
+.nx-pop hr { border: 0; border-top: 1px solid var(--edge); margin: .4rem; }
+.nx-pop .nx-row > svg { margin-top: .2rem; color: var(--dim); }
+
+/* In n-dx Desktop this bar is the window's title bar (src/frame.ts): what can be pressed on it is not a place to drag by. */
+:root[data-chrome] .nx-title { -webkit-app-region: drag; }
+:root[data-chrome] .nx-title :is(button, a, input, .find > *, .nx-pop) { -webkit-app-region: no-drag; }
+:root[data-chrome="mac"] .nx-title { padding-left: var(--window-buttons); }
+:root[data-chrome="windows"] .nx-title { padding-right: calc(var(--window-buttons) + .75rem); }
+
 /* How it stands with the server, when there is something to say. A row of its own, so the page under it keeps its place. */
 .nx-line:not(:empty) {
   display: flex;

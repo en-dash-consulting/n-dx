@@ -1,7 +1,5 @@
-import { AppMark } from "@graview/primitives";
 import { Link, PageFind, useLocation, usePlaceHere } from "@graview/pages";
 import { useEffect, useRef, type ReactNode } from "react";
-import { brand } from "../domain/brand.js";
 import { FirstChange, isFirst } from "./first-change.js";
 import { GuideButton, GuidePanel } from "./guide.js";
 import { Icon } from "./icon.js";
@@ -10,6 +8,7 @@ import { LinkLine } from "./link-line.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import { Notices } from "./notices.js";
+import { ProjectMenu } from "./project-menu.js";
 import { isRail, NARROW, session, useSession } from "./session.js";
 import { pathOfSection, Sidebar } from "./sidebar.js";
 import { countText, noAiLine, planLine } from "./words.js";
@@ -66,7 +65,7 @@ function TopBar({ context, shop, rail }: { context: Ctx; shop: Shop; rail: boole
       <button type="button" className="icon" aria-label={rail ? "Widen the sidebar" : "Narrow the sidebar"} onClick={turn}>
         <Icon name="rail" size={17} />
       </button>
-      <Link className="project" to="/about"><AppMark brand={brand} /><b>{shop.project?.label ?? "n-dx"}</b></Link>
+      <ProjectMenu shop={shop} />
       <div className="find"><PageFind context={context} narrowsLists={false} size="sm" /></div>
       <GuideButton />
     </header>

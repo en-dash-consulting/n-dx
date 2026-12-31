@@ -12,7 +12,7 @@
 
 import { request as httpRequest } from "node:http";
 
-import { hubOrigin } from "../shared/addresses.js";
+import { appView, dashboardPath, hubOrigin } from "../shared/addresses.js";
 
 export interface HubResponse {
   /** HTTP status; 0 when the hub could not be reached or timed out. */
@@ -79,6 +79,15 @@ export class HubClient {
   /** The project server's worktree registry, through the hub's proxy. */
   workspaces(projectId: string): Promise<HubResponse> {
     return this.request("GET", `/p/${encodeURIComponent(projectId)}/api/workspaces`, undefined, 2_000);
+  }
+
+  /**
+   * Whether the project's server has the new pages: 404 from one older than
+   * them. Asked of the main checkout, since one server answers every worktree
+   * and a worktree it no longer knows is a 404 too.
+   */
+  appPages(projectId: string): Promise<HubResponse> {
+    return this.request("GET", dashboardPath({ projectId, worktreeKey: null }, appView()));
   }
 
   /** The admission gate's machine-wide queue (unscoped: every project's entries). */

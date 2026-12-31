@@ -20,6 +20,30 @@ It is not a second scheduler or PRD store. Starting, stopping, retrying and
 approving stay in the project dashboard. Quitting the app leaves the hub,
 project servers, MCP sessions and agent runs running.
 
+### New look (preview)
+
+**View > New look (preview)** opens each project on its new pages (`/app/`,
+`packages/app`) in the whole window instead of on the dashboard. It is off by
+default and remembered. While it is on, the View menu also has **Open the
+dashboard**, **Open the new pages** and **Monitor**, since the new pages cover
+the sidebar; the project's name in their top bar has a menu with the dashboard
+in it too. From the dashboard or the monitor, pressing a project in the sidebar
+leads back to its new pages. A project whose n-dx is older than the new pages
+opens on the dashboard, and the app says so once.
+
+Rules for changing it:
+
+- Off, nothing about the window changes. `src/main/new-look.ts` picks the page
+  and `src/main/view-menu.ts` the menu.
+- The page that shows decides the frame, not the setting alone: only an
+  answered `/app/` page fills the window. The dashboard, a refusal and every
+  setup state keep the strip and the sidebar.
+- A drag region counts for the whole window, whatever lies over it. So the
+  shell's strip is taken away under the page, and the page waits below the
+  window while the monitor shows.
+- The page learns its frame from `?chrome=&inset=` (`frameQuery` in
+  `src/shared/window-chrome.ts`, read by `packages/app/src/frame.ts`).
+
 ## Requirements
 
 **The packaged app** (`package:mac`, `package:win`) needs nothing installed:

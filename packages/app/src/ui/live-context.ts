@@ -9,6 +9,8 @@ export interface Following {
   link: Link;
   /** The other projects the hub knows. */
   others: readonly Neighbor[];
+  /** The address of this project's dashboard, which the same server answers one step above these pages. */
+  dashboard: string;
   look: Live["look"];
   send: Live["send"];
 }
