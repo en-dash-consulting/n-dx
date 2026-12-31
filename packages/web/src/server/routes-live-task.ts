@@ -271,7 +271,7 @@ const PATH_END = /(?=\.*(?:$|[\s"'`)>\]}<=,;:|]))/.source;
  */
 function repoPathStripper(projectDir: string): (text: string) => string {
   const patterns = [...new Set([projectDir, realpathOrNull(projectDir) ?? projectDir])].map((root) => {
-    const path = root.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]]/g, "\\$&")).join("[\\\\/]");
+    const path = root.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]");
     // The repository itself becomes `.`; the captured separator says something under it follows.
     return new RegExp(`${PATH_START}(?:file:[\\\\/]{2,3})?${path}(?:[\\\\/]*${PATH_END}|([\\\\/]+))`, process.platform === "win32" ? "gi" : "g");
   });

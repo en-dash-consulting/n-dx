@@ -39,7 +39,7 @@ describe("review repairs in a nested project", () => {
   });
 
   afterEach(() => {
-    rmSync(repo, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("sees an edit to a file of the nested project, by its repository path", async () => {

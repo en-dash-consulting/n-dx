@@ -56,7 +56,7 @@ describe("file copies and restore", () => {
   });
 
   afterEach(() => {
-    rmSync(repo, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("puts back every file a session touched, dirty or clean, created or deleted, and leaves the index alone", async () => {
@@ -69,7 +69,7 @@ describe("file copies and restore", () => {
     // The session: edits clean and dirty files, drops an exec bit, replaces a
     // link with a file, deletes a file (and its folder), creates files.
     writeFileSync(at("src/clean.ts"), "broken\n");
-    rmSync(at("src/deep"), { recursive: true });
+    rmSync(at("src/deep"), { recursive: true, maxRetries: 10, retryDelay: 100 });
     chmodSync(at("run.sh"), 0o644);
     writeFileSync(at("blob.bin"), "text now");
     writeFileSync(at("staged.ts"), "fix of the staged edit\n");
@@ -181,7 +181,7 @@ describe("file copies and restore", () => {
       writeFileSync(at(`${file}/inner/x.ts`), "x\n");
     }
     for (const folder of ["src/deep", "dir"]) {
-      rmSync(at(folder), { recursive: true });
+      rmSync(at(folder), { recursive: true, maxRetries: 10, retryDelay: 100 });
       writeFileSync(at(folder), "a file now\n");
     }
 
@@ -199,7 +199,7 @@ describe("file copies and restore", () => {
     writeFileSync(at("other/gone.ts"), "another file of the same name\n");
     const before = await snapshotDirtyState(repo);
     const copies = await copyDirtyFiles(repo, before);
-    rmSync(at("src/deep"), { recursive: true });
+    rmSync(at("src/deep"), { recursive: true, maxRetries: 10, retryDelay: 100 });
     symlinkSync("../other", at("src/deep"));
 
     await restoreFiles(copies, diffDirtyState(before, await snapshotDirtyState(repo)));
