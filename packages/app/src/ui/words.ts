@@ -55,10 +55,19 @@ export function sentence(words: string): string {
 /** The sentences of a text. A period inside a word or a number, as in "1.1.0", ends none, nor does the one of "e.g.", "i.e." or "vs." */
 export const sentencesOf = (words: string) =>
   words.trim().split(/(?<=[.!?]["”’)]*)(?<!\b(?:e\.g|i\.e|vs)\.)\s+(?=["“‘(]?[A-Z0-9])/).filter(Boolean);
-/** As much of a line as fits in `most` characters, never cut inside a word. The whole of it is where the line leads. */
+/**
+ * As much of a line as fits in `most` characters: whole sentences when the first one fits, or else words, never a part
+ * of one. The whole of it is where the line leads.
+ */
 export function brief(words: string, most = 160): string {
   const said = words.trim();
   if (said.length <= most) return said;
+  let whole = "";
+  for (const one of sentencesOf(said)) {
+    if (whole.length + one.length + 1 > most) break;
+    whole = whole ? `${whole} ${one}` : one;
+  }
+  if (whole) return whole;
   const cut = said.slice(0, most + 1).search(/\s+\S*$/);
   return cut > 0 ? `${said.slice(0, cut).replace(/[\s,;:.]+$/, "")}…` : said;
 }

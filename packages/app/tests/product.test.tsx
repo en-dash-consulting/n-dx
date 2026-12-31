@@ -70,6 +70,22 @@ describe("the map", () => {
     await open();
   });
 
+  it("marks what is ready to try with a check, and gives blocks windows only where they are wide enough", async () => {
+    const trying = (abilities: number): AppState => {
+      const made = madeUp({ parts: 1, abilities });
+      const adds = made.nodes.filter((n) => n.kind === "ability").map(({ id }) => ({ kind: "adds", from: "wish", to: id }));
+      const wish: AppNode = { id: "wish", kind: "request", label: "All of it", stage: "trying" };
+      return { ...made, nodes: [...made.nodes, wish], edges: [...made.edges, ...adds] };
+    };
+    for (const [abilities, checks] of [[9, 9], [10, 0]] as const) {
+      await open(trying(abilities));
+      expect(all(".nx-map .check")).toHaveLength(checks);
+      expect(all(".nx-map .pane").length > 0).toBe(checks > 0);
+      await drawn.close();
+    }
+    await open();
+  });
+
   it("is only a picture of the list: no stop for the keyboard, and nothing for a screen reader", async () => {
     await open();
     expect(main().querySelector(".nx-map")!.getAttribute("aria-hidden")).toBe("true");

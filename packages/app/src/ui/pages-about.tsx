@@ -125,7 +125,7 @@ function Records({ shop }: { shop: Shop }) {
   return (
     <Disclosure id="records" title="How n-dx keeps track of this" sub="The records behind this page. You don't need them to use n-dx.">
       <ul className="nx-doors">
-        <Door 
+        <Door
           to="/parts-of-the-product" title="The parts"
           sub={`${count(shop.parts.length, "part")}, ${count(does, "thing")} they do and ${count(rules, "rule")}.`}
         />

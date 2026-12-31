@@ -106,7 +106,7 @@ function Landed({ shop, r }: { shop: Shop; r: Req }) {
         {whereItIs(r) ? <p>{whereItIs(r)}</p> : null}
         <More to={`/requests/${r.id}`}>See the request</More>
       </article>
-      {part ? <ProductMap small parts={shop.parts} lit={part.id}marked={new Set(r.adds.map((a) => a.id))} /> : null}
+      {part ? <ProductMap small parts={shop.parts} lit={part.id} marked={new Set(r.adds.map((a) => a.id))} /> : null}
     </aside>
   );
 }

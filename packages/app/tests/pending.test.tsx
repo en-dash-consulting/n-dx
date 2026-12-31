@@ -154,6 +154,8 @@ describe("a row whose button was pressed", () => {
 
   it("puts back what was set aside", async () => {
     await open({ ...changed("search", { stage: "out", outWas: "trying" }), can: ["bring-back"] });
+    expect(row("search")).toBeNull();
+    await drawn.press("Set aside · 1Undone, stopped or called off. Putting one back builds nothing again.Show");
     expect(row("search").closest("section")!.textContent).toContain("Set aside");
     await drawn.press("Put it back: Search the logbook");
     expect(main().textContent).not.toContain("Set aside");
@@ -176,6 +178,7 @@ describe("a line that is too long", () => {
     expect(brief("one two three four", 12)).toBe("one two…");
     expect(brief("one two, three", 9)).toBe("one two…");
     expect(brief("one two", 7)).toBe("one two");
+    expect(brief("One two. Three four five", 14)).toBe("One two.");
     expect(brief("unbreakable", 4)).toBe("unbreakable");
   });
 });

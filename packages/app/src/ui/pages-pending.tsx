@@ -1,7 +1,7 @@
 import { useSearchParams } from "@graview/pages";
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useHeld, usePlace } from "./held.js";
-import { Button, Dot, Go, More, Page, Panel, useFew } from "./kit.js";
+import { Button, Disclosure, Dot, Go, More, Page, Panel, useFew } from "./kit.js";
 import { Lanes } from "./lanes.js";
 import { useShop, type Ctx, type Part, type Req, type Shop, type Standing } from "./model.js";
 import { PendingRow, type RowProps } from "./pending-row.js";
@@ -64,7 +64,7 @@ export function Pending({ context }: { context: Ctx }) {
   const row = (r: Req): RowProps => (
     { shop, r, dropped, hold, dismissible: moved.includes(r) && held.get(r.id)?.why === "refused" }
   );
-  const ranked = pending.some((r) => r.rank) ? " The numbered ones build in that order." : "";
+  const ranked = pending.filter((r) => r.rank).length > 1 ? " The numbered ones build in that order." : "";
   return (
     <Page
       trail={[{ label: "Pending work" }]} title="Pending work"
@@ -73,7 +73,7 @@ export function Pending({ context }: { context: Ctx }) {
     >
       <Unread shop={shop} about={["plan"]} />
       {shop.inFlight.length ? <More to="/building">{count(shop.inFlight.length, "more is", "more are")} being built</More> : null}
-      {aside.length ? <SetAside rows={aside} row={row} /> : null}
+      {aside.length ? <SetAside shop={shop} rows={aside} row={row} /> : null}
       {rows.length ? <Waiting shop={shop} rows={rows} row={row} place={place} /> : (
         <p className="nx-empty" ref={place} tabIndex={-1}>
           {shop.missing("plan") ? "What is waiting can't be read right now." : "Nothing is waiting to be built."}
@@ -84,13 +84,15 @@ export function Pending({ context }: { context: Ctx }) {
   );
 }
 
-function SetAside({ rows, row }: { rows: Req[]; row: (r: Req) => RowProps }) {
-  const { few, more } = useFew("set-aside", rows, 5);
+/** Closed, because a real one can be months old and what is waiting comes first. The records don't say who set one aside. */
+function SetAside({ shop, rows, row }: { shop: Shop; rows: Req[]; row: (r: Req) => RowProps }) {
+  const { few, more } = useFew("set-aside-all", rows, 5), back = shop.can("bring-back") ? " Putting one back builds nothing again." : "";
   return (
-    <Panel title="Set aside" sub="You undid or stopped these. Putting one back builds nothing again.">
+    <Disclosure id="set-aside" title={`Set aside · ${rows.length}`} sub={`Undone, stopped or called off.${back}`}>
+      <h2 className="sr">Set aside</h2>
       <div>{few.map((r) => <PendingRow key={r.id} {...row(r)} />)}</div>
       {more}
-    </Panel>
+    </Disclosure>
   );
 }
 

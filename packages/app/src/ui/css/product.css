@@ -14,6 +14,9 @@
   background: radial-gradient(60% 70% at 50% 42%, color-mix(in oklab, var(--works) 16%, var(--panel)), var(--panel) 78%);
 }
 .nx-map .plots { display: grid; grid-template-columns: repeat(auto-fit, 9rem); justify-content: center; gap: 1rem .5rem; }
+.nx-map .plots.some { grid-template-columns: repeat(auto-fit, 11.5rem); }
+.nx-map .plots.few { grid-template-columns: repeat(var(--plots), minmax(0, 14rem)); }
+.nx .nx-map .few b { font-size: .9375rem; }
 .nx-map .plot { display: block; min-width: 0; border-radius: 12px; text-align: center; }
 .nx-map a.plot:hover { background: color-mix(in oklab, var(--works) 14%, transparent); }
 .nx-map .plot.dim { opacity: .4; }
@@ -35,6 +38,9 @@
 .nx-map .hue-ground .roof { fill: var(--c); }
 .nx-map .lit .hue-ground .roof { fill: color-mix(in oklab, var(--press) 32%, var(--panel)); }
 .nx-map .lattice polyline { fill: none; stroke: color-mix(in oklab, var(--works) 34%, var(--panel)); stroke-width: .6; }
+.nx-map .pane { fill: #fff6d8; opacity: .34; }
+.nx-map .check circle { fill: var(--new); stroke: var(--ground); stroke-width: 1.5; }
+.nx-map .check path { fill: none; stroke: #080a14; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .nx-map .marked polygon { stroke: var(--ink); stroke-width: 1.6; }
 
 .nx-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.2rem; font-size: .75rem; color: var(--dim); }

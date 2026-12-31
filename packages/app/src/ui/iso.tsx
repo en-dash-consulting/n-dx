@@ -24,6 +24,21 @@ export interface BoxProps {
   className?: string;
 }
 
+/** Windows up both walls you see of a box, in rows that fit its height, so a tall one reads as a building. */
+export function Windows({ x, y, w, d, z, cell = 40 }: Pick<BoxProps, "x" | "y" | "w" | "d" | "z" | "cell">) {
+  const rows = Array.from({ length: Math.max(0, Math.floor((z - 8) / 11)) }, (_, i) => 6 + i * 11);
+  const walls = [
+    (along: number, up: number) => at(x + w * along, y + d, up, cell),
+    (along: number, up: number) => at(x + w, y + d * (1 - along), up, cell),
+  ];
+  return walls.map((on, wall) => rows.flatMap((low) => [0.18, 0.56].map((from) => (
+    <polygon
+      key={`${wall}-${low}-${from}`} className="pane"
+      points={pts([on(from, low), on(from + 0.24, low), on(from + 0.24, low + 5), on(from, low + 5)])}
+    />
+  ))));
+}
+
 /** The three faces you see of a box standing at (x, y). */
 export function Box({ x, y, w, d, z, from = 0, cell = 40, hue, look = "solid", className = "" }: BoxProps) {
   const corner = (dx: number, dy: number, up: number) => at(x + dx, y + dy, from + up, cell);

@@ -23,7 +23,7 @@
 
 .nx-pending {
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 12rem);
+  grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 13rem);
   gap: .3rem 1rem;
   align-items: start;
   padding: .75rem 0;
