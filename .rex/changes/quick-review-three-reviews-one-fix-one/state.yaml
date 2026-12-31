@@ -40,6 +40,16 @@ items:
     resolutionDetail: "run.quickReview added to rex's run block and hench's resolver: flag > task.run > hench.quickReview.enabled > off"
     lastModified: "2026-12-31T05:52:57.457Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "218f22a5-5ba4-4f34-9ca9-d37a405e89aa":
+    status: "completed"
+    startedAt: "2026-12-31T23:24:28.084Z"
+    completedAt: "2026-12-31T23:26:45.455Z"
+    endedAt: "2026-12-31T23:26:45.455Z"
+    activeIntervals: [{"end":"2026-12-31T23:26:45.455Z","start":"2026-12-31T23:24:28.084Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The quick review guide has a Claude/Codex table of what is enforced and what is only asked, and says what happens when Codex commits; the walkthrough names the validating stage and the failed fix left in the tree."
+    lastModified: "2026-12-31T23:26:45.455Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
     startedAt: "2026-12-31T21:35:50.043Z"
@@ -165,7 +175,14 @@ items:
     lastModified: "2026-12-31T23:09:27.964Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
-    lastModified: "2026-12-31T00:26:06.878Z"
+    status: "completed"
+    startedAt: "2026-12-31T16:44:24.035Z"
+    completedAt: "2026-12-31T16:44:24.035Z"
+    endedAt: "2026-12-31T16:44:24.035Z"
+    activeIntervals: [{"end":"2026-12-31T16:44:24.035Z","start":"2026-12-31T16:44:24.035Z"}]
+    resolutionType: "acknowledgment"
+    resolutionDetail: "Replayed once on the six pull requests on 2026-12-31. Missed the bar: 18 of 53 known bugs gone (at least 20 needed), no test newly failing (8,637 run), $1.60 a pull request on average. Results and the likely reasons are in docs/analysis/quick-review-trials.md."
+    lastModified: "2026-12-31T16:44:24.035Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ba223457-584f-44c8-87a1-3d9402d6f707":
     status: "completed"
@@ -228,7 +245,14 @@ items:
     lastModified: "2026-12-31T06:07:31.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
-    lastModified: "2026-12-31T00:26:03.766Z"
+    status: "completed"
+    startedAt: "2026-12-31T16:31:41.190Z"
+    completedAt: "2026-12-31T16:34:54.336Z"
+    endedAt: "2026-12-31T16:34:54.336Z"
+    activeIntervals: [{"end":"2026-12-31T16:34:54.336Z","start":"2026-12-31T16:31:41.190Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added the trials page and updated the configuration, hench and dashboard guides and hench AGENTS.md"
+    lastModified: "2026-12-31T16:34:54.336Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "efa337db-724e-4022-9399-2a27327dabc0":
     status: "completed"
@@ -241,7 +265,7 @@ items:
     lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
-    lastModified: "2026-12-31T00:26:09.931Z"
+    lastModified: "2026-12-31T16:44:58.791Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
