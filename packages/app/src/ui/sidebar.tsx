@@ -129,7 +129,7 @@ function SectionBody({ id, shop, waiting }: { id: string; shop: Shop; waiting: N
       return <Row to="/computer" tone={tone} title={machineLine(shop)} sub={behind ? `${behind} left behind` : undefined} />;
     }
     case "ideas": {
-      const next = shop.pending.filter((r) => r.rank).slice(0, 3);
+      const next = shop.pending.filter((r) => r.rank).sort((a, b) => a.rank! - b.rank!).slice(0, 3);
       if (shop.missing("plan") && !next.length) return <Empty>The plan can't be read right now.</Empty>;
       if (!next.length) return <Empty>Nothing is in line.</Empty>;
       return <>{next.map((r) => <Row key={r.id} to={pathOf(r)} title={r.label} sub={`Number ${r.rank} in line`} />)}</>;

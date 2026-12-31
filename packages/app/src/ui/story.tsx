@@ -21,7 +21,9 @@ const names = (labels: string[]) => {
 };
 
 function built(r: Req): Moment | undefined {
-  const steps = r.steps.filter((s) => s.state === "done"), who = r.runs[0]?.ai?.label;
+  const steps = r.steps.filter((s) => s.state === "done"), ai = r.runs[0]?.ai;
+  // Two AIs can have worked on it, and a build doesn't always say which one it had.
+  const who = r.runs.every((run) => run.ai && run.ai.id === ai?.id) ? ai?.label : undefined;
   if (!steps.length) return undefined;
   const times = r.runs.map((run) => run.seconds), sum = times.reduce<number>((n, t) => n + (t ?? 0), 0);
   // The time of some of its builds would read as the time of all of them.

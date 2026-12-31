@@ -1,7 +1,9 @@
 import type { AppGap } from "../contract.js";
 import { isWrong, pathOf, type Part, type Req, type Shop } from "./model.js";
 import { needs } from "./needs.js";
-import { ago, count, countText, healthLine, list, machineLine, noAiLine, planLine, sentence, whereItIs, whereOf } from "./words.js";
+import {
+  ago, count, countText, healthLine, list, machineLine, noAiLine, planLine, sentence, whereItIs, whereOf, whyNotInLine,
+} from "./words.js";
 
 /*
  * WHAT THE GUIDE SAYS. Every answer comes from the records or from the list of
@@ -58,14 +60,16 @@ function aboutRequest(r: Req, shop: Shop): Reply {
   switch (r.standing) {
     case "question": return say(`${name} can't start until one thing is settled.`, sentence(r.question ?? ""));
     case "sort": case "shape":
+      if (r.trouble) return say(`The last build of ${name} failed.`, sentence(r.trouble), whyNotInLine(r));
       return say(
         `${name} is an idea${r.standing === "sort" ? " that hasn't been sorted yet" : ""}.`,
-        r.done.length ? "" : "Nobody has said yet how to tell when it's finished.",
+        r.done.length ? whyNotInLine(r) : "Nobody has said yet how to tell when it's finished.",
       );
-    case "ready":
-      if (r.trouble) return say(`The last build of ${name} failed.`, sentence(r.trouble));
+    case "ready": case "parked":
+      if (r.trouble) return say(`The last build of ${name} failed.`, sentence(r.trouble), whyNotInLine(r));
+      if (r.standing === "parked") return say(`${name} isn't in line to be built.`, whyNotInLine(r));
       return say(`${name} is ready to build${r.size ? `, in ${count(r.size, "step")}` : ""}.`);
-    case "waiting": return say(`${name} waits for ${quoted(r.after!)}, which has to be kept first.`);
+    case "waiting": return say(`${name} waits for ${quoted(r.after!)}, which has to be kept first.`, whyNotInLine(r));
     case "held": return say(`${r.holder} has ${name}.`);
     case "building": case "queued": case "paused":
       if (r.elsewhere) return say(`The build of ${name} was started on another computer.`, sentence(r.troubleWhy ?? ""));

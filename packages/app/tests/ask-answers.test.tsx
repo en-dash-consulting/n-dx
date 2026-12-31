@@ -86,6 +86,16 @@ describe("more than one answer", () => {
     expect(await listed()).toBe("");
   });
 
+  it("goes with a second question that is left for later, and nothing of it is listed as not saved afterwards", async () => {
+    await at(asked(VAGUE), fakeServer());
+    await write(OWN, "I'm not sure");
+    await drawn.press("Answer");
+    await drawn.press("Save it as it is");
+    const before = [{ question: WHO, answer: "I'm not sure" }];
+    expect(sent("save")).toEqual([{ said: VAGUE, before, question: "Which people should notice it first?" }]);
+    expect(await listed()).toBe("");
+  });
+
   it("says nothing of what was taken for granted when nothing was", async () => {
     await at(asked(DRAWING), fakeServer());
     expect(text()).not.toContain("Taken for granted");

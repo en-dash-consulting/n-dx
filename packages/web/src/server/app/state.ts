@@ -7,6 +7,7 @@
 
 import type { AppActName, AppGap } from "../../shared/index.js";
 import type { V2Tree } from "../rex-gateway.js";
+import type { JudgedRun } from "./builds.js";
 import type { GroupRecords } from "./group.js";
 import { planOf, type Composed } from "./plan.js";
 import { composeProduct, composeProject, type ProjectFacts } from "./product.js";
@@ -56,10 +57,13 @@ export interface WorkFacts {
   unreadRuns: number | "all";
   /** How many builds' logs could not be read. */
   unreadLogs: number;
+  /** The file the project's name is in could not be read, or its name is not text. */
+  unreadName: boolean;
 }
 
 /** The project, and every request with what was built for it. */
-export function composeWork({ project, plan, building, unreadRuns, unreadLogs }: WorkFacts): GroupRecords {
+export function composeWork({ project, plan, building, unreadRuns, unreadLogs, unreadName }: WorkFacts): GroupRecords {
+  const astray = building.runs.filter((run) => runsHere(run) && !plan.requests.owners.has(run.taskId)).length;
   const { nodes, edges, leftOut, firstKept } = composeRequests(plan.requests, building);
   const all = [{ ...composeProject({ ...project, title: plan.title }), ...(firstKept ? { firstKept } : {}) }, ...nodes];
   const sent = new Set([...plan.product.nodes, ...all].map((n) => n.id));
@@ -70,9 +74,22 @@ export function composeWork({ project, plan, building, unreadRuns, unreadLogs }:
     gaps: [
       ...(unreadRuns !== 0 ? [{ about: "runs" as const, said: runsGap(unreadRuns) }] : []),
       ...(unreadLogs > 0 ? [{ about: "logs" as const, said: logsGap(unreadLogs) }] : []),
+      ...(astray > 0 ? [{ about: "runs" as const, said: astrayGap(astray) }] : []),
+      ...(unreadName
+        ? [{ about: "code" as const, said: "The file that names this project could not be read, so its name or summary may be missing." }]
+        : []),
     ],
     more: leftOut > 0 ? { request: leftOut } : {},
   };
+}
+
+/** A process of this computer is building it, also when it has gone quiet. */
+function runsHere(run: JudgedRun): boolean {
+  return run.liveness === "live" || (run.liveness === "unknown" && run.pid !== null);
+}
+
+function astrayGap(count: number): string {
+  return `${count === 1 ? "One build is" : `${count} builds are`} running that could not be matched to a request.`;
 }
 
 function runsGap(unread: number | "all"): string {

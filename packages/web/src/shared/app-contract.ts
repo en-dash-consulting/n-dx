@@ -146,16 +146,22 @@ export interface AppActs {
   read: { said: string; before?: Answered[]; question?: string; answer?: string };
   /**
    * Saves a draft as a request, and starts it when `build` is true. Without a draft, what was typed is kept as an
-   * idea nobody has agreed on yet. `before`, `question` and `answer` are as in `read`.
+   * idea nobody has agreed on yet. `before`, `question` and `answer` are as in `read`. A `question` without its `answer`
+   * is left for later: it stays open on the request.
    */
   save: { said: string; before?: Answered[]; question?: string; answer?: string; draft?: Draft; build?: boolean };
-  /** Answers the open question, or says how anybody will know an idea is finished. */
-  agree: { id: string; done?: string[]; answer?: string };
+  /**
+   * Answers the open question, or says how anybody will know an idea is finished. `question` is the one `answer`
+   * answers, as the page showed it, and is always sent with it. When another one is open by now, or somebody else
+   * settled it another way, nothing is saved.
+   */
+  agree: { id: string; done?: string[]; question?: string; answer?: string };
   /**
    * Puts a request in a part. `fix` is as in a draft: the refusal asks for it when it matters and nobody said.
-   * `fixes` is the ability or rule kept in that part that it repairs. The refusal offers the likeliest; any of them is taken.
+   * `fixes` is the ability or rule kept in that part that it repairs. The refusal offers the likeliest, and with `all`
+   * every one; any of them is taken. Where somebody else put it in another part, it stays there.
    */
-  "sort-into": { id: string; part: string; fix?: boolean; fixes?: string };
+  "sort-into": { id: string; part: string; fix?: boolean; fixes?: string; all?: boolean };
   "build-sooner": { id: string };
   /** `without` accepts one named risk, for this build only. */
   "build-now": { id: string; without?: BuildRisk[] };

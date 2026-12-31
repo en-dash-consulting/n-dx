@@ -16,6 +16,8 @@ export type Ctx = PageContext<AppSchema>;
 
 export type Standing =
   | "sort" | "question" | "shape" | "ready" | "held" | "waiting"
+  /** Agreed on, and n-dx won't start it on its own. */
+  | "parked"
   | "building" | "paused" | "queued" | "trying" | "kept"
   /** Undone or stopped, and set aside whole. */
   | "out";
@@ -62,7 +64,9 @@ export interface Req {
   waitsFor: Rec[]; after?: Rec;
   /** Where it comes in the plan's own order. */
   order?: number;
-  /** Its place in the order things are built, from 1. */
+  /** Its turn in the plan, or what keeps it from having one. */
+  turn?: number; held?: "failed" | "put off" | "blocked" | "waits" | "no part";
+  /** Its number in line: its turn, when it is ready to build. A request that isn't can have a turn between two of these. */
   rank?: number;
   steps: Step[];
   /** Newest first. */
@@ -146,9 +150,18 @@ function standingOf(r: Rec, { part, after, run, ai, sorted }: Around): Standing 
   if (stage === "idea") return part || !sorted ? "shape" : "sort";
   if (after) return "waiting";
   if (r["holder"]) return "held";
-  // One that was agreed on and is in no part still has to be sorted. One that was built before was past that.
-  return part || run || !sorted ? "ready" : "sort";
+  // The plan starts none that is in no part, and a person can put it in one. A project without parts has none to choose.
+  if (r["held"] === "no part" && sorted) return "sort";
+  // The plan still has a turn for one that failed too often, but it isn't started again.
+  return r["turn"] && !r["stuck"] ? "ready" : "parked";
 }
+
+/** Whether it would be started when a person asks for it. One that is blocked, waits or is in no part would only be refused. */
+export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || held === "failed" || held === "put off";
+/** Whether something keeps it from being built that doesn't end when what it waits for is kept. */
+export const isBarred = ({ held }: Pick<Req, "held">) => held === "blocked" || held === "no part";
+/** Whether there is a "Build it" for a request that was agreed on. */
+export const canBuild = (r: Req) => (r.standing === "ready" || r.standing === "parked") && isStartable(r);
 
 /** Why an AI can't work: "Claude was signed out". */
 export function cantWork(ai: Rec | undefined): string {
@@ -191,7 +204,6 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     ({ ...s, log: ((s["log"] as string[] | undefined) ?? []).map(lineOf), reviews: reviewsOf(s.id) }) as unknown as Step;
 
   const sorted = all("part").some((p) => !p["leftOut"]);
-  let rank = 0;
   const requests = all("request").sort(byOrder).map((r): Req => {
     const steps = into(r.id, "step-of").sort(byOrder).map(stepOf);
     // A build whose AI isn't recorded may be another one's than the project's, so it has no name and waits for none.
@@ -201,7 +213,8 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     const working = steps.findIndex((s) => s.state === "working");
     return {
       ...(r as unknown as Req), standing, steps, runs, waitsFor, adds: out(r.id, "adds"), done: finishLines(r["done"]),
-      ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}), ...(standing === "ready" ? { rank: ++rank } : {}),
+      ...(part ? { part } : {}), ...(after ? { after } : {}), ...(ai ? { ai } : {}),
+      ...(standing === "ready" ? { rank: Number(r["turn"]) } : {}),
       // Steps aren't always built in their order, so the one it is on is the one that says so.
       at: working >= 0 ? working + 1 : Math.min(finished + 1, Math.max(steps.length, 1)),
       progress: standing === "trying" || standing === "kept" ? 1 : steps.length ? finished / steps.length : 0,
@@ -254,7 +267,7 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     plan,
     /** The whole plan is used up, so no new build may start. */
     stopped: plan !== undefined && plan.used >= 1,
-    pending: standing("sort", "question", "shape", "ready", "held", "waiting"),
+    pending: standing("sort", "question", "shape", "ready", "parked", "held", "waiting"),
     inFlight: standing("building", "paused", "queued").sort(byStart),
     trying: standing("trying").sort(byStart),
     kept: standing("kept").sort((a, b) => (b.keptOn ?? "").localeCompare(a.keptOn ?? "")),

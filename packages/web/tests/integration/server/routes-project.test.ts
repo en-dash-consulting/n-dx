@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, execSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
@@ -61,7 +61,7 @@ describe("extractProjectMetadata", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("reads name and description from package.json", async () => {
@@ -105,6 +105,12 @@ describe("extractProjectMetadata", () => {
 
     const meta = await extractProjectMetadata(tmpDir);
     expect(meta.nameSource).toBe("directory");
+  });
+
+  it.each([42, "   ", ["x"], null])("falls back to directory name when package.json name is %j", async (name) => {
+    await writeFile(join(tmpDir, "package.json"), JSON.stringify({ name, description: 7, version: {} }));
+    const meta = await extractProjectMetadata(tmpDir);
+    expect(meta).toMatchObject({ name: basename(tmpDir), nameSource: "directory", description: null, version: null });
   });
 
   it("handles invalid JSON in package.json", async () => {
@@ -204,7 +210,7 @@ describe("Project API routes", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("GET /api/project returns project metadata", async () => {
@@ -287,7 +293,7 @@ describe("Project API — resolved CLI name", () => {
 
   afterEach(async () => {
     await closeRouteTestServer(server);
-    await rm(tmpDir, { recursive: true, force: true });
+    await rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("returns cliName 'n-dx' when cli.name is absent from config", async () => {

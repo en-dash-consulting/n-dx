@@ -1,7 +1,8 @@
 /**
  * One workspace's run records and event streams, each read once and again
  * only when its stamp changes. A read that failed is never kept as the answer:
- * it is tried again at the next poll, and what was read before stays till then.
+ * it is tried again at the next poll. What was read before a record failed or
+ * was damaged stays, and the record is counted for as long as that lasts.
  *
  * @module web/server/app/run-files
  */
@@ -12,7 +13,7 @@ import { isAbsolute, join } from "node:path";
 import { isRecord } from "../../shared/index.js";
 import { readEventsAfter, resolveRunEventsFile } from "../run-tail.js";
 import { CLOSED, stampOf } from "./kept.js";
-import { runFactsOf, type RunFacts } from "./run-facts.js";
+import { hasDamagedReview, runFactsOf, type RunFacts } from "./run-facts.js";
 import { readLog, type RunLog } from "./run-log.js";
 
 interface RunFile {
@@ -20,7 +21,7 @@ interface RunFile {
   stamp: string | null;
   /** Null for a file that is not a run record this answer can use. */
   facts: Omit<RunFacts, "log"> | null;
-  /** It could not be read, or could not be parsed and no earlier reading of it is held. */
+  /** It, or a part of it, could not be read as it is now. `facts` can still hold what was read before. */
   broken: boolean;
   /** What names its event stream: `resolveRunEventsFile` decides whether that may be read. */
   named: { id?: unknown; eventsPath?: unknown };
@@ -122,16 +123,17 @@ export class RunFiles {
   private keepRecord(name: string, stamp: string, record: Record<string, unknown> | null): void {
     this.id++;
     const known = this.files.get(name);
-    if (!record) {
-      // One caught half written keeps what was read before; its finished write is a new stamp.
-      this.files.set(name, known ? { ...known, stamp, broken: !known.facts } : { stamp, facts: null, broken: true, named: {} });
+    const facts = record && decoded(runFactsOf(record));
+    if (!record || (!facts && known?.facts)) {
+      // What was read before stays. A file mended or written to its end is a new stamp.
+      this.files.set(name, { facts: null, named: {}, ...known, stamp, broken: true });
       return;
     }
     const { id, eventsPath } = record;
     const named = { id, ...(eventsPath === undefined ? {} : { eventsPath }) };
     // A record written again may be a run that went on, so its stream is looked at again too.
     const stream = known?.stream && { ...known.stream, ended: false };
-    this.files.set(name, { stamp, facts: decoded(runFactsOf(record)), broken: false, named: decoded(named), stream });
+    this.files.set(name, { stamp, facts, broken: hasDamagedReview(record), named: decoded(named), stream });
   }
 
   /** True when what is known of the stream changed. Nothing follows the event that ends a run, so an ended one is not looked at again. */

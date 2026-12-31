@@ -42,7 +42,9 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
     setOver(has);
     put(patch);
   };
-  const tab = useTab(), [gone, setGone] = useState<BringBack>();
+  const tab = useTab(), [gone, setGone] = useState<BringBack>(), field = useRef<HTMLTextAreaElement>(null);
+  /** Where "See the question" leads from an answer to one that isn't open anymore. */
+  const there: RefObject<HTMLElement | null> = { get current() { return field.current ?? heading.current; } };
   useHeadingAfter(heading);
   const drop = (what: Unsent) => {
     const back = discardUnsent(id, { ...(unsent.label ? { label: unsent.label } : {}), ...what }, tab);
@@ -87,7 +89,10 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
       {r?.said ? <Said said={r.said} /> : null}
       {discarded}
       {questions.map((q) => (
-        <AnswerIt key={q} {...all} question={q} past={past(answerSlot(q), q === asked, "answer", r?.question !== q, answerLeft(q))} />
+        <AnswerIt
+          key={q} {...all} question={q} {...(q === asked ? { field } : { there })}
+          past={past(answerSlot(q), q === asked, "answer", r?.question !== q, answerLeft(q))}
+        />
       ))}
       {drawn("finish", finish, of("line")) ? (
         <FinishIt {...all} past={past("finish", finish, "finish", !!r?.done.length, lacks.done ? isnt : "")} />
@@ -126,10 +131,12 @@ function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing
 function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean, left: string): string {
   if (!r && shop.missing("plan")) return "This can't be saved while the plan can't be read. It is kept here.";
   if (!r) return `The request isn't in the list anymore. ${left}`;
-  if (has) {
-    const what = { answer: "This was answered", finish: "Somebody said this", part: "It was put in a part" }[needs];
-    return `${what} in the meantime. ${left}`.trim();
+  if (has && needs === "answer") {
+    // The record shows that this one isn't open anymore, and not what became of it: an answer in it can be to another one.
+    const now = r.question ? "Another question is open now." : "This question isn't open anymore.";
+    return left ? `${now} What you typed here may not be saved.` : now;
   }
+  if (has) return `${needs === "finish" ? "Somebody said this" : "It was put in a part"} in the meantime. ${left}`.trim();
   if (missingIn(shop, r).includes(needs)) return "This can't be saved right now. It is kept here.";
   return `The request has moved on, so this can't be added to it anymore. ${left}`;
 }
@@ -141,19 +148,28 @@ const Past = ({ said, onDrop }: { said: string | undefined; onDrop: () => void }
   </>
 ) : null);
 
-function AnswerIt({ id, unsent, keep, drop, past, question }: PanelProps & { question: string }) {
-  const field = useId(), entry = settling(id), slot = answerSlot(question), tab = useTab(), locked = useSending(entry)?.slot === slot;
+interface AnswerProps extends PanelProps {
+  question: string;
+  /** Its field, when it is the open question. */
+  field?: RefObject<HTMLTextAreaElement | null>;
+  /** Where the keyboard goes from its refusal, when it isn't. */
+  there?: RefObject<HTMLElement | null>;
+}
+function AnswerIt({ id, unsent, keep, drop, past, question, field, there }: AnswerProps) {
+  const name = useId(), entry = settling(id), slot = answerSlot(question), tab = useTab(), locked = useSending(entry)?.slot === slot;
   const text = unsent.answers?.[question] ?? "", answer = text.trim();
   const write = (words: string) => keep({ answers: { ...unsent.answers, [question]: words } });
   return (
     <form className="nx-panel" onSubmit={sendNothing}>
-      <h2><label htmlFor={field}>{question}</label></h2>
-      <textarea id={field} className="nx-field" rows={3} readOnly={locked} value={text} onChange={(e) => write(e.target.value)} />
+      <h2><label htmlFor={name}>{question}</label></h2>
+      <textarea
+        id={name} ref={field} className="nx-field" rows={3} readOnly={locked} value={text} onChange={(e) => write(e.target.value)}
+      />
       <Past said={past} onDrop={() => drop({ answers: { [question]: text } })} />
       <div className="nx-actions">
         <ActButton
-          submit act="agree" args={{ id, answer }} look="primary" busy="Saving…" disabled={!answer} offered={!past}
-          entry={entry} slot={slot} onDone={() => settled({ id, answer }, tab, question)}
+          submit act="agree" args={{ id, question, answer }} look="primary" busy="Saving…" disabled={!answer} offered={!past}
+          entry={entry} slot={slot} {...(there ? { place: there } : {})} onDone={() => settled({ id, answer }, tab, question)}
         >
           Answer
         </ActButton>

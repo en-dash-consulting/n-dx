@@ -20,9 +20,14 @@ export function saveAsItIs({ said, before, question, answer }: AppActs["read"]):
 export class ActRefused extends Error {
   readonly reply: Refusal;
 
-  constructor(readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING]) {
+  constructor(readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING], more: Pick<Refusal, "needs"> = {}) {
     super(said);
     this.name = "ActRefused";
-    this.reply = { ok: false, said, ways };
+    this.reply = { ok: false, ...more, said, ways };
   }
+}
+
+/** Somebody settled it another way since the page was read. Theirs stays, and what was typed is still on the page. */
+export function changedSince(said: string, way: WayOn): ActRefused {
+  return new ActRefused(409, said, [way], { needs: "changed-since" });
 }

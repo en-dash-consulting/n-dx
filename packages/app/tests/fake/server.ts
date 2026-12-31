@@ -32,10 +32,33 @@ export async function actOn<Name extends AppActName>(state: AppState, name: Name
     if (refused instanceof Error && refused.name === "ActRefusal") return refused.message;
     throw refused;
   }
-  return {
+  return inLine({
     ...state,
     nodes: [...store.graph.allNodes()] as unknown as AppState["nodes"],
     edges: [...store.graph.allEdges()] as AppState["edges"],
+  });
+}
+
+/** Gives what can be started its turn, in the plan's order. A project's own server reads the turns from its plan. */
+function inLine(state: AppState): AppState {
+  const stageOf = new Map(state.nodes.map((n) => [n.id, n["stage"]]));
+  const waits = (id: string) => state.edges.some((e) => e.kind === "after" && e.from === id && stageOf.get(e.to) !== "kept");
+  const sorted = state.nodes.some((n) => n.kind === "part" && !n["leftOut"]);
+  const isLoose = (id: string) => sorted && !state.edges.some((e) => e.kind === "about" && e.from === id);
+  // "no part" may be this server's own word from the last answer, so it is worked out anew.
+  const isFree = (n: AppState["nodes"][number]) => n["stage"] === "ready" && (!n["held"] || n["held"] === "no part") && !waits(n.id);
+  const line = state.nodes.filter((n) => n.kind === "request" && isFree(n) && !isLoose(n.id))
+    .sort((a, b) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0)).map((n) => n.id);
+  return {
+    ...state,
+    nodes: state.nodes.map((n) => {
+      if (n.kind !== "request") return n;
+      const { turn: _, ...rest } = n, at = line.indexOf(n.id);
+      // Once somebody started it, nothing holds it.
+      if (n["stage"] === "building" || isFree(n)) delete rest["held"];
+      if (isFree(n) && isLoose(n.id)) rest["held"] = "no part";
+      return at < 0 ? rest : { ...rest, turn: at + 1 };
+    }),
   };
 }
 

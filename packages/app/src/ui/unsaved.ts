@@ -1,5 +1,5 @@
 import type { AppActs, Draft, Reading } from "../contract.js";
-import { addressOf, ASKED, ELSE, keyOf, linesOf, sentAs, type Answered, type Typed } from "./asking.js";
+import { addressOf, answersIn, ASKED, ELSE, keyOf, linesOf, sentAs, type Answered, type Typed } from "./asking.js";
 import { useKept, useTab, type Tab } from "./kept.js";
 import type { Req } from "./model.js";
 
@@ -151,9 +151,9 @@ export function discard(key: string, tab: Tab): BringBack {
 }
 
 /** Writes down what a save sent, and lets go of what has nothing else in it. Whatever was typed since stays. */
-export function saved(key: string, typed: Typed, { before, answer, draft }: AppActs["save"], id: string | undefined, tab: Tab): void {
-  const entry = tab.get<Entry>(key) ?? entryOf(typed, tab), root = rootOf(entry), { said } = typed;
-  const all = sentAs(typed), sentThem = JSON.stringify([before, answer]) === JSON.stringify([all.before, all.answer]);
+export function saved(key: string, typed: Typed, args: AppActs["save"], id: string | undefined, tab: Tab): void {
+  const entry = tab.get<Entry>(key) ?? entryOf(typed, tab), root = rootOf(entry), { said } = typed, { draft } = args;
+  const sentThem = JSON.stringify(answersIn(args)) === JSON.stringify(answersIn(sentAs(typed)));
   const pieces: Piece[] = [
     words(said), ...(sentThem ? typed.answers.map(answered) : []),
     ...linesOf(draft?.done ?? []).map((text): Piece => ({ of: "line", text })),

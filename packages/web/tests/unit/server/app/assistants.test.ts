@@ -147,6 +147,17 @@ describe("which AI builds the project, and which built each run", () => {
   });
 });
 
+it("keeps what was read before and says the last look failed", () => {
+  const { nodes, gaps } = at(facts({
+    missing: "failed", plans: { claude: { figure: FIGURE, missing: null }, codex: { figure: FIGURE, missing: "failed" } },
+  }));
+  expect(nodes.map((n) => n.used)).toEqual([0.02, 0.02]);
+  expect(gaps).toEqual([
+    { about: "computer", said: "The AIs on this computer could not be looked for." },
+    { about: "usage", said: "The newest record of how much of your Codex plan is used could not be read." },
+  ]);
+});
+
 describe("troublesOf", () => {
   const LIMIT = "You've hit your 5-hour limit · resets 6:40am (America/New_York)";
   const SIGNED_OUT = { status: "error_transient", diagnosis: { class: "vendor-transient", summary: "s", evidence: [], actions: [{ kind: "re-authenticate", label: "l" }], attempt: { n: 1, of: 3 } } };
@@ -228,6 +239,13 @@ describe("troublesOf", () => {
     const confined = { ...SIGNED_OUT, diagnosis: { ...SIGNED_OUT.diagnosis, actions: [{ kind: "sandbox-login", label: "l" }] } };
     expect(troublesOf([run(confined)])).toEqual({});
     expect(troublesOf([])).toEqual({});
+  });
+
+  it("is signed out for no longer than a day after the run that said so", () => {
+    const f = facts({ troubles: troublesOf([run(SIGNED_OUT)]) });
+    const over = NOW + 23 * HOUR;
+    expect([over - 1, over].map((now) => at(f, now).claude.state)).toEqual(["signed out", "connected"]);
+    expect(momentsOf(f)).toContain(over);
   });
 });
 
