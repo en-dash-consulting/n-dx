@@ -156,6 +156,47 @@ describe("the Standalone executables workflow", () => {
     expect(step).toMatch(/script -qec/);
     expect(step).toContain('[ ! -f "$proj/CLAUDE.md" ]');
   });
+
+  /** The text of one step, from its `- name:` line to the next step's. */
+  const step = (name) => {
+    const start = build.indexOf(`- name: ${name}\n`);
+    expect(start, `step "${name}"`).toBeGreaterThan(-1);
+    const end = build.indexOf("\n      - name:", start + 1);
+    return build.slice(start, end === -1 ? undefined : end);
+  };
+  const runners = Object.fromEntries([...build.matchAll(/- \{ target: ([\w-]+), runner: ([\w.-]+) \}/g)].map((m) => [m[1], m[2]]));
+
+  it("builds darwin-arm64 on the Intel Mac runner, so no build waits for a scarce Apple silicon runner", () => {
+    expect(Object.keys(runners).sort()).toEqual(["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win-arm64", "win-x64"]);
+    expect(runners["darwin-arm64"]).toBe("macos-15-intel");
+    expect(runners["darwin-x64"]).toBe("macos-15-intel");
+    for (const runner of Object.values(runners)) {
+      expect(runner.startsWith("macos") ? runner.endsWith("-intel") : true, runner).toBe(true);
+    }
+  });
+
+  it("leaves only darwin-arm64 out of the smoke tests, which every other target still runs", () => {
+    expect(step("Smoke test")).toContain("\n        if: matrix.target != 'darwin-arm64'\n");
+    expect(step("Smoke test init in a terminal without Node")).toContain(
+      "\n        if: runner.os != 'Windows' && matrix.target != 'darwin-arm64'\n",
+    );
+  });
+
+  it("fails the darwin-arm64 build unless both copies are arm64 only and validly signed", () => {
+    const check = step("Check the Apple silicon build's architecture and signature");
+    expect(check).toContain("\n        if: matrix.target == 'darwin-arm64'\n");
+    expect(check).toContain("set -euo pipefail");
+    expect(check).toContain("for exe in dist-exe/darwin-arm64/ndx dist-exe/darwin-arm64/app/ndx; do");
+    expect(check).toContain('archs=$(lipo -archs "$exe")');
+    expect(check).toMatch(/\[ "\$archs" = arm64 \] \|\| \{ .*exit 1; \}/);
+    expect(check).toContain('codesign --verify --strict "$exe"');
+  });
+
+  it("archives and uploads every target, darwin-arm64 included, under its usual name", () => {
+    expect(step("Archive")).not.toMatch(/\n        if:/);
+    expect(step("Archive")).toContain('name="ndx-${version}-${TARGET}"');
+    expect(step("Upload artifact")).not.toMatch(/\n        if:/);
+  });
 });
 
 /** A minimal PE32+ image: headers, a body, and optionally an 8-byte-aligned certificate table at the end. */

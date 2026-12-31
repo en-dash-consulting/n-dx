@@ -122,8 +122,9 @@ A macOS target built anywhere other than a Mac comes out unsigned. Sign it on a
 Mac (`codesign --sign - ndx`) before it can run on Apple silicon.
 
 The **Standalone executables** workflow (`.github/workflows/standalone-exe.yml`)
-builds every target on its own native runner and smoke-tests each binary. Run
-it by hand with a `release-tag` to attach the archives and a `SHA256SUMS.txt`
+builds every target and smoke-tests each binary on its own native runner,
+except the Apple silicon build. That one is made on an Intel Mac, which checks
+its architecture and signature but cannot start it. Run it by hand with a `release-tag` to attach the archives and a `SHA256SUMS.txt`
 to that GitHub release.
 
 ### How one file runs many programs
