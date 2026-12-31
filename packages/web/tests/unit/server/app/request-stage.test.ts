@@ -1,0 +1,55 @@
+/**
+ * The one rule for where a request is, and the words for a build that failed.
+ *
+ * @see src/server/app/request-stage.ts
+ */
+import { describe, it, expect } from "vitest";
+import { stageOf, troubleOf, type RequestFacts } from "../../../../src/server/app/request-stage.js";
+
+const TODAY = "2026-12-31";
+const facts = (more: Partial<RequestFacts> = {}): RequestFacts =>
+  ({ applied: false, completed: false, calledOff: false, agreed: true, workLeft: false, live: false, ...more });
+const last = (finishedAt: string | null, more = {}) => ({ completed: true, committed: true, finishedAt, ...more });
+
+describe("stageOf", () => {
+  it.each<[string, Partial<RequestFacts>, string]>([
+    ["nothing agreed yet", { agreed: false }, "idea"],
+    ["agreed and not started", {}, "ready"],
+    ["a live build", { live: true, workLeft: true, last: last(null, { completed: false }) }, "building"],
+    ["built and saved today", { last: last("2026-12-31T08:00:00.000Z") }, "trying"],
+    ["completed, last built 14 days ago", { completed: true, last: last("2026-12-17T23:00:00.000Z") }, "trying"],
+    ["completed, last built 15 days ago", { completed: true, last: last("2026-12-16T01:00:00.000Z") }, "kept"],
+    ["completed with no build recorded", { completed: true }, "kept"],
+    ["applied, however recently it was built", { applied: true, completed: true, last: last("2026-12-31T08:00:00.000Z") }, "kept"],
+    ["called off", { calledOff: true, last: last("2026-12-31T08:00:00.000Z") }, "out"],
+    ["one step built and another left", { workLeft: true, last: last("2026-12-31T08:00:00.000Z") }, "ready"],
+    ["a build that saved nothing", { last: last("2026-12-31T08:00:00.000Z", { committed: false }) }, "ready"],
+    ["a build that failed", { last: last("2026-12-31T08:00:00.000Z", { completed: false }) }, "ready"],
+  ])("%s", (_, more, stage) => {
+    expect(stageOf(facts(more), TODAY)).toBe(stage);
+  });
+});
+
+describe("troubleOf", () => {
+  const CLASSES = ["claim-lost", "vendor-transient", "review-blocked", "test-gate-new", "test-gate-preexisting",
+    "completion-held", "no-changes", "budget-timeout", "unclassified", "something-new"];
+
+  it.each(CLASSES)("says %s in one plain sentence", (name) => {
+    const { trouble, troubleWhy } = troubleOf({ status: "failed", diagnosis: { class: name } }, null);
+    expect(trouble).toMatch(/^[A-Z][^.]*\.$/);
+    expect(`${trouble} ${troubleWhy}`).not.toMatch(/[\\/`]|ndx|hench|rex|worktree|gate|PRD|vendor|—/i);
+  });
+
+  it("tells a sign-in problem from an AI that stopped answering", () => {
+    const why = (action: string) => troubleOf({ status: "failed", diagnosis: { class: "vendor-transient", action } }, null).trouble;
+    expect(why("re-authenticate")).toContain("sign in");
+    expect(why("retry-later")).toContain("stopped answering");
+  });
+
+  it("says when it won't be started again on its own", () => {
+    expect(troubleOf({ status: "timeout" }, 3)).toEqual({
+      trouble: "The build ran out of time.",
+      troubleWhy: "It may be too much for one step. It has gone wrong 3 times in a row, so it won't be started again on its own.",
+    });
+  });
+});

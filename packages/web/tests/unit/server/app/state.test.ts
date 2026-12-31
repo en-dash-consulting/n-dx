@@ -7,16 +7,20 @@ import { describe, it, expect } from "vitest";
 import type { V2Tree } from "../../../../src/server/rex-gateway.js";
 import type { AppState } from "../../../../src/shared/index.js";
 import { answerOf, groupOf } from "../../../../src/server/app/group.js";
-import { composePlan, type PlanRead } from "../../../../src/server/app/state.js";
+import { composePlan, composeWork, type PlanRead } from "../../../../src/server/app/state.js";
 
 const NOW = new Date("2026-12-31T00:00:00.000Z");
 const LATER = new Date("2026-12-31T01:00:00.000Z");
 const change = (id: string, fields: Record<string, unknown> = {}) => ({ type: "change", id, title: id, slug: id, ...fields });
 const plan = (changes: unknown[], unread = 0): PlanRead => ({ of: "plan", title: "Shop", tree: { product: [], changes } as unknown as V2Tree, unread });
-const state = (read: PlanRead, now = NOW): AppState =>
-  JSON.parse(answerOf([groupOf(composePlan({ project: { name: "shop" }, plan: read, me: null }))], now));
+const state = (read: PlanRead, now = NOW, unreadRuns = 0): AppState => {
+  const plan = composePlan(read, null);
+  const building = { runs: [], today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown" as const };
+  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns });
+  return JSON.parse(answerOf([groupOf(work), groupOf(plan.product)], now)) as AppState;
+};
 
-describe("the plan's group, answered", () => {
+describe("the plan and its builds, answered", () => {
   it("keeps its version while only the clock moves, and changes it with a record", () => {
     const first = state(plan([change("a")]));
     const later = state(plan([change("a")]), LATER);
@@ -36,6 +40,11 @@ describe("the plan's group, answered", () => {
     expect(more).toEqual({ request: 1 });
     expect(edges).toEqual([{ kind: "after", from: "a", to: "k200" }]);
     expect(nodes[0]).toMatchObject({ kind: "project", label: "Shop", firstKept: "2026-01-01" });
+  });
+
+  it("says how many builds' records could not be read", () => {
+    expect(state(plan([change("a")]), NOW, 1).gaps).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
+    expect(state(plan([change("a")]), NOW, 3).gaps).toEqual([{ about: "runs", said: "The records of 3 builds could not be read." }]);
   });
 
   it.each<[string, PlanRead, string]>([

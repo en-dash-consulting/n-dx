@@ -1,6 +1,10 @@
 /**
  * Everything asked for: the `request` and `step` records, from the plan's
- * change layer. Pure.
+ * change layer and what building them came to. Pure.
+ *
+ * It is done in two parts, because a build writes its records every few
+ * seconds and the plan seldom changes: `readRequests` reads the plan, and
+ * `composeRequests` adds the builds to what that kept.
  *
  * Every open change is sent. Of the closed ones only the newest are, so the
  * answer stays small on a project with years of history; the rest are counted.
@@ -12,9 +16,14 @@ import { findActionableWork, isAppliedChange, isOpenChange } from "../rex-gatewa
 import type { ChangeNode, RuleNode } from "../rex-gateway.js";
 import { shownTitle } from "../prd-io.js";
 import { identityKey, parseIdentity } from "../../shared/index.js";
-import type { AppEdge, AppNode } from "../../shared/index.js";
+import type { AppEdge, AppNode, WhereItIs } from "../../shared/index.js";
+import { agreedLines } from "./agreed-lines.js";
+import {
+  buildRecords, buildsByRequest, isLive, stepProgress, troubleWith, type JudgedRun, type Owner, type RequestBuilds,
+} from "./builds.js";
 import { areaOf, clip, textOf, type Composed, type Plan } from "./plan.js";
 import { addedAbilities } from "./product.js";
+import { stageOf, type RequestStage } from "./request-stage.js";
 
 /** Closed requests sent, newest first. */
 export const CLOSED_REQUESTS_SENT = 200;
@@ -22,6 +31,39 @@ export const CLOSED_REQUESTS_SENT = 200;
 /** Rex's priorities, first to last. A change without one is selected as medium. */
 const PRIORITIES = ["critical", "high", "medium", "low"] as const;
 const PRIORITY_WORD = { critical: "High", high: "High", medium: "Medium", low: "Low" } as const;
+
+/** A request as the plan alone tells it. */
+export interface PlanRequest {
+  node: AppNode;
+  steps: AppNode[];
+  edges: AppEdge[];
+  /** Its finish line, a sentence each. */
+  done: string[];
+  applied: boolean;
+  completed: boolean;
+  calledOff: boolean;
+  /** A request inside it is still open. */
+  innerOpen: boolean;
+  /** The day it closed, as `YYYY-MM-DD`; nothing when that was not recorded. */
+  closedOn?: string;
+}
+
+export interface PlanRequests {
+  /** Open ones in the queue's order, then closed ones, newest first. */
+  requests: PlanRequest[];
+  /** Whose work each task is, by task id. */
+  owners: ReadonlyMap<string, Owner>;
+}
+
+/** What building came to, and the day it is read on. */
+export interface Building {
+  runs: readonly JudgedRun[];
+  /** `YYYY-MM-DD`. */
+  today: string;
+  /** Failures in a row that stop a step from being started again. */
+  stuckAfter: number;
+  whereIs: (commits: readonly string[]) => WhereItIs;
+}
 
 export interface ComposedRequests extends Composed {
   /** Closed requests left out. */
@@ -31,25 +73,107 @@ export interface ComposedRequests extends Composed {
 }
 
 /** `me` is the current git user: a request of their own names no holder. */
-export function composeRequests(plan: Plan, me: string | null): ComposedRequests {
+export function readRequests(plan: Plan, me: string | null): PlanRequests {
   const changes = plan.index.entries.map((e) => e.node).filter((n) => n.type === "change");
   const pending = inQueueOrder(plan, changes.filter((c) => !isClosed(c)));
   const closed = changes.filter(isClosed).sort((a, b) => closedTime(b) - closedTime(a));
+  const owners = new Map<string, Owner>();
+  const requests = [...pending, ...closed].map((change): PlanRequest => {
+    const steps = (change.children ?? []).filter(isStep);
+    const done = finishLine(change);
+    const applied = isAppliedChange(change);
+    const completed = change.status === "completed";
+    const closedOn = closedAt(change)?.slice(0, 10);
+    owners.set(change.id, { request: change.id });
+    for (const child of change.children ?? []) {
+      if (child.type !== "change") own(owners, child, change.id, isStep(child) ? child.id : undefined);
+    }
+    return {
+      node: requestNode(change, done, steps.length, me),
+      steps: steps.map(stepNode),
+      edges: requestEdges(plan, change),
+      done, applied, completed,
+      calledOff: !applied && !completed && isClosed(change),
+      innerOpen: (change.children ?? []).some((c) => c.type === "change" && !isClosed(c)),
+      ...(closedOn ? { closedOn } : {}),
+    };
+  });
+  return { requests, owners };
+}
+
+/** A subtask is built as part of its task. */
+function own(owners: Map<string, Owner>, node: RuleNode, request: string, step: string | undefined): void {
+  owners.set(node.id, { request, ...(step ? { step } : {}) });
+  for (const child of node.children ?? []) own(owners, child, request, step);
+}
+
+export function composeRequests({ requests, owners }: PlanRequests, building: Building): ComposedRequests {
+  const builds = buildsByRequest(building.runs, owners);
+  const staged = requests.map((request) => {
+    const its = builds.get(request.node.id);
+    return { request, its, stage: requestStage(request, its, building.today) };
+  });
+  // A result nobody has decided on is never one of those left out.
+  const isShut = (stage: RequestStage): boolean => stage === "kept" || stage === "out";
+  const shut = staged.filter((s) => isShut(s.stage));
+  const sent = [...staged.filter((s) => !isShut(s.stage)), ...shut.slice(0, CLOSED_REQUESTS_SENT)];
 
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
-  [...pending, ...closed.slice(0, CLOSED_REQUESTS_SENT)].forEach((change, order) => {
-    const steps = (change.children ?? []).filter(isStep);
-    nodes.push(requestNode(change, order, steps.length, me));
-    edges.push(...requestEdges(plan, change));
-    steps.forEach((step, at) => {
-      nodes.push(stepNode(step, at));
-      edges.push({ kind: "step-of", from: step.id, to: change.id });
-    });
+  sent.forEach(({ request, its, stage }, order) => {
+    const steps = stepsOf(request, its);
+    nodes.push({ ...request.node, stage, order, size: steps.length, ...builtFields(request, its, stage, building) });
+    edges.push(...request.edges);
+    for (const step of steps) {
+      const run = its?.newest.get(step.id) ?? (request.steps.length === 0 ? its?.newest.get(null) : undefined);
+      nodes.push(run ? { ...step, ...stepProgress(run) } : step);
+      edges.push({ kind: "step-of", from: step.id, to: request.node.id });
+    }
+    if (!its) return;
+    const records = buildRecords(request.node.id, its, (run) =>
+      owners.get(run.taskId)?.step ?? (request.steps.length === 0 ? steps[0]?.id : undefined));
+    nodes.push(...records.nodes);
+    edges.push(...records.edges);
   });
 
-  const firstKept = closed.flatMap((c) => keptOn(c) ?? []).sort()[0];
-  return { nodes, edges, leftOut: Math.max(0, closed.length - CLOSED_REQUESTS_SENT), ...(firstKept ? { firstKept } : {}) };
+  const firstKept = shut.flatMap((s) => (s.stage === "kept" && s.request.closedOn) || []).sort()[0];
+  return { nodes, edges, leftOut: Math.max(0, shut.length - CLOSED_REQUESTS_SENT), ...(firstKept ? { firstKept } : {}) };
+}
+
+function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, today: string): RequestStage {
+  const last = builds?.runs[0];
+  return stageOf({
+    ...request,
+    agreed: request.done.length > 0,
+    workLeft: !request.completed && (request.innerOpen || request.steps.some((s) => s.state !== "done")),
+    live: builds?.runs.some(isLive) ?? false,
+    ...(last ? { last: { completed: last.status === "completed", committed: last.commits.length > 0, finishedAt: last.finishedAt } } : {}),
+  }, today);
+}
+
+/** What a request only has once something was built for it. */
+function builtFields(
+  { steps, done, completed, closedOn }: PlanRequest, builds: RequestBuilds | undefined, stage: RequestStage, building: Building,
+): Partial<AppNode> {
+  const built = stage === "trying" || stage === "kept";
+  const passed = [...(builds?.newest.values() ?? [])].filter((r) => r.status === "completed").flatMap((r) => r.passedTests);
+  const isDone = (id: string | null): boolean => completed || steps.some((s) => s.id === id && s.state === "done");
+  const trouble = builds && !built && stage !== "out" ? troubleWith(builds, isDone, building.stuckAfter) : undefined;
+  return {
+    ...trouble,
+    ...((built || stage === "building") && done.length > 0 ? { lines: agreedLines(done, passed) } : {}),
+    ...(built ? { where: building.whereIs(builds?.runs.flatMap((r) => r.commits.map((c) => c.sha)) ?? []) } : {}),
+    ...(stage === "kept" && closedOn ? { keptOn: closedOn } : {}),
+  };
+}
+
+/**
+ * A request nobody split is built as one step. It has no task of its own, so
+ * once a build of it is recorded, one stands in to carry its progress.
+ */
+function stepsOf({ node, steps, completed }: PlanRequest, builds: RequestBuilds | undefined): AppNode[] {
+  if (steps.length > 0 || !builds) return steps;
+  return [{ id: `${node.id}:step`, kind: "step", label: node.label, state: completed ? "done" : "next", order: 0 }];
 }
 
 /**
@@ -60,11 +184,6 @@ function isClosed(change: RuleNode): boolean {
   return !isOpenChange(change) || change.status === "completed";
 }
 
-/** Closed with its work kept. A change that was called off kept nothing. */
-function isKept(change: RuleNode): boolean {
-  return isAppliedChange(change) || change.status === "completed";
-}
-
 /** When it closed. A migrated change was applied long after it was completed, so that comes last. */
 function closedAt(change: RuleNode): string | undefined {
   return change.completedAt ?? change.endedAt ?? change.appliedAt;
@@ -72,11 +191,6 @@ function closedAt(change: RuleNode): string | undefined {
 
 function closedTime(change: RuleNode): number {
   return Date.parse(closedAt(change) ?? change.lastModified ?? "") || 0;
-}
-
-/** The day it was kept, as `YYYY-MM-DD`; nothing when that was not recorded. */
-function keptOn(change: RuleNode): string | undefined {
-  return isKept(change) ? closedAt(change)?.slice(0, 10) : undefined;
 }
 
 /**
@@ -103,30 +217,26 @@ function inQueueOrder(plan: Plan, open: RuleNode[]): RuleNode[] {
  */
 function finishLine(node: RuleNode): string[] {
   const own = Array.isArray(node.acceptanceCriteria) ? node.acceptanceCriteria.flatMap((line) => textOf(line) ?? []) : [];
-  return own.length > 0 ? own : (node.children ?? []).filter((c) => (c.type === "change" && !isCalledOff(c)) || isStep(c)).flatMap(finishLine);
+  if (own.length > 0) return own;
+  return (node.children ?? []).filter((c) => (c.type === "change" && !isCalledOff(c)) || isStep(c)).flatMap(finishLine);
 }
 
 /** Who asked for it is not recorded, so `source` is left out. */
-function requestNode(change: RuleNode, order: number, size: number, me: string | null): AppNode {
-  const done = finishLine(change);
+function requestNode(change: RuleNode, done: string[], size: number, me: string | null): AppNode {
   const plain = textOf((change as ChangeNode).summary);
   const question = textOf(change.question);
   const holder = holderOf(change, me);
-  const kept = keptOn(change);
   return {
     id: change.id,
     kind: "request",
     label: clip(shownTitle(change), 80),
     said: change.title,
-    stage: isKept(change) ? "kept" : isClosed(change) ? "out" : done.length > 0 ? "ready" : "idea",
     done: done.join("\n"),
     ...(plain ? { plain } : {}),
     ...(question ? { question } : {}),
     priority: PRIORITY_WORD[(change as ChangeNode).priority ?? "medium"],
     size,
-    order,
     ...(holder ? { holder } : {}),
-    ...(kept ? { keptOn: kept } : {}),
   };
 }
 

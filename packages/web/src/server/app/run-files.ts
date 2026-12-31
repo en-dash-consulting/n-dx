@@ -1,0 +1,184 @@
+/**
+ * One workspace's run records and event streams, each read once and again
+ * only when its modified time or size changes.
+ *
+ * @module web/server/app/run-files
+ */
+
+import { readdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import { isRecord } from "../../shared/index.js";
+import { readEventsAfter, resolveRunEventsFile } from "../run-tail.js";
+import { stampOf } from "./kept.js";
+import { runFactsOf, type RunFacts } from "./run-facts.js";
+import { readLog, type RunLog } from "./run-log.js";
+
+interface RunFile {
+  stamp: string;
+  /** Null for a file that is not a run record this answer can use. */
+  facts: Omit<RunFacts, "log"> | null;
+  /** It could not be parsed, and no earlier reading of it is held. */
+  broken: boolean;
+  /** What names its event stream: `resolveRunEventsFile` decides whether that may be read. */
+  named: { id?: unknown; eventsPath?: unknown };
+  /** Absent until its stream was looked for. */
+  stream?: { stamp: string; ended: boolean; log: RunLog };
+}
+
+const NO_LOG: RunLog = { stages: new Set(), lines: [] };
+
+/** Records read together. Reading happens off the server's thread; only parsing holds it. */
+const READ_AT_ONCE = 8;
+/** How long to read streams before letting the server answer something else. */
+const HOLD_MS = 20;
+
+export class RunFiles {
+  private readonly files = new Map<string, RunFile>();
+  /** The files whose run is the newest of its task: only those show what they did. */
+  private newest: string[] = [];
+  private reading: Promise<unknown> = Promise.resolve();
+  private id = 0;
+
+  /** Every run recorded under `runsDir`. `id` differs whenever anything had to be read again. */
+  read(runsDir: string, projectDir: string): Promise<{ runs: RunFacts[]; broken: number; id: number }> {
+    // One at a time: a reader that started earlier may have missed the newest write.
+    const mine = this.reading.then(async () => {
+      await this.refreshRecords(runsDir);
+      await this.refreshStreams(runsDir, projectDir);
+      const files = [...this.files.values()];
+      return {
+        runs: files.flatMap((f) => (f.facts ? [{ ...f.facts, log: f.stream?.log ?? NO_LOG }] : [])),
+        broken: files.filter((f) => f.broken).length,
+        id: this.id,
+      };
+    });
+    this.reading = mine.catch(() => undefined);
+    return mine;
+  }
+
+  private async refreshRecords(runsDir: string): Promise<void> {
+    const before = this.id;
+    const names = new Set(recordNames(runsDir));
+    for (const name of this.files.keys()) {
+      if (!names.has(name)) {
+        this.files.delete(name);
+        this.id++;
+      }
+    }
+    // Each stamp is taken before its file is opened.
+    const changed = [...names].map((name) => ({ name, stamp: stampOf(join(runsDir, name)) }))
+      .filter(({ name, stamp }) => this.files.get(name)?.stamp !== stamp);
+    for (let at = 0; at < changed.length; at += READ_AT_ONCE) {
+      const batch = changed.slice(at, at + READ_AT_ONCE);
+      const texts = await Promise.all(batch.map(({ name }) => textOf(join(runsDir, name))));
+      batch.forEach(({ name, stamp }, i) => this.keepRecord(name, stamp, parseRecord(texts[i]!)));
+    }
+    if (this.id !== before) this.newest = newestOfEachTask(this.files);
+  }
+
+  /** Pauses now and then once there is much to read, so the server can answer something else. */
+  private async refreshStreams(runsDir: string, projectDir: string): Promise<void> {
+    let since = performance.now();
+    for (const name of this.newest) {
+      if (!this.refreshStream(runsDir, name, projectDir)) continue;
+      this.id++;
+      if (performance.now() - since > HOLD_MS) {
+        await new Promise((resolve) => setImmediate(resolve));
+        since = performance.now();
+      }
+    }
+  }
+
+  private keepRecord(name: string, stamp: string, record: Record<string, unknown> | null): void {
+    this.id++;
+    const known = this.files.get(name);
+    if (!record) {
+      // One caught half written keeps what was read before; its finished write is a new stamp.
+      this.files.set(name, known ? { ...known, stamp } : { stamp, facts: null, broken: true, named: {} });
+      return;
+    }
+    const { id, eventsPath } = record;
+    const named = { id, ...(eventsPath === undefined ? {} : { eventsPath }) };
+    // A record written again may be a run that went on, so its stream is looked at again too.
+    const stream = known?.stream && { ...known.stream, ended: false };
+    this.files.set(name, { stamp, facts: decoded(runFactsOf(record)), broken: false, named: decoded(named), stream });
+  }
+
+  /** True when the stream was read. Nothing follows the event that ends a run, so an ended one is not looked at again. */
+  private refreshStream(runsDir: string, name: string, projectDir: string): boolean {
+    const file = this.files.get(name)!;
+    if (file.stream?.ended) return false;
+    const stamp = stampOf(eventsPathOf(runsDir, name, file.named));
+    if (file.stream?.stamp === stamp) return false;
+    const found = resolveRunEventsFile({ run: file.named, runsDir, worktreeRoot: projectDir }, [projectDir]);
+    const events = found.kind === "file" ? readEventsAfter(found.path, 0, Infinity).events : [];
+    file.stream = {
+      stamp,
+      ended: events.at(-1)?.kind === "run_finished",
+      log: events.length > 0 ? readLog(events, file.facts!.worktreeRoot ?? projectDir) : NO_LOG,
+    };
+    return true;
+  }
+}
+
+function newestOfEachTask(files: ReadonlyMap<string, RunFile>): string[] {
+  const newest = new Map<string, { name: string; startedAt: string }>();
+  for (const [name, { facts }] of files) {
+    if (!facts) continue;
+    const startedAt = facts.startedAt ?? "";
+    const known = newest.get(facts.taskId);
+    if (!known || startedAt > known.startedAt) newest.set(facts.taskId, { name, startedAt });
+  }
+  return [...newest.values()].map((n) => n.name);
+}
+
+/** Where the stream should be, to see it change. Only a stat is made of a path the record names. */
+function eventsPathOf(runsDir: string, name: string, { eventsPath }: RunFile["named"]): string {
+  return typeof eventsPath === "string" && isAbsolute(eventsPath) ? eventsPath : join(runsDir, name.replace(/\.json$/, ".events.jsonl"));
+}
+
+/** Hench writes a run's record as `<run id>.json`. No folder is no runs. */
+function recordNames(runsDir: string): string[] {
+  try {
+    return readdirSync(runsDir).filter((name) => name.endsWith(".json") && !name.startsWith("."));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+}
+
+/**
+ * The file as one character a byte, for {@link decoded} to finish. Empty when
+ * it was deleted since it was listed: the next reading drops it.
+ *
+ * Most of a record is the assistant's tool calls, which nothing here keeps.
+ * JSON's own characters are the same in both encodings, so decoding only what
+ * is kept takes a third off reading a long history for the first time.
+ */
+async function textOf(path: string): Promise<string> {
+  try {
+    return (await readFile(path)).toString("latin1");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw err;
+  }
+}
+
+/** `value` with every string in it read as UTF-8. */
+function decoded<T>(value: T): T {
+  if (typeof value === "string") return (/[\x80-\xff]/.test(value) ? Buffer.from(value, "latin1").toString("utf-8") : value) as T;
+  if (Array.isArray(value)) return value.map(decoded) as T;
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, decoded(v)])) as T;
+  return value;
+}
+
+/** Null for one that is half written or damaged. The caller counts it. */
+function parseRecord(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,70 @@
+/**
+ * What a build did, told from its events without a path, a command or a stage nobody recorded.
+ *
+ * @see src/server/app/run-log.ts
+ */
+import { describe, it, expect } from "vitest";
+import { furthest, LOG_LINES_SENT, readLog } from "../../../../src/server/app/run-log.js";
+
+const ROOT = "/work/shop";
+/** An event at second `s` of a minute, in this computer's own time. */
+const event = (s: number, kind: string, summary = "", more: Record<string, unknown> = {}) =>
+  ({ kind, summary, at: new Date(2026, 11, 31, 9, 38, s).toISOString(), ...more });
+const edit = (s: number, path: string) => event(s, "file_edited", `Edited ${path}`, { detail: path });
+
+describe("readLog", () => {
+  it("tells a build in plain words, with the stage each thing belongs to", () => {
+    const log = readLog([
+      event(0, "brief_loaded", 'Brief loaded for "Sign up"', { detail: "model x, vendor claude" }),
+      event(1, "files_read", "Read 2 files", { counts: { files: 2 } }),
+      event(2, "files_read", "Read 3 files", { counts: { files: 3 } }),
+      edit(3, "/work/shop/src/a.ts"), edit(4, "/work/shop/src/a.ts"), edit(5, "/work/shop/src/b.ts"),
+      event(6, "tests_run", "Post-task tests passed", { ok: true, detail: "pnpm test" }),
+      event(7, "review_started", "Quick review fix: claude fixing 6 finding(s)"),
+      edit(8, "/work/shop/src/a.ts"),
+      event(9, "review_started", "Pair review (codex) started on gpt"),
+      event(10, "review_report", "Review report written — 0 finding(s)", { ok: true, detail: "/work/shop/.hench/reviews/x.json" }),
+      event(11, "gate", "Test gate failed — 1/2 package(s)", { ok: false, detail: "web" }),
+      event(12, "gate", "Commit gate passed — 2 commit(s)", { ok: true, counts: { commits: 2 } }),
+      event(13, "run_finished", "Run completed", { ok: true }),
+    ], ROOT);
+    expect(log.lines).toEqual([
+      "09:38:00 looking: Read the request",
+      "09:38:01 looking: Read 5 files",
+      "09:38:03 building: Changed 2 files",
+      "09:38:06 testing: The tests passed",
+      "09:38:07 fixing: Fixing what the reviewers found",
+      "09:38:08 fixing: Changed one file",
+      "09:38:09 second opinion: Another assistant started reading everything",
+      "09:38:10 second opinion: Finished reading",
+      "09:38:11 testing: The tests did not pass",
+      "09:38:12 saving: Saved the change",
+      "09:38:13 saving: Finished",
+    ]);
+    expect(log.secondOpinion).toBe("finished");
+  });
+
+  it("holds only the stages that were recorded", () => {
+    const { stages } = readLog([event(0, "brief_loaded"), edit(1, "/work/shop/a.ts")], ROOT);
+    expect([...stages]).toEqual(["looking", "building"]);
+    expect(furthest(stages)).toBe("building");
+    expect(furthest(new Set())).toBeUndefined();
+  });
+
+  it("leaves out a file written outside the project", () => {
+    expect(readLog([edit(0, "/tmp/notes.txt"), edit(1, "/work/shopping/a.ts")], ROOT)).toEqual({ stages: new Set(), lines: [] });
+  });
+
+  it("does not say a review by the same assistant is a second opinion", () => {
+    const log = readLog([event(0, "review_started", "Adversarial review started on x"), event(1, "review_report", "Adversarial review did not complete (timeout)", { ok: false })], ROOT);
+    expect(log.secondOpinion).toBeUndefined();
+    expect([...log.stages]).toEqual(["reviewing"]);
+  });
+
+  it("keeps the newest lines when there are too many", () => {
+    const events = Array.from({ length: 60 }, (_, i) => event(i, "retry", `Retrying (${i})`));
+    const { lines } = readLog(events, ROOT);
+    expect(lines).toHaveLength(LOG_LINES_SENT);
+    expect(lines.at(-1)).toMatch(/^09:38:59 /);
+  });
+});

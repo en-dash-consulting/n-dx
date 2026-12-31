@@ -1,0 +1,123 @@
+/**
+ * What the desktop app's answer needs from one run record. Web never imports
+ * hench, so a record is untyped input: a field that is missing or mistyped is
+ * treated as not recorded. Pure.
+ *
+ * @module web/server/app/run-facts
+ */
+
+import { isRecord } from "../../shared/index.js";
+import { digestRun, type RunDigest } from "../routes-worktrees.js";
+import { readDiagnosis } from "../run-diagnosis.js";
+import type { RecordedFinding } from "./findings.js";
+import type { RunLog } from "./run-log.js";
+
+export type QuickStage = "reviewing" | "fixing" | "testing" | "checking";
+
+export interface QuickReviewFacts {
+  /** Reviewers asked for. */
+  reviewers: number;
+  /** Those that gave no usable report, from 1. */
+  failed: number[];
+  /** No reviewer read anything. */
+  notRun: boolean;
+  findings: RecordedFinding[];
+  /** What it is doing. Absent once it has ended. */
+  stage?: QuickStage;
+  /** The fix session has ended and settled the findings. */
+  fixed: boolean;
+  /** One for each check of the fix, in order. */
+  checks: Array<{ ran: boolean; done: boolean }>;
+  undone?: string;
+}
+
+export interface RunFacts extends Pick<
+  RunDigest,
+  "status" | "startedAt" | "finishedAt" | "lastActivityAt" | "host" | "pid" | "worktreeRoot"
+> {
+  id: string;
+  taskId: string;
+  diagnosis?: { class: string; action?: string };
+  reviewGated: boolean;
+  commits: Array<{ sha: string; subject: string }>;
+  quick?: QuickReviewFacts;
+  /** The full test gate ran, and how it went. */
+  gate?: { passed: boolean };
+  /** Test files a recorded, passing test run named. */
+  passedTests: string[];
+  log: RunLog;
+}
+
+/** Null when the record names no run or no task: it cannot be shown under anything. */
+export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log"> | null {
+  const digest = digestRun(record);
+  if (!digest.id || !digest.taskId || !digest.status) return null;
+  const { id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot } = digest;
+  const diagnosis = readDiagnosis(record.diagnosis);
+  const quick = quickOf(record.quickReview);
+  const gate = recordOf(record.testGate);
+  return {
+    id, taskId, status, startedAt, finishedAt, lastActivityAt, host, pid, worktreeRoot,
+    ...(diagnosis ? { diagnosis: { class: diagnosis.class, action: diagnosis.actions[0]?.kind } } : {}),
+    reviewGated: recordOf(record.review).gated === true,
+    commits: listOf(record.commits).flatMap((c) =>
+      typeof c.sha === "string" && typeof c.subject === "string" ? [{ sha: c.sha, subject: c.subject }] : []),
+    ...(quick ? { quick } : {}),
+    ...(gate.ran === true ? { gate: { passed: gate.passed === true } } : {}),
+    passedTests: passedTestsOf(record),
+  };
+}
+
+function quickOf(value: unknown): QuickReviewFacts | undefined {
+  if (!isRecord(value)) return undefined;
+  const fix = recordOf(value.fix);
+  return {
+    reviewers: typeof value.reviews === "number" ? value.reviews : 0,
+    failed: strings(value.failures).flatMap((f) => Number(/^reviewer (\d+):/.exec(f)?.[1] ?? 0) || []),
+    notRun: value.notRun !== undefined,
+    findings: listOf(value.findings).flatMap(findingOf),
+    ...(isQuickStage(value.stage) ? { stage: value.stage } : {}),
+    fixed: isRecord(value.fix) && fix.notStarted === undefined,
+    checks: listOf(fix.checks).map((c) => ({ ran: c.notRun === undefined, done: c.passed !== undefined || c.notRun !== undefined })),
+    ...(typeof fix.undone === "string" ? { undone: fix.undone } : {}),
+  };
+}
+
+function findingOf(f: Record<string, unknown>): RecordedFinding[] {
+  const { id, title, outcome } = f;
+  if (typeof id !== "string" || typeof title !== "string") return [];
+  if (outcome !== "fixed" && outcome !== "deferred" && outcome !== "dropped") return [];
+  return [{
+    id, title, outcome,
+    ...(typeof f.reviewer === "number" ? { reviewer: f.reviewer } : {}),
+    ...(typeof f.check === "number" ? { check: f.check } : {}),
+    ...(typeof f.location === "string" ? { location: f.location } : {}),
+    ...(typeof f.verdict === "string" ? { verdict: f.verdict } : {}),
+    ...(typeof f.reason === "string" ? { reason: f.reason } : {}),
+    ...(typeof f.sameAs === "string" ? { sameAs: f.sameAs } : {}),
+  }];
+}
+
+/** None when the tests after the task did not pass, or the full gate after them did not. */
+function passedTestsOf(record: Record<string, unknown>): string[] {
+  const after = recordOf(recordOf(record.structuredSummary).postRunTests);
+  const gate = recordOf(record.testGate);
+  if (after.ran !== true || after.passed !== true || (gate.ran === true && gate.passed !== true)) return [];
+  return strings(after.targetedFiles);
+}
+
+function isQuickStage(value: unknown): value is QuickStage {
+  return value === "reviewing" || value === "fixing" || value === "testing" || value === "checking";
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+function listOf(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}

@@ -20,7 +20,8 @@ import { answerOf, versionOf } from "./group.js";
 export async function handleAppStateRoute(req: IncomingMessage, res: ServerResponse, ctx: ServerContext): Promise<boolean> {
   if (req.method !== "GET" || (req.url ?? "/").split("?")[0] !== APP_STATE_PATH) return false;
 
-  const groups = await groupsFor(ctx);
+  const now = new Date();
+  const groups = await groupsFor(ctx, now);
   const etag = `"${versionOf(groups)}"`;
   res.setHeader("ETag", etag);
   res.setHeader("Cache-Control", "no-cache");
@@ -29,7 +30,7 @@ export async function handleAppStateRoute(req: IncomingMessage, res: ServerRespo
     res.end();
   } else {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(answerOf(groups, new Date()));
+    res.end(answerOf(groups, now));
   }
   return true;
 }

@@ -308,7 +308,7 @@ function loopPosition(value: unknown): RunDigestLoop | null {
  * The digest fields of one parsed run record. Tolerant of every field being
  * missing or mistyped: records come from other worktrees and hench versions.
  */
-function digestRun(run: Record<string, unknown>): RunDigest {
+export function digestRun(run: Record<string, unknown>): RunDigest {
   const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
   const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
   const usage = (run.tokenUsage && typeof run.tokenUsage === "object" ? run.tokenUsage : {}) as Record<string, unknown>;

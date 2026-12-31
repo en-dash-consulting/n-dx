@@ -9,23 +9,37 @@
  * @module web/server/app/app-groups
  */
 
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveLayout } from "@n-dx/llm-client";
+import { isRecord } from "../../shared/index.js";
 import { loadPRDSync, prdCopyPath } from "../prd-io.js";
 import { errorMessage } from "../response-utils.js";
 import { loadPrdModel, prdLayout, resolveActor, rexDirHoldsPrd } from "../rex-gateway.js";
 import type { RuleNode } from "../rex-gateway.js";
+import { dashboardExecutionsFor } from "../routes-hench.js";
 import { projectNameOf } from "../routes-project.js";
+import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf, type LiveLock } from "../run-liveness.js";
+import { maxFailedAttemptsOf } from "../stuck-tasks.js";
 import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
+import type { JudgedRun } from "./builds.js";
 import { groupOf, type Group } from "./group.js";
 import { Kept, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
-import { composePlan, type PlanRead } from "./state.js";
+import type { RunFacts } from "./run-facts.js";
+import { RunFiles } from "./run-files.js";
+import { composePlan, composeWork, type PlanRead, type ReadPlan } from "./state.js";
+import { Whereabouts } from "./where.js";
 
 /** One workspace's kept values: one of each, whatever happens. */
 class Slot {
   readonly project = new Kept<Omit<ProjectFacts, "title">>();
-  readonly plan = new Kept<Group>();
+  readonly plan = new Kept<ReadPlan & { group: Group }>();
+  readonly runs = new RunFiles();
+  readonly stuckAfter = new Kept<number>();
+  readonly where = new Whereabouts();
+  readonly work = new Kept<Group>();
 }
 
 const slots = new WorkspaceScoped<Slot>(() => new Slot());
@@ -40,20 +54,66 @@ export function keptWorkspaceCount(): number {
   return slots.size;
 }
 
-export async function groupsFor(ctx: ServerContext): Promise<Group[]> {
+/** `now` only says which day it is, and whether a build still reports. */
+export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]> {
   const slot = slots.get(ctx);
   const { projectDir, rexDir } = ctx;
   const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
-  const { value: project } = await slot.project.get(projectDir, (files) => {
+  const project = await slot.project.get(projectDir, (files) => {
     files.watch(join(projectDir, "package.json"));
     const { name, description } = projectNameOf(projectDir);
     return { name, description: description ?? undefined };
   });
 
   const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
-  const plan = await slot.plan.get(JSON.stringify([rexDir, held, project.name, project.description, me]), async (files) =>
-    groupOf(composePlan({ project, plan: held === "v2" ? await readPlan(rexDir, files) : { of: held }, me })));
-  return [plan.value];
+  const plan = await slot.plan.get(JSON.stringify([rexDir, held, me]), async (files) => {
+    const read = composePlan(held === "v2" ? await readPlan(rexDir, files) : { of: held }, me);
+    return { ...read, group: groupOf(read.product) };
+  });
+
+  const { henchDir } = resolveLayout(projectDir);
+  const { runs, broken, id: runsId } = await slot.runs.read(join(henchDir, "runs"), projectDir);
+  const judged = judge(runs, henchDir, projectDir, now);
+  const stuckAfter = await slot.stuckAfter.get(henchDir, (files) => readStuckAfter(join(henchDir, "config.json"), files));
+  const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+  slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
+
+  const today = now.toISOString().slice(0, 10);
+  const key = [plan.id, project.id, runsId, broken, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
+  const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
+    project: project.value,
+    plan: plan.value,
+    building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+    unreadRuns: broken,
+  })));
+  return [work.value, plan.value.group];
+}
+
+/** Whether each run still recorded as going really is, by the rule the Live page uses. */
+function judge(runs: readonly RunFacts[], henchDir: string, projectDir: string, now: Date): JudgedRun[] {
+  let locks: LiveLock[] | undefined;
+  const context = {
+    // Only a record without a process id needs them.
+    get liveLocks(): LiveLock[] {
+      return (locks ??= collectLiveLocks(locksDirOf(henchDir)));
+    },
+    now: now.getTime(),
+  };
+  return runs.map((run) => (run.status === "running"
+    ? { ...run, liveness: judgeRunLiveness(livenessInputOf(run), context, dashboardExecutionsFor(projectDir)).liveness }
+    : run));
+}
+
+function readStuckAfter(path: string, files: ReadFiles): number {
+  files.watch(path);
+  if (!existsSync(path)) return maxFailedAttemptsOf(null);
+  try {
+    const config: unknown = JSON.parse(readFileSync(path, "utf-8"));
+    return maxFailedAttemptsOf(isRecord(config) ? config : null);
+  } catch (err) {
+    console.warn(`[app-state] build settings could not be read: ${errorMessage(err)}`);
+    return maxFailedAttemptsOf(null);
+  }
 }
 
 /**
