@@ -14,6 +14,7 @@ const STANDARD = ["low", "medium", "high"];
 const EXTENDED = [...STANDARD, "xhigh"];
 const MAX = [...EXTENDED, "max"];
 const MODELS: Readonly<Record<string, readonly string[]>> = {
+  "gpt-6.3-astra": MAX,
   // 6.2 (verified 2026-12-03): the API rejects `none`; other levels as 6.1 Sol.
   "gpt-6.2-sol": MAX,
   "gpt-6.2-astra": MAX,

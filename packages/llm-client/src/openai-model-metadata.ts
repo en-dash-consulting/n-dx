@@ -1,4 +1,4 @@
-/** Official OpenAI metadata verified 2026-11-16 (GPT-6.2: 2026-12-03). See docs/architecture/openai-model-metadata.md.
+/** Official OpenAI metadata verified 2026-11-16 unless dated below. See docs/architecture/openai-model-metadata.md.
  * API prices are estimates, never subscription invoices. Missing values are unknown.
  */
 import type { ModelCost } from "./config.js";
@@ -37,6 +37,7 @@ function entry(
     apiContext,
     // Reserve the documented 128K maximum output where no separate input limit is given.
     apiMaxInput: apiContext - 128_000,
+    ...(id === "gpt-6.3-astra" ? { codexContext: 272_000 } : {}),
     ...(id === "gpt-6.1-sol" ? { codexContext: 500_000, workContext: 500_000 } : {}),
     ...(longContext ? { longContextAbove: 272_000 } : {}),
     prices,
@@ -134,6 +135,11 @@ export const OPENAI_MODEL_METADATA: Readonly<Record<string, OpenAIModelMetadata>
     flex: { short: [0.5, 2.5, 0.025, 0.625, 1.25], long: [1.0, 3.75, 0.05, 1.25, 2.5] },
     fast: { short: [2.0, 10.0, 0.1, 2.5, 5.0], long: [4.0, 15.0, 0.2, 5.0, 10.0] },
   }, true),
+  "gpt-6.3-astra": entry("gpt-6.3-astra", 1_050_000, {
+    standard: { short: [8.0, 40.0, 0.4, 10.0, 20.0], long: [16.0, 60.0, 0.8, 20.0, 40.0] },
+    batch: { short: [4.0, 20.0, 0.2, 5.0, 10.0], long: [8.0, 30.0, 0.4, 10.0, 20.0] },
+    fast: { short: [16.0, 80.0, 0.8, 20.0, 40.0], long: [32.0, 120.0, 1.6, 40.0, 80.0] },
+  }, true, "2026-12-31"),
   // 6.2 pages publish Standard short rates and multipliers: long context 2x
   // input and cache, 1.5x output; Batch 0.5x; Fast 2x; Ultrafast 3x through
   // February 28, 2027 and 6x after. No Flex tier is published.
