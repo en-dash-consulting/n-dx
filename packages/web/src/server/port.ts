@@ -2,7 +2,7 @@
  * Port availability detection and dynamic allocation.
  *
  * Provides utilities for checking whether a TCP port is available and
- * finding the next available port within a configurable range.
+ * finding another one near it or within a configurable range.
  *
  * Used by the server startup code to gracefully fall back when the
  * configured port (default 3117) is already occupied.
@@ -16,6 +16,9 @@ const LOOPBACK_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 3117;
 export const PORT_RANGE_START = 3117;
 export const PORT_RANGE_END = 3200;
+
+/** Highest valid TCP port. */
+const MAX_PORT = 65535;
 
 export interface PortCheckResult {
   /** Whether the requested port is available. */
@@ -178,19 +181,30 @@ export async function checkPortWithRetry(
   return result;
 }
 
+/** The first available port in [start, end], skipping `exclude`; null when there is none. */
+async function firstAvailablePort(start: number, end: number, exclude?: number): Promise<number | null> {
+  for (let p = start; p <= end; p++) {
+    if (p === exclude) continue;
+    if ((await checkPort(p)).available) return p;
+  }
+  return null;
+}
+
 /**
- * Find the next available port in a range.
+ * Find an available port, as close to `preferred` as possible.
  *
  * Tries the `preferred` port first (with optional retries to handle transient
- * unavailability during process transitions), then scans sequentially from
- * `rangeStart` to `rangeEnd` (inclusive). Skips the preferred port during the
- * scan since it was already tried.
+ * unavailability during process transitions). When it stays taken:
+ *
+ * - inside `rangeStart`–`rangeEnd`, scans that range (inclusive) in order;
+ * - outside it, scans the ports just above `preferred`, as many as the range
+ *   is wide and never past 65535, then takes an ephemeral port.
  *
  * Pass `retryOpts` to give the preferred port several retry attempts before
- * falling back to the range scan.  This is useful when the preferred port was
- * just released by a recently stopped server (TIME_WAIT state).
+ * falling back.  This is useful when the preferred port was just released by a
+ * recently stopped server (TIME_WAIT state).
  *
- * @throws {Error} If no port is available in the entire range.
+ * @throws {Error} If `preferred` is inside the range and the entire range is taken.
  */
 export async function findAvailablePort(
   preferred: number,
@@ -232,18 +246,14 @@ export async function findAvailablePort(
 
   const preferredInFallbackRange = preferred >= rangeStart && preferred <= rangeEnd;
   if (!preferredInFallbackRange) {
-    const port = await allocateEphemeralPort();
+    const nearEnd = Math.min(preferred + (rangeEnd - rangeStart), MAX_PORT);
+    const port = (await firstAvailablePort(preferred + 1, nearEnd)) ?? (await allocateEphemeralPort());
     return { port, isOriginal: false, isFallback: true, requestedPort: preferred };
   }
 
-  // Scan the range for an available port
-  for (let p = rangeStart; p <= rangeEnd; p++) {
-    if (p === preferred) continue; // already tried
-
-    const result = await checkPort(p);
-    if (result.available) {
-      return { port: p, isOriginal: false, isFallback: true, requestedPort: preferred };
-    }
+  const port = await firstAvailablePort(rangeStart, rangeEnd, preferred);
+  if (port !== null) {
+    return { port, isOriginal: false, isFallback: true, requestedPort: preferred };
   }
 
   throw new Error(

@@ -36,7 +36,9 @@ share that single port via in-process routing:
 1. Try preferred port (from `--port` flag → `.n-dx.json` → env `PORT` → `3117`) with up
    to 5 retries, exponential back-off starting at 100 ms × 2 multiplier.
 2. `EACCES` (permission denied) → fail immediately; no fallback.
-3. After retry exhaustion → scan `3117–3200` sequentially for the first free port.
+3. After retry exhaustion → scan `3117–3200` sequentially for the first free port. A
+   preferred port outside that range → scan the 83 ports above it (never past 65535)
+   instead, then take an ephemeral port.
 4. Server binds and writes the actual port to `.n-dx-web.port`.
 
 **No other TCP or UDP ports are bound.**

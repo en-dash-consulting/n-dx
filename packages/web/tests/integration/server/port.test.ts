@@ -24,6 +24,21 @@ function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => server.close(() => resolve()));
 }
 
+/**
+ * Occupy two consecutive ports outside 3117–3200 and below every OS's
+ * ephemeral range (Linux starts at 32768, macOS and Windows at 49152). macOS
+ * hands ephemeral ports out in sequence, so beside an OS-assigned port an
+ * ephemeral answer looks like a nearby one.
+ */
+async function occupyPairBelowEphemeral(servers: Server[]): Promise<number> {
+  for (let port = 21000; port < 30000; port += 2) {
+    if (!(await checkPort(port)).available || !(await checkPort(port + 1)).available) continue;
+    servers.push(await occupyPort(port), await occupyPort(port + 1));
+    return port;
+  }
+  throw new Error("No two consecutive free ports between 21000 and 30000");
+}
+
 describe("port utilities", () => {
   const servers: Server[] = [];
 
@@ -324,6 +339,42 @@ describe("port utilities", () => {
       expect(result.requestedPort).toBe(port);
       expect(result.port).toBeGreaterThan(port);
       expect(result.port).toBeLessThanOrEqual(port + 10);
+    });
+
+    it("stays just above an occupied preferred port outside the fallback range", async () => {
+      // The next port is taken too, so the scan must go on past it.
+      const port = await occupyPairBelowEphemeral(servers);
+
+      const result = await findAvailablePort(port);
+
+      expect(result.port).toBeGreaterThan(port + 1);
+      expect(result.port).toBeLessThanOrEqual(port + (PORT_RANGE_END - PORT_RANGE_START));
+      expect(result.isOriginal).toBe(false);
+      expect(result.isFallback).toBe(true);
+      expect(result.requestedPort).toBe(port);
+    });
+
+    it("takes an ephemeral port when every port just above is occupied", async () => {
+      // A two-port range makes the window above the preferred port one port wide.
+      const port = await occupyPairBelowEphemeral(servers);
+
+      const result = await findAvailablePort(port, PORT_RANGE_START, PORT_RANGE_START + 1);
+
+      expect(result.port).toBeGreaterThan(port + 1);
+      expect(result.isFallback).toBe(true);
+      expect(result.requestedPort).toBe(port);
+    });
+
+    it("never looks past 65535", async () => {
+      // Nothing is above 65535, so only an ephemeral port is left.
+      if ((await checkPort(65535)).available) servers.push(await occupyPort(65535));
+
+      const result = await findAvailablePort(65535);
+
+      expect(result.port).toBeGreaterThan(0);
+      expect(result.port).toBeLessThan(65535);
+      expect(result.isFallback).toBe(true);
+      expect(result.requestedPort).toBe(65535);
     });
   });
 });

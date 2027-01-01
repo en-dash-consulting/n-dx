@@ -3176,17 +3176,22 @@ async function retirePreviousHereServer(absDir, label, files) {
  * that must be left alone is moved past (another port is chosen) and any
  * other is killed. Resolves to null, after printing why, when neither works.
  *
+ * `movedPast` describes the occupant moved past, null when `port` was kept.
+ * It is returned, not printed: the port is only probed here, so another
+ * process can still take it before the server binds it.
+ *
  * @param {number} port
  * @param {string} absDir
  * @param {string} label
- * @returns {Promise<number | null>}
+ * @returns {Promise<{ port: number, movedPast: string | null } | null>}
  */
 async function claimHerePort(port, absDir, label) {
-  if (!(await isPortInUse(port))) return port;
+  const kept = { port, movedPast: null };
+  if (!(await isPortInUse(port))) return kept;
   // Give the just-stopped process time to release the socket (up to 2s)
   for (let i = 0; i < 10; i++) {
     await new Promise((r) => setTimeout(r, 200));
-    if (!(await isPortInUse(port))) return port;
+    if (!(await isPortInUse(port))) return kept;
   }
 
   // Ask the occupant who it is before killing it. The PID file above only
@@ -3226,8 +3231,7 @@ async function claimHerePort(port, absDir, label) {
       );
       return null;
     }
-    log(`${leaveAlone}; starting this one on :${next}`);
-    return next;
+    return { port: next, movedPast: leaveAlone };
   }
 
   // Not identifiable as the hub or a peer — either a stranger, or this
@@ -3241,7 +3245,7 @@ async function claimHerePort(port, absDir, label) {
     console.error(`Port ${port} is occupied and could not be cleared. Choose a different port with --port=N, or run 'ndx config web.port <N> .', which saves it in .n-dx.json in this project.`);
     return null;
   }
-  return port;
+  return kept;
 }
 
 /**
@@ -3331,9 +3335,20 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
 
   // If port is still occupied, wait briefly for the OS to release it after the
   // graceful stop above. If it's still busy after that, force-kill the occupant.
-  const herePort = await claimHerePort(port, absDir, label);
-  if (herePort === null) return 1;
-  port = herePort;
+  const claimed = await claimHerePort(port, absDir, label);
+  if (claimed === null) return 1;
+  port = claimed.port;
+  const { movedPast } = claimed;
+  const announceMove = (boundPort) => {
+    if (movedPast) log(`${movedPast}; starting this one on :${boundPort}`);
+  };
+  // For a background start that never learns which port its server bound.
+  const announceUnconfirmedMove = () => {
+    if (movedPast) log(`${movedPast}; tried to start this one on :${port}`);
+  };
+  // A foreground server prints its own fallback; a background one has no
+  // output, so its line waits until the bound port is known.
+  if (!isBackground) announceMove(port);
 
   // --- Build serve args ---
   // --debug/--verbose must be forwarded explicitly: --background spawns a
@@ -3354,7 +3369,10 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
 
   // The web build about to be spawned (see prepareWebBuild).
   const webEntry = resolve(__dir, tools.web);
-  if (!(await prepareWebBuild(webEntry))) return 1;
+  if (!(await prepareWebBuild(webEntry))) {
+    if (isBackground) announceUnconfirmedMove();
+    return 1;
+  }
   const web = packageBuildIdentity(webEntry);
   const hereServer = hereServerCommands(commandName);
 
@@ -3392,6 +3410,7 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
     );
 
     if (actualPort === null) {
+      announceUnconfirmedMove();
       // Server may have failed to start. Check if process is still running.
       if (!isProcessRunning(child.pid)) {
         console.error(`${label} failed to start. Check logs for details.`);
@@ -3412,11 +3431,12 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
     await writePidFile(absDir, child.pid, actualPort, files);
 
     if (actualPort !== port) {
-      console.error(`Warning: requested port ${port} was taken; server bound to ${actualPort}.`);
+      console.error(movedPast
+        ? `Warning: port ${port}, which ndx picked, was taken before the server could bind it; server bound to ${actualPort}.`
+        : `Warning: requested port ${port} was taken; server bound to ${actualPort}.`);
       console.error(`  URL: http://127.0.0.1:${actualPort}`);
     }
 
-    log(`${label} started in background (PID ${child.pid}).`);
     // Asked of the server just spawned, once its listener is that process.
     const { nonce: hereNonce, status: hereNonceStatus } = hereToken
       ? await mintNonceFromSpawnedServer(actualPort, child.pid)
@@ -3424,14 +3444,20 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
     // A server just spawned from this checkout that has no nonce route is a
     // build older than this ndx even though its files are not older than its
     // source (a stamp that does not match, a watch build mid-flight). Rebuild
-    // it and start again, once; the second run stops this server first.
-    if (hereToken && !hereNonce && shouldRebuildForNonce(hereNonceStatus, web, rebuiltForNonce)) {
+    // it and start again, once; the second run stops this server first, and
+    // announces the port it binds itself.
+    const rebuildAndRestart = hereToken && !hereNonce && shouldRebuildForNonce(hereNonceStatus, web, rebuiltForNonce);
+    if (!rebuildAndRestart) announceMove(actualPort);
+    log(`${label} started in background (PID ${child.pid}).`);
+    if (rebuildAndRestart) {
       log(`The server built from ${join(web.packageDir, "dist")} is older than this ndx; rebuilding @n-dx/web and starting it again…`);
       const rebuilt = await ensureSourceBuild(webEntry, { force: true });
       if (rebuilt.ok && rebuilt.failed) {
         // Nothing newer to start: keep the server just started, without a sign-in link.
         console.error(rebuildFailedWarning(rebuilt.failed, webEntry));
+        announceMove(actualPort);
       } else if (!rebuilt.ok) {
+        announceMove(actualPort);
         console.error(`Error: ${rebuilt.message}`);
         return 1;
       } else {

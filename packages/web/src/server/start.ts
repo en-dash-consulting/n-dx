@@ -1232,8 +1232,8 @@ export async function startServer(
 
   // ── Dynamic port allocation ───────────────────────────────────────────────
   // Try the requested port first (with retries to handle the TIME_WAIT window
-  // that follows a recent server shutdown), then fall back to the next
-  // available port in range 3117–3200 if the preferred port remains occupied.
+  // that follows a recent server shutdown), then fall back to another: one in
+  // 3117–3200 for a port in that range, else the nearest free one above it.
   const allocation = await findAvailablePort(port, undefined, undefined, {
     maxRetries: 5,
     retryDelayMs: 100,
