@@ -853,6 +853,11 @@ export const PARENT_PID_ENV = "NDX_PARENT_PID";
 
 const DEFAULT_PARENT_POLL_MS = 500;
 
+/** EPIPE is the dead parent's pipe; anything else stays an uncaught exception. */
+function ignoreBrokenPipe(err) {
+  if (err.code !== "EPIPE") throw err;
+}
+
 /**
  * Run `onParentGone` once when the parent named by {@link PARENT_PID_ENV} is gone.
  *
@@ -870,6 +875,13 @@ const DEFAULT_PARENT_POLL_MS = 500;
  * the server's pid would make the poll read it as alive indefinitely; the
  * channel closes with the server whatever its pid becomes. Unref'd here, so it
  * never keeps this process alive.
+ *
+ * While the watch is installed, and during the shutdown it starts, EPIPE on
+ * stdout and stderr is ignored: the parent that died usually held their read
+ * ends, and an unhandled stream `error` would crash this process at the first
+ * line its shutdown logs. That covers every process that watches: `web serve`,
+ * and the `ndx work` and `sv analyze` children a dashboard starts. Any other
+ * stream error is still uncaught. A no-op call adds no listener.
  *
  * TWIN of `watchParentProcess` in `packages/llm-client/src/parent-watch.ts` —
  * this tier cannot import it.
@@ -889,6 +901,9 @@ const DEFAULT_PARENT_POLL_MS = 500;
  *   still starting. While the channel is open the pid may be a stale value a
  *   living spawner passed on, so it stops nothing and only the channel's close
  *   counts.
+ * @param {readonly Pick<NodeJS.EventEmitter, "on" | "removeListener">[]} [options.outputs]
+ *   The streams whose EPIPE is ignored while watching; defaults to
+ *   `process.stdout` and `process.stderr`.
  * @returns {() => void}
  */
 export function watchParentProcess({
@@ -899,6 +914,7 @@ export function watchParentProcess({
   isAlive = isPidAlive,
   channel = processChannel(),
   channelClosed = () => process.connected === false,
+  outputs = [process.stdout, process.stderr],
 }) {
   const raw = env[PARENT_PID_ENV];
   delete env[PARENT_PID_ENV];
@@ -906,6 +922,11 @@ export function watchParentProcess({
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
   const namesParent = ppid() === parentPid;
   if (!namesParent && isAlive(parentPid)) return () => {};
+  // A dead pid that is not the parent's: only the channel can say more.
+  const alreadyGone = !namesParent && channelClosed();
+  if (!namesParent && !alreadyGone && !channel) return () => {};
+
+  for (const stream of outputs) stream.on("error", ignoreBrokenPipe);
 
   let watching = true;
   let timer;
@@ -921,7 +942,7 @@ export function watchParentProcess({
       gone();
     }, intervalMs);
     timer.unref();
-  } else if (channelClosed()) {
+  } else if (alreadyGone) {
     // Reparented before this ran: the parent died while this process loaded.
     gone();
   }
@@ -932,6 +953,7 @@ export function watchParentProcess({
   return () => {
     watching = false;
     clearInterval(timer);
+    for (const stream of outputs) stream.removeListener("error", ignoreBrokenPipe);
   };
 }
 

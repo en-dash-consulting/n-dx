@@ -6,7 +6,8 @@
  * `sv analyze`, and the stand-in is SIGKILLed — a test worker killed before
  * its teardown. The server must release the port, and the analysis tree it
  * started must go with it. On macOS and Linux the watch ends with SIGTERM, so
- * the graceful shutdown runs and the port file goes. On Windows it ends with
+ * the graceful shutdown runs, the port file goes and the server exits 0, though
+ * the stand-in held the read ends of its stdout and stderr. On Windows it ends with
  * `taskkill /T /F` on the server's own pid (`terminateOwnTree`), a force-stop
  * that leaves the port file behind.
  *
@@ -31,7 +32,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -121,6 +122,8 @@ let probe: LivenessProbe | null = null;
 interface Booted {
   port: number;
   base: string;
+  /** Where the server appends its exit code (`orphan-tree/preload.mjs`). */
+  exitFile: string;
   /** Everything the stand-in relayed from the server, for failure messages. */
   output(): string;
 }
@@ -128,11 +131,13 @@ interface Booted {
 async function boot(mode: Mode): Promise<Booted> {
   probe = await startLivenessProbe();
   const port = await freePort();
+  const exitFile = join(dir, `serve-exit-code-${port}`);
   const foreignPid = mode === "dead-foreign-pid" ? await exitedPid() : process.pid;
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_OPTIONS: [process.env["NODE_OPTIONS"], `--import=${PRELOAD}`].filter(Boolean).join(" "),
     NDX_TEST_ORPHAN_DIR: dir,
+    NDX_TEST_SERVE_EXIT_FILE: exitFile,
     ...probe.env,
     NDX_PREFLIGHT_PAUSE_MS: "0",
     STAND_IN_CONFIG: JSON.stringify({
@@ -157,7 +162,7 @@ async function boot(mode: Mode): Promise<Booted> {
     expect((await fetch(`${base}/api/status`)).ok).toBe(true);
   }, { timeout: 30_000, interval: 200 });
   await probe.waitForRegistered(["web-serve"], 10_000);
-  return { port, base, output: () => out };
+  return { port, base, exitFile, output: () => out };
 }
 
 async function killStandIn(): Promise<void> {
@@ -201,7 +206,7 @@ describe("web serve and the process that started it", () => {
   });
 
   it("a watched server stops, with its sv analyze tree, when its starter is SIGKILLed", async () => {
-    const { port, base, output } = await boot("watched");
+    const { port, base, exitFile, output } = await boot("watched");
     const portFile = resolveLayout(dir).webPortFile;
     expect(existsSync(portFile), "server wrote its port file").toBe(true);
     const res = await fetch(`${base}/api/commands/sv-analyze`, {
@@ -219,11 +224,13 @@ describe("web serve and the process that started it", () => {
       expect(await listening(port), `server still listening on ${port}:\n${output()}`).toBe(false);
       expect(probe!.alive().filter((n) => [...tree, "web-serve"].includes(n)), "still connected").toEqual([]);
     }, { timeout: GONE_WITHIN_MS, interval: 200 });
-    // Step 4 of the graceful shutdown; a crash or a forced exit leaves it behind.
+    // The exit code is what tells a finished graceful shutdown from a crash in
+    // it: the server's exit hook removes the port file after a crash too.
     // Not on Windows: terminateOwnTree runs `taskkill /T /F` on the server's own
     // pid, which force-stops it before gracefulShutdown can run.
     if (process.platform !== "win32") {
-      expect(existsSync(portFile), "graceful shutdown removed the port file").toBe(false);
+      expect(readFileSync(exitFile, "utf-8"), `server exit code:\n${output()}`).toBe("0\n");
+      expect(existsSync(portFile), "the server removed its port file").toBe(false);
     }
   }, 180_000);
 

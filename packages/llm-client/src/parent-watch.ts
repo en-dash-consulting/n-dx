@@ -30,6 +30,13 @@
  * Only a child that installs {@link watchParentProcess} may be spawned that way:
  * a detached child that does not watch outlives the parent on Windows.
  *
+ * The parent usually also holds the read ends of the child's stdout and stderr.
+ * Once it is dead every write there fails with EPIPE, and an unhandled stream
+ * `error` would crash the child at the first line its shutdown logs. Installing
+ * the watch therefore also ignores EPIPE on both streams, in every process that
+ * watches: `web serve`, and the `ndx work` and `sv analyze` children a dashboard
+ * starts.
+ *
  * TWIN: `packages/core/child-lifecycle.js` (`watchParentProcess`) — the
  * orchestration tier cannot import this module. `tests/unit/tree-kill-parity.test.js`
  * keeps the env name in step.
@@ -67,6 +74,14 @@ export interface WatchParentOptions {
    * to `process.connected === false` (it is undefined without a channel).
    */
   channelClosed?: () => boolean;
+  /** The streams whose EPIPE is ignored while watching. Defaults to `process.stdout` and `process.stderr`. */
+  outputs?: readonly OutputStream[];
+}
+
+/** What the watch needs of an output stream: its `error` event. */
+export interface OutputStream {
+  on(event: "error", listener: (err: NodeJS.ErrnoException) => void): unknown;
+  removeListener(event: "error", listener: (err: NodeJS.ErrnoException) => void): unknown;
 }
 
 /** What the watch needs of an IPC channel: its close, and not to be kept alive by it. */
@@ -95,6 +110,11 @@ function signalZero(pid: number): boolean {
   }
 }
 
+/** EPIPE is the dead parent's pipe; anything else stays an uncaught exception. */
+function ignoreBrokenPipe(err: NodeJS.ErrnoException): void {
+  if (err.code !== "EPIPE") throw err;
+}
+
 /**
  * Watch the parent named by {@link PARENT_PID_ENV}; returns the function that
  * stops watching. A no-op unless the variable names this process's actual
@@ -119,6 +139,10 @@ function signalZero(pid: number): boolean {
  * did die, but whose close is still unread, is caught by that `disconnect`.
  * With neither, the value is ignored. A spawner that closes the channel on
  * purpose reads as gone, as it does for a pid that is this process's parent.
+ *
+ * While the watch is installed, and during the shutdown it starts, EPIPE on
+ * stdout and stderr is ignored: the parent that died usually held their read
+ * ends. Any other stream error is still uncaught. A no-op call adds no listener.
  */
 export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const env = opts.env ?? process.env;
@@ -133,6 +157,13 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const channel = opts.channel === undefined ? processChannel() : opts.channel;
   const namesParent = ppid() === parentPid;
   if (!namesParent && isAlive(parentPid)) return () => {};
+  // A dead pid that is not the parent's: only the channel can say more.
+  const channelClosed = opts.channelClosed ?? (() => process.connected === false);
+  const alreadyGone = !namesParent && channelClosed();
+  if (!namesParent && !alreadyGone && !channel) return () => {};
+
+  const outputs: readonly OutputStream[] = opts.outputs ?? [process.stdout, process.stderr];
+  for (const stream of outputs) stream.on("error", ignoreBrokenPipe);
 
   let watching = true;
   let timer: NodeJS.Timeout | undefined;
@@ -148,10 +179,8 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
       gone();
     }, opts.intervalMs ?? DEFAULT_PARENT_POLL_MS);
     timer.unref();
-  } else {
-    // A dead pid that is not the parent's: only the channel can say more.
-    const channelClosed = opts.channelClosed ?? (() => process.connected === false);
-    if (channelClosed()) gone();
+  } else if (alreadyGone) {
+    gone();
   }
   if (channel) {
     channel.unref();
@@ -160,5 +189,6 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   return () => {
     watching = false;
     clearInterval(timer);
+    for (const stream of outputs) stream.removeListener("error", ignoreBrokenPipe);
   };
 }

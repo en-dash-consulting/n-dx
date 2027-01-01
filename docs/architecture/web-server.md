@@ -350,7 +350,9 @@ pid stops answering, the child stops its own tree and exits
 where `process.ppid` never changes and a freed pid is soon reused: a long-lived
 process that takes the server's pid would keep the poll reading it as alive,
 but the server's end of the channel closes when it dies whatever its pid
-becomes. Both ends are unref'd, so the channel keeps neither process alive. On Windows those children are spawned
+becomes. Both ends are unref'd, so the channel keeps neither process alive. A watching child also ignores
+EPIPE on its stdout and stderr, whose reader died with the server, so its
+shutdown does not crash on the first line it logs. On Windows those children are spawned
 outside libuv's job object, or they would die with the server before they could
 look, and leave what they started through a shell with nothing alive above it.
 `tests/integration/server-teardown-children.test.ts` kills a real server both

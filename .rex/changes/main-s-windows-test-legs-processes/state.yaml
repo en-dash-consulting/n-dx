@@ -17,7 +17,14 @@ items:
     lastModified: "2027-01-01T22:11:30.672Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3cab55dd-2466-4e94-bf54-b8abf09139b5":
-    lastModified: "2027-01-01T22:10:56.672Z"
+    status: "completed"
+    startedAt: "2027-01-01T22:12:16.211Z"
+    completedAt: "2027-01-01T22:20:24.695Z"
+    endedAt: "2027-01-01T22:20:24.695Z"
+    activeIntervals: [{"end":"2027-01-01T22:20:24.695Z","start":"2027-01-01T22:12:16.211Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "watchParentProcess (llm-client and its core twin) ignores EPIPE on stdout and stderr once a watch is installed, and rethrows any other stream error."
+    lastModified: "2027-01-01T22:20:24.695Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4391fb11-096a-40cb-9b7b-5a2d2fa6374d":
     lastModified: "2026-12-16T19:42:56.636Z"
