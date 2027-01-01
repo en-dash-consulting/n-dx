@@ -245,11 +245,17 @@ async function objectsInFile(root: string, path: string, format: ObjectFormat): 
   return new Set(await objectsWhenCommitted(root, [path], format).then((objects) => objects.keys(), () => []));
 }
 
+/** The mode git gives a regular file; undefined for anything else. */
+async function modeOfFile(absPath: string): Promise<string | undefined> {
+  const entry = await lstat(absPath).catch(() => undefined);
+  return entry?.isFile() ? (entry.mode & 0o100 ? "100755" : "100644") : undefined;
+}
+
 /**
  * Those of `staged` whose staged version is nowhere else: neither HEAD nor the
  * file holds it, as when somebody staged a file while the build was running
  * and went on editing it. A file that is staged as deleted is one when it is
- * there again with something else than HEAD holds.
+ * there again with something else than HEAD holds. A permission counts as well.
  */
 async function heldByIndexOnly(root: string, staged: readonly DirtyEntry[]): Promise<Set<string>> {
   const only = new Set<string>();
@@ -259,12 +265,13 @@ async function heldByIndexOnly(root: string, staged: readonly DirtyEntry[]): Pro
   const format = await readObjectFormat(root);
   const committed = await readCommitEntries(root, getCurrentHead(root));
   for (const { path, index } of changed) {
-    const object = index.split(" ")[1]!;
-    const inHead = committed.get(path)?.split(" ")[1];
+    const [mode, object] = index.split(" ") as [string, string];
+    const [headMode, inHead] = committed.get(path)?.split(" ") ?? [];
     const inFile = await objectsInFile(root, path, format);
     const isLost = /^0+$/.test(object)
       ? inFile !== undefined && !(inHead !== undefined && inFile.has(inHead))
-      : object !== inHead && !inFile?.has(object) && object !== objectId(Buffer.alloc(0), format);
+      : object !== inHead && !inFile?.has(object) && object !== objectId(Buffer.alloc(0), format)
+        || headMode !== undefined && mode !== headMode && mode !== await modeOfFile(join(root, path));
     if (isLost) only.add(path);
   }
   return only;

@@ -104,7 +104,8 @@ export function formatDraftCopies(names: readonly string[]): string {
 
 /** Files that stay staged at the end, because what is staged of them is nowhere else. */
 export function formatLeftStaged(paths: readonly string[]): string {
-  return `⚠ These files were staged while the build was running and changed after that, so n-dx left them staged:\n${list(paths)}`;
+  return "⚠ These files were staged while the build was running, and what is staged of them is not what they are now, " +
+    `so n-dx left them staged:\n${list(paths)}`;
 }
 
 /** The index of a merge or a conflict somebody is in the middle of, and which of the person's own files are in it. */

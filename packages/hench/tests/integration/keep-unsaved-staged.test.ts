@@ -85,6 +85,15 @@ describe("a version staged during a build that is nowhere else", () => {
     expect(p.output()).toMatch(/left them staged:\n {2}page\.txt/);
   });
 
+  it.skipIf(process.platform === "win32")("is a permission too, when it was only staged", async () => {
+    p.cli.script(failing(() => { p.git("update-index", "--chmod=+x", "page.txt"); }));
+
+    await p.cmd();
+
+    expect(p.git("ls-files", "-s", "page.txt")).toMatch(/^100755 /);
+    expect(p.output()).toMatch(/left them staged:\n {2}page\.txt/);
+  });
+
   it("is the newest one when somebody staged another after n-dx staged the file", async () => {
     const { rememberStaged, unstageOwnWork } = await import("../../src/process/unsaved-commits.js");
     await p.start();
@@ -143,6 +152,11 @@ describe("what is unstaged as before, because nothing is lost by it", () => {
       p.put("page.txt", "staged\n");
       p.git("add", "page.txt");
       chmodSync(join(p.projectDir, "page.txt"), 0o755);
+    }],
+    ["a permission the file has too", () => {
+      chmodSync(join(p.projectDir, "page.txt"), 0o755);
+      p.git("add", "page.txt");
+      p.put("page.txt", "edited further\n");
     }],
     ["a deletion", () => { p.git("rm", "-q", "page.txt"); }],
     ["a deletion of a file that is there again as it was", () => { p.git("rm", "-q", "--cached", "page.txt"); }],
