@@ -53,6 +53,9 @@ items:
     resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4071bb97-bd8e-4adc-8a1a-abeef153a7ba":
+    lastModified: "2027-01-01T03:54:51.847Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     status: "completed"
     startedAt: "2026-12-31T04:41:24.210Z"
@@ -133,7 +136,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T02:58:50.716Z"
+    lastModified: "2027-01-01T03:54:51.847Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a809912a-4349-4968-8cb3-fe760a0c4de8":
     status: "completed"
