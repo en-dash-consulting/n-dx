@@ -59,15 +59,19 @@ class FakeProcess extends EventEmitter {
 /**
  * A fake taskkill child: an EventEmitter that records how it was invoked and
  * lets the test decide the exit code (0 = killed, 128 = "process not found").
+ * `beforeClose` runs just before the exit is reported, in the same callback.
  */
-function makeFakeSpawn({ exitCode = 0, emit = true } = {}) {
+function makeFakeSpawn({ exitCode = 0, emit = true, beforeClose } = {}) {
   const calls = [];
   const spawnImpl = (binary, args, options) => {
     const proc = new EventEmitter();
     calls.push({ binary, args, options });
     if (emit) {
       // Defer so the caller can attach listeners first.
-      setTimeout(() => proc.emit("close", exitCode), 0);
+      setTimeout(() => {
+        beforeClose?.();
+        proc.emit("close", exitCode);
+      }, 0);
     }
     return proc;
   };
@@ -325,21 +329,16 @@ describe("terminateTree — Windows taskkill strategy", () => {
   it("stays silent when taskkill exits non-zero after the child had already exited", async () => {
     const child = new FakeChildProcess();
     child.pid = 9876;
-    setTimeout(() => child.close(1, null), 2);
-    const writes = [];
-    const originalWrite = process.stderr.write;
-    process.stderr.write = (chunk) => { writes.push(String(chunk)); return true; };
-    try {
-      await terminateTree(child, {
-        forceKillTimeoutMs: 200,
-        platform: "win32",
-        spawnCliImpl: makeFakeSpawn({ exitCode: 128 }),
-      });
-    } finally {
-      process.stderr.write = originalWrite;
-    }
 
-    expect(writes.join("")).toBe("");
+    const stderr = await captureStderr(() => terminateTree(child, {
+      forceKillTimeoutMs: 200,
+      platform: "win32",
+      spawnCliImpl: makeFakeSpawn({ exitCode: 128, beforeClose: () => child.close(1, null) }),
+      env: {},
+    }));
+
+    expect(child.killSignals).toEqual([]);
+    expect(stderr).toBe("");
   });
 
   it("does not throw when taskkill itself cannot be spawned", async () => {
@@ -475,6 +474,7 @@ describe("terminateTree — strategy tracing", () => {
         forceKillTimeoutMs: 5,
         platform: "linux",
         killGroup: () => {},
+        env: {},
       });
     } finally {
       cap.restore();
