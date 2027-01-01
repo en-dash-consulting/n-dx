@@ -67,8 +67,15 @@ function writeProgress(over: Record<string, unknown> = {}): void {
   });
 }
 
+/** What `priceAnalyzeUsage` charges for one claude-opus-5 task class that used only the cache. */
+function priceOpus5Cache(cache: object): number {
+  const none = { calls: 1, inputTokens: 0, outputTokens: 0, durationMs: 1 };
+  writeProgress({ llm: { ...none, byTaskClass: { enrich: { ...none, vendor: "claude", model: "claude-opus-5", ...cache } } } });
+  return priceAnalyzeUsage(readAnalyzeProgress(svDir));
+}
+
 beforeEach(() => {
-  root = realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-live-analyze-")));
+  root =realpathSync.native(mkdtempSync(join(tmpdir(), "ndx-live-analyze-")));
   svDir = join(root, ".sourcevision");
   mkdirSync(svDir, { recursive: true });
   ctx = { projectDir: root, svDir, rexDir: join(root, ".rex"), dev: false, workspace: "main" };
@@ -256,6 +263,18 @@ describe("GET /api/live/analyze", () => {
       },
     });
     expect(buildLiveAnalyzeSnapshot(ctx, sources).costUsd).toBeGreaterThan(0);
+  });
+
+  it("prices cache reads and writes, the 1-hour share at its own rate", () => {
+    const current = { cacheCreationTokens: 1_000_000, cacheReadTokens: 1_000_000 };
+    expect(priceOpus5Cache(current)).toBeCloseTo(6.25 + 0.5, 10);
+    expect(priceOpus5Cache({ ...current, cacheCreation1hTokens: 400_000 })).toBeCloseTo(0.6 * 6.25 + 0.4 * 10 + 0.5, 10);
+  });
+
+  it("prices the older cache names, and prefers the current ones when a class has both", () => {
+    const older = { cacheCreationInputTokens: 1_000_000, cacheReadInputTokens: 1_000_000 };
+    expect(priceOpus5Cache(older)).toBeCloseTo(6.75, 10);
+    expect(priceOpus5Cache({ ...older, cacheCreationTokens: 2_000_000, cacheReadTokens: 0 })).toBeCloseTo(12.5, 10);
   });
 
   it("is served as JSON on its path only", async () => {

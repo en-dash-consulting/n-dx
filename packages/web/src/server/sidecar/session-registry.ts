@@ -597,11 +597,14 @@ export class SidecarSessionRegistry {
       live = await this.liveSession(ranAs, signal);
       if (!live || signal.aborted) return interrupted();
 
-      // The context the turn ended with: what its last call sent in.
+      // The context the turn ended with: what its last call sent in. A
+      // supplement, or usage with only output tokens, measures no context.
       let ended = 0;
       const guard = this.mcpGuard(record, append);
       live.sink = (event) => {
-        if (event.type === "token_usage" && event.tokenUsage) ended = contextTokens(event.tokenUsage);
+        if (event.type === "token_usage" && event.tokenUsage && !event.tokenUsageSupplement) {
+          ended = contextTokens(event.tokenUsage) || ended;
+        }
         append({ seq: record.cursor + 1, at: this.iso(), type: "event", event });
         guard.observe(event);
       };
@@ -926,7 +929,9 @@ function subtractTokenUsage(after: TokenUsage, before: TokenUsage): TokenUsage {
   const out: TokenUsage = { input: after.input - before.input, output: after.output - before.output };
   const cacheCreationInput = (after.cacheCreationInput ?? 0) - (before.cacheCreationInput ?? 0);
   const cacheReadInput = (after.cacheReadInput ?? 0) - (before.cacheReadInput ?? 0);
+  const cacheCreation1hInput = (after.cacheCreation1hInput ?? 0) - (before.cacheCreation1hInput ?? 0);
   if (cacheCreationInput) out.cacheCreationInput = cacheCreationInput;
+  if (cacheCreation1hInput) out.cacheCreation1hInput = cacheCreation1hInput;
   if (cacheReadInput) out.cacheReadInput = cacheReadInput;
   return out;
 }

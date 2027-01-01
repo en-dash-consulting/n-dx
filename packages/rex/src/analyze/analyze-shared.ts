@@ -11,7 +11,7 @@
 
 import { extname } from "node:path";
 import type { TokenUsage, AnalyzeTokenUsage } from "../schema/index.js";
-import { NEWEST_MODELS, accumulateTokenUsage as llmAccumulateTokenUsage, emptyAggregateTokenUsage } from "@n-dx/llm-client";
+import { NEWEST_MODELS, cacheWrite1hShare, accumulateTokenUsage as llmAccumulateTokenUsage, emptyAggregateTokenUsage } from "@n-dx/llm-client";
 
 // ── Model defaults ──
 // Derived from the single canonical source in @n-dx/llm-client so that
@@ -50,6 +50,9 @@ export function parseTokenUsage(envelope: Record<string, unknown>): TokenUsage |
   const cacheRead = envelope.cache_read_input_tokens;
   if (typeof cacheCreation === "number" && cacheCreation > 0) {
     usage.cacheCreationInput = cacheCreation;
+    const split = envelope.cache_creation as { ephemeral_1h_input_tokens?: unknown } | null | undefined;
+    const { cacheCreation1hTokens } = cacheWrite1hShare(cacheCreation, split?.ephemeral_1h_input_tokens);
+    if (cacheCreation1hTokens) usage.cacheCreation1hInput = cacheCreation1hTokens;
   }
   if (typeof cacheRead === "number" && cacheRead > 0) {
     usage.cacheReadInput = cacheRead;

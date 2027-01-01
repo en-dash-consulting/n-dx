@@ -1,0 +1,16 @@
+schema: "rex/v2"
+items:
+  "3558be9b-a150-4c01-bb13-090ab4e9a7ad":
+    status: "completed"
+    startedAt: "2026-12-31T18:55:06.505Z"
+    completedAt: "2026-12-31T19:07:48.800Z"
+    endedAt: "2026-12-31T19:07:48.800Z"
+    activeIntervals: [{"end":"2026-12-31T19:07:48.800Z","start":"2026-12-31T18:55:06.505Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "UsageMessageFilter.take counts only what a Claude result line adds to the main-conversation messages since the previous one; both hench paths count through it."
+    appliedAt: "2026-12-31T19:07:48.800Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
+    createdAt: "2026-12-31T18:52:48.091Z"
+    lastModified: "2026-12-31T19:07:48.800Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

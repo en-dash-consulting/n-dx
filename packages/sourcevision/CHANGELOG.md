@@ -1,5 +1,34 @@
 # @n-dx/sourcevision
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Costs of new Claude usage in `ndx usage`, `ndx analyze` and the dashboard are higher, because 1-hour cache writes are now charged at 2x the input price.
+  
+  They were priced at the 5-minute rate, 1.25x the input price. Usage recorded before this change does not say how long a cache write was kept, so it keeps the 5-minute price. Token counts and token budgets are unchanged. A dollar budget (`budget.cost` in the rex config) may be reached sooner.
+  
+  The cost of a PRD item, as `get_token_usage` reports it, now includes the cache tokens of runs saved by `ndx work`. Those were counted as tokens but cost nothing, so item costs rise for older runs too. The dashboard's cost for an analysis in progress now includes cache tokens as well.
+
+- [#1261](https://github.com/en-dash-consulting/n-dx/pull/1261) [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Internal: development-only dependency updates with no behavior change.
+  
+  `typescript` ^7.0.2 → ^7.1.2 (every package listed here), `playwright` / `@playwright/test` ^1.65.2 → ^1.66.1 (graview-face, web), and `@types/react` ^19.3.3 → ^19.3.4 (graview-face).
+
+- [#1263](https://github.com/en-dash-consulting/n-dx/pull/1263) [`e30f182`](https://github.com/en-dash-consulting/n-dx/commit/e30f18203eb84b2daca339cff4a0d845fc39c403) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx analyze` now removes `.sourcevision/zones/` folders, nested sub-zone folders included, for zones the scan no longer finds, so a retired zone no longer reads as current.
+  
+  Before, a top-level folder survived whenever any sub-zone anywhere shared its name, and folders below the top level were never checked. Pruning now runs level by level: a folder stays only when a zone at that level writes to it, and a zone with no sub-zones keeps no `zones/` folder. A linked folder (symlink or junction) under `.sourcevision/zones/` is never read, removed or written through: analyze leaves it in place and warns with its path.
+
+- [#1272](https://github.com/en-dash-consulting/n-dx/pull/1272) [`0ced14d`](https://github.com/en-dash-consulting/n-dx/commit/0ced14d19973a1bc6d9d26f573959e1aa34bc0d5) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `sourcevision analyze` and `ndx init` build the call graph much faster on large repositories; the analysis output is unchanged.
+  
+  A call not resolved through imports is now checked against the calling file's own functions only, instead of searching every function analysed so far, and each JavaScript or TypeScript file is parsed once for the call graph instead of twice.
+
+- [#1265](https://github.com/en-dash-consulting/n-dx/pull/1265) [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: tests that start processes retry their temp-directory removal, so a Windows `EBUSY` at teardown no longer fails a passing test.
+  
+  One helper, `tests/temp-dir.mjs`, retries 10 times 100 ms apart, then warns on Windows for a lock error (`EBUSY`, `EPERM`, `ENOTEMPTY`) and throws for anything else; the package helpers delegate to it. The branch-health integration tests wait for the git commands they started before removing anything. `tests/e2e/temp-dir-removal-policy.test.js` fails a test file that starts a process, directly or through one of the repository's process wrappers, and removes a directory recursively without retrying.
+- Updated dependencies [[`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80), [`b998cf8`](https://github.com/en-dash-consulting/n-dx/commit/b998cf8641484714f024d655632d32aba1f21c04), [`1c908ff`](https://github.com/en-dash-consulting/n-dx/commit/1c908ffd920fa6842142f3bdb6cbcc5188ebcb70), [`a75295b`](https://github.com/en-dash-consulting/n-dx/commit/a75295ba493cb0da6c0e1469a43889931390f02a), [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e), [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4), [`fd2d9dd`](https://github.com/en-dash-consulting/n-dx/commit/fd2d9ddd3790a09a20cc0619126685151c0a7c64), [`16121a9`](https://github.com/en-dash-consulting/n-dx/commit/16121a9a868e2e54e6f6060aae07891135c0612c), [`a1af654`](https://github.com/en-dash-consulting/n-dx/commit/a1af654ee903615fe0cafe9227c880b7802fcee1), [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc)]:
+  - @n-dx/llm-client@1.0.4
+  - @n-dx/lang-kit@1.0.4
+
 ## 1.0.3
 
 ### Patch Changes

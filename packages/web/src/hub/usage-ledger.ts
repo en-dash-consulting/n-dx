@@ -26,6 +26,8 @@ export interface HubUsageRecord {
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   cacheReadTokens: number;
   calls: number;
   outcome: "success" | "error";
@@ -39,6 +41,8 @@ export interface HubUsageTotals {
   inputTokens: number;
   outputTokens: number;
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   cacheReadTokens: number;
 }
 
@@ -88,7 +92,9 @@ export function readHubUsageTotals(hubHome: string): HubUsageTotals {
     totals.inputTokens += count(obj["inputTokens"]);
     totals.outputTokens += count(obj["outputTokens"]);
     totals.cacheCreationTokens += count(obj["cacheCreationTokens"]);
-    totals.cacheReadTokens += count(obj["cacheReadTokens"]);
+    const cacheWrites1h = count(obj["cacheCreation1hTokens"]);
+    if (cacheWrites1h > 0) totals.cacheCreation1hTokens = (totals.cacheCreation1hTokens ?? 0) + cacheWrites1h;
+    totals.cacheReadTokens +=count(obj["cacheReadTokens"]);
   }
   return totals;
 }

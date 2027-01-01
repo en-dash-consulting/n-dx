@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Each health poll sends a wrong secret before and after the real one; a 200 to it is never taken for the sidecar."
     appliedAt: "2026-12-31T17:10:26.284Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
     createdAt: "2026-12-31T16:53:35.779Z"
     lastModified: "2026-12-31T17:10:26.284Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
