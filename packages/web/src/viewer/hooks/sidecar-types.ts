@@ -45,6 +45,8 @@ export interface SidecarRuntimeEvent {
    * one call's; Claude's last event of a turn often adds only output tokens.
    */
   tokenUsage?: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  /** `tokenUsage` counts toward spend, but is no call's context size. Absent on older frames. */
+  tokenUsageSupplement?: true;
 }
 export type SidecarFrame =
   | { seq: number; at: string; type: "user"; text: string }

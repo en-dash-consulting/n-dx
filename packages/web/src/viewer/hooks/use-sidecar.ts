@@ -102,14 +102,14 @@ export type {
  * last turn sent in, the measure the server holds against the ceiling
  * (`contextTokens` in server/sidecar/context-refresh.ts). A refresh starts the
  * next turn cold, so nothing carries over it; the checkpoint turn's own calls
- * are not the conversation's. A usage event with only output tokens is no
- * call's own, so it is skipped.
+ * are not the conversation's. A supplement, or a usage event with only output
+ * tokens, is no call's own, so it is skipped.
  */
 export function latestContextTokens(frames: readonly SidecarFrame[]): number {
   for (let i = frames.length - 1; i >= 0; i -= 1) {
     const frame = frames[i];
     if (frame.type === "context-refreshed") return 0;
-    if (frame.type !== "event" || frame.checkpoint) continue;
+    if (frame.type !== "event" || frame.checkpoint || frame.event.tokenUsageSupplement) continue;
     const usage = frame.event.type === "token_usage" ? frame.event.tokenUsage : undefined;
     const context = usage ? usage.input + (usage.cacheCreationInput ?? 0) + (usage.cacheReadInput ?? 0) : 0;
     if (context > 0) return context;

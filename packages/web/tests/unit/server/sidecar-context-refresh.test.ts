@@ -41,6 +41,7 @@ import {
   SidecarSessionRegistry,
   type SidecarFrame,
 } from "../../../src/server/sidecar/session-registry.js";
+import { latestContextTokens } from "../../../src/viewer/hooks/use-sidecar.js";
 import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 interface Spawn {
@@ -48,15 +49,19 @@ interface Spawn {
   stdin: string;
 }
 
+/** A run of calls closed by one result line: the input each reports, null for a call without usage. */
+interface Interval {
+  calls: (number | null)[];
+  result: number;
+}
+
 let root: string;
 let dir: string;
 let spawns: Spawn[];
 /** Context tokens the next vendor call reports. */
 let contextSize: number;
-/** Context tokens of the calls the turn makes before its last one. */
-let earlierCalls: number[];
-/** The messages carry no usage, so only the result line reports any. */
-let usageOnlyOnResult: boolean;
+/** What the next operator turn prints instead of one call of `contextSize`. */
+let intervals: Interval[] | undefined;
 let sessionId: string;
 /** The checkpoint turn calls a tool on an MCP server other than the broker. */
 let checkpointStray: boolean;
@@ -68,8 +73,7 @@ beforeEach(() => {
   dir = join(root, ".hench", "sidecar");
   spawns = [];
   contextSize = 10;
-  earlierCalls = [];
-  usageOnlyOnResult = false;
+  intervals = undefined;
   checkpointStray = false;
   checkpointHeld = undefined;
 });
@@ -117,21 +121,22 @@ const fakeSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args) =>
     }
     // Like the CLI: a message's output count is a placeholder, and the result
     // line totals the turn's calls with the real one.
-    const contexts = [...earlierCalls, contextSize];
-    contexts.forEach((input, call) => {
-      const last = call === contexts.length - 1;
-      stdout.write(JSON.stringify({
-        type: "assistant",
-        session_id: id,
-        message: {
-          id: `m-${spawns.length}-${call}`,
-          content: last ? [{ type: "text", text: reply }] : [],
-          ...(!usageOnlyOnResult && { usage: { input_tokens: input, output_tokens: 1 } }),
-        },
-      }) + "\n");
+    const script = (!checkpoint && intervals) || [{ calls: [contextSize], result: contextSize }];
+    script.forEach(({ calls, result }, interval) => {
+      calls.forEach((input, call) => {
+        const last = interval === script.length - 1 && call === calls.length - 1;
+        stdout.write(JSON.stringify({
+          type: "assistant",
+          session_id: id,
+          message: {
+            id: `m-${spawns.length}-${interval}-${call}`,
+            content: last ? [{ type: "text", text: reply }] : [],
+            ...(input !== null && { usage: { input_tokens: input, output_tokens: 1 } }),
+          },
+        }) + "\n");
+      });
+      stdout.write(JSON.stringify({ type: "result", session_id: id, result: reply, usage: { input_tokens: result, output_tokens: 400 } }) + "\n");
     });
-    const total = contexts.reduce((sum, input) => sum + input, 0);
-    stdout.write(JSON.stringify({ type: "result", session_id: id, result: reply, usage: { input_tokens: total, output_tokens: 400 } }) + "\n");
     stdout.end();
     const held = checkpoint ? checkpointHeld : undefined;
     void (held ?? Promise.resolve()).then(() => setImmediate(() => child.emit("close", 0)));
@@ -163,6 +168,12 @@ async function turn(reg: SidecarSessionRegistry, id: string, prompt: string, con
   await reg.sendTurn(id, prompt);
 }
 
+/** The usage of the operator's turns' `token_usage` events, as stored. */
+function storedUsage(reg: SidecarSessionRegistry, id: string) {
+  return reg.readFrames(id).flatMap((f) =>
+    f.type === "event" && !f.checkpoint && f.event.type === "token_usage" && f.event.tokenUsage ? [f.event.tokenUsage] : []);
+}
+
 describe("checkpoint at the ceiling", () => {
   it("does not checkpoint a turn that ends at or below the ceiling", async () => {
     const reg = registry(1000);
@@ -175,23 +186,37 @@ describe("checkpoint at the ceiling", () => {
   it("measures the last call, not the result line that adds only output", async () => {
     const reg = registry(1000);
     const id = open(reg);
-    earlierCalls = [600];
-    await turn(reg, id, "both calls are below the ceiling", 900);
+    intervals = [{ calls: [600, 900], result: 1500 }];
+    await reg.sendTurn(id, "both calls are below the ceiling");
     expect(reg.get(id)?.refresh).toBeUndefined();
 
-    await turn(reg, id, "the last call is above it", 1200);
-    const usage = reg.readFrames(id).flatMap((f) =>
-      f.type === "event" && !f.checkpoint && f.event.type === "token_usage" ? [f.event.tokenUsage] : []);
-    expect(usage.at(-1)).toEqual({ input: 0, output: 398 });
+    intervals = [{ calls: [600, 1200], result: 1800 }];
+    await reg.sendTurn(id, "the last call is above it");
+    expect(storedUsage(reg, id).at(-1)).toEqual({ input: 0, output: 398 });
     expect(reg.get(id)?.refresh).toEqual({ contextTokens: 1200, ceiling: 1000 });
   });
 
-  it("measures the result line when it is the only one with usage", async () => {
+  it.each<[string, Interval[], { context: number; billed: number }]>([
+    ["the last call, when the result line completes an earlier call without usage",
+      [{ calls: [null, 1200], result: 1800 }], { context: 1200, billed: 1800 }],
+    ["the result line, when it is the only one with usage",
+      [{ calls: [null], result: 5000 }], { context: 5000, billed: 5000 }],
+    ["what the result line adds, when the last call has no usage",
+      [{ calls: [900, null], result: 2100 }], { context: 1200, billed: 2100 }],
+    ["the second result line, when no call since the first has usage",
+      [{ calls: [900], result: 900 }, { calls: [null], result: 1200 }], { context: 1200, billed: 2100 }],
+  ])("measures %s", async (_name, script, { context, billed }) => {
     const reg = registry(1000);
     const id = open(reg);
-    usageOnlyOnResult = true;
-    await turn(reg, id, "big", 5000);
-    expect(reg.get(id)?.refresh).toEqual({ contextTokens: 5000, ceiling: 1000 });
+    intervals = script;
+    await reg.sendTurn(id, "go");
+
+    expect(storedUsage(reg, id).reduce((sum, usage) => sum + usage.input, 0)).toBe(billed);
+    // The drawer reads the context from the stored frames, the registry from the live events.
+    expect.soft(latestContextTokens(reg.readFrames(id))).toBe(context);
+    expect(reg.get(id)?.refresh).toEqual({ contextTokens: context, ceiling: 1000 });
+    expect(spawns.map((s) => s.stdin)).toEqual(["go", CHECKPOINT_PROMPT]);
+    expect(reg.get(id)?.tokens.input).toBe(billed + contextSize); // plus the checkpoint's own call
   });
 
   it("runs a ledger turn in the same vendor session and marks the session for a cold start", async () => {

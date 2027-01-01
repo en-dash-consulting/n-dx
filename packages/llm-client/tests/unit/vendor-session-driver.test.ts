@@ -210,6 +210,43 @@ describe("usage events", () => {
     expect(claudeSessionDriver.usageEvent({ type: "result" }, 1, seen)).toBeNull();
   });
 
+  describe("a Claude result line's supplement mark", () => {
+    const unmeasured = { type: "assistant", message: { id: "m2" } };
+    const outputOnly = { type: "assistant", message: { id: "m3", usage: { output_tokens: 2 } } };
+    const subagent = (usage?: object) => ({ type: "assistant", parent_tool_use_id: "t1", message: { id: "s1", usage } });
+    const user = { type: "user", message: { content: [] } };
+    const system = { type: "system", subtype: "init" };
+
+    it.each<[string, object[], true | undefined]>([
+      ["set when the last call reported usage", [message], true],
+      ["set when only an earlier call did not", [unmeasured, message], true],
+      ["kept over user and system lines", [message, user, system], true],
+      ["kept over a subagent line without usage", [message, subagent()], true],
+      ["kept over a repeat of the call's message", [message, message], true],
+      ["kept over a repeat of the call's message without usage", [message, { type: "assistant", message: { id: "m1" } }], true],
+      ["absent without a call", [], undefined],
+      ["absent with only user and system lines", [system, user], undefined],
+      ["absent when the last call had no usage", [message, unmeasured], undefined],
+      ["absent when the last call reported no input", [message, outputOnly], undefined],
+      ["absent when only a subagent reported usage", [unmeasured, subagent(message.message.usage)], undefined],
+      ["absent when the measured call was before the previous result line", [message, result], undefined],
+      ["absent when that result line had no usage", [message, { type: "result" }], undefined],
+    ])("is %s", (_name, lines, marked) => {
+      const seen = new UsageMessageFilter();
+      for (const line of lines) claudeSessionDriver.usageEvent(line, 1, seen);
+      const event = claudeSessionDriver.usageEvent({ type: "result", usage: { input_tokens: 50, output_tokens: 50 } }, 1, seen);
+      expect(event?.type).toBe("token_usage");
+      expect(event?.tokenUsageSupplement).toBe(marked);
+    });
+
+    it("is never on a message's own usage", () => {
+      const seen = new UsageMessageFilter();
+      claudeSessionDriver.usageEvent(message, 1, seen);
+      const next = { type: "assistant", message: { ...message.message, id: "m4" } };
+      expect(claudeSessionDriver.usageEvent(next, 1, seen)).not.toHaveProperty("tokenUsageSupplement");
+    });
+  });
+
   it("reads Codex turn.completed usage", () => {
     const event = codexSessionDriver.usageEvent(
       { type: "turn.completed", usage: { input_tokens: 10, output_tokens: 3 } },

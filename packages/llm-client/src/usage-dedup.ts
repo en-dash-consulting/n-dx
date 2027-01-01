@@ -122,6 +122,18 @@ export class UsageMessageFilter {
   private readonly seen = new Set<string>();
   /** Main-conversation usage {@link take} counted since the last `result` line. */
   private sinceResult: TokenUsage = { input: 0, output: 0 };
+  /** The last main-conversation call {@link take} saw since the last `result` line. */
+  private lastCall: { id: string | undefined; measured: boolean } | null = null;
+
+  /**
+   * Whether the last main-conversation call since the previous `result` line
+   * reported its own input or cache tokens. If so, what the next `result` line
+   * adds is not that call's context. Read it before passing that line to
+   * {@link take}, which starts a new interval.
+   */
+  get lastCallMeasured(): boolean {
+    return this.lastCall?.measured ?? false;
+  }
 
   /**
    * True when this payload's usage has not been counted yet — and records it
@@ -146,18 +158,28 @@ export class UsageMessageFilter {
    * A message counts in full the first time. A `result` line counts only what
    * it adds to the main-conversation messages since the previous one; see the
    * module note. One without usage counts nothing but still ends that interval,
-   * so pass every `result` line.
+   * so pass every `result` line. Pass `assistant` lines without usage too:
+   * {@link lastCallMeasured} depends on them.
    */
   take(rawJson: Record<string, unknown>, usage: TokenUsage | null): TokenUsage | null {
     if (rawJson.type === "result") {
       const remainder = usage && subtractTokenUsage(usage, this.sinceResult);
       this.sinceResult = { input: 0, output: 0 };
+      this.lastCall = null;
       return remainder && Object.values(remainder).some((count) => count > 0) ? remainder : null;
     }
-    if (!usage || !this.accept(rawJson)) return null;
     const fromSubagent = rawJson.parent_tool_use_id !== null && rawJson.parent_tool_use_id !== undefined;
+    if (rawJson.type === "assistant" && !fromSubagent) this.noteCall(usageMessageId(rawJson), usage);
+    if (!usage || !this.accept(rawJson)) return null;
     if (!fromSubagent) this.sinceResult = addTokenUsage(this.sinceResult, usage);
     return usage;
+  }
+
+  /** One message arrives as several lines: once one of them is measured, the call is. */
+  private noteCall(id: string | undefined, usage: TokenUsage | null): void {
+    const measured = !!usage && usage.input + (usage.cacheCreationInput ?? 0) + (usage.cacheReadInput ?? 0) > 0;
+    const repeat = id !== undefined && id === this.lastCall?.id;
+    this.lastCall = { id, measured: measured || (repeat && this.lastCallMeasured) };
   }
 
   /** Whether `id` has already been counted. Does not record it. */

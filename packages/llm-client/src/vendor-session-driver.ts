@@ -539,8 +539,10 @@ function claudeUsageEvent(
     return null;
   }
 
+  const supplement = raw.type === "result" && seen.lastCallMeasured; // `take` resets it
   const usage = seen.take(raw, parsed.usage);
-  return usage && tokenUsageEvent(LLM_VENDOR.CLAUDE, turn, { ...parsed, usage });
+  const event = usage && tokenUsageEvent(LLM_VENDOR.CLAUDE, turn, { ...parsed, usage });
+  return event && supplement ? { ...event, tokenUsageSupplement: true } : event;
 }
 
 /** The `token_usage` event for a turn's parsed usage; null when none was reported. */
