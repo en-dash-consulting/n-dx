@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeFakeCli } from "../helpers/fake-cli.js";
@@ -224,6 +224,95 @@ describe("createCliClient — stdout error envelope", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("createCliClient — tokens of failed and retried calls", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "claude-fake-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  interface Attempt { stdout: string; code: number }
+
+  /** A client on a fake `claude` that plays one attempt per start and repeats the last. */
+  function clientFor(attempts: Attempt[], maxRetries = 0) {
+    const starts = join(dir, "starts");
+    const path = writeFakeCli(dir, {
+      name: "claude",
+      script: `
+        import fs from 'node:fs';
+        for await (const _chunk of process.stdin) { /* drain */ }
+        fs.appendFileSync(${JSON.stringify(starts)}, 'x');
+        const attempts = ${JSON.stringify(attempts)};
+        const started = fs.readFileSync(${JSON.stringify(starts)}).length;
+        const { stdout, code } = attempts[Math.min(started, attempts.length) - 1];
+        fs.writeSync(1, stdout);
+        process.exit(code);
+      `,
+    });
+    return {
+      client: createCliClient({ claudeConfig: { cli_path: path }, maxRetries, baseDelayMs: 0, onRetry: () => {} }),
+      startCount: () => readFileSync(starts, "utf-8").length,
+    };
+  }
+
+  const event = (fields: Record<string, unknown>): string => JSON.stringify({ type: "result", ...fields });
+  const failed = (status: number, result: string, usage?: Record<string, number>): Attempt =>
+    ({ stdout: event({ is_error: true, api_error_status: status, result, ...(usage ? { usage } : {}) }), code: 1 });
+  const request = { prompt: "test", model: "claude-sonnet-4-6" };
+  const failure = async (call: Promise<unknown>): Promise<ClaudeClientError> => {
+    const err = await call.then(() => undefined, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ClaudeClientError);
+    return err as ClaudeClientError;
+  };
+
+  it.each(["json", "stream-json"] as const)("puts the usage of a %s error envelope on the error", async (outputFormat) => {
+    const attempt = failed(400, "output limit reached", { input_tokens: 9, output_tokens: 32000, cache_read_input_tokens: 5 });
+    if (outputFormat === "stream-json") attempt.stdout = `${JSON.stringify({ type: "system" })}\n${attempt.stdout}\n`;
+    const err = await failure(clientFor([attempt]).client.complete({ ...request, outputFormat }));
+    expect(err).toMatchObject({ message: "output limit reached (HTTP 400)", reason: "unknown", retryable: false });
+    expect(err.tokenUsage).toEqual({ input: 9, output: 32000, cacheReadInput: 5 });
+  });
+
+  it.each(["json", "stream-json"] as const)("leaves a %s error without usage as it was", async (outputFormat) => {
+    const err = await failure(clientFor([failed(400, "bad request")]).client.complete({ ...request, outputFormat }));
+    expect(err.message).toBe("bad request (HTTP 400)");
+    expect(err.tokenUsage).toBeUndefined();
+  });
+
+  it("returns the tokens of every attempt when a retry succeeds", async () => {
+    const { client, startCount } = clientFor([
+      failed(529, "Overloaded", { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 3 }),
+      failed(529, "Overloaded"),
+      { stdout: event({ result: "done", usage: { input_tokens: 20, output_tokens: 2, cache_creation_input_tokens: 4 } }), code: 0 },
+    ], 2);
+    expect(await client.complete(request)).toEqual({
+      text: "done",
+      tokenUsage: { input: 30, output: 3, cacheReadInput: 3, cacheCreationInput: 4 },
+    });
+    expect(startCount()).toBe(3);
+  });
+
+  it.each([
+    [500, "Internal server error", "Internal server error (HTTP 500)"],
+    [429, "slow down", "Claude rate limit exceeded — all 3 attempts failed."],
+  ])("carries the tokens of every attempt once when all fail with HTTP %i", async (status, result, message) => {
+    const { client, startCount } = clientFor([failed(status, result, { input_tokens: 10, output_tokens: 1 })], 2);
+    const err = await failure(client.complete(request));
+    expect(err.message).toContain(message);
+    expect(err.tokenUsage).toEqual({ input: 30, output: 3 });
+    expect(startCount()).toBe(3);
+  });
+
+  it("carries the earlier attempts' tokens on a final error that is not retried", async () => {
+    const { client, startCount } = clientFor([
+      failed(529, "Overloaded", { input_tokens: 10, output_tokens: 1 }),
+      failed(401, "Invalid authentication credentials"),
+    ], 2);
+    const err = await failure(client.complete(request));
+    expect(err.reason).toBe("auth");
+    expect(err.tokenUsage).toEqual({ input: 10, output: 1 });
+    expect(startCount()).toBe(2);
   });
 });
 

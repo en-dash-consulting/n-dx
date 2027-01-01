@@ -32,6 +32,7 @@ import {
   TREE_META_FILENAME,
 } from "../../prd/rex-gateway.js";
 import { relativeToRoot, resolveLayout, type LayoutMode } from "../../prd/llm-gateway.js";
+import type { RunUnignored } from "../../schema/index.js";
 import {
   V2_CHANGES_DIRNAME,
   V2_INBOX_DIRNAME,
@@ -1043,6 +1044,43 @@ export function formatUncommittedWorkRefusal(
 }
 
 /**
+ * What git ignored before the run and shows now, and what to do about it. No
+ * `git add` command: these may be private, and hench committed none of them.
+ */
+export function formatUnignored(entries: readonly string[]): string {
+  return (
+    `${entries.length} path(s) git ignored before the run now show as uncommitted. Hench committed none of them:\n` +
+    `${renderPaths([...entries])}\n` +
+    `Put the ignore rule back (unstage them if they are staged), or commit them yourself if they belong ` +
+    `in the repository. Then complete the task.`
+  );
+}
+
+/** Why hench staged nothing by itself: it does not know what git ignored before the run. */
+export function formatIgnoredUnknown(reason: string): string {
+  return (
+    `Hench could not tell which files git ignored before the run, so it staged nothing by itself. ` +
+    `Check that no private file is among these paths before you commit them.\n  ${reason}`
+  );
+}
+
+/**
+ * The refusal when files git ignored before the run are visible: the task's
+ * own uncommitted work first, as {@link formatUncommittedWorkRefusal} has it,
+ * then those files apart.
+ */
+export function formatUnignoredRefusal(
+  entries: readonly string[],
+  paths: string[],
+  deleted: ReadonlySet<string> = new Set(),
+  files?: RecoveryPathspecs,
+): string {
+  return paths.length === 0
+    ? `⚠ Refusing to mark this task completed: ${formatUnignored(entries)}`
+    : `${formatUncommittedWorkRefusal(paths, deleted, files)}\n\n${formatUnignored(entries)}`;
+}
+
+/**
  * The refusal for the one case where the *work* landed and only the review
  * repairs did not (GitHub #483).
  *
@@ -1099,17 +1137,23 @@ export function formatAppliedCompletionKept(opts: {
   files?: RecoveryPathspecs;
   /** Paths dirty before the run started: named, never committed by the commands. */
   preRun?: string[];
+  /** What git ignored before the run and shows now: as `preRun`. */
+  unignored?: readonly string[];
 }): string {
-  const { cause, changeId, taskId, paths, deleted = new Set(), files, preRun = [] } = opts;
+  const { cause, changeId, taskId, paths, deleted = new Set(), files, preRun = [], unignored = [] } = opts;
   const head =
     `⚠ Completion kept: Change ${changeId} was applied to the product layer when this task completed, ` +
     `and an applied change is never reopened. The task stays completed; the run failed.\n` +
     `  ${cause}\n`;
   const aside =
-    preRun.length === 0
+    (preRun.length === 0
       ? ""
       : `\nAlready dirty before the run, not part of this task (${preRun.length} path(s), left out of the commands above):\n` +
-        renderPaths(preRun);
+        renderPaths(preRun)) +
+    (unignored.length === 0
+      ? ""
+      : `\nIgnored by git before the run (${unignored.length} path(s), left out of the commands above):\n` +
+        renderPaths([...unignored]));
   if (paths.length === 0) return head + "Nothing of this task is left uncommitted." + aside;
   return (
     head +
@@ -1135,13 +1179,21 @@ export function formatLoopRefusal(
   paths: string[],
   deleted: ReadonlySet<string> = new Set(),
   files?: RecoveryPathspecs,
+  /** The previous run's {@link RunUnignored}; `paths` holds none of its files. */
+  unignored?: RunUnignored,
 ): string {
+  const apart = [
+    ...(unignored?.paths.length ? [formatUnignored(unignored.paths)] : []),
+    ...(unignored?.unknown !== undefined ? [formatIgnoredUnknown(unignored.unknown)] : []),
+  ].join("\n\n");
+  if (paths.length === 0) return `⚠ Stopping the loop: ${apart}`;
   return (
     `⚠ Stopping the loop: ${paths.length} path(s) from the previous task are still uncommitted.\n` +
     `${renderPaths(paths)}\n` +
     `Starting another task would fold them into its commit.\n` +
     `${renderRecoveryCommands(paths, deleted, files)}\n` +
-    `Then re-run.`
+    `Then re-run.` +
+    (apart ? `\n\n${apart}` : "")
   );
 }
 

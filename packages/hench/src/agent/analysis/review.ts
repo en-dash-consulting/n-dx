@@ -174,6 +174,8 @@ export interface RevertOptions {
    * over scope; an empty list authorizes no changes.
    */
   paths?: readonly string[];
+  /** Untracked files never to remove, whatever the scope: what git ignored before the run. */
+  keep?: (path: string) => boolean;
   /** Timeout for each git invocation (ms). */
   timeout?: number;
 }
@@ -412,8 +414,9 @@ export async function revertChanges(
   }
 
   const baseline = new Set(options.baselineUntracked);
-  const agentCreated = current.filter((p) => !baseline.has(p) && inScope(p));
-  const preExisting = current.filter((p) => baseline.has(p) || !inScope(p));
+  const keep = (p: string): boolean => baseline.has(p) || !inScope(p) || options.keep?.(p) === true;
+  const agentCreated = current.filter((p) => !keep(p));
+  const preExisting = current.filter(keep);
 
   if (agentCreated.length > 0) {
     // Scoped clean: the pathspec after `--` limits removal to exactly the

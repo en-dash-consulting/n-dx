@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { DEFAULT_EXECUTION_POLICY, LLM_VENDOR, defaultRegistry } from "../../prd/llm-gateway.js";
 import type { ExecutionPolicy, LLMConfig, LLMVendor } from "../../prd/llm-gateway.js";
 import { QUICK_REVIEW_PROMPT } from "../analysis/quick-review.js";
+import { warn } from "../../types/output.js";
 import type { QuickReviewReply } from "./quick-review-step.js";
 
 /**
@@ -98,7 +99,8 @@ export interface QuickReviewerOptions {
 /**
  * Build the call one reviewer makes. It takes the message (from
  * `buildQuickReviewMessage` or `buildQuickCheckMessage`). Each call runs in a fresh empty
- * folder, removed when it ends.
+ * folder, removed when it ends. A failed call rejects with the provider's own
+ * error, whose `tokenUsage` the step charges.
  */
 export function createQuickReviewer(opts: QuickReviewerOptions): (message: string) => Promise<QuickReviewReply> {
   const claude = opts.vendor === LLM_VENDOR.CLAUDE;
@@ -139,7 +141,10 @@ export function createQuickReviewer(opts: QuickReviewerOptions): (message: strin
       });
       return { text: result.text, ...(result.tokenUsage ? { tokenUsage: result.tokenUsage } : {}) };
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      // A throw here would replace the call's outcome: its reply, or the error
+      // and the tokens it carries.
+      await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch((err: Error) =>
+        warn(`Could not remove a quick reviewer's temporary folder: ${err.message}`));
     }
   };
 }

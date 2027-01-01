@@ -1802,9 +1802,11 @@ export interface RunQuickFixRecord {
   /** Why validation failed when it ran again after the undo. Absent when it passed. */
   undoneValidation?: string;
   /**
-   * Set when the fix must not be used and is still in the tree, whole or in
-   * part: why, and every file it is known to have touched. The run commits none of them and
-   * does not complete its task. Read it through `heldQuickFix`.
+   * Set when the run stopped on the fix without undoing it: why, and every
+   * file it is known to have touched. Set beside {@link undone} when git still
+   * shows files it ignored before the fix. Hench commits none of them and does
+   * not complete the task, but a commit the fix session made stays. Read it
+   * through `heldQuickFix`.
    */
   held?: { reason: string; files: string[] };
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
@@ -1813,6 +1815,14 @@ export interface RunQuickFixRecord {
   spend?: RunReviewSpend;
   /** {@link spend} priced at {@link model}, in USD. */
   costUsd?: number;
+}
+
+/** See {@link RunRecord.unignored}. */
+export interface RunUnignored {
+  /** Repository-relative; a folder once, with a trailing slash, when all git ignored in it shows and nothing new beside it. */
+  paths: string[];
+  /** Why the files could not be told: git could not list them before the run, or now. */
+  unknown?: string;
 }
 
 /**
@@ -1834,7 +1844,8 @@ export interface RunQuickReviewRecord {
   omittedFiles?: string[];
   /**
    * Changed files whose contents the reviewers were not shown, because they
-   * hold, or may hold, changes from before the run.
+   * hold, or may hold, changes from before the run, or git ignored them then
+   * (a folder once; past ten such entries the last item counts the rest).
    */
   preRunFiles?: string[];
   /** Set when no quick review ran at all: no reviewer started, or none reported. */
@@ -2392,6 +2403,8 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   uncommittedPaths?: string[];
+  /** What git ignored before the run and showed as uncommitted at its end. Hench stages and commits none of it. */
+  unignored?: RunUnignored;
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by
