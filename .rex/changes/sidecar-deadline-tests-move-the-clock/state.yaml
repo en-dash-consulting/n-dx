@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Deadline tests move Date.now past the deadline instead of waiting out a 2 s start limit."
     appliedAt: "2026-12-30T21:51:47.749Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
     createdAt: "2026-12-30T21:48:54.379Z"
     lastModified: "2026-12-30T21:51:47.749Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

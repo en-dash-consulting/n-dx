@@ -21,9 +21,15 @@ describe("parseProcStartTime", () => {
 });
 
 describe("parseLsofIdentity", () => {
-  it("keeps group, command and file names, dropping the pid and descriptor lines", () => {
-    const out = ["p123", "g123", "cnode", "fcwd", "n/repo", "ftxt", "n/usr/local/bin/node", "ftxt", "n/usr/lib/dyld"].join("\n");
-    expect(parseLsofIdentity(out)).toBe(["g123", "cnode", "n/repo", "n/usr/local/bin/node", "n/usr/lib/dyld"].join("\n"));
+  it("keeps group, command and working directory, dropping the pid and descriptor lines", () => {
+    const out = ["p123", "g123", "cnode", "fcwd", "n/repo"].join("\n");
+    expect(parseLsofIdentity(out)).toBe(["g123", "cnode", "n/repo"].join("\n"));
+  });
+
+  it("ignores mapped files, which change while a process runs", () => {
+    const own = ["p123", "g123", "cnode", "fcwd", "n/repo"];
+    const mapped = [...own, "ftxt", "n/usr/local/bin/node", "ftxt", "n/usr/share/icu/icudt78l.dat"];
+    expect(parseLsofIdentity(mapped.join("\n"))).toBe(parseLsofIdentity(own.join("\n")));
   });
 
   it("differs when only the working directory differs", () => {
@@ -35,11 +41,16 @@ describe("parseLsofIdentity", () => {
     expect(parseLsofIdentity("")).toBeNull();
     expect(parseLsofIdentity("p123\n")).toBeNull();
   });
+
+  it("reads none from output that names no working directory", () => {
+    expect(parseLsofIdentity("p123\ng123\ncnode\n")).toBeNull();
+    expect(parseLsofIdentity("p123\ng123\ncnode\nfcwd\nncwd|rtd info error: Operation not permitted\n")).toBeNull();
+  });
 });
 
 describe("darwinIdentity", () => {
   // Two Node children of one process group, started in one directory: lsof sees them alike.
-  const lsof = (pid: number) => [`p${pid}`, "g100", "cnode", "fcwd", "n/repo", "ftxt", "n/usr/local/bin/node"].join("\n");
+  const lsof = (pid: number) => [`p${pid}`, "g100", "cnode", "fcwd", "n/repo"].join("\n");
 
   it("tells apart processes lsof sees alike by their start time", () => {
     const first = darwinIdentity("Thu Dec 17 05:00:01 2026", lsof(201));
