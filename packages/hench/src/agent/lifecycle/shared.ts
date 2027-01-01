@@ -2737,7 +2737,7 @@ async function commitPrdTreeIfStaged(
         projectDir,
         ["commit", "--amend", "-m", amendMessage, "--", ...prdPaths],
         commitTimeout(projectDir),
-      ), unsavedBefore ?? []);
+      ), unsavedBefore ?? [], { amends: true });
       return { staged, paths: prdPaths, amended: { from, to: await readHead() } };
     }
     // The pathspec is load-bearing. `git commit -m` with no pathspec commits
@@ -2803,6 +2803,8 @@ async function completionFoldRefusal(
     const items = (await git(["log", "-1", "--format=%(trailers:key=N-DX-Item,valueonly)", head]))
       .split("\n").map((l) => l.trim()).filter(Boolean);
     if (items.length > 0 && !items.includes(taskId)) return `HEAD is the commit for ${items[0]}`;
+    // With --keep-unsaved the person is taken to work in the folder too, and theirs is never rewritten.
+    if (items.length === 0 && keepUnsavedStart(projectDir)) return "the last commit does not name this task";
   } catch (err) {
     return `git could not describe HEAD (${(err as Error).message})`;
   }

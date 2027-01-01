@@ -166,7 +166,7 @@ export async function commitReviewRepairs(
       ...specs.commit,
     ],
     opts.timeout ?? commitTimeout(projectDir),
-  ), opts.unsavedBefore ?? [], paths);
+  ), opts.unsavedBefore ?? [], { own: paths });
 
   const newHead = (
     await execStdout("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout })

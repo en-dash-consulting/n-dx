@@ -28,12 +28,13 @@ import {
   asUnsavedFile, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
 } from "../../process/unsaved-files.js";
 import { readIgnored } from "../../process/unsaved-ignored.js";
-import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
+import { formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
 import { putIndexEntries } from "../../process/unsaved-put-back.js";
 import { committedUnsavedFiles, objectsOfFiles, readHistory, type HistoryAt } from "../../process/unsaved-history.js";
 import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
 import { info, warn } from "../../types/output.js";
+import { committedIgnoredFiles } from "./keep-unsaved-checks.js";
 import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
 
 export type KeepUnsavedRefusalCode = "unsaved-unreadable" | "unsaved-repository" | "unsaved-no-git";
@@ -266,18 +267,37 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   };
   setKeepUnsavedStart(projectDir, start);
 
-  const refuseChanged = async (files: readonly CopiedFile[]): Promise<void> => {
+  /** What commits before the build hold of the person's. Empty while HEAD is where it was. */
+  const readCommitted = async (): Promise<{ committed: string[]; ignored: string[] }> => {
+    if (getCurrentHead(projectDir) === head) return { committed: [], ignored: [] };
+    const before = { ...history, tips: [...head ? [head] : [], ...history.tips] };
+    return {
+      committed: await committedUnsavedFiles(projectDir, before, theirs, objects),
+      ignored: await committedIgnoredFiles(projectDir, before, theirs),
+    };
+  };
+
+  /**
+   * Refuse when one of `files` is not as it was, or a commit holds one. n-dx
+   * takes them out of its own commit again, but not when somebody made one after it.
+   */
+  const refuseTouched = async (files: readonly CopiedFile[]): Promise<void> => {
     await putModesBack(projectDir, files);
-    const changed = await changedCopiedFiles(projectDir, files);
-    if (changed.length === 0) return;
-    for (const path of changed) start.told.add(path);
-    const note = await formatUnsavedFilesTouched(projectDir, { changed, stashed: await stashedSinceStart(projectDir) });
+    const { committed, ignored } = await readCommitted();
+    const changed = (await changedCopiedFiles(projectDir, files)).filter((path) => !committed.includes(path));
+    if (changed.length + committed.length + ignored.length === 0) return;
+    for (const path of [...changed, ...committed]) start.told.add(path);
+    const stashed = await stashedSinceStart(projectDir);
+    const note = [
+      await formatUnsavedFilesTouched(projectDir, { changed, committed, stashed }),
+      formatIgnoredFilesRefusal([], ignored),
+    ].filter(Boolean).join("\n");
     throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, note)}`);
   };
 
   return {
     unsavedBefore,
-    checkAfterReset: () => refuseChanged(copy?.files.filter((file) => !plan.has(file.path)) ?? []),
+    checkAfterReset: () => refuseTouched(copy?.files.filter((file) => !plan.has(file.path)) ?? []),
     async checkBeforeRun(planCommitted) {
       // The commit holds the plan's files now, as the person's hooks left them.
       if (planCommitted && copy && plan.size > 0) {
@@ -286,7 +306,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
       }
       // What n-dx staged for a commit that was rejected is no change of theirs.
       if (!planCommitted) await putPlanEntriesBack();
-      await refuseChanged(copy?.files ?? []);
+      await refuseTouched(copy?.files ?? []);
     },
   };
 }

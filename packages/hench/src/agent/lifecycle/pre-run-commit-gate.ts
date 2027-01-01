@@ -277,7 +277,7 @@ async function commitPlanningBesideUnsaved(
 ): Promise<void> {
   const planning = new Set(paths);
   const others = unsavedBefore ?? (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
-  await commitAndSettle(projectDir, () => commitPlanning(projectDir, paths, itemId), others, paths);
+  await commitAndSettle(projectDir, () => commitPlanning(projectDir, paths, itemId), others, { own: paths });
 }
 
 /**

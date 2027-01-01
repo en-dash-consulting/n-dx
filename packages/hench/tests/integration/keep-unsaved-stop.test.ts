@@ -114,6 +114,22 @@ describe.skipIf(process.platform === "win32")("while n-dx commits", () => {
     expect(run.output()).not.toMatch(NOT_CLEANED_UP);
   });
 
+  it("a commit the person makes meanwhile stays as it is when n-dx's is stopped", async () => {
+    leaveFiles();
+    p.hook(
+      "pre-commit", "(", "unset GIT_INDEX_FILE GIT_DIR GIT_PREFIX",
+      "git commit -q --no-verify -m mine -- keep.txt", "git rev-parse HEAD > .git/persons", ")", announce("hook"), "sleep 3",
+    );
+    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"] });
+    await pidOf(p, "hook", run);
+
+    run.kill("SIGTERM");
+    await run.ended;
+
+    expect(p.head()).toBe(p.read(".git/persons").trim());
+    expect(p.git("show", "--name-only", "--format=", "HEAD").trim()).toBe("keep.txt");
+  });
+
   // `script` holds the terminal's other end, so killing it closes the terminal, as closing the window does.
   it.skipIf(!hasTerminal()).each(["the plan before the build", "the build's work"])(
     "a terminal that closes stops the git that commits %s, and the files are as they were",

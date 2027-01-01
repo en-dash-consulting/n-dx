@@ -7,7 +7,7 @@
  */
 
 import { join } from "node:path";
-import type { RunRecord } from "../../schema/index.js";
+import type { RunRecord, UnsavedFile } from "../../schema/index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../../process/unsaved-files.js";
 import {
@@ -27,6 +27,27 @@ import { findUncommittedWork } from "./uncommitted-work-gate.js";
 function inCommit(commit: string, path: string, original: string): string {
   const name = `${path} in commit ${commit.slice(0, 8)}`;
   return path === original ? name : sameAs(name, original);
+}
+
+/**
+ * Files git ignored at the start that a commit since `before` holds, and what
+ * one of them held under another name. The commits are read, not the folder:
+ * the agent may have changed or deleted the file since.
+ */
+export async function committedIgnoredFiles(
+  projectDir: string, before: { tips: readonly string[]; time?: number }, recorded: ReadonlyArray<Pick<UnsavedFile, "path">>,
+): Promise<string[]> {
+  const ignored = keepUnsavedStart(projectDir)?.ignored;
+  if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
+  const isTheirs = recordedPaths(recorded);
+  const found = new Set<string>();
+  for (const { commit, path, object, old } of await objectsCommittedSince(projectDir, before)) {
+    if (object === "" || isTheirs(path)) continue;
+    const original = ignored.held.get(object);
+    if (!old && wasIgnored(ignored, path)) found.add(path);
+    else if (original !== undefined) found.add(inCommit(commit, path, original));
+  }
+  return [...found];
 }
 
 export interface KeepUnsavedChecksOptions {
@@ -185,24 +206,11 @@ export class KeepUnsavedChecks {
     await this.refuseElsewhere();
   }
 
-  /**
-   * Files git ignored at the start that a commit of this run holds, and what one
-   * of them held under another name, each told once. The commits are read, not
-   * the folder: the agent may have changed or deleted the file since.
-   */
+  /** {@link committedIgnoredFiles} of this run, each told once. */
   private async committedIgnored(): Promise<string[]> {
     const { run, projectDir } = this.opts;
-    const ignored = keepUnsavedStart(projectDir)?.ignored;
-    if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
-    const isTheirs = recordedPaths(run.unsavedBefore ?? []);
-    const found = new Set<string>();
-    for (const { commit, path, object, old } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
-      if (object === "" || isTheirs(path)) continue;
-      const original = ignored.held.get(object);
-      if (!old && wasIgnored(ignored, path)) found.add(path);
-      else if (original !== undefined) found.add(inCommit(commit, path, original));
-    }
-    const untold = [...found].filter((name) => !this.toldIgnored.has(name));
+    const found = (await this.read(() => committedIgnoredFiles(projectDir, this.before, run.unsavedBefore ?? []))) ?? [];
+    const untold = found.filter((name) => !this.toldIgnored.has(name));
     for (const name of untold) this.toldIgnored.add(name);
     return untold;
   }

@@ -15,6 +15,7 @@ import { toItsEnd } from "./careful-stop.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
+import { RunInterruptedError } from "./run-interrupt.js";
 import { resetEntries, withScratchIndex } from "./scratch-index.js";
 import { readTreeFacts } from "./tree-files.js";
 import {
@@ -60,28 +61,74 @@ async function copiesAmong(projectDir: string, paths: readonly string[], own: Re
   return copies;
 }
 
+type Recorded = ReadonlyArray<Pick<UnsavedFile, "path"> & Partial<UnsavedFile>>;
+
+/** The parents and the message of a commit; neither without one. */
+async function readCommit(projectDir: string, commit: string | undefined): Promise<{ parents: string[]; message: string }> {
+  if (!commit) return { parents: [], message: "" };
+  const { stdout } = await execCheckedGit(projectDir, ["cat-file", "commit", commit], GIT_TIMEOUT);
+  const end = stdout.indexOf("\n\n");
+  const head = end === -1 ? stdout : stdout.slice(0, end);
+  return { parents: [...head.matchAll(/^parent (\S+)$/gm)].map((match) => match[1]!), message: stdout.slice(head.length) };
+}
+
 /**
- * Make a commit of n-dx's own, then put right what its hooks did to it. Also
- * when `commit` throws: git can have made it, and been stopped in a later hook.
+ * Whether HEAD is the commit n-dx just made and none the person made meanwhile:
+ * it follows `before`, or takes its place when n-dx amended. After a commit that
+ * was stopped the one that follows can be theirs, so it must name n-dx as well.
+ */
+async function isHeadOwn(projectDir: string, before: string | undefined, how: { amends: boolean; isStopped: boolean }): Promise<boolean> {
+  const { parents, message } = await readCommit(projectDir, "HEAD");
+  const expected = how.amends ? (await readCommit(projectDir, before)).parents : before ? [before] : [];
+  return parents.join() === expected.join() && (!how.isStopped || /^N-DX(-\w+)?: /m.test(message));
+}
+
+/** Whether git was ended, by a signal or its time limit, and did not say no itself. */
+function wasStopped(err: unknown): boolean {
+  return err instanceof RunInterruptedError || (err as { code?: unknown } | undefined)?.code === "ETIMEDOUT";
+}
+
+/** What is staged now, by path. */
+async function readStaged(projectDir: string): Promise<Map<string, DirtyEntry>> {
+  const { root } = await readTreeFacts(projectDir);
+  return new Map((await listAllEntries(projectDir, root)).entries.filter(isStaged).map((entry) => [entry.path, entry]));
+}
+
+/**
+ * Make a commit of n-dx's own, then put right what its hooks did to it. Git
+ * makes none when it refuses; one that was stopped can have made it, and have
+ * been in a later hook. Nothing but `commit` in a run without the option.
+ *
+ * @param opts.own See {@link settleOwnCommit}.
+ * @param opts.amends Whether `commit` amends the commit HEAD is at.
  */
 export async function commitAndSettle(
   projectDir: string,
   commit: () => Promise<void>,
-  recorded: Parameters<typeof settleOwnCommit>[2],
-  own: readonly string[] = [],
+  recorded: Recorded,
+  opts: { own?: readonly string[]; amends?: boolean } = {},
 ): Promise<void> {
+  if (recorded.length === 0 && !keepUnsavedStart(projectDir)) return commit();
   const before = getCurrentHead(projectDir);
+  const settle = async (isStopped: boolean): Promise<void> => {
+    if (getCurrentHead(projectDir) === before) return;
+    // Theirs is never written again. What a hook put into n-dx's is found by the checks after it.
+    if (!await isHeadOwn(projectDir, before, { amends: opts.amends ?? false, isStopped })) return;
+    await settleOwnCommit(projectDir, before, recorded, opts.own);
+  };
   await toItsEnd(async () => {
     try {
       await commit();
-    } finally {
-      await settleOwnCommit(projectDir, before, recorded, own);
+    } catch (err) {
+      if (wasStopped(err)) await settle(true);
+      throw err;
     }
+    await settle(false);
   });
 }
 
 /**
- * Put right what a hook did to a commit n-dx just made. Called after each one.
+ * Put right what a hook did to a commit n-dx just made, while HEAD is at it.
  *
  * - A recorded file it holds (a hook ran `git add -u`), or one git ignored
  *   before, is taken out at once: the same commit again, with the file as it
@@ -94,14 +141,13 @@ export async function commitAndSettle(
  * @param own Repository paths n-dx meant to commit. A copy of an unsaved file
  *   among them is the build's work and stays; `KeepUnsavedChecks` names it.
  */
-export async function settleOwnCommit(
+async function settleOwnCommit(
   projectDir: string,
   before: string | undefined,
-  recorded: ReadonlyArray<Pick<UnsavedFile, "path"> & Partial<UnsavedFile>>,
+  recorded: Recorded,
   own: readonly string[] = [],
 ): Promise<void> {
   const ignored = keepUnsavedStart(projectDir)?.ignored;
-  if ((recorded.length === 0 && !ignored) || getCurrentHead(projectDir) === before) return;
   const isTheirs = recordedPaths(recorded);
   await withScratchIndex(projectDir, async (scratch) => {
     const { env, noHooks } = scratch;
@@ -182,7 +228,7 @@ export async function commitStagedWork(
     });
     // The commit holds what n-dx staged over them.
     keepUnsavedStart(projectDir)?.stagedOver.clear();
-  }, recorded, paths);
+  }, recorded, { own: paths });
 }
 
 /** The objects a file would be committed as; undefined when there is none, and empty when it cannot be read. */
@@ -230,9 +276,18 @@ export async function rememberStaged(projectDir: string): Promise<void> {
   const start = keepUnsavedStart(projectDir);
   if (!start) return;
   const { root } = await readTreeFacts(projectDir);
-  const staged = (await listAllEntries(projectDir, root)).entries.filter((entry) => isStaged(entry) && !start.isPlanFile(entry.path));
+  const staged = [...(await readStaged(projectDir)).values()].filter((entry) => !start.isPlanFile(entry.path));
   const only = await heldByIndexOnly(root, staged);
   for (const { path, index } of staged) if (only.has(path)) start.stagedOver.set(path, index);
+}
+
+/** Name files that n-dx leaves staged, each once. */
+function sayLeftStaged(projectDir: string, paths: Iterable<string>): void {
+  const start = keepUnsavedStart(projectDir);
+  const untold = [...paths].filter((path) => !start?.leftStaged.has(path)).sort();
+  if (untold.length === 0) return;
+  for (const path of untold) start?.leftStaged.add(path);
+  info(`\n${formatLeftStaged(untold)}`);
 }
 
 /** Put the versions of {@link rememberStaged} back, but not over one that somebody staged since. */
@@ -262,8 +317,7 @@ export async function unstageOwnWork(projectDir: string, recorded: readonly Unsa
   const isTheirs = recordedPaths(recorded);
   const { root } = await readTreeFacts(projectDir);
   const start = keepUnsavedStart(projectDir);
-  const readStaged = async (): Promise<DirtyEntry[]> => (await listAllEntries(projectDir, root)).entries.filter(isStaged);
-  const all = await readStaged();
+  const all = [...(await readStaged(projectDir)).values()];
   const why = await busyIndex(projectDir, recorded, all);
   if (why) {
     if (all.length > 0) await sayIndexLeftAlone(projectDir, why, recorded, all);
@@ -274,14 +328,11 @@ export async function unstageOwnWork(projectDir: string, recorded: readonly Unsa
     // A file that was unsaved at the start keeps what is staged of it now.
     await putStagedBack(root, staged, new Map([...start.stagedOver].filter(([path]) => !isTheirs(path))));
     start.stagedOver.clear();
-    staged = (await readStaged()).filter((entry) => !isTheirs(entry.path));
+    staged = [...(await readStaged(projectDir)).values()].filter((entry) => !isTheirs(entry.path));
   }
   if (staged.length === 0) return;
   const only = await heldByIndexOnly(root, staged.filter(({ path }) => !start?.isPlanFile(path)));
   const own = staged.map((entry) => entry.path).filter((path) => !only.has(path));
   await withScratchIndex(projectDir, (scratch) => resetEntries(projectDir, own, scratch));
-  const untold = [...only].filter((path) => !start?.leftStaged.has(path)).sort();
-  if (untold.length === 0) return;
-  for (const path of untold) start?.leftStaged.add(path);
-  info(`\n${formatLeftStaged(untold)}`);
+  sayLeftStaged(projectDir, only);
 }
