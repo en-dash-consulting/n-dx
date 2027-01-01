@@ -76,7 +76,7 @@ import { handleRexSettingsRoute } from "./routes-rex-settings.js";
 import { createWebSocketManager, WsHealthTracker, tagBroadcaster, BROADCAST_ALL_WORKSPACES } from "./websocket.js";
 import type { WebSocketBroadcaster } from "./websocket.js";
 import { ALL_DATA_FILES, CredentialStore, stripWorkspaceSlot, urlWithNonce } from "../shared/index.js";
-import { DEFAULT_PORT, findAvailablePort } from "./port.js";
+import { DEFAULT_PORT, findAvailablePort, listenOnAvailablePort } from "./port.js";
 import { resolveWebPaths } from "./paths.js";
 import { takeUpdateHoldFile } from "./update-hold.js";
 import { handleRequestSecurity, isPublicOnlyRequest, refusePublicOnly } from "./request-security.js";
@@ -92,7 +92,6 @@ import { handleRequestSecurity, isPublicOnlyRequest, refusePublicOnly } from "./
  * disk access), so there is one spelling of it in the repository.
  */
 export const PORT_FILE = basename(resolveLayout(".", { mode: "legacy" }).webPortFile);
-const LOOPBACK_HOST = "127.0.0.1";
 
 // ── Shutdown handler ──────────────────────────────────────────────────────
 
@@ -1234,21 +1233,12 @@ export async function startServer(
   // Try the requested port first (with retries to handle the TIME_WAIT window
   // that follows a recent server shutdown), then fall back to another: one in
   // 3117–3200 for a port in that range, else the nearest free one above it.
-  const allocation = await findAvailablePort(port, undefined, undefined, {
+  // The port is not held: listenOnAvailablePort, below, moves on if it is lost.
+  const firstAllocation = await findAvailablePort(port, undefined, undefined, {
     maxRetries: 5,
     retryDelayMs: 100,
     backoffFactor: 2,
   });
-  const actualPort = allocation.port;
-
-  // `isFallback`, not `!isOriginal`: a requested port of 0 binds a port that
-  // is not the number asked for, but the request was honoured, so there is no
-  // fallback to announce. See PortAllocationResult.isFallback.
-  if (allocation.isFallback) {
-    console.log(
-      `Port ${allocation.requestedPort} is in use — using port ${actualPort} instead.`,
-    );
-  }
 
   if (isInScope(scope, "sourcevision") && !existsSync(svDir)) {
     console.log("No .sourcevision/ directory found — landing page will be shown at /");
@@ -1274,14 +1264,13 @@ export async function startServer(
     }
   }
 
-  // Create server context
+  // Create server context. `port` is set once the server is listening.
   const ctx: ServerContext = {
     projectDir: absDir,
     svDir,
     rexDir,
     dev,
     scope,
-    port: actualPort,
     startedAt: new Date().toISOString(),
   };
 
@@ -1371,59 +1360,51 @@ export async function startServer(
 
   const server = createHttpServer(registry, ws, assets, wsHealthTracker, token, credentials);
 
-  return new Promise<StartResult>((resolvePromise, rejectPromise) => {
-    server.once("error", (err: NodeJS.ErrnoException) => {
-      if (err.code === "EADDRINUSE") {
-        rejectPromise(
-          new Error(`Port ${actualPort} became unavailable during startup. Please try again.`),
-        );
-      } else if (err.code === "EACCES") {
-        rejectPromise(
-          new Error(
-            `Permission denied for port ${actualPort}. ` +
-            `Try a port above 1024 or run with elevated privileges.`,
-          ),
-        );
-      } else {
-        rejectPromise(err);
-      }
-    });
+  const allocation = await listenOnAvailablePort(server, firstAllocation);
+  const actualPort = allocation.port;
+  // The registry serves requests from its own copy of the anchor context. No
+  // request is handled between the bind and these lines.
+  ctx.port = actualPort;
+  registry.anchor.ctx.port = actualPort;
 
-    server.listen(actualPort, LOOPBACK_HOST, async () => {
-      // Write port file so the orchestrator can discover the actual port
-      // (especially important in background mode where stdout is unavailable).
-      // Resolved, not `PORT_FILE` joined to the root: core's `web.js` waits on
-      // the resolver's answer, so on a `.ndx/` project a root-level file is
-      // one nobody reads — `ndx start --background` then times out and
-      // reports the requested port instead of the one actually bound.
-      const portFilePath = resolveWebPaths(absDir).portFile;
-      try {
-        await writeFile(portFilePath, String(actualPort) + "\n", "utf-8");
-      } catch {
-        // Non-fatal: port file is a convenience, not a requirement
-      }
+  // `isFallback`, not `!isOriginal`: a requested port of 0 binds a port that
+  // is not the number asked for, but the request was honoured, so there is no
+  // fallback to announce. See PortAllocationResult.isFallback.
+  if (allocation.isFallback) {
+    console.log(
+      `Port ${allocation.requestedPort} is in use — using port ${actualPort} instead.`,
+    );
+  }
 
-      logStartup(actualPort, ctx, watcherHandles.henchRunsDir, token, credentials);
+  // Write port file so the orchestrator can discover the actual port
+  // (especially important in background mode where stdout is unavailable).
+  // Resolved, not `PORT_FILE` joined to the root: core's `web.js` waits on
+  // the resolver's answer, so on a `.ndx/` project a root-level file is
+  // one nobody reads — `ndx start --background` then times out and
+  // reports the requested port instead of the one actually bound.
+  const portFilePath = resolveWebPaths(absDir).portFile;
+  try {
+    await writeFile(portFilePath, String(actualPort) + "\n", "utf-8");
+  } catch {
+    // Non-fatal: port file is a convenience, not a requirement
+  }
 
-      // ── Graceful shutdown ───────────────────────────────────────────────
-      // Single handler coordinates cleanup in dependency order:
-      //   0. File watchers + PRD cache  (release OS resources)
-      //   1. Hench child processes      (avoid orphaned agents)
-      //   2. WebSocket connections      (clean close frames)
-      //   3. HTTP server                (drain in-flight requests)
-      //   4. Port file                  (orchestrator discovery)
-      // A second signal forces immediate exit; overall timeout prevents hangs.
-      registerShutdownHandlers(server, ws, portFilePath, actualPort, undefined, {}, watcherHandles, registry);
-      // Last-resort safety net: remove PRD cache even if graceful shutdown never runs.
-      if (watcherHandles.prdCacheDir) {
-        const cacheToRemove = watcherHandles.prdCacheDir;
-        process.once("exit", () => { try { rmSync(cacheToRemove, { recursive: true, force: true }); } catch { /* ignore */ } });
-      }
+  logStartup(actualPort, ctx, watcherHandles.henchRunsDir, token, credentials);
 
-      resolvePromise({
-        port: actualPort,
-        isFallback: allocation.isFallback,
-      });
-    });
-  });
+  // ── Graceful shutdown ───────────────────────────────────────────────
+  // Single handler coordinates cleanup in dependency order:
+  //   0. File watchers + PRD cache  (release OS resources)
+  //   1. Hench child processes      (avoid orphaned agents)
+  //   2. WebSocket connections      (clean close frames)
+  //   3. HTTP server                (drain in-flight requests)
+  //   4. Port file                  (orchestrator discovery)
+  // A second signal forces immediate exit; overall timeout prevents hangs.
+  registerShutdownHandlers(server, ws, portFilePath, actualPort, undefined, {}, watcherHandles, registry);
+  // Last-resort safety net: remove PRD cache even if graceful shutdown never runs.
+  if (watcherHandles.prdCacheDir) {
+    const cacheToRemove = watcherHandles.prdCacheDir;
+    process.once("exit", () => { try { rmSync(cacheToRemove, { recursive: true, force: true }); } catch { /* ignore */ } });
+  }
+
+  return { port: actualPort, isFallback: allocation.isFallback };
 }

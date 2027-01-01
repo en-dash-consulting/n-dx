@@ -20,7 +20,7 @@ details see [`process-lifecycle-audit.md`](/analysis/process-lifecycle-audit) an
 | **Default port** | `3117` |
 | **Fallback range** | `3117–3200` (sequential scan) |
 | **Protocol** | TCP |
-| **Bound by** | `start.ts` `server.listen(actualPort)` |
+| **Bound by** | `start.ts`, through `listenOnAvailablePort` (`port.ts`) |
 | **Shared over** | HTTP requests, WebSocket upgrades (`Upgrade` header), MCP Streamable HTTP (`/mcp/*`) |
 | **Source** | `packages/web/src/server/port.ts` — `DEFAULT_PORT`, `PORT_RANGE_START`, `PORT_RANGE_END` |
 
@@ -39,7 +39,9 @@ share that single port via in-process routing:
 3. After retry exhaustion → scan `3117–3200` sequentially for the first free port. A
    preferred port outside that range → scan the 83 ports above it (never past 65535)
    instead, then take an ephemeral port.
-4. Server binds and writes the actual port to `.n-dx-web.port`.
+4. Server binds. If another process took the port since it was checked, allocate again
+   from the preferred port, without the retry delays, up to 10 binds in all.
+5. The port really bound is written to `.n-dx-web.port`.
 
 **No other TCP or UDP ports are bound.**
 

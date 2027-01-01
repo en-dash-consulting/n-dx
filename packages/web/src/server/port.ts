@@ -8,7 +8,7 @@
  * configured port (default 3117) is already occupied.
  */
 
-import { createServer, createConnection } from "node:net";
+import { createServer, createConnection, type Server } from "node:net";
 
 const LOOPBACK_HOST = "127.0.0.1";
 
@@ -19,6 +19,12 @@ export const PORT_RANGE_END = 3200;
 
 /** Highest valid TCP port. */
 const MAX_PORT = 65535;
+
+/**
+ * Listens tried before giving up. Servers that chose the same port lose one
+ * rival per round, so this also limits how many can be sure to start together.
+ */
+const MAX_LISTEN_ATTEMPTS = 10;
 
 export interface PortCheckResult {
   /** Whether the requested port is available. */
@@ -181,6 +187,13 @@ export async function checkPortWithRetry(
   return result;
 }
 
+function permissionDeniedError(port: number): Error {
+  return new Error(
+    `Permission denied for port ${port}. ` +
+    `Try a port above 1024 or run with elevated privileges.`,
+  );
+}
+
 /** The first available port in [start, end], skipping `exclude`; null when there is none. */
 async function firstAvailablePort(start: number, end: number, exclude?: number): Promise<number | null> {
   for (let p = start; p <= end; p++) {
@@ -191,18 +204,22 @@ async function firstAvailablePort(start: number, end: number, exclude?: number):
 }
 
 /**
- * Find an available port, as close to `preferred` as possible.
+ * Find an available port: `preferred` itself, or a fallback for it.
  *
  * Tries the `preferred` port first (with optional retries to handle transient
  * unavailability during process transitions). When it stays taken:
  *
- * - inside `rangeStart`–`rangeEnd`, scans that range (inclusive) in order;
+ * - inside `rangeStart`–`rangeEnd`, scans that range (inclusive) from
+ *   `rangeStart`, so the fallback is not necessarily near `preferred`;
  * - outside it, scans the ports just above `preferred`, as many as the range
  *   is wide and never past 65535, then takes an ephemeral port.
  *
  * Pass `retryOpts` to give the preferred port several retry attempts before
  * falling back.  This is useful when the preferred port was just released by a
  * recently stopped server (TIME_WAIT state).
+ *
+ * The port is checked, not held: another process can take it before the caller
+ * listens. {@link listenOnAvailablePort} handles that.
  *
  * @throws {Error} If `preferred` is inside the range and the entire range is taken.
  */
@@ -238,10 +255,7 @@ export async function findAvailablePort(
   // If the error is a permission issue, don't try other ports in the same range
   // — the user likely needs elevated privileges
   if (check.error === "EACCES") {
-    throw new Error(
-      `Permission denied for port ${preferred}. ` +
-      `Try a port above 1024 or run with elevated privileges.`,
-    );
+    throw permissionDeniedError(preferred);
   }
 
   const preferredInFallbackRange = preferred >= rangeStart && preferred <= rangeEnd;
@@ -260,4 +274,50 @@ export async function findAvailablePort(
     `No available port found in range ${rangeStart}–${rangeEnd}. ` +
     `All ports are in use.`,
   );
+}
+
+/** One `listen` call. A failed one leaves no handler behind, so it can be repeated. */
+function listenOnce(server: Server, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onListening = (): void => resolve();
+    // Left in place once listening, where its reject does nothing.
+    server.once("error", (err) => {
+      server.off("listening", onListening);
+      reject(err);
+    });
+    server.once("listening", onListening);
+    server.listen(port, LOOPBACK_HOST);
+  });
+}
+
+/**
+ * Listen on the port `allocation` chose. When another process has taken it
+ * since, choose again from the port originally requested, without the retry
+ * delays of the first allocation, and listen on that.
+ *
+ * @returns The allocation the server is really listening on.
+ * @throws {Error} When every attempt lost its port, or at once on any other listen error.
+ */
+export async function listenOnAvailablePort(
+  server: Server,
+  allocation: PortAllocationResult,
+): Promise<PortAllocationResult> {
+  let current = allocation;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await listenOnce(server, current.port);
+      return current;
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === "EACCES") throw permissionDeniedError(current.port);
+      if (code !== "EADDRINUSE") throw err;
+      if (attempt === MAX_LISTEN_ATTEMPTS) {
+        throw new Error(
+          `Port ${current.port} became unavailable during startup, as did every port tried before it ` +
+          `(${MAX_LISTEN_ATTEMPTS} attempts). Please try again.`,
+        );
+      }
+    }
+    current = await findAvailablePort(allocation.requestedPort);
+  }
 }
