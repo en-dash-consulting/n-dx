@@ -258,6 +258,12 @@ export interface ReviewPromptContext {
    */
   resumed: boolean;
   /**
+   * Files the quick review's fix session changed after the work session
+   * ended. A resumed reviewer's transcript knows nothing of those edits, so
+   * the brief names them and says to read them from disk.
+   */
+  changedAfterSession?: readonly string[];
+  /**
    * True when the run cannot ask the user anything — `--auto`, `--loop`,
    * `--yes`, or no TTY. Autonomous runs capture `should-fix` and
    * `out-of-scope` findings themselves. Attended runs leave them uncaptured
@@ -385,6 +391,19 @@ export function buildReviewBrief(ctx: ReviewPromptContext): string {
     );
   }
   lines.push("");
+
+  if (ctx.changedAfterSession?.length) {
+    lines.push(
+      "## Changed after the work session ended",
+      "",
+      ctx.resumed
+        ? "After this session ended, a fresh quick review fix session edited the files below to fix reviewers' findings. Nothing in this conversation shows those edits: read each file from disk before you judge it, and review the fix as part of the change."
+        : "After the work session ended, a fresh quick review fix session edited the files below to fix reviewers' findings. Review the fix as part of the change.",
+      "",
+      ...ctx.changedAfterSession.map((path) => `- ${path}`),
+      "",
+    );
+  }
 
   lines.push("## Method");
   lines.push("");

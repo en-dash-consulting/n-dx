@@ -40,11 +40,13 @@ import {
 } from "./token-usage.js";
 import { parseCodexCliTokenUsage } from "./codex-cli-token-parser.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { saveRun } from "../../store/runs.js";
 import { emitRunEvent, recordFileWork } from "../../store/run-events.js";
-import { section, subsection, stream, info, detail, withHeartbeat } from "../../types/output.js";
+import { section, subsection, stream, info, detail, warn, withHeartbeat } from "../../types/output.js";
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
 import type { CreateToolSandboxOptions } from "../../guard/index.js";
 import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason, warnIfTreeKillIncomplete } from "../../process/run-interrupt.js";
+import { checkRunGitOrigin } from "../../process/git-origin.js";
 import { startHostIdentityLookup, validationSlotFromConfig, withSessionValidationSlotDir, type ValidationSlotRunOptions } from "../../process/validation-run.js";
 import type { HostIdentityCache } from "../../process/validation-slot-dir.js";
 import { createSpendGate, priceRunUsd } from "./spend-cap.js";
@@ -76,15 +78,34 @@ import {
 import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
+import type { QuickFixSessionResult, StandingQuickFix } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
-import { collectQuickReviewDiff, readQuickReviewBaseline, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
+import {
+  QUICK_CHECK_PROMPT,
+  QUICK_FIX_PRE_RUN_WORK,
+  QUICK_FIX_PROMPT,
+  QUICK_FIX_TOOLS,
+  collectQuickFixDiff,
+  collectQuickReviewDiff,
+  formatExposedFiles,
+  heldQuickFix,
+  readQuickReviewBaseline,
+  writeQuickReviewReply,
+  writeQuickReviewReport,
+  writeQuickUndonePatch,
+} from "../analysis/quick-review.js";
+import type { QuickReviewBaseline } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
   ReviewReport,
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
-import { snapshotDirtyState, diffDirtyState } from "../analysis/review-repairs.js";
+import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead } from "../analysis/review-repairs.js";
+import { readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { readIgnored } from "../analysis/ignored-paths.js";
+import { changedIndexPaths, copyDirtyFiles, hashFiles, pathsInCommit, readIndex, restoreFiles, restoreIndex, unstageSince } from "../analysis/file-copies.js";
+import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
 import { ensureWarmParent, ORIENTATION_LIFT_NOTICE } from "./orientation.js";
@@ -134,11 +155,10 @@ import { UsageMessageFilter } from "../../prd/llm-gateway.js";
 import { LLM_VENDOR, resolveCodexCliEffort, resolveVendorModel, resolveTaskModel, resolveReviewModel, VENDOR_CONTEXT_CHAR_LIMITS, spawnCli, terminateProcessTree, diagnoseCliInvocation, diagnoseCliNotFound, classifyLLMError, isAuthError, relativeToRoot, resolveLayout, agentPromptSection } from "../../prd/llm-gateway.js";
 import { appendAgentPrompt } from "../planning/prompt.js";
 import { prdLayout } from "../../prd/rex-gateway.js";
-import { reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
+import { PRD_COMMIT_PATHS, reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
 import { resolveAgentCliEffort } from "./agent-effort.js";
 import { BOOKKEEPING_PATHS } from "../../store/paths.js";
-import { matchesProjectPath } from "../../store/artifacts.js";
-import { checkRunGitOrigin } from "../../process/git-origin.js";
+import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import {
   createCodexScratch,
   assertCodexScratchEnvironment,
@@ -267,6 +287,23 @@ export interface SpawnResult {
   summary?: string;
   error?: string;
   costUsd?: number;
+  /**
+   * True when the CLI printed no vendor event at all, only plain output: its
+   * turn count is then a placeholder for that output, and its summary is
+   * that output (a wrapper's diagnostic, say), not a model reply.
+   */
+  plainOutputOnly?: boolean;
+  /**
+   * With {@link SpawnWithAdapterOptions.keepFinalText}: the session's final
+   * reply in full (its completion result, else its last assistant message).
+   */
+  finalText?: string;
+  /**
+   * With {@link SpawnWithAdapterOptions.keepFinalText}: whether the session
+   * sent its terminal completion event. Without one the stream ended early,
+   * and {@link finalText} may be no more than a draft.
+   */
+  completed?: boolean;
   /**
    * Set when the spawn was terminated early because the agent emitted an
    * `ExitPlanMode` tool_use. The outer cliLoop reads this signal, surfaces
@@ -906,6 +943,12 @@ export interface SpawnWithAdapterOptions {
    */
   spendGate?: SpendGate;
   /**
+   * Keep the session's last message whole, in {@link SpawnResult.finalText}.
+   * The summary is cut at {@link MAX_SUMMARY_LENGTH}, which a session whose
+   * answer is a document (the quick review fix's results) runs past.
+   */
+  keepFinalText?: boolean;
+  /**
    * The run's snapshot of n-dx's own config files, put back once the CLI
    * exits. Neither `codex exec` nor an allowed shell command can be denied a
    * path, so this is what keeps their writes from reaching the next spawn,
@@ -1121,8 +1164,15 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
     // `error` handler below clears it either way.
     if (pidHolder) pidHolder.vendorPid = proc.pid;
 
-    // Write stdin content if the adapter requires it (Claude: pipe-based prompt)
+    // Write stdin content if the adapter requires it (Claude: pipe-based prompt).
+    // A CLI that exits before reading it (a failed auth pre-check) breaks the
+    // pipe. Unheard, that stream error is uncaught and takes the run down; it
+    // is the spawn's error instead, settled at close.
+    let stdinError: string | undefined;
     if (spawnConfig.stdinContent !== null && proc.stdin) {
+      proc.stdin.on("error", (err) => {
+        stdinError ??= err.message;
+      });
       proc.stdin.write(spawnConfig.stdinContent, "utf-8");
       proc.stdin.end();
     }
@@ -1150,6 +1200,10 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
     // RuntimeEvent doesn't carry num_turns or cost_usd.
     let completionTurns: number | undefined;
     let completionCostUsd: number | undefined;
+    // The last reply, for `keepFinalText`.
+    let finalCompletionText: string | undefined;
+    let finalAssistantText: string | undefined;
+    let sawCompletion = false;
 
     const vendorLabel = formatModelLabel(
       tokenMetadata.model,
@@ -1267,6 +1321,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         // Ensure turns is at least 1 for heuristic fallback
         if (result.turns === 0 && eventCount === 0 && fullStdout.trim()) {
           result.turns = 1;
+          result.plainOutputOnly = true;
         }
         // Ensure turns is at least the turn counter
         if (result.turns === 0) {
@@ -1326,7 +1381,11 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
           }
 
           // Ensure at least 1 turn for heuristic fallback
-          if (result.turns === 0) result.turns = 1;
+          if (result.turns === 0) {
+            result.turns = 1;
+            // Nothing the adapter recognised either: plain output, no session.
+            if (!fallbackEvent) result.plainOutputOnly = true;
+          }
         }
 
         // Ensure turns is at least the turn counter
@@ -1417,6 +1476,9 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       if (code !== 0 && !result.error && !result.planModeIntercept) {
         result.error = formatCloseError({ code, stderr, vendor: adapter.vendor, cliBinary });
       }
+      if (stdinError && !result.error && !result.planModeIntercept) {
+        result.error = `The ${adapter.vendor} CLI closed its input before reading the prompt (${stdinError}).`;
+      }
 
       if (!result.error && !result.planModeIntercept) {
         result.backgroundWait ??= unfinishedTracker?.signal();
@@ -1425,6 +1487,9 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         result.usageNotes = [...new Set(managedUsage.notes)];
         info(result.usageNotes.join("\n"));
       }
+      const finalText = finalCompletionText ?? finalAssistantText;
+      if (opts.keepFinalText && finalText !== undefined) result.finalText = finalText;
+      if (opts.keepFinalText) result.completed = sawCompletion;
       resolve(result);
     });
 
@@ -1444,6 +1509,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
      */
     function captureSessionId(rawJson: unknown): void {
       unfinishedTracker?.observe(rawJson);
+      if (adapter.endsTurn?.(rawJson)) sawCompletion = true;
       if (codexUsage && rawJson && typeof rawJson === "object") {
         const type = (rawJson as Record<string, unknown>).type;
         if (type === "thread.started" || type === "turn.started" || type === "turn.completed" || type === "turn.failed") {
@@ -1480,8 +1546,14 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       // Step 1: Parse the line through the adapter for event classification.
       // One line can carry several events (a Claude `user` line answering two
       // tool calls), so every step below runs per event.
-      const events = parseLineEvents(adapter, line, turnCounter.value + 1);
-      for (const event of events) onToolEvent(event);
+      const events = parseLineEvents(adapter, line, turnCounter.value + 1,
+        opts.keepFinalText ? { textLimit: Infinity } : {});
+      for (const event of events) {
+        onToolEvent(event);
+        if (event.type === "completion") sawCompletion = true;
+        if (event.type === "completion" && event.completionSummary !== undefined) finalCompletionText = event.completionSummary;
+        else if (event.type === "assistant" && event.text) finalAssistantText = event.text;
+      }
 
       if (useEventPipeline && accumulator) {
         // ── Event pipeline: push to accumulator + emit UI ──
@@ -1858,7 +1930,33 @@ export function currentRunSpendUsd(opts: {
     + (run.reviewSpend ? priceRunUsd({ tokenUsage: run.reviewSpend, model: reviewModel ?? model }) : 0)
     + (run.quickReview?.spend
       ? priceRunUsd({ tokenUsage: run.quickReview.spend, model: run.quickReview.model || model })
+      : 0)
+    + (run.quickReview?.fix?.spend
+      ? priceRunUsd({ tokenUsage: run.quickReview.fix.spend, model: run.quickReview.fix.model || model })
       : 0);
+}
+
+/**
+ * The run's token total as a heartbeat publishes it: the executor's attempts
+ * and its live session, plus the quick review's calls and fix session, which
+ * were charged straight to the record and never pass through `accumulated`.
+ * Without them a heartbeat during a later spawn (the review pass) would erase
+ * those charges from `run.tokenUsage`, and the saved totals with them.
+ *
+ * @internal Exported for testing.
+ */
+export function heartbeatTokenUsage(
+  accumulated: TokenUsage,
+  live: TokenUsage,
+  run: Pick<RunRecord, "quickReview">,
+): TokenUsage {
+  const asUsage = (s: RunReviewSpend): TokenUsage => ({
+    input: s.input, output: s.output, cacheCreationInput: s.cacheCreationInput, cacheReadInput: s.cacheReadInput,
+  });
+  let total = addTokenUsage(accumulated, live);
+  if (run.quickReview?.spend) total = addTokenUsage(total, asUsage(run.quickReview.spend));
+  if (run.quickReview?.fix?.spend) total = addTokenUsage(total, asUsage(run.quickReview.fix.spend));
+  return total;
 }
 
 function noteUsageDiagnostics(run: RunRecord, result: Pick<SpawnResult, "usageNotes">): void {
@@ -2016,6 +2114,391 @@ async function runExecutorFix(
   return { ok: true, sessionId: spawned.sessionId ?? sessionId };
 }
 
+/** What the quick review's fix session runs with: the executor's vendor, model and bounds. */
+export interface QuickFixSessionContext {
+  adapter: VendorAdapter;
+  vendor: LLMVendor;
+  cliBinary: string;
+  cliEnv: NodeJS.ProcessEnv;
+  policy: ExecutionPolicy;
+  /** Model label for token accounting. */
+  model: string;
+  /** Model flag the work spawn used, when it sent one. */
+  spawnModel?: string;
+  effort?: string;
+  projectDir: string;
+  henchDir: string;
+  /** The run's turn cap, for each session. */
+  maxTurns?: number;
+  /** Why the token budget allows no further session, or undefined. Asked before each one. */
+  budgetReached?: () => string | undefined;
+  /**
+   * The tree and its checkout before the run. Every step of the fix is held to
+   * that checkout, and no session starts once it moved. Nor does one start
+   * when the tree held changes outside the PRD then (`--allow-dirty`): the fix
+   * would meet the operator's changes, and nothing could tell the two apart.
+   */
+  treeBefore: QuickReviewBaseline;
+  pidHolder?: Pick<LiveSpawnProgress, "vendorPid">;
+  spawnBounds?: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate">;
+  configBackstop?: ConfigBackstop;
+}
+
+/**
+ * The quick review's fix session: a fresh session of the executor's vendor
+ * and model (never the work session resumed, which would defend its own
+ * code), given only the numbered findings. Started as in the trials: on
+ * Claude only {@link QUICK_FIX_TOOLS} exist and no MCP server, so it cannot
+ * run a command, and so cannot commit, whatever the operator's settings
+ * grant. `codex exec` always has a shell, and its policy cannot keep Git's
+ * folder read-only, so there a moved HEAD is reported. What it changed is
+ * read from working-tree snapshots taken around it, which is why it starts
+ * only on a tree that was clean before the run; its answer is its final
+ * message.
+ *
+ * Every file it may change is copied first, so its own diff can be shown to
+ * the check ({@link QuickFixSessionResult.diff}) and a fix that still fails
+ * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
+ * The index is read around each session too, because Codex can stage from its
+ * shell. A Claude session cannot, so what is staged during one is somebody
+ * else's and an undo leaves it alone. So is a file git ignored before the run or the
+ * session, even when it is visible now ({@link QuickFixSessionResult.exposed}), and
+ * everything once the checkout moved ({@link checkoutMoved}). A file git tracks
+ * that validation then builds from the fix joins it
+ * ({@link QuickFixSessionResult.rebuilt}).
+ *
+ * Never throws: whatever goes wrong is in the result, and any file the
+ * session changed is still reported, so it is still handled as a fix.
+ */
+async function runQuickFixSession(
+  ctx: QuickFixSessionContext,
+  run: RunRecord,
+  message: string,
+  findings: number,
+): Promise<QuickFixSessionResult> {
+  const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
+  const abort = ctx.spawnBounds?.abortSignal;
+  if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
+  const repoPrefix = await repoRelativePrefix(ctx.projectDir);
+  const preRunWork = ctx.treeBefore.baselineDirty.some((path) =>
+    !isHenchRuntimeArtifact(path, repoPrefix) && !matchesProjectPath(path, PRD_COMMIT_PATHS, repoPrefix));
+  if (preRunWork) return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
+
+  const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
+  let copies: FileCopies;
+  let wasIgnored: QuickFixStart["wasIgnored"];
+  let index: IndexEntries = new Map();
+  try {
+    copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
+    const ignoredNow = await readIgnored(ctx.projectDir);
+    wasIgnored = (path) => ctx.treeBefore.ignored.wasIgnored(path) || ignoredNow.wasIgnored(path);
+    index = await readIndex(copies.root);
+  } catch (err) {
+    return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
+  }
+
+  // The session's edits to such a file could not be told from the run's, nor left out of what it reads.
+  const shownNow = ctx.treeBefore.ignored.name(
+    [...copies.files.keys()].filter((path) => !isHenchRuntimeArtifact(path, repoPrefix)));
+  if (shownNow.length > 0) {
+    return { ...base, notStarted: `git ignored these files before the run and shows them now: ${formatExposedFiles(shownNow)}` };
+  }
+
+  const start: QuickFixStart = { head: copies.head, wasIgnored };
+  const refuseIfMoved = async (): Promise<void> => {
+    const moved = await checkoutMoved(ctx, start);
+    if (moved) throw new Error(moved);
+  };
+
+  stream("Fix", `Fresh ${ctx.vendor} session with ${findings} finding(s)...`);
+  emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} fixing ${findings} finding(s)`, { detail: "fresh session" });
+  // Paths whose index entry the fix or its repair changed.
+  const staged = new Set<string>();
+  // The tree as the last session left it, to tell what validation changes from there.
+  let left: TreeState | undefined;
+  const spawnAndNoteStaged = async (text: string, before: IndexEntries, resumeId?: string): ReturnType<typeof spawnQuickFix> => {
+    const spawned = await spawnQuickFix(ctx, run, start, text, resumeId);
+    left = spawned.left ?? left;
+    if (!canStage) return spawned;
+    try {
+      for (const path of changedIndexPaths(before, await readIndex(copies.root))) staged.add(path);
+    } catch (err) {
+      warn(`Could not read what the quick review fix staged: ${(err as Error).message}`);
+    }
+    return spawned;
+  };
+  const first = await spawnAndNoteStaged(message, index);
+  if (first.result.notStarted) return first.result;
+
+  // Every file the fix, its repair or a build from them touched, for its diff and the undo.
+  const touched = new Set(first.result.changedFiles);
+  const rebuilt = async (): Promise<string[]> => {
+    const since = left;
+    if (!since) throw new Error("the tree was not read after the fix session");
+    const read = async (): Promise<string[]> => {
+      const { paths } = await changedSince(ctx, start, since);
+      if (paths.length === 0) return [];
+      const tracked = await readIndex(copies.root);
+      return paths.filter((path) => tracked.has(path) && !wasIgnored(path));
+    };
+    // Once more after a failure, as after the session.
+    const paths = await read().catch(read);
+    for (const path of paths) touched.add(path);
+    return paths;
+  };
+  const diff = () => collectQuickFixDiff(copies, [...touched]);
+  const exposed = async (): Promise<string[]> => {
+    const head = await readHead(ctx.projectDir);
+    const committed = copies.head && head && head !== copies.head ? await committedPaths(ctx.projectDir, copies.head, head) : [];
+    const visible = [...(await snapshotDirtyState(ctx.projectDir)).keys(), ...committed];
+    // Asked last: what another checkout shows says nothing about this one.
+    await refuseIfMoved();
+    return [...new Set(visible)].filter((path) => wasIgnored(path) && !isHenchRuntimeArtifact(path, repoPrefix)).sort();
+  };
+  const undo = async (): Promise<string[]> => {
+    const paths = [...touched];
+    await refuseIfMoved();
+    // A file git ignored before the run, committed since and changed by the fix, goes back to that commit.
+    const head = copies.head;
+    const changedPrivate = head ? (await exposed()).filter((path) => !path.endsWith("/") && !copies.files.has(path)) : [];
+    const committedPrivate = head && changedPrivate.length > 0 ? await pathsInCommit(copies.root, head, changedPrivate) : [];
+    await restoreFiles(copies, [...paths, ...committedPrivate]);
+    await restoreIndex(copies, index, [...staged]);
+    // A commit of the session's, or a rule outside the repository, still shows them.
+    const shown = await exposed();
+    if (shown.length > 0) throw new Error(`git still shows files it ignored before the fix: ${formatExposedFiles(shown)}`);
+    // The session committed: the files put back differ from HEAD now, and are
+    // committed again so the broken fix does not stay in HEAD.
+    return (await readHead(ctx.projectDir)) !== copies.head ? paths : [];
+  };
+  // Once the session committed, the index matches its commit: the entries from
+  // before it would stage the reverse. After a move the index is not the fix's.
+  const unstage = async (): Promise<void> => {
+    if (await checkoutMoved(ctx, start)) return;
+    if ((await readHead(ctx.projectDir)) !== copies.head) return;
+    // The files too: a review pass may have staged the fix's version of one.
+    await unstageSince({ root: copies.root, head: copies.head, entries: index }, [...staged, ...touched]);
+  };
+  const sessionId = first.sessionId;
+  let resumed = false;
+  const resume = sessionId
+    ? async (repairMessage: string): Promise<QuickFixSessionResult> => {
+        if (resumed) throw new Error("the fix session was already resumed once");
+        resumed = true;
+        stream("Fix", "Resuming the fix session for its one repair...");
+        emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
+        const repair = await spawnAndNoteStaged(repairMessage, canStage ? await readIndex(copies.root) : index, sessionId);
+        for (const path of repair.result.changedFiles) touched.add(path);
+        return repair.result;
+      }
+    : undefined;
+  const contents = () => hashFiles(copies.root, [...touched]);
+  const savePatch = async () => {
+    await refuseIfMoved();
+    return writeQuickUndonePatch(ctx.henchDir, run.id, copies, [...touched]);
+  };
+  return { ...first.result, rebuilt, diff, contents, exposed, savePatch, undo, unstage, ...(resume ? { resume } : {}) };
+}
+
+/** What was there before the fix session, to tell its changes from anything else's. */
+interface QuickFixStart {
+  /** HEAD then; undefined in a repository with no commit yet. */
+  head?: string;
+  /** Whether git ignored a repository-relative path then. */
+  wasIgnored: (path: string) => boolean;
+}
+
+/**
+ * Why the tree can no longer be compared with the one the fix started from, or
+ * undefined when it can: another worktree or branch than before the run, or a
+ * HEAD the session cannot have moved. Only Codex has a shell to commit from,
+ * and a commit of its own follows the HEAD it started at.
+ */
+async function checkoutMoved(ctx: QuickFixSessionContext, start: QuickFixStart): Promise<string | undefined> {
+  const drift = checkRunGitOrigin(ctx.projectDir, ctx.treeBefore.origin);
+  if (drift) return drift;
+  const head = await readHead(ctx.projectDir);
+  if (head === start.head) return undefined;
+  const moved = `HEAD moved from ${start.head?.slice(0, 8) ?? "no commit"} to ${head?.slice(0, 8) ?? "no commit"}`;
+  if (ctx.vendor === LLM_VENDOR.CLAUDE) return `${moved}, and the fix session cannot commit`;
+  const follows = start.head && head &&
+    (await readGit(ctx.projectDir, ["merge-base", start.head, head]).catch(() => "")).trim() === start.head;
+  return follows ? undefined : `${moved}, which does not follow it`;
+}
+
+/** The working tree at one moment, to compare a later one with. */
+interface TreeState {
+  dirty: DirtySnapshot;
+  /** HEAD then; undefined in a repository with no commit yet. */
+  head?: string;
+}
+
+async function readTree(projectDir: string): Promise<TreeState> {
+  const head = await readHead(projectDir);
+  return { dirty: await snapshotDirtyState(projectDir), ...(head ? { head } : {}) };
+}
+
+/**
+ * Repository-relative files that changed since `before`, dirty or committed,
+ * outside hench's and rex's records, and the tree now. Throws when they
+ * cannot be told: the tree cannot be read, or the checkout moved.
+ */
+async function changedSince(
+  ctx: QuickFixSessionContext,
+  start: QuickFixStart,
+  before: TreeState,
+): Promise<{ paths: string[]; now: TreeState }> {
+  const now = await readTree(ctx.projectDir);
+  // Asked after the snapshot, so it was not taken on another branch.
+  const moved = await checkoutMoved(ctx, start);
+  if (moved) throw new Error(moved);
+  const committed = before.head && now.head && before.head !== now.head
+    ? await committedPaths(ctx.projectDir, before.head, now.head)
+    : [];
+  // Snapshot keys are repository-relative; the bookkeeping paths are the project's.
+  const repoPrefix = await repoRelativePrefix(ctx.projectDir);
+  const paths = [...new Set([...diffDirtyState(before.dirty, now.dirty), ...committed])]
+    .filter((path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix));
+  return { paths, now };
+}
+
+/**
+ * One fix session spawn: fresh, or the fix session resumed with `resumeSessionId`
+ * for its repair, with the same tools. What it changed is read from snapshots
+ * taken around it, plus what it committed when HEAD moved. When that cannot be
+ * told, `unknown` says why; otherwise `left` is the tree it left.
+ */
+async function spawnQuickFix(
+  ctx: QuickFixSessionContext,
+  run: RunRecord,
+  start: QuickFixStart,
+  message: string,
+  resumeSessionId?: string,
+): Promise<{ result: QuickFixSessionResult; sessionId?: string; left?: TreeState }> {
+  const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
+  const abort = ctx.spawnBounds?.abortSignal;
+  if (abort?.aborted) return { result: { ...base, notStarted: describeAbortReason(abort.reason) } };
+  const overBudget = ctx.budgetReached?.();
+  if (overBudget) return { result: { ...base, notStarted: overBudget } };
+  let before: TreeState;
+  try {
+    before = await readTree(ctx.projectDir);
+    // Last before the spawn: the session edits whatever is checked out.
+    const moved = await checkoutMoved(ctx, start);
+    if (moved) return { result: { ...base, ...(resumeSessionId ? { unknown: moved } : { notStarted: moved }) } };
+  } catch (err) {
+    return { result: { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` } };
+  }
+
+  const envelope = createPromptEnvelope([
+    { name: "system" as PromptSectionName, content: QUICK_FIX_PROMPT } as PromptSection,
+    { name: "brief" as PromptSectionName, content: message } as PromptSection,
+  ]);
+  const spawnConfig = ctx.adapter.buildSpawnConfig(envelope, ctx.policy, {
+    model: ctx.spawnModel,
+    effort: ctx.effort,
+    // The session has to edit; `plan` would leave it able to describe a fix only.
+    permissionMode: "acceptEdits",
+    onlyTools: QUICK_FIX_TOOLS,
+    maxTurns: ctx.maxTurns,
+    ...(resumeSessionId ? { resumeSessionId } : {}),
+  });
+
+  let spawned: SpawnResult | undefined;
+  let thrown: string | undefined;
+  try {
+    spawned = await withHeartbeat(
+      "waiting on quick review fix",
+      spawnWithAdapter({
+        adapter: ctx.adapter,
+        spawnConfig,
+        cliBinary: ctx.cliBinary,
+        cliEnv: ctx.cliEnv,
+        cwd: ctx.projectDir,
+        tokenMetadata: { vendor: ctx.vendor, model: ctx.model },
+        pidHolder: ctx.pidHolder,
+        ...ctx.spawnBounds,
+        maxTurns: ctx.maxTurns,
+        configBackstop: ctx.configBackstop,
+        keepFinalText: true,
+      }),
+    );
+  } catch (err) {
+    thrown = (err as Error).message;
+  }
+  if (spawned?.budgetExceeded) return { result: { ...base, notStarted: spawned.budgetExceeded.message } };
+
+  // What changed, whatever became of the session: a fix that died halfway
+  // still left its edits, and they need an owner. A file it committed is
+  // clean again, so the commits it made are read too.
+  let changed: string[] = [];
+  let ownCommit: string | undefined;
+  let unknown: string | undefined;
+  let left: TreeState | undefined;
+  const readChanges = () => changedSince(ctx, start, before);
+  try {
+    // Once more after a failure: not knowing costs the task its completion.
+    const { paths, now } = await readChanges().catch(readChanges);
+    left = now;
+    if (before.head && now.head && before.head !== now.head) {
+      ownCommit = `it committed (HEAD moved from ${before.head.slice(0, 8)} to ${now.head.slice(0, 8)}); that commit is left as it is`;
+    }
+    changed = paths.filter((path) => !start.wasIgnored(path));
+  } catch (err) {
+    unknown = (err as Error).message;
+  }
+  if (thrown !== undefined && changed.length === 0 && !unknown) return { result: { ...base, notStarted: thrown } };
+  // An error before any sign of a session (no session id, no vendor turn, no
+  // tool call, no edit) is a CLI that never got going: a startup failure, not
+  // a session that lost its answer. A turn counted only for plain output is a
+  // placeholder, and that output is the startup reason.
+  if (
+    spawned?.error && !spawned.sessionId && (spawned.turns === 0 || spawned.plainOutputOnly) &&
+    spawned.toolCalls.length === 0 && changed.length === 0 && !unknown
+  ) {
+    chargeSpawnToRun(run, spawned, ctx.model);
+    const said = spawned.plainOutputOnly ? spawned.summary?.trim() : undefined;
+    return { result: { ...base, notStarted: said && !spawned.error.includes(said) ? `${spawned.error}: ${said}` : spawned.error } };
+  }
+
+  const errors: string[] = [];
+  if (thrown !== undefined) errors.push(thrown);
+  if (spawned) {
+    chargeSpawnToRun(run, spawned, ctx.model);
+    if (spawned.aborted) errors.push(`it was stopped: ${spawned.aborted.reason}`);
+    else if (spawned.timedOut) errors.push(`it ran past the session time limit (${spawned.timedOut.timeoutMs} ms)`);
+    else if (spawned.error) errors.push(spawned.error);
+    else if (spawned.backgroundWait) {
+      errors.push(`it ended before its turn finished (${spawned.backgroundWait.tool}: ${spawned.backgroundWait.detail})`);
+    } else if (!spawned.completed && !spawned.plainOutputOnly) {
+      errors.push("it ended without a final result");
+    }
+  }
+  // Only a shell can commit: on Codex, which always has one.
+  if (ownCommit) errors.push(ownCommit);
+
+  // The answer is the session's final reply, kept whole. A session that
+  // failed, or whose turn never finished, has none: what it last said may be
+  // a draft, so nothing is settled from it and the findings stay deferred
+  // while its edits are still handled.
+  const endedCleanly = spawned !== undefined && thrown === undefined &&
+    !spawned.error && !spawned.aborted && !spawned.timedOut && !spawned.plainOutputOnly && !spawned.backgroundWait && spawned.completed === true;
+  const answer = endedCleanly ? spawned?.finalText : undefined;
+  return {
+    result: {
+      ...base,
+      changedFiles: changed,
+      ...(unknown ? { unknown } : {}),
+      ...(endedCleanly ? {} : { unfinished: true }),
+      ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
+      ...(answer !== undefined ? { answer } : {}),
+      ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
+    },
+    sessionId: spawned?.sessionId ?? resumeSessionId,
+    ...(left ? { left } : {}),
+  };
+}
+
 /**
  * Run the adversarial review pass for a completed task.
  *
@@ -2108,6 +2591,7 @@ export async function runAdversarialReviewPass(
       startingHead: inv.startingHead,
       reportPath,
       resumed: !!resumeSessionId,
+      changedAfterSession: inv.run.quickReview?.fix?.changedFiles ?? [],
       autonomous: ctx.autonomous,
       testGateFollows: ctx.testGateFollows,
       prdTreeDir,
@@ -2296,8 +2780,9 @@ export async function runAdversarialReviewPass(
   if (preReviewState) {
     try {
       const postReviewState = await snapshotDirtyState(inv.projectDir);
+      const repoPrefix = await repoRelativePrefix(inv.projectDir);
       repairedFiles = diffDirtyState(preReviewState, postReviewState).filter(
-        (path) => !matchesProjectPath(path, BOOKKEEPING_PATHS),
+        (path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix),
       );
     } catch {
       repairedFiles = undefined;
@@ -2468,6 +2953,8 @@ interface SuccessContext {
   /** Untracked files present before the run, for scoped rollback (#303). */
   baselineUntracked?: string[];
   baselineDirectories?: DirectoryBaseline;
+  /** What git ignored before the run: a rollback keeps it. */
+  ignoredBefore?: IgnoredBeforeRun;
   /** Per-attempt EventAccumulator (event pipeline path). */
   attemptAccumulator?: EventAccumulator;
   /** Cross-retry EventAccumulator (event pipeline path). */
@@ -2479,8 +2966,17 @@ interface SuccessContext {
   readOnlyRetryAvailable?: boolean;
   /** Task files earlier attempts already committed to the branch (#539). */
   priorAttemptWork?: PriorAttemptWork;
-  /** The quick review step, or undefined when it is off. Runs before the review pass. */
-  quickReview?: (run: RunRecord) => Promise<void>;
+  /**
+   * The quick review step, or undefined when it is off. Runs before the
+   * review pass; `validate` is the task's validation, run again after its fix.
+   * Resolves to the fix when it is still in the tree.
+   */
+  quickReview?: (
+    run: RunRecord,
+    validate: () => Promise<{ valid: boolean; reason?: string }>,
+  ) => Promise<StandingQuickFix | undefined>;
+  /** Called after the review pass with a fix still in the tree; `laterChange` is set when that pass changed its files. */
+  onStandingQuickFix?: (fix: StandingQuickFix) => void;
 }
 
 /**
@@ -2543,14 +3039,31 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
   }
 
   if (validation.valid) {
-    // Quick review first: fresh reviewers read the validated diff. It never
-    // fails the task; what it found is recorded on the run.
-    if (ctx.quickReview) await ctx.quickReview(run);
+    // The same validation again, on the tree a fix or repair changed.
+    const revalidate = () =>
+      validateCompletion(projectDir, {
+        testCommand: ctx.testCommand,
+        startingHead: ctx.startingHead,
+        selfHeal: ctx.selfHeal,
+        testMaxWorkers: ctx.testMaxWorkers,
+        validationSlot: ctx.validationSlot,
+        baselineUntracked: ctx.baselineUntracked,
+        finalizeReadyParent,
+      });
+
+    // Quick review first: fresh reviewers read the validated diff. What it
+    // found is recorded on the run and fails no task, unless its fix is held.
+    const quickFix = await ctx.quickReview?.(run, revalidate);
+    const quickFixContents = () => quickFix?.contents().catch(() => undefined);
+    const beforeReview = ctx.reviewPass && await quickFixContents();
+    // finalizeRun refuses the completion then. A review could not be used, and
+    // a rejected diff would be rolled back, which a person needs to recover.
+    const fixHeld = heldQuickFix(run) !== undefined;
 
     // Adversarial review pass — runs BEFORE the diff gate and before the
     // commit prompt, so any must-fix repairs it makes are part of what the
     // human approves and part of the commit the run produces.
-    if (ctx.reviewPass) {
+    if (ctx.reviewPass && !fixHeld) {
       await runReview(ctx.reviewPass, {
         run,
         taskId,
@@ -2559,27 +3072,30 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         sessionId: result.sessionId,
         inheritedBackgroundWait:
           run.backgroundResume !== undefined || result.backgroundWait !== undefined,
-        validate: () =>
-          validateCompletion(projectDir, {
-            testCommand: ctx.testCommand,
-            startingHead: ctx.startingHead,
-            selfHeal: ctx.selfHeal,
-            testMaxWorkers: ctx.testMaxWorkers,
-            validationSlot: ctx.validationSlot,
-            baselineUntracked: ctx.baselineUntracked,
-            finalizeReadyParent,
-          }),
+        validate: revalidate,
       });
+    }
+    // Undoing a file the review pass changed too would take its repair away.
+    // Files that cannot be read count as changed: an undo would be a guess.
+    if (quickFix) {
+      const afterReview = ctx.reviewPass && await quickFixContents();
+      const laterChange = !ctx.reviewPass || (beforeReview !== undefined && beforeReview === afterReview)
+        ? undefined
+        : beforeReview === undefined || afterReview === undefined
+          ? "its files could not be read to tell whether a later review pass changed them"
+          : "a later review pass changed the same files";
+      ctx.onStandingQuickFix?.(laterChange ? { ...quickFix, laterChange } : quickFix);
     }
 
     // Diff-approval gate
-    if (ctx.approveDiff) {
+    if (ctx.approveDiff && !fixHeld) {
       const reviewGate = await runReviewGate(projectDir, store, taskId, run, {
         rollbackOnFailure: ctx.rollbackOnFailure,
         yes: ctx.yes,
         autonomous: ctx.autonomous,
         baselineUntracked: ctx.baselineUntracked,
         baselineDirectories: ctx.baselineDirectories,
+        ignoredBefore: ctx.ignoredBefore,
       });
       if (reviewGate.rejected) {
         run.summary = result.summary;
@@ -3078,31 +3594,56 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+  // Read now: once the run takes a rule away, nothing tells these files from new ones.
+  const ignoredBefore = await readIgnoredBeforeRun(projectDir);
 
   // Quick review: fresh reviewers of the executor's own vendor, on the review
   // model, each one model call with no tools. Bounded like every other
   // session of the run: its interrupt and time limit reach each call, and the
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
+  // Its fix, for finalizeRun to keep, undo or hold.
+  const standingQuickFix: { fix?: StandingQuickFix } = {};
   // Its own record of the tree, taken before the agent starts: the baselines
   // above read a failed git as a clean tree, and would show the operator's work.
-  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir) : undefined;
+  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir, ignoredBefore) : undefined;
   const quickReview = quickReviewOpts && treeBefore
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
-        const reviewer = quickReviewSupported(vendor)
-          ? createQuickReviewer({
-              vendor, llmConfig, cliBinary, cliEnv, model,
-              effort: resolveTaskModel("agent.review", llmConfig, { vendor }).effort,
-              timeoutMs: sessionTimeout,
-              ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
-            })
-          : undefined;
+        const reviewerOptions = {
+          vendor, llmConfig, cliBinary, cliEnv, model,
+          effort: resolveTaskModel("agent.review", llmConfig, { vendor }).effort,
+          timeoutMs: sessionTimeout,
+          ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
+        };
+        const reviewer = quickReviewSupported(vendor) ? createQuickReviewer(reviewerOptions) : undefined;
+        // The check of the fix: the same call on the same model, with its own instructions.
+        const checker = reviewer && createQuickReviewer({ ...reviewerOptions, systemPrompt: QUICK_CHECK_PROMPT });
+        // The fix session is the executor's vendor, binary, model and
+        // environment, started fresh.
+        const budgetReached = (): string | undefined => {
+          const check = checkTokenBudget(run.tokenUsage, config.tokenBudget);
+          return check.exceeded ? formatBudgetExceeded(check) : undefined;
+        };
+        const fixContext: Omit<QuickFixSessionContext, "treeBefore"> = {
+          adapter, vendor, cliBinary, cliEnv, policy,
+          model: eventModel,
+          spawnModel: opts.spawnModel,
+          effort: executionEffort,
+          projectDir,
+          henchDir,
+          maxTurns,
+          budgetReached,
+          pidHolder: liveProgress,
+          spawnBounds,
+          configBackstop: opts.configBackstop,
+        };
         // From the checked record: `startingHead` is undefined when git failed, and a
         // diff against HEAD would then miss what the run committed.
         const base = "unavailable" in treeBefore ? undefined : treeBefore.baseline.origin.startHead;
-        return async (run: RunRecord) => {
-          await runQuickReviewStep({
+        return async (run: RunRecord, validate: () => Promise<{ valid: boolean; reason?: string }>) => {
+          const { standing } = await runQuickReviewStep({
+            validate,
             run, reviews: quickReviewOpts.reviews, model,
             taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base,
             preflight: async () => {
@@ -3111,20 +3652,29 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               if ("unavailable" in treeBefore) return `could not read the working tree before the run: ${treeBefore.unavailable}`;
               const moved = checkRunGitOrigin(projectDir, treeBefore.baseline.origin);
               if (moved) return `the diff would be another checkout's: ${moved}`;
-              return (await spendGate?.())?.message;
+              return budgetReached() ?? (await spendGate?.())?.message;
             },
+            stopped: () => opts.abortSignal?.aborted === true,
             collect: async () => {
               // Refused above; never collect without the record.
               if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
               return collectQuickReviewDiff(projectDir, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...treeBefore.baseline });
             },
             review: (prompt) => reviewer!(prompt),
+            ...(checker ? { check: checker } : {}),
+            save: () => saveRun(henchDir, run),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
-            price: (spend) => priceRunUsd({ tokenUsage: spend, model }),
+            price: (spend, priceModel) => priceRunUsd({ tokenUsage: spend, model: priceModel }),
+            fix: async (message, findings) => {
+              // As in collect.
+              if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
+              return runQuickFixSession({ ...fixContext, treeBefore: treeBefore.baseline }, run, message, findings.length);
+            },
             writeReport: (findings) =>
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
-            saveReply: (reviewerNumber, text) => writeQuickReviewReply(henchDir, run.id, reviewerNumber, text),
+            saveReply: (source, text) => writeQuickReviewReply(henchDir, run.id, source, text),
           });
+          return standing;
         };
       })()
     : undefined;
@@ -3170,6 +3720,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         baselineUntracked,
         baselineDirectories,
         baselineDirty,
+        ignoredBefore,
         reviewOptional: opts.reviewOptional,
         // Stops a retried gate still queued for the validation slot.
         abortSignal: opts.abortSignal,
@@ -3207,7 +3758,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   recordClaimLoss(opts.claims, run, henchDir);
   const heartbeat = startHeartbeat(henchDir, run, undefined, () => {
     run.turns = accumulated.turns + liveProgress.turns;
-    run.tokenUsage = addTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage);
+    run.tokenUsage = heartbeatTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage, run);
     // Absent between spawns: a stale vendor pid would read as a live child.
     if (liveProgress.vendorPid !== undefined) run.vendorPid = liveProgress.vendorPid;
     else delete run.vendorPid;
@@ -3231,8 +3782,18 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // run's pre-run commit gate offers the leftovers as a checkpoint. Set a
   // positive timeout to restore the timer, knowing it commits unverified.
   const commitWatcher: CommitMsgWatcher = startCommitMsgWatcher(
-    commitMsgWatcherOptions(run, taskId, config, projectDir),
+    { ...commitMsgWatcherOptions(run, taskId, config, projectDir), ...(ignoredBefore ? { ignoredBefore } : {}) },
   );
+
+  // Its commit would move HEAD under the quick review, which then holds a good
+  // fix. A fix left in the tree still waits for the review pass and the full
+  // gate, and a stopped run is ending: finalizeRun decides what either may commit.
+  const quickReviewUntimed: SuccessContext["quickReview"] = quickReview && (async (run, validate) => {
+    await commitWatcher.pause();
+    const standing = await quickReview(run, validate);
+    if (!standing && !heldQuickFix(run) && !opts.abortSignal?.aborted) commitWatcher.resume();
+    return standing;
+  });
 
   // Prompt section diagnostics — captured on first attempt, stored on run record.
   let promptSectionDiagnostics: PromptSectionDiagnostic[] | undefined;
@@ -3822,13 +4383,15 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           tokenBudget: config.tokenBudget,
           approveDiff: opts.approveDiff,
           reviewPass: reviewPassContext,
-          quickReview,
+          quickReview: quickReviewUntimed,
+          onStandingQuickFix: (fix) => { standingQuickFix.fix = fix; },
           selfHeal: config.selfHeal,
           rollbackOnFailure: opts.rollbackOnFailure,
           yes: opts.yes,
           autonomous,
           baselineUntracked,
           baselineDirectories,
+          ignoredBefore,
           attemptAccumulator,
           runAccumulator,
           readOnlyRetryAvailable: lastSpawnForked && !readOnlyRetryUsed,
@@ -3940,10 +4503,12 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     baselineUntracked,
     baselineDirectories,
     baselineDirty,
+    ignoredBefore,
     startingHead,
     reviewOptional: opts.reviewOptional,
     configBackstop: opts.configBackstop,
     abortSignal: opts.abortSignal,
+    standingQuickFix: standingQuickFix.fix,
   });
 
   // Retry overhead, recorded whatever the outcome: a task that took four

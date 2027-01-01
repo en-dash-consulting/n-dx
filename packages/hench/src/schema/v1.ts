@@ -368,8 +368,8 @@ export const DEFAULT_QUICK_REVIEWS = 3;
 
 /**
  * `hench.quickReview.*` — the experimental quick review step: several fresh
- * reviewers read a validated diff. For now their findings are only reported;
- * the fix and its check come later. One rung below `--quick-review` /
+ * reviewers read a validated diff, and one fresh session fixes their must-fix
+ * and should-fix findings; the check of the fix comes later. One rung below `--quick-review` /
  * `--no-quick-review`. No zod defaults, like `review`: the run-settings
  * resolver applies them so `--resolve` can tell a set value from an absent one.
  * The reviewers use the review model (`llm.<vendor>.reviewModel`, then
@@ -1708,8 +1708,12 @@ export interface RunReviewRound {
   reportPath?: string;
 }
 
-/** What happened to a quick review finding. */
-export type QuickReviewOutcome = "deferred" | "dropped";
+/**
+ * What happened to a quick review finding. `fixed`: the fix session fixed it.
+ * `dropped`: the reviewer judged it not worth fixing, or the fix session
+ * skipped it and gave a reason. `deferred`: nobody settled it.
+ */
+export type QuickReviewOutcome = "fixed" | "deferred" | "dropped";
 
 /** One quick reviewer's finding, as hench settled it. See {@link RunQuickReviewRecord}. */
 export interface RunQuickReviewFinding {
@@ -1718,8 +1722,10 @@ export interface RunQuickReviewFinding {
    * under, apart from the review pass's `f` ids.
    */
   id: string;
-  /** 1-based reviewer that reported it. */
-  reviewer: number;
+  /** 1-based reviewer that reported it. Absent on a finding of the check. */
+  reviewer?: number;
+  /** 1-based check of the fix that reported it. See {@link RunQuickFixRecord.checks}. */
+  check?: number;
   title: string;
   location?: string;
   severity: string;
@@ -1731,10 +1737,102 @@ export interface RunQuickReviewFinding {
   reason: string;
 }
 
+/** What the quick review step is doing. See {@link RunQuickReviewRecord.stage}. */
+export type QuickReviewStage = "reviewing" | "fixing" | "testing" | "checking";
+
+/** One check of the fix. See {@link RunQuickFixRecord.checks}. */
+export interface RunQuickCheckRecord {
+  /** True when the check reported no must-fix finding. Absent when it did not run. */
+  passed?: boolean;
+  /** Why the fix was not checked. It is kept all the same: validation passed with it. */
+  notRun?: string;
+  /** What it reported, by `q` id; the findings are in {@link RunQuickReviewRecord.findings}. */
+  findings: string[];
+  /** Files left out of the check's diff because it was too long. */
+  omittedFiles?: string[];
+}
+
+/**
+ * The quick review's fix session: one fresh session of the executor's vendor
+ * and model, given every must-fix and should-fix finding. See
+ * {@link RunQuickReviewRecord.fix}.
+ */
+export interface RunQuickFixRecord {
+  vendor: string;
+  /** Model the session ran on; its tokens are priced at it. */
+  model: string;
+  /** Findings it was given, by `q` id, in the order it numbered them 1, 2, …. */
+  findings: string[];
+  /**
+   * Set when no session started, including on a tree that held changes
+   * outside the PRD before the run; every finding stays deferred.
+   */
+  notStarted?: string;
+  /** Set when the session started but ended in an error, or its answer could not be read. */
+  error?: string;
+  /**
+   * Repo-relative files the session changed, from working-tree snapshots taken
+   * around it, and files git tracks that validating the fix changed; hench's
+   * and rex's own records are left out. The fix is
+   * committed with the task's work, or on its own with run-scoped trailers
+   * when the executor had already committed.
+   */
+  changedFiles: string[];
+  /**
+   * The one repair: the session resumed after the fix failed validation, with
+   * the failing output, or after its check, with the must-fix findings. Its
+   * files are in {@link changedFiles}.
+   */
+  repair?: { after: "validation" | "check"; changedFiles: string[]; error?: string };
+  /**
+   * One fresh reviewer per entry, shown only what the fix changed: after
+   * validation passed, and again after a repair the check asked for. Two at
+   * most. Absent when no validated fix changed a file.
+   */
+  checks?: RunQuickCheckRecord[];
+  /**
+   * Why the fix was undone: validation or the check still failed with no
+   * repair left, or the full test gate failed with the fix in the tree. Every
+   * file it touched was put back as it was before the fix, with whatever it
+   * had staged, and the findings it had fixed are deferred. {@link changedFiles}
+   * then holds only files still to commit, because HEAD moved since.
+   */
+  undone?: string;
+  /** Patch of what the undo took out, later edits to the same files included. */
+  undonePatch?: string;
+  /** Why validation failed when it ran again after the undo. Absent when it passed. */
+  undoneValidation?: string;
+  /**
+   * Set when the fix must not be used and is still in the tree, whole or in
+   * part: why, and every file it is known to have touched. Set beside
+   * {@link undone} when git still shows files it ignored before the fix. The
+   * run commits none of them and does not complete its task. Read it through
+   * `heldQuickFix`.
+   */
+  held?: { reason: string; files: string[] };
+  /** Commit that captured the fix on its own. Absent when it rode the task's commit. */
+  commit?: string;
+  /** The session's tokens. Already charged to the run; kept apart so the step's cost includes it. */
+  spend?: RunReviewSpend;
+  /** {@link spend} priced at {@link model}, in USD. */
+  costUsd?: number;
+}
+
+/** See {@link RunRecord.unignored}. */
+export interface RunUnignored {
+  /** Repository-relative; a folder once, with a trailing slash, when all git ignored in it shows and nothing new beside it. */
+  paths: string[];
+  /** For those of `paths` the run moved or copied there: the name git ignored the file by. */
+  from?: Record<string, string>;
+  /** Why the files could not be told: git could not list them before the run, or now. */
+  unknown?: string;
+}
+
 /**
  * The quick review step (`hench.quickReview`). See {@link RunRecord.quickReview}.
- * Findings are only reported for now: must-fix and should-fix ones are
- * deferred, the rest dropped.
+ * Must-fix and should-fix findings go to one fix session ({@link fix}), which
+ * settles each as fixed or dropped; the rest are dropped. A finding nobody
+ * settled is deferred.
  */
 export interface RunQuickReviewRecord {
   /** Model the reviewers ran on. */
@@ -1763,18 +1861,24 @@ export interface RunQuickReviewRecord {
    */
   reviewersByFile?: Record<string, number>;
   reviewersByTitle?: Record<string, number>;
+  /** What the step is doing, saved at each change. Absent once the step has ended. */
+  stage?: QuickReviewStage;
   /** Wall-clock time of the step, from its start to its record. */
   durationMs?: number;
   /**
-   * The reviewers' tokens, one turn per call that returned. Already charged
-   * to the run's `tokenUsage` and `turnTokenUsage`; kept apart so the step's
+   * The reviewers' and the check's tokens, one turn per call that returned.
+   * Already charged to the run's `tokenUsage` and `turnTokenUsage`; kept apart so the step's
    * share can be shown and the spend gate can price it at the review model.
    */
   spend?: RunReviewSpend;
-  /** {@link spend} priced at {@link model}, in USD. */
+  /**
+   * The step's cost in USD: {@link spend} priced at {@link model}, plus the fix session's {@link RunQuickFixRecord.costUsd}.
+   */
   costUsd?: number;
   /** `.hench/reviews/<run-id>-quick.json`: every finding in full. Absent when no finding was written. */
   reportPath?: string;
+  /** The fix session. Absent when no finding was must-fix or should-fix, or no reviewer reported. */
+  fix?: RunQuickFixRecord;
 }
 
 /** Reviewer spend. See {@link RunRecord.reviewSpend}. */
@@ -2304,6 +2408,8 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   uncommittedPaths?: string[];
+  /** What git ignored before the run and showed as uncommitted at its end. Hench stages and commits none of it. */
+  unignored?: RunUnignored;
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by

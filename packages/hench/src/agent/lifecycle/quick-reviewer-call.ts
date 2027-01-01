@@ -1,5 +1,5 @@
 /**
- * One quick reviewer's model call.
+ * One quick reviewer's model call: a first reviewer's, or the check of the fix.
  *
  * A quick review is a single `provider.complete()` call, not an agent
  * session. The vendor CLI leaves its tools, the project's settings and its
@@ -80,6 +80,8 @@ export interface QuickReviewerOptions {
   /** The review model. */
   model: string;
   effort?: string;
+  /** The reviewer's instructions; the trial prompt unless given. */
+  systemPrompt?: string;
   /** `guard.sessionTimeout`: each call is a session of the run. */
   timeoutMs?: number;
   /** The run's interrupt. */
@@ -89,8 +91,8 @@ export interface QuickReviewerOptions {
 }
 
 /**
- * Build the call one reviewer makes. It takes the message (the task and the
- * diff, from `buildQuickReviewMessage`). Each call runs in a fresh empty
+ * Build the call one reviewer makes. It takes the message (from
+ * `buildQuickReviewMessage` or `buildQuickCheckMessage`). Each call runs in a fresh empty
  * folder, removed when it ends. A failed call rejects with the provider's own
  * error, whose `tokenUsage` the step charges.
  */
@@ -100,6 +102,7 @@ export function createQuickReviewer(opts: QuickReviewerOptions): (message: strin
   const config: LLMConfig = claude
     ? { ...opts.llmConfig, vendor: opts.vendor, claude: { ...opts.llmConfig.claude, auth: "cli", cli_path: opts.cliBinary } }
     : { ...opts.llmConfig, vendor: opts.vendor, codex: { ...opts.llmConfig.codex, auth: "cli", cli_path: opts.cliBinary } };
+  const systemPrompt = opts.systemPrompt ?? QUICK_REVIEW_PROMPT;
   const provider = defaultRegistry.create(opts.vendor, config);
 
   return async (message) => {
@@ -114,13 +117,13 @@ export function createQuickReviewer(opts: QuickReviewerOptions): (message: strin
         vendorOptions = { policy: QUICK_REVIEW_CODEX_POLICY };
       } else if (windows) {
         const file = join(folder, "system-prompt.md");
-        await writeFile(file, QUICK_REVIEW_PROMPT, "utf-8");
+        await writeFile(file, systemPrompt, "utf-8");
         vendorOptions = { cliFlags: quickReviewClaudeFlags({ file }) };
       } else {
-        vendorOptions = { cliFlags: quickReviewClaudeFlags({ text: QUICK_REVIEW_PROMPT }) };
+        vendorOptions = { cliFlags: quickReviewClaudeFlags({ text: systemPrompt }) };
       }
       const result = await provider.complete({
-        prompt: claude ? message : `${QUICK_REVIEW_PROMPT}\n\n${message}`,
+        prompt: claude ? message : `${systemPrompt}\n\n${message}`,
         model: opts.model,
         ...(opts.effort ? { effort: opts.effort } : {}),
         taskClass: "agent.review",

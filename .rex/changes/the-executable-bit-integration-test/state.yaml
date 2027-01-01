@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "b61b5905-d21e-4b5a-b85f-e1bc8282f830":
+    status: "completed"
+    startedAt: "2026-12-31T03:42:07.288Z"
+    completedAt: "2026-12-31T03:42:07.288Z"
+    endedAt: "2026-12-31T03:42:07.288Z"
+    activeIntervals: [{"end":"2026-12-31T03:42:07.288Z","start":"2026-12-31T03:42:07.288Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Fixed in task 6040dd18: the executable-bit test is skipped on Windows."
+    appliedAt: "2026-12-31T03:42:07.288Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T03:26:09.898Z"
+    lastModified: "2026-12-31T03:42:07.288Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

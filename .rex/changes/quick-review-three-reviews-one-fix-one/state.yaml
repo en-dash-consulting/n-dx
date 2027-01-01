@@ -33,6 +33,16 @@ items:
     resolutionDetail: "The first task a run would take is selected with the run's own selector and checked before --reset-deferred or the planning commit writes."
     lastModified: "2027-01-01T00:34:27.222Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "2740f06c-9f9a-4565-b9da-4b823fd0c334":
+    status: "completed"
+    startedAt: "2027-01-01T00:44:27.726Z"
+    completedAt: "2027-01-01T01:01:27.135Z"
+    endedAt: "2027-01-01T01:01:27.135Z"
+    activeIntervals: [{"end":"2027-01-01T01:01:27.135Z","start":"2027-01-01T00:44:27.726Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The fix is held to the checkout and dirty files recorded before the run; ignored files are checked for after validation, after the last check and after an undo; a failed check's tokens are charged once."
+    lastModified: "2027-01-01T01:01:27.135Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
     startedAt: "2026-12-31T21:35:50.043Z"
@@ -43,11 +53,74 @@ items:
     resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3f2f3d08-66cd-47a1-b50e-9e3b2ceae54d":
+    status: "completed"
+    startedAt: "2027-01-01T07:47:06.481Z"
+    completedAt: "2027-01-01T19:02:50.119Z"
+    endedAt: "2027-01-01T19:02:50.119Z"
+    activeIntervals: [{"end":"2027-01-01T10:05:56.511Z","start":"2027-01-01T07:47:06.481Z"},{"end":"2027-01-01T19:02:50.119Z","start":"2027-01-01T18:46:45.066Z"}]
+    failureReason: "The run timed out before finishing."
+    resolutionType: "code-change"
+    resolutionDetail: "Ignored files are now also recorded by their bytes at the start, so a moved file that a tool wrote again is recognised, and a copy of a linked file too. A file whose build output is the ignored one is the run's own. The run was stopped at its last test step; its code was tested and committed by hand."
+    lastModified: "2027-01-01T19:02:50.119Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4071bb97-bd8e-4adc-8a1a-abeef153a7ba":
+    status: "completed"
+    startedAt: "2027-01-01T03:55:37.528Z"
+    completedAt: "2027-01-01T03:57:05.728Z"
+    endedAt: "2027-01-01T03:57:05.728Z"
+    activeIntervals: [{"end":"2027-01-01T03:57:05.728Z","start":"2027-01-01T03:55:37.528Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Both recursive removals in unignored-files.test.ts now pass maxRetries: 10, retryDelay: 100."
+    lastModified: "2027-01-01T03:57:05.728Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
-    lastModified: "2026-12-31T00:25:54.486Z"
+    status: "completed"
+    startedAt: "2026-12-31T04:41:24.210Z"
+    completedAt: "2026-12-31T04:58:38.490Z"
+    endedAt: "2026-12-31T04:58:38.490Z"
+    activeIntervals: [{"end":"2026-12-31T04:58:38.490Z","start":"2026-12-31T04:41:24.210Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One fresh tool-free reviewer checks the fix's own diff after validation passes. Its must-fix findings share the step's one repair, then the fix is undone; should-fix findings are deferred. The current stage is saved on the run."
+    lastModified: "2026-12-31T04:58:38.490Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4bb8bf9a-da31-429f-8fba-1bf94deea4d4":
+    status: "completed"
+    startedAt: "2027-01-01T03:10:19.265Z"
+    completedAt: "2027-01-01T03:29:18.619Z"
+    endedAt: "2027-01-01T03:29:18.619Z"
+    activeIntervals: [{"end":"2027-01-01T03:29:18.619Z","start":"2027-01-01T03:10:19.265Z"}]
+    lastModified: "2027-01-01T03:29:18.619Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "577f3043-3895-4d27-bbfc-d723c7879959":
+    status: "completed"
+    startedAt: "2026-12-31T21:54:09.003Z"
+    completedAt: "2026-12-31T22:03:58.282Z"
+    endedAt: "2026-12-31T22:03:58.282Z"
+    activeIntervals: [{"end":"2026-12-31T22:03:58.282Z","start":"2026-12-31T21:54:09.003Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A quick review fix that cannot be undone or saved first is held: the run fails, commits and stages none of its files, and names the reason, files and patch."
+    lastModified: "2026-12-31T22:03:58.282Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5eefb715-7b8f-4671-baff-f7256255d784":
+    status: "completed"
+    startedAt: "2026-12-31T22:30:48.341Z"
+    completedAt: "2026-12-31T22:45:38.074Z"
+    endedAt: "2026-12-31T22:45:38.074Z"
+    activeIntervals: [{"end":"2026-12-31T22:45:38.074Z","start":"2026-12-31T22:30:48.341Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Tracked files that validation of a quick review fix changes join the fix's changedFiles, check diff, commit and undo; tracked files in ignored folders can be staged."
+    lastModified: "2026-12-31T22:45:38.074Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "6040dd18-fb7d-464a-bf25-968dc5de03a3":
-    lastModified: "2026-12-31T01:25:55.774Z"
+    status: "completed"
+    startedAt: "2026-12-31T02:47:34.992Z"
+    completedAt: "2026-12-31T04:30:17.382Z"
+    endedAt: "2026-12-31T04:30:17.382Z"
+    activeIntervals: [{"end":"2026-12-31T03:26:44.848Z","start":"2026-12-31T02:47:34.992Z"},{"end":"2026-12-31T04:14:22.253Z","start":"2026-12-31T03:29:07.201Z"},{"end":"2026-12-31T04:30:17.382Z","start":"2026-12-31T04:17:19.314Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Simpler rule: no fix session on a tree with pre-run changes outside the PRD; pre-run commit-path changes reverted; Codex turn.completed settles the fix answer."
+    lastModified: "2026-12-31T04:30:20.503Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "612a8b31-6bb2-4f19-91c8-58bb3ff1d3ef":
     status: "completed"
@@ -69,9 +142,29 @@ items:
     resolutionDetail: "The quick review refusal uses the task's own provider and is made before the claim."
     lastModified: "2026-12-31T21:34:50.234Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "915706d2-afb3-4e94-8c35-0ba4b3fea635":
+    status: "completed"
+    startedAt: "2026-12-31T05:10:22.095Z"
+    completedAt: "2026-12-31T05:28:08.852Z"
+    endedAt: "2026-12-31T05:28:08.852Z"
+    activeIntervals: [{"end":"2026-12-31T05:28:08.852Z","start":"2026-12-31T05:10:22.095Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The undo restores index entries, renames and file/folder swaps, saves a patch first and validates again; a failed full gate undoes the fix and runs once more; findings are resettled after a repair; the fix honours the turn cap and token budget."
+    lastModified: "2026-12-31T05:28:08.852Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9ce909b8-d8af-44d0-8e60-46f6505b11df":
+    status: "completed"
+    startedAt: "2027-01-01T04:07:31.551Z"
+    completedAt: "2027-01-01T04:25:03.109Z"
+    endedAt: "2027-01-01T04:25:03.109Z"
+    activeIntervals: [{"end":"2027-01-01T04:25:03.109Z","start":"2027-01-01T04:07:31.551Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A moved private file is recognised by device, inode and birth time, and an unchanged copy by name and bytes (moved-ignored-files.ts); every user of the ignored-files record gets the answer. Names are compared in composed form and printed as git has them."
+    lastModified: "2027-01-01T04:25:03.109Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T02:46:38.134Z"
+    lastModified: "2027-01-01T07:15:53.698Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a809912a-4349-4968-8cb3-fe760a0c4de8":
     status: "completed"
@@ -83,8 +176,28 @@ items:
     resolutionDetail: "collectQuickReviewDiff reads the diff, the name list and the new files with :(top); bookkeeping excludes stay project-relative."
     lastModified: "2027-01-01T02:49:10.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a8fb1031-75cc-4f42-9b6c-4908bd0efc01":
+    status: "completed"
+    startedAt: "2027-01-01T19:03:28.878Z"
+    completedAt: "2027-01-01T19:24:39.661Z"
+    endedAt: "2027-01-01T19:24:39.661Z"
+    activeIntervals: [{"end":"2027-01-01T19:24:39.661Z","start":"2027-01-01T19:03:28.878Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The commit timer stays paused while a quick review fix stands or is held; a hold puts git add -N marks back; the review report is bookkeeping in nested projects too."
+    lastModified: "2027-01-01T19:24:39.661Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ba223457-584f-44c8-87a1-3d9402d6f707":
+    status: "completed"
+    startedAt: "2026-12-31T22:04:40.249Z"
+    completedAt: "2026-12-31T22:28:42.835Z"
+    endedAt: "2026-12-31T22:28:42.835Z"
+    activeIntervals: [{"end":"2026-12-31T22:28:42.835Z","start":"2026-12-31T22:04:40.249Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Files ignored before the fix are never attributed to it; git failures refuse or hold the fix; a moved checkout holds it."
+    lastModified: "2026-12-31T22:28:42.835Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "be3ca862-8fb4-4a0e-985d-5728f343a652":
     status: "completed"
@@ -95,6 +208,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Codex spawnOnce re-checks the signal right before spawn; hench review pending names the run record and omits quick.reportPath when no quick report was written. Commit f4d4f85c7."
     lastModified: "2026-12-31T01:48:04.832Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c031ca4c-b292-45fa-92d9-5a9d5e64c755":
+    status: "completed"
+    startedAt: "2027-01-01T05:13:13.160Z"
+    completedAt: "2027-01-01T05:30:47.409Z"
+    endedAt: "2027-01-01T05:30:47.409Z"
+    activeIntervals: [{"end":"2027-01-01T05:30:47.409Z","start":"2027-01-01T05:13:13.160Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hench stages, checks and prints files by the right path when the project is a folder of a larger repository."
+    lastModified: "2027-01-01T05:30:47.409Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d0605b74-8cd3-4e17-8cc0-dd7f175d8624":
     status: "completed"
@@ -126,11 +249,38 @@ items:
     resolutionDetail: "Quick reviewers run after validation and before the review pass; findings reported (deferred/dropped) on run.quickReview, not fixed."
     lastModified: "2026-12-31T01:03:22.911Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d9395c09-6581-410a-927d-427b96cedb91":
+    status: "completed"
+    startedAt: "2027-01-01T01:01:43.692Z"
+    completedAt: "2027-01-01T01:19:44.767Z"
+    endedAt: "2027-01-01T01:19:44.767Z"
+    activeIntervals: [{"end":"2027-01-01T01:19:44.767Z","start":"2027-01-01T01:01:43.692Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "finalizeRun holds a standing quick review fix when the run was stopped before the full test gate passed; StandingQuickFix gained hold()."
+    lastModified: "2027-01-01T01:19:44.767Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
-    lastModified: "2026-12-31T00:25:51.395Z"
+    status: "completed"
+    startedAt: "2026-12-31T04:31:42.896Z"
+    completedAt: "2026-12-31T04:40:19.931Z"
+    endedAt: "2026-12-31T04:40:19.931Z"
+    activeIntervals: [{"end":"2026-12-31T04:40:19.931Z","start":"2026-12-31T04:31:42.896Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Quick review step re-validates after a fix that changed files, resumes the fix session once with the failing output, and on a second failure restores pre-fix copies (working tree only) and defers the findings."
+    lastModified: "2026-12-31T04:40:19.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dd6614ed-782c-43d8-b86e-c755681035e1":
     lastModified: "2026-12-31T00:26:00.661Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "e5fe9340-f322-4af2-b8f5-73c737f0e10e":
+    status: "completed"
+    startedAt: "2027-01-01T01:36:09.154Z"
+    completedAt: "2027-01-01T02:08:37.127Z"
+    endedAt: "2027-01-01T02:08:37.127Z"
+    activeIntervals: [{"end":"2027-01-01T02:08:37.127Z","start":"2027-01-01T01:36:09.154Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One read of git's ignore list before the agent starts guards every place hench stages, commits, rolls back or shows files to the fix's checker."
+    lastModified: "2027-01-01T02:08:37.127Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
     lastModified: "2026-12-31T00:26:03.766Z"
@@ -158,6 +308,26 @@ items:
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T00:26:09.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f53edaf8-4ca0-424a-a079-e273cb7c98d5":
+    status: "completed"
+    startedAt: "2027-01-01T04:25:50.510Z"
+    completedAt: "2027-01-01T05:11:56.689Z"
+    endedAt: "2027-01-01T05:11:56.689Z"
+    activeIntervals: [{"end":"2027-01-01T05:11:56.689Z","start":"2027-01-01T04:25:50.510Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "An unfinished fix no check passed is undone; a failed gate prompts again after an overlapping review change and holds the fix unless a re-run passes; a hold restores the index from before the fix."
+    lastModified: "2027-01-01T05:11:56.689Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f8065f8c-1814-4d82-a4d5-72c410544628":
+    status: "completed"
+    startedAt: "2027-01-01T02:59:12.036Z"
+    completedAt: "2027-01-01T03:09:41.840Z"
+    endedAt: "2027-01-01T03:09:41.840Z"
+    activeIntervals: [{"end":"2027-01-01T03:09:41.840Z","start":"2027-01-01T02:59:12.036Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The record of what git ignored now lists the files inside each ignored folder, within bounds, so a file added there later is the task's own."
+    lastModified: "2027-01-01T03:09:41.840Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
     startedAt: "2026-12-31T01:26:36.429Z"
@@ -168,6 +338,16 @@ items:
     resolutionDetail: "Claude reviewers get QUICK_REVIEW_PROMPT as --system-prompt (file on Windows) with --no-session-persistence; diff collected with pinned git flags and names from --name-only -z; subfolder bookkeeping filter uses repoPrefix; Codex caller timeout not retried; unusable replies saved; pre-check throw recorded as not run."
     lastModified: "2026-12-31T01:35:25.921Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f91e465f-c7f1-4f87-9da8-b8defeb6637d":
+    status: "completed"
+    startedAt: "2027-01-01T05:31:13.318Z"
+    completedAt: "2027-01-01T05:49:17.607Z"
+    endedAt: "2027-01-01T05:49:17.607Z"
+    activeIntervals: [{"end":"2027-01-01T05:49:17.607Z","start":"2027-01-01T05:31:13.318Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The commit timer pauses around the quick review step and resumes with the time it had left."
+    lastModified: "2027-01-01T05:49:17.607Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"
     startedAt: "2026-12-31T01:04:15.200Z"
@@ -177,4 +357,14 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "run.quickReview gains q ids, reviewer counts per file/title, duration, spend, cost, reportPath; findings written to .hench/reviews/<run-id>-quick.json; hench review pending lists q findings; calls charged per turn and in total; spend gate counts quick spend; summary prints cost."
     lastModified: "2026-12-31T01:12:31.806Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "fc616966-7734-4025-9d99-d47e89e02c81":
+    status: "completed"
+    startedAt: "2026-12-31T23:45:44.454Z"
+    completedAt: "2026-12-31T23:46:21.338Z"
+    endedAt: "2026-12-31T23:46:21.338Z"
+    activeIntervals: [{"end":"2026-12-31T23:46:21.338Z","start":"2026-12-31T23:45:44.454Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The .git removal in file-copies.test.ts retries (maxRetries 10, retryDelay 100), without force."
+    lastModified: "2026-12-31T23:46:21.338Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

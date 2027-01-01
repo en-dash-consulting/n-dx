@@ -53,6 +53,7 @@ import { formatTaskBrief } from "../planning/brief.js";
 import { updateEmptyTurnCount, DEFAULT_SPIN_THRESHOLD } from "../analysis/spin.js";
 import { createLivelockDetector } from "../analysis/livelock.js";
 import type { LivelockDetector } from "../analysis/livelock.js";
+import { readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import {
   prepareBrief,
   withCommitTrailers,
@@ -649,11 +650,12 @@ async function finishApiRun(args: {
   baselineUntracked: string[];
   baselineDirectories: DirectoryBaseline | undefined;
   baselineDirty: string[];
+  ignoredBefore: IgnoredBeforeRun | undefined;
   opts: AgentLoopOptions;
 }): Promise<void> {
   const {
     run, memoryCtx, heartbeat, guard, config, store, taskId, testCommand,
-    startingHead, baselineUntracked, baselineDirectories, baselineDirty, opts,
+    startingHead, baselineUntracked, baselineDirectories, baselineDirty, ignoredBefore, opts,
   } = args;
   const { henchDir, projectDir } = opts;
   const autonomous = opts.autonomous === true || config.autonomous === true;
@@ -674,6 +676,7 @@ async function finishApiRun(args: {
       autonomous,
       baselineUntracked,
       baselineDirectories,
+      ignoredBefore,
     });
   }
 
@@ -703,6 +706,7 @@ async function finishApiRun(args: {
     baselineUntracked,
     baselineDirectories,
     baselineDirty,
+    ignoredBefore,
     startingHead,
   });
 }
@@ -959,6 +963,8 @@ interface ApiToolLoopParams<P extends LLMProvider = LLMProvider> {
   baselineDirectories?: DirectoryBaseline;
   /** Everything dirty before the run, so stageRunWork leaves it alone. */
   baselineDirty: string[];
+  /** What git ignored before the run, so hench never stages or removes it. */
+  ignoredBefore: IgnoredBeforeRun | undefined;
   /** Resolved LLM config — routes the prune summary to its own tier. */
   llmConfig: Awaited<ReturnType<typeof loadLLMConfig>>;
   opts: AgentLoopOptions;
@@ -986,7 +992,7 @@ async function runGeminiToolLoop(params: ApiToolLoopParams<GeminiToolProvider>):
   const {
     provider, config, model, systemPrompt, brief, taskTitle, testCommand,
     taskId, henchDir, projectDir, store, maxTurns, tokenBudget, startingHead,
-    baselineUntracked, baselineDirectories, baselineDirty, llmConfig, opts,
+    baselineUntracked, baselineDirectories, baselineDirty, ignoredBefore, llmConfig, opts,
   } = params;
 
   const hasToolCalling =
@@ -1137,7 +1143,7 @@ async function runGeminiToolLoop(params: ApiToolLoopParams<GeminiToolProvider>):
 
   await finishApiRun({
     run, memoryCtx, heartbeat, guard: auditedGuard, config, store, taskId, testCommand,
-    startingHead, baselineUntracked, baselineDirectories, baselineDirty, opts,
+    startingHead, baselineUntracked, baselineDirectories, baselineDirty, ignoredBefore, opts,
   });
 
   return { run };
@@ -1548,7 +1554,7 @@ async function runLocalToolLoop(params: ApiToolLoopParams): Promise<AgentLoopRes
   const {
     provider, config, model, systemPrompt, brief, taskTitle, testCommand,
     taskId, henchDir, projectDir, store, maxTurns, tokenBudget, startingHead,
-    baselineUntracked, baselineDirectories, baselineDirty, llmConfig, opts,
+    baselineUntracked, baselineDirectories, baselineDirty, ignoredBefore, llmConfig, opts,
   } = params;
 
   // Resolve the base URL from config
@@ -1884,7 +1890,7 @@ async function runLocalToolLoop(params: ApiToolLoopParams): Promise<AgentLoopRes
 
   await finishApiRun({
     run, memoryCtx, heartbeat, guard: toolCtx?.guard, config, store, taskId, testCommand,
-    startingHead, baselineUntracked, baselineDirectories, baselineDirty, opts,
+    startingHead, baselineUntracked, baselineDirectories, baselineDirty, ignoredBefore, opts,
   });
 
   return { run };
@@ -1945,6 +1951,7 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+  const ignoredBefore = await readIgnoredBeforeRun(projectDir);
 
   // The previous run failed only at the test gate with its work committed:
   // re-run the gate instead of an agent loop (#539). Placed before provider
@@ -1980,6 +1987,7 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
         baselineUntracked,
         baselineDirectories,
         baselineDirty,
+        ignoredBefore,
       },
     });
     return { run };
@@ -2033,6 +2041,7 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
       baselineUntracked,
       baselineDirectories,
       baselineDirty,
+      ignoredBefore,
       llmConfig,
       opts,
     };
@@ -2367,7 +2376,7 @@ export async function agentLoop(opts: AgentLoopOptions): Promise<AgentLoopResult
   await finishApiRun({
     run, memoryCtx, heartbeat, guard: toolCtx.guard, config, store, taskId,
     testCommand: brief.project.testCommand,
-    startingHead, baselineUntracked, baselineDirectories, baselineDirty, opts,
+    startingHead, baselineUntracked, baselineDirectories, baselineDirty, ignoredBefore, opts,
   });
 
   return { run };

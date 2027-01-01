@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, writeFile, mkdir, appendFile, rename, cp } from "node:fs/promises";
 import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { exec as execCb, execFile as execFileCb } from "node:child_process";
@@ -1235,6 +1235,38 @@ describe("commitCompletionMetadata — v2 change layer, real store", () => {
     const { stdout: status } = await execAsync("git status --porcelain -uall", { cwd: projectDir });
     const dirty = status.split("\n").filter(Boolean).map((l) => l.slice(3));
     expect(dirty.filter((p) => p.startsWith(`${inboxRel}/`) || p.startsWith(`${changeRel}/`))).toEqual([]);
+  });
+
+  it("lands that move when the project is a folder of a larger repository", async () => {
+    const { finalizeRun } = await import("../../src/agent/lifecycle/shared.js");
+    const { resolveStore } = await import("../../src/prd/rex-gateway.js");
+    const outer = realpathSync.native(await mkdtemp(join(tmpdir(), "hench-v2-nested-")));
+    try {
+      const nested = join(outer, "apps", "shop");
+      await cp(projectDir, nested, { recursive: true, filter: (src) => !src.startsWith(join(projectDir, ".git") + sep) && src !== join(projectDir, ".git") });
+      const changes = join(nested, ".rex", "changes");
+      await mkdir(join(changes, "inbox"));
+      await rename(join(changes, "add-apple-pay"), join(changes, "inbox", "add-apple-pay"));
+      await initGitFixtureRepo(outer);
+      await execAsync("git add -A", { cwd: outer });
+      await execAsync('git commit -q -m "capture in the Inbox"', { cwd: outer });
+      await rename(join(changes, "inbox", "add-apple-pay"), join(changes, "add-apple-pay"));
+
+      await (finalizeRun as Function)({
+        run: buildCompletedRun(WIRE_ID),
+        henchDir: join(nested, ".hench"),
+        projectDir: nested,
+        autoCommit: true,
+        skipFullTestGate: true,
+        store: await resolveStore(join(nested, ".rex")),
+      });
+
+      const { stdout: tree } = await execAsync("git ls-tree -r --name-only HEAD", { cwd: outer });
+      expect(tree).toContain("apps/shop/.rex/changes/add-apple-pay/index.md");
+      expect(tree).not.toContain("/inbox/");
+    } finally {
+      await rm(outer, { recursive: true, force: true, ...RM_RETRY });
+    }
   });
 
   /**

@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "52d6c737-cbaf-4e45-8f7c-7ac7295634ab":
+    status: "completed"
+    startedAt: "2026-12-31T04:31:06.559Z"
+    completedAt: "2026-12-31T04:31:06.559Z"
+    endedAt: "2026-12-31T04:31:06.559Z"
+    activeIntervals: [{"end":"2026-12-31T04:31:06.559Z","start":"2026-12-31T04:31:06.559Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Task 6040dd18: the Codex adapter marks turn.completed as the end of a turn, so its last message settles the findings."
+    appliedAt: "2026-12-31T04:31:06.559Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T04:13:14.851Z"
+    lastModified: "2026-12-31T04:31:20.289Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

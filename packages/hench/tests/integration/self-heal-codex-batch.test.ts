@@ -100,12 +100,12 @@ function mockCliProcess(opts: { stdout?: string; stderr?: string; code: number }
   const proc = new EventEmitter() as EventEmitter & {
     stdout: EventEmitter;
     stderr: EventEmitter;
-    stdin: { write: () => void; end: () => void };
+    stdin: { write: () => void; end: () => void; on: () => void };
   };
   proc.stdout = new EventEmitter();
   proc.stderr = new EventEmitter();
   // Stub stdin so spawnClaude (which writes to stdin) does not throw.
-  proc.stdin = { write: () => {}, end: () => {} };
+  proc.stdin = { write: () => {}, end: () => {}, on: () => {} };
 
   queueMicrotask(() => {
     if (opts.stdout) proc.stdout.emit("data", Buffer.from(opts.stdout));

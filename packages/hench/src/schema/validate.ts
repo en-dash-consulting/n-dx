@@ -526,7 +526,7 @@ export const RunRecordSchema = z.object({
   // One entry per pair-review fix round; the fields ride along untouched.
   reviewRounds: z.array(z.object({ round: z.number() }).passthrough()).optional(),
   // The quick review step. Passthrough and all-optional like `review`: the
-  // record gains fields as the step grows (the fix and its check), and an
+  // record gains fields as the step grows, and an
   // older run must still load.
   quickReview: z
     .object({
@@ -540,10 +540,23 @@ export const RunRecordSchema = z.object({
       findings: z.array(z.object({}).passthrough()).optional(),
       reviewersByFile: z.record(z.string(), z.number()).optional(),
       reviewersByTitle: z.record(z.string(), z.number()).optional(),
+      stage: z.string().optional(),
       durationMs: z.number().optional(),
       spend: z.object({}).passthrough().optional(),
       costUsd: z.number().optional(),
       reportPath: z.string().optional(),
+      // The fix session. The commit paths read changedFiles and held, so they
+      // are typed; the rest rides along.
+      fix: z
+        .object({
+          vendor: z.string().optional(),
+          model: z.string().optional(),
+          changedFiles: z.array(z.string()).optional(),
+          commit: z.string().optional(),
+          held: z.object({ reason: z.string(), files: z.array(z.string()) }).optional(),
+        })
+        .passthrough()
+        .optional(),
     })
     .passthrough()
     .optional(),
@@ -561,6 +574,7 @@ export const RunRecordSchema = z.object({
     .union([z.boolean(), z.object({ paths: z.array(z.string()), error: z.string() })])
     .optional(),
   uncommittedPaths: z.array(z.string()).optional(),
+  unignored: z.object({ paths: z.array(z.string()), from: z.record(z.string(), z.string()).optional(), unknown: z.string().optional() }).optional(),
   claimLost: z
     .object({ at: z.string(), taskId: z.string(), holderWorktree: z.string() })
     .optional(),

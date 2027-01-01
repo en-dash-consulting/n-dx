@@ -34,9 +34,10 @@ describe("shouldStopForUncommittedWork", () => {
   async function guard(
     autonomous: boolean | undefined = true,
     allowDirty = false,
+    fixHeld = false,
   ): Promise<boolean> {
     const { shouldStopForUncommittedWork } = await import("../../src/cli/commands/run.js");
-    return shouldStopForUncommittedWork(projectDir, autonomous, allowDirty);
+    return shouldStopForUncommittedWork(projectDir, autonomous, allowDirty, fixHeld);
   }
 
   /** Turn fail-forward on for this project. */
@@ -124,6 +125,15 @@ describe("shouldStopForUncommittedWork", () => {
   // ── Fail-forward at the loop boundary ────────────────────────────
 
   describe("with fail-forward on", () => {
+    it("stops instead of committing a quick review fix that could not be undone", async () => {
+      await enableFailForward();
+      await writeFile(join(projectDir, "held.ts"), "export const held = true;\n", "utf-8");
+
+      await expect(guard(true, false, true)).resolves.toBe(true);
+      expect(await headSubject()).toBe("enable fail-forward");
+      expect(await porcelain()).toContain("?? held.ts");
+    });
+
     it("commits the leftover and continues instead of stopping", async () => {
       await enableFailForward();
       await writeStatus("deferred");

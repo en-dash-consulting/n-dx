@@ -78,12 +78,13 @@ export async function collectPairReviewScope(
   const ref = base ?? "HEAD";
   const exclude = bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
   const pathspec = ["--", ".", ...exclude];
-  const [diff, names, untracked] = await Promise.all([
+  const [diff, names, untracked, repoPrefix] =await Promise.all([
     execStdout("git", ["diff", ref, ...pathspec], { cwd: projectDir, timeout }),
     execStdout("git", ["diff", "--name-only", ref, ...pathspec], { cwd: projectDir, timeout }),
     listUntrackedPaths(projectDir, timeout),
+    repoRelativePrefix(projectDir),
   ]);
-  const isBookkeeping = (path: string): boolean => matchesProjectPath(path, bookkeepingPaths);
+  const isBookkeeping = (path: string): boolean => matchesProjectPath(path, bookkeepingPaths, repoPrefix);
   const changedFiles = [
     ...new Set([...names.split("\n").map((l) => l.trim()).filter(Boolean), ...untracked.filter((p) => !isBookkeeping(p))]),
   ].sort();
@@ -174,6 +175,8 @@ export interface RevertOptions {
    * over scope; an empty list authorizes no changes.
    */
   paths?: readonly string[];
+  /** Untracked files never to remove, whatever the scope: what git ignored before the run. */
+  keep?: (path: string) => boolean;
   /** Timeout for each git invocation (ms). */
   timeout?: number;
 }
@@ -412,8 +415,9 @@ export async function revertChanges(
   }
 
   const baseline = new Set(options.baselineUntracked);
-  const agentCreated = current.filter((p) => !baseline.has(p) && inScope(p));
-  const preExisting = current.filter((p) => baseline.has(p) || !inScope(p));
+  const keep = (p: string): boolean => baseline.has(p) || !inScope(p) || options.keep?.(p) === true;
+  const agentCreated = current.filter((p) => !keep(p));
+  const preExisting = current.filter(keep);
 
   if (agentCreated.length > 0) {
     // Scoped clean: the pathspec after `--` limits removal to exactly the

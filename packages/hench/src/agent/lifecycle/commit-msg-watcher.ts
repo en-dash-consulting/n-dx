@@ -15,7 +15,8 @@
  *
  * Call `cancel()` to disarm both the watcher and any pending timer — the normal
  * run lifecycle always cancels before calling `performCommitPromptIfNeeded` so
- * the two mechanisms cannot double-commit.
+ * the two mechanisms cannot double-commit. `pause()` and `resume()` stop the
+ * clock around work that a commit would break: the quick review step.
  *
  * @module
  */
@@ -26,6 +27,8 @@ import { join } from "node:path";
 import { execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { detail, info } from "../../types/output.js";
+import type { IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { readGit } from "../analysis/review-repairs.js";
 import { appendTrailerBlock } from "./commit-trailers.js";
 
 /** The sentinel file the agent writes its proposed commit message to. */
@@ -42,6 +45,13 @@ const FALLBACK_POLL_INTERVAL_MS = 1000;
 export interface CommitMsgWatcher {
   /** Cancel the watcher and any pending timer. No-op if already cancelled. */
   cancel(): void;
+  /**
+   * Stop the clock: nothing is committed until `resume()`. Resolves once a
+   * commit already being made has ended.
+   */
+  pause(): Promise<void>;
+  /** Let the clock run on with the time that was left. No-op after `cancel()`. */
+  resume(): void;
   /**
    * Check if the timer fired and successfully auto-committed changes.
    * Returns true only if tryAutoCommit() ran and completed a git commit.
@@ -69,8 +79,22 @@ export interface CommitMsgWatcherOptions {
    * message is committed as written.
    */
   trailers?: readonly string[];
+  /** What git ignored before the run: a staged file among it refuses the commit. */
+  ignoredBefore?: IgnoredBeforeRun;
   /** Test seam — defaults to the real git-backed check. */
   checkOrigin?: (dir: string, origin: RunGitOrigin | undefined) => string | undefined;
+}
+
+/** Why the index must not be committed: it holds files git ignored before the run, or cannot be read. */
+async function stagedUnignored(projectDir: string, before: IgnoredBeforeRun | undefined): Promise<string | undefined> {
+  if (!before || "unavailable" in before) return undefined;
+  try {
+    const staged = await readGit(projectDir, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+    const files = before.name(staged.split("\0").filter(Boolean));
+    return files.length > 0 ? `git ignored staged files before the run: ${files.slice(0, 10).join(", ")}` : undefined;
+  } catch (err) {
+    return (err as Error).message;
+  }
 }
 
 /**
@@ -93,7 +117,13 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
 
   let cancelled = false;
   let timerArmed = false;
+  let paused = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Time left on the armed timer; undefined before it is armed and once it fired. */
+  let remainingMs: number | undefined;
+  let startedAt = 0;
+  /** The expiry being handled, or the last one. */
+  let expiry: Promise<void> | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let watcher: FSWatcher | undefined;
   let watcherClosed = false;
@@ -165,6 +195,12 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
       return;
     }
 
+    const unignored = await stagedUnignored(projectDir, opts.ignoredBefore);
+    if (unignored) {
+      info(`⚠ Auto-commit refused: ${unignored}. The staged changes and ${PENDING_COMMIT_FILE} were left untouched.`);
+      return;
+    }
+
     // Checked, not `execStdout`: that helper resolves with whatever landed on
     // stdout even when git exited non-zero, so a rejected signing request, a
     // failing pre-commit hook or a missing Git identity printed "committed",
@@ -197,12 +233,35 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
     if (timerArmed || cancelled || timeoutMs === 0) return;
     timerArmed = true;
     stopPolling(); // file detected — the fallback poll has done its job
+    remainingMs = timeoutMs;
+    startClock();
+  }
+
+  function startClock(): void {
+    if (paused || cancelled || timer !== undefined || remainingMs === undefined) return;
+    startedAt = performance.now();
     timer = setTimeout(() => {
       timer = undefined;
+      remainingMs = undefined;
       if (!cancelled) {
-        tryAutoCommit().catch(() => { /* swallow — never block the process */ });
+        expiry = tryAutoCommit().catch(() => { /* swallow — never block the process */ });
       }
-    }, timeoutMs);
+    }, remainingMs);
+  }
+
+  async function pause(): Promise<void> {
+    paused = true;
+    if (timer !== undefined && remainingMs !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+      remainingMs = Math.max(0, remainingMs - (performance.now() - startedAt));
+    }
+    await expiry;
+  }
+
+  function resume(): void {
+    paused = false;
+    startClock();
   }
 
   function checkFile(): void {
@@ -264,6 +323,8 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
 
   return {
     cancel,
+    pause,
+    resume,
     didAutoCommit: () => autoCommitted,
   };
 }

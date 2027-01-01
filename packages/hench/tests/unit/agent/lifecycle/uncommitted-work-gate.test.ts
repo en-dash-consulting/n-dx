@@ -700,7 +700,7 @@ describe("recovery commands", () => {
     try {
       mkdirSync(join(dir, "src"), { recursive: true });
       writeFileSync(join(dir, "src", "kept.ts"), "x");
-      const deleted = deletedAmong(dir, ["src/kept.ts", "src/gone.ts"]);
+      const deleted = await deletedAmong(dir, ["src/kept.ts", "src/gone.ts"]);
       expect([...deleted]).toEqual(["src/gone.ts"]);
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
