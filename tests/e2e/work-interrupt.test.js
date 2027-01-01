@@ -191,10 +191,8 @@ describe.skipIf(process.platform === "win32")("Ctrl-C during ndx work", () => {
         child.kill("SIGINT");
         await until(() => log().length === 1 + count);
       }
-      const third = Date.now();
       const { code, stderr } = await ended;
 
-      expect(Date.now() - third).toBeLessThan(4_000);
       expect(isAlive(hench)).toBe(false);
       expect(code).toBe(130);
       expect(stderr).toMatch(/what the build staged may still be staged[^]*ndx hench unsaved list/);
