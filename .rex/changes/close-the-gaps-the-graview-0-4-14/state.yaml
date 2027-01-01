@@ -10,6 +10,7 @@ items:
     resolutionDetail: "Lockfile check reads unindented exemption lists; browser check stops waiting on the first page error; VALUE_FLAGS matches graview 0.4.14's source for check/describe/serve/mcp, with tests."
     appliedAt: "2026-12-31T00:10:58.484Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
     createdAt: "2026-12-31T00:06:08.144Z"
     lastModified: "2026-12-31T00:10:58.484Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -1,5 +1,61 @@
 # @n-dx/web
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Costs of new Claude usage in `ndx usage`, `ndx analyze` and the dashboard are higher, because 1-hour cache writes are now charged at 2x the input price.
+  
+  They were priced at the 5-minute rate, 1.25x the input price. Usage recorded before this change does not say how long a cache write was kept, so it keeps the 5-minute price. Token counts and token budgets are unchanged. A dollar budget (`budget.cost` in the rex config) may be reached sooner.
+  
+  The cost of a PRD item, as `get_token_usage` reports it, now includes the cache tokens of runs saved by `ndx work`. Those were counted as tokens but cost nothing, so item costs rise for older runs too. The dashboard's cost for an analysis in progress now includes cache tokens as well.
+
+- [#1305](https://github.com/en-dash-consulting/n-dx/pull/1305) [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now uses GPT-6.3 Astra by default for heavy Codex tasks and heavy reviews.
+  
+  Action needed: If your account lacks GPT-6.3 Astra, run `ndx config llm.tiers.codex.heavy gpt-6.2-astra .` to keep the previous heavy default.
+  
+  Standard work and routine reviews still use GPT-6.2 Sol. Light work still uses GPT-6 Luna. Existing model pins stay in effect.
+
+- [#1261](https://github.com/en-dash-consulting/n-dx/pull/1261) [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Internal: development-only dependency updates with no behavior change.
+  
+  `typescript` ^7.0.2 → ^7.1.2 (every package listed here), `playwright` / `@playwright/test` ^1.65.2 → ^1.66.1 (graview-face, web), and `@types/react` ^19.3.3 → ^19.3.4 (graview-face).
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`a1af654`](https://github.com/en-dash-consulting/n-dx/commit/a1af654ee903615fe0cafe9227c880b7802fcee1) Thanks [@ryrykeith](https://github.com/ryrykeith)! - A run reviewed by another model now shows that model's price for the review in PRD item costs and dashboard costs.
+  
+  Those costs priced the whole run at the run's own model, so they could differ from the spend caps for the same run. Each turn is now priced at the model that used it, and any usage no turn covers is priced at the run's model. `ndx usage` and the dashboard's utilization page now use that rule for uncovered usage too; before, `ndx usage` priced it at a default rate and the utilization page left it out of the cost.
+  
+  Costs of runs already recorded change with this. Token counts do not.
+
+- [#1265](https://github.com/en-dash-consulting/n-dx/pull/1265) [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: tests that start processes retry their temp-directory removal, so a Windows `EBUSY` at teardown no longer fails a passing test.
+  
+  One helper, `tests/temp-dir.mjs`, retries 10 times 100 ms apart, then warns on Windows for a lock error (`EBUSY`, `EPERM`, `ENOTEMPTY`) and throws for anything else; the package helpers delegate to it. The branch-health integration tests wait for the git commands they started before removing anything. `tests/e2e/temp-dir-removal-policy.test.js` fails a test file that starts a process, directly or through one of the repository's process wrappers, and removes a directory recursively without retrying.
+
+- [#1304](https://github.com/en-dash-consulting/n-dx/pull/1304) [`a0953b9`](https://github.com/en-dash-consulting/n-dx/commit/a0953b9b218ec21a5893f78bd468c204f3b0e556) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On macOS, stopping a project in the hub now really stops a server the hub took over from an earlier hub, instead of reporting it stopped while it keeps running.
+  
+  The hub checks that a process is still the server it adopted before it signals it. On macOS that check compared every file mapped into the process, and Node can map more files on its first outgoing request, such as a local model check, the LLM connection test or a tracker sign-in. The hub then took its own server for another process, forgot it, and could later start a second server beside it.
+  
+  The check now uses only the start time, process group, command name and working directory. A process whose working directory cannot be read counts as unidentified, so the hub keeps its record and does not signal it.
+
+- [#1290](https://github.com/en-dash-consulting/n-dx/pull/1290) [`9ddabdb`](https://github.com/en-dash-consulting/n-dx/commit/9ddabdb463aa3d910cdf4eaa91477de989a9a873) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: web test files no longer leave a fake `setInterval` behind for later files, and a file that starts with one now fails at once.
+  
+  Three viewer tests spied on `setInterval` under fake timers. Vitest restored the spy again when the file ended, which put the dead fake back, and `hub-update-restart.test.ts` then hung at "waiting for quiet". They count timers instead. The new setup file `tests/setup/real-interval-guard.ts` names the file that leaked.
+
+- [#1271](https://github.com/en-dash-consulting/n-dx/pull/1271) [`147b2d2`](https://github.com/en-dash-consulting/n-dx/commit/147b2d2f828129cdae418a287a52743f3d1c333d) Thanks [@ryrykeith](https://github.com/ryrykeith)! - An extension page at `/x/<name>/` no longer fails with a 503, or counts a crash, when another program takes the port the hub just picked for its sidecar.
+  
+  The hub picks a free port before the sidecar binds it. When the sidecar exits before answering because that port was taken (another process holds it, or its log reports `EADDRINUSE` for it), the hub starts it again on a new port within the same request, up to three starts within the existing 20-second limit. Only when the last start also loses its port does the request get a 503 and one crash. Any other early exit is still a crash at once, and a stop during the retry leaves the sidecar stopped. Each retry checks the memory floor and the extension's approval again, so a sidecar disabled meanwhile is not started again.
+  
+  A sidecar stopped while the hub waits for it to answer is no longer counted as a crash when the 20 seconds run out during that wait.
+
+- [#1300](https://github.com/en-dash-consulting/n-dx/pull/1300) [`78d2ea8`](https://github.com/en-dash-consulting/n-dx/commit/78d2ea88cd00d74c7b56a2332c6c5288ad2b6570) Thanks [@ryrykeith](https://github.com/ryrykeith)! - An extension page at `/x/<name>/` is no longer served by another program that took the extension's port while its sidecar was slow to start.
+  
+  Action needed: extension authors only. Answer HTTP 401 or 403 on every route, `health` included, when the `X-Ndx-Sidecar-Secret` header is missing or is not `NDX_SIDECAR_SECRET`. A sidecar whose `health` path closes the connection instead, or answers a wrong secret with any other status, 200 included, no longer starts.
+  
+  Each health poll first sends a wrong secret, and the real one only when the wrong one was answered with 401 or 403. A program giving any other answer never gets the launch secret, and one answering both secrets alike is never taken for the sidecar, including where the system lets both share the port. When the 20-second start limit ends after another status, the request gets a 503 that names it, and one crash is counted. A stop or an exit ends the polling: nothing more is sent to the port. This catches a port taken by accident, not a local program written to imitate a sidecar.
+- Updated dependencies [[`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80), [`b998cf8`](https://github.com/en-dash-consulting/n-dx/commit/b998cf8641484714f024d655632d32aba1f21c04), [`1c908ff`](https://github.com/en-dash-consulting/n-dx/commit/1c908ffd920fa6842142f3bdb6cbcc5188ebcb70), [`a75295b`](https://github.com/en-dash-consulting/n-dx/commit/a75295ba493cb0da6c0e1469a43889931390f02a), [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e), [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4), [`fd2d9dd`](https://github.com/en-dash-consulting/n-dx/commit/fd2d9ddd3790a09a20cc0619126685151c0a7c64), [`16121a9`](https://github.com/en-dash-consulting/n-dx/commit/16121a9a868e2e54e6f6060aae07891135c0612c), [`e30f182`](https://github.com/en-dash-consulting/n-dx/commit/e30f18203eb84b2daca339cff4a0d845fc39c403), [`a1af654`](https://github.com/en-dash-consulting/n-dx/commit/a1af654ee903615fe0cafe9227c880b7802fcee1), [`0ced14d`](https://github.com/en-dash-consulting/n-dx/commit/0ced14d19973a1bc6d9d26f573959e1aa34bc0d5), [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc)]:
+  - @n-dx/llm-client@1.0.4
+  - @n-dx/rex@1.0.4
+  - @n-dx/sourcevision@1.0.4
+
 ## 1.0.3
 
 ### Patch Changes
