@@ -192,7 +192,10 @@ describe("a build and a change to the folder's files, one of which starts while 
     await leaveCopy();
     vi.resetModules();
     const actual = await vi.importActual<typeof import("../../src/process/unsaved-copy.js")>("../../src/process/unsaved-copy.js");
-    const removeCopy = vi.fn(async (...args: Parameters<typeof actual.removeCopy>) => { await startBuild(); return actual.removeCopy(...args); });
+    const removeCopy = vi.fn(async (...args: Parameters<typeof actual.removeCopy>) => {
+      await startBuild();
+      return actual.removeCopy(...args);
+    });
     vi.doMock("../../src/process/unsaved-copy.js", () => ({ ...actual, removeCopy }));
 
     expect(await unsavedError("done", from(where))).toBeUndefined();
@@ -220,7 +223,8 @@ describe("a build and a change to the folder's files, one of which starts while 
     await leaveCopy();
     const { makeSavePoint } = await import("../../src/process/save-points.js");
     const { setAside } = await import("../../src/process/set-aside.js");
-    const points = [(await makeSavePoint(top, "c0000000-0000-4000-8000-000000000001")).id, (await makeSavePoint(p.projectDir, "c0000000-0000-4000-8000-000000000001")).id];
+    const request = "c0000000-0000-4000-8000-000000000001";
+    const points = [(await makeSavePoint(top, request)).id, (await makeSavePoint(p.projectDir, request)).id];
     const { ProcessLimiter } = await import("../../src/process/limiter.js");
     const { acquire } = ProcessLimiter.prototype;
     const { noteProject } = await import("../../src/process/checkout-builds.js");

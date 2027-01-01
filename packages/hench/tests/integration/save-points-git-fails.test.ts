@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { copyRequestRepo, RequestRepo, REQUEST } from "../helpers/request-repo.js";
 
 /** Git that gives no answer to one question, as when it takes too long, must not make a project the whole repository. */
 
+const HEAD = vi.hoisted(() => "where HEAD is");
 const git = vi.hoisted(() => ({
   asked: [] as string[],
   silentAt: -1,
@@ -19,7 +20,9 @@ vi.mock("../../src/process/exec.js", async (original) => {
     ...actual,
     execStdout: async (...args: Parameters<typeof actual.execStdout>) =>
       (git.isSilent(args[1].join(" ")) ? "" : actual.execStdout(...args)),
-    getCurrentHead: (dir: string) => (git.isSilent("head") ? undefined : actual.getCurrentHead(dir)),
+    getCurrentHead: (dir: string) => (git.isSilent(HEAD) ? undefined : actual.getCurrentHead(dir)),
+    exec: async (...args: Parameters<typeof actual.exec>) => (args[1].includes("HEAD") && git.isSilent(HEAD)
+      ? { stdout: "", stderr: "", exitCode: null, error: new Error("git took too long"), launched: true } : actual.exec(...args)),
   };
 });
 vi.mock("../../src/prd/llm-gateway.js", async (original) => {
@@ -53,11 +56,11 @@ function outside(): unknown {
 
 const WHERE = "rev-parse --show-toplevel";
 
-/** The places of the questions `act` asks: each one about where the repository is, and the first of every other kind. */
-async function questionsOf(act: () => Promise<unknown>): Promise<number[]> {
+/** The places of the questions `act` asks: each one that is `all`, and the first of every other kind. */
+async function questionsOf(act: () => Promise<unknown>, all = WHERE): Promise<number[]> {
   Object.assign(git, { asked: [], silentAt: -1 });
   await act();
-  return git.asked.flatMap((question, at) => (question === WHERE || git.asked.indexOf(question) === at ? [at] : []));
+  return git.asked.flatMap((question, at) => (question === all || git.asked.indexOf(question) === at ? [at] : []));
 }
 
 async function withSilenceAt(at: number, act: () => Promise<unknown>): Promise<void> {
@@ -110,3 +113,64 @@ it("nothing outside the project's folder is touched, whichever question git does
   }
   expect(outside()).toEqual(there);
 }, 600_000);
+
+it("bringing back stages nothing that was not staged, whichever time git does not say where HEAD is", async () => {
+  const { makeSavePoint, readSavePoints } = await import("../../src/process/save-points.js");
+  const { setAside, bringBack } = await import("../../src/process/set-aside.js");
+  const before = (await makeSavePoint(r.dir, REQUEST)).id;
+  r.put("a.txt", "the step's\n");
+  r.remove("b.txt");
+  const { index } = top.snapshot();
+  await setAside(r.dir, before);
+  const back = async (): Promise<unknown> =>
+    bringBack(r.dir, (await readSavePoints(r.dir)).filter(({ kind }) => kind === "aside").at(-1)!.id);
+
+  for (const at of await questionsOf(back, HEAD)) {
+    await setAside(r.dir, before);
+    await withSilenceAt(at, back);
+    expect(top.snapshot().index, `question ${at}`).toBe(index);
+    if (r.read("a.txt") === "a\n") await back();
+  }
+  expect([r.read("a.txt"), r.has("b.txt")]).toEqual(["the step's\n", false]);
+}, 600_000);
+
+it("putting back stages nothing that was not staged, whichever time git does not say where HEAD is", async () => {
+  const { createCopy } = await import("../../src/process/unsaved-copy.js");
+  const { recordUnsavedEntries } = await import("../../src/process/unsaved-files.js");
+  const { putBack } = await import("../../src/process/unsaved-put-back.js");
+  r.put("a.txt", "the person's\n");
+  const { index } = top.snapshot();
+  const copy = await createCopy(r.dir, "run-1", await recordUnsavedEntries(r.dir));
+  const back = (): Promise<unknown> => putBack(r.dir, copy, copy.files);
+
+  r.put("a.txt", "the build's\n");
+  for (const at of await questionsOf(back, HEAD)) {
+    r.put("a.txt", "the build's\n");
+    await withSilenceAt(at, back);
+    expect(top.snapshot().index, `question ${at}`).toBe(index);
+  }
+  await back();
+  expect(r.read("a.txt")).toBe("the person's\n");
+}, 600_000);
+
+it("a copy is taken for no other folder when git does not say where it is", async () => {
+  const { createCopy, lostFromCopy, readCopies, removeCopy } = await import("../../src/process/unsaved-copy.js");
+  const { recordUnsavedEntries } = await import("../../src/process/unsaved-files.js");
+  const { putBack } = await import("../../src/process/unsaved-put-back.js");
+  r.put("a.txt", "the person's\n");
+  const copy = await createCopy(r.dir, "run-1", await recordUnsavedEntries(r.dir));
+  r.put("a.txt", "the build's\n");
+
+  const silently = <T>(act: () => Promise<T>): Promise<T> => {
+    Object.assign(git, { asked: [], silentAt: 0 });
+    return act();
+  };
+  await expect(silently(() => removeCopy(r.dir, "run-1"))).rejects.toThrow("Git did not say where the copies");
+  await expect(silently(() => putBack(r.dir, copy, copy.files))).rejects.toThrow("Git did not say where the copies");
+  expect(await silently(() => lostFromCopy(r.dir, "run-1", ["project/a.txt"]))).toEqual([]);
+
+  expect([r.read("a.txt"), existsSync("run-1")]).toEqual(["the build's\n", false]);
+  expect(await readCopies(r.dir)).toHaveLength(1);
+  await removeCopy(r.dir, "run-1");
+  expect(await readCopies(r.dir)).toEqual([]);
+});

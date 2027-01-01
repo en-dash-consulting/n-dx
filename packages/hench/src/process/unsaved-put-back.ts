@@ -13,14 +13,15 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, re
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { getCurrentHead } from "./exec.js";
-import { execCheckedGit } from "./git-mutation.js";
+import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
 import {
   copyDir, copyTree, entryObjects, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
   goesByOtherCase, hashFile, hashRecorded, hashUnsaved, INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, listInnerFiles,
-  readCommitEntries, readIndexEntries, readList, UnsavedFilesUnreadableError, type IndexEntry, type RecordedEntry,
+  readCommitEntries, readIndexEntries, readList, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError,
+  type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
 import { objectId } from "./unsaved-history.js";
 import { otherModes } from "./unsaved-modes.js";
@@ -54,7 +55,19 @@ export function entryBack(file: CopiedFile, committed: ReadonlyMap<string, strin
   return now;
 }
 
-export const readHead = (root: string): Promise<Map<string, string>> => readCommitEntries(root, getCurrentHead(root));
+/**
+ * What the commit HEAD is at holds; nothing before a first commit. Throws when
+ * git does not say: every file would count as new, and lose its index entry.
+ */
+export async function readHead(root: string): Promise<Map<string, string>> {
+  const head = await execCheckedGit(root, ["rev-parse", "-q", "--verify", "HEAD"], GIT_TIMEOUT, undefined, { hooksPath: NO_HOOKS })
+    // It ends with 1 when there is no commit yet.
+    .then(({ stdout }) => stdout.trim(), (err: { code?: unknown }) => {
+      if (err.code === 1) return undefined;
+      throw new UnsavedFilesUncheckedError(err);
+    });
+  return readCommitEntries(root, head);
+}
 
 /** Instead of a hash: what stands there cannot be read. */
 const UNREAD = "unread";
@@ -295,7 +308,10 @@ export async function putEntries(dir: string, root: string, changes: readonly In
   });
 }
 
-/** How many files each time of putting back kept in the copy: what stood in the folder or was staged, edits made after the build among them. */
+/**
+ * How many files each time of putting back kept in the copy: what stood in the
+ * folder or was staged, edits made after the build among them.
+ */
 export async function countReplaced(projectDir: string, run: string): Promise<number> {
   const dir = join(copyDir(projectDir, run), "replaced");
   // By path: one can be there as it was copied, as it was moved out of the way, and as it was staged.

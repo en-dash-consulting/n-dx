@@ -238,7 +238,7 @@ export async function writeCopies(
       const isLeaf = facts.kind === "file" || facts.kind === "link";
       const now = isLeaf ? await hashFile(to, trackMode) : await hashRecorded(root, file, trackMode);
       if (now !== file.file) throw new Error("it changed while n-dx was copying it");
-      const objects = staged && (unstaged || file.ignored) ?entryObjects(file.index) : [];
+      const objects = staged && (unstaged || file.ignored) ? entryObjects(file.index) : [];
       for (const id of objects) await saveObject(gitDir, dir, id);
       files.push({ ...file, ...facts, staged, ...(objects.length > 0 ? { objects } : {}) });
     } catch (err) {
@@ -363,6 +363,8 @@ export async function isHeld(dir: string, file: Pick<CopiedFile, "path" | "kind"
 
 /** Those of `paths` a copy was made of that it no longer holds as it was made: somebody changed or deleted it. */
 export async function lostFromCopy(projectDir: string, run: string, paths: readonly string[]): Promise<string[]> {
+  // Nobody can look then, and the copy was made.
+  if (!copiesDir(projectDir)) return [];
   const dir = copyDir(projectDir, run);
   const { trackMode } = await readTreeFacts(projectDir);
   const files = await readFile(join(dir, LIST_FILE), "utf-8")
@@ -376,9 +378,14 @@ export async function lostFromCopy(projectDir: string, run: string, paths: reado
   return lost;
 }
 
-/** The folder of one copy. */
+/**
+ * The folder of one copy. Throws when git does not say where it is: a path
+ * without that part is one below the folder n-dx was started in.
+ */
 export function copyDir(projectDir: string, run: string): string {
-  return dirIn(copiesDir(projectDir) ?? "", run);
+  const copies = copiesDir(projectDir);
+  if (!copies) throw new Error("Git did not say where the copies of unsaved files are.");
+  return dirIn(copies, run);
 }
 
 /** The folder of the copy `id` under `copies`. */
@@ -403,7 +410,7 @@ export async function dropFromCopy(projectDir: string, list: CopyList, paths: Re
 
 /** Delete a whole copy. */
 export async function removeCopy(projectDir: string, run: string): Promise<void> {
-  await removeIn(copiesDir(projectDir) ?? "", run);
+  await removeIn(dirname(copyDir(projectDir, run)), run);
 }
 
 /**
