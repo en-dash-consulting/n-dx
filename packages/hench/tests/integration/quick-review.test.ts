@@ -231,6 +231,26 @@ describe("cliLoop — quick review", () => {
     expect(run.status).toBe("completed");
   });
 
+  it.each([
+    ["which files the task added", "--others"],
+    ["where the project is in its repository", "--show-prefix"],
+  ])("starts no reviewer when git cannot say %s after the run", async (_label, flag) => {
+    // Every other git call works, so the committed change alone could be shown. Nothing is
+    // left untracked: the uncommitted-work gate would refuse the completion.
+    cli.script((...args) => {
+      gitFails = (gitArgs) => gitArgs.includes(flag);
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.status).toBe("completed");
+    expect(run.quickReview!.notRun).toMatch(/^could not collect the diff: git .*no-such-option/s);
+    const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(printed).toMatch(/Quick review did not run: could not collect the diff: git .*no-such-option/s);
+  });
+
   it("starts no reviewer when the run left its branch", async () => {
     cli.script((...args) => {
       const turn = workWritesNewFile(...args);

@@ -3048,10 +3048,13 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               ...(opts.abortSignal ? { signal: opts.abortSignal } : {}),
             })
           : undefined;
+        // From the checked record: `startingHead` is undefined when git failed, and a
+        // diff against HEAD would then miss what the run committed.
+        const base = "unavailable" in treeBefore ? undefined : treeBefore.baseline.origin.startHead;
         return async (run: RunRecord) => {
           await runQuickReviewStep({
             run, reviews: quickReviewOpts.reviews, model,
-            taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base: startingHead,
+            taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base,
             preflight: async () => {
               if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
@@ -3063,7 +3066,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             collect: async () => {
               // Refused above; never collect without the record.
               if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
-              return collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...treeBefore.baseline });
+              return collectQuickReviewDiff(projectDir, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...treeBefore.baseline });
             },
             review: (prompt) => reviewer!(prompt),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),

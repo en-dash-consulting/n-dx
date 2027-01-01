@@ -242,9 +242,7 @@ describe("what the reviewers must not see", () => {
     execFileSync("mkfifo", [join(repo, "pipe")]);
     const looksRegular = () => lstat(join(repo, "task.ts"));
 
-    const link = await untrackedFileDiff(join(repo, "swapped"), "swapped", 1000, looksRegular);
-    expect(link).toMatch(/could not be read: ELOOP/);
-    expect(link).not.toContain(PRIVATE);
+    await expect(untrackedFileDiff(join(repo, "swapped"), "swapped", 1000, looksRegular)).rejects.toThrow(/ELOOP/);
     expect(await untrackedFileDiff(join(repo, "pipe"), "pipe", 1000, looksRegular)).toMatch(/new special file .*contents left out/);
   });
 
@@ -253,6 +251,29 @@ describe("what the reviewers must not see", () => {
     expect(await untrackedFileDiff(join(repo, "pipe"), "pipe", 1000)).toMatch(/new special file .*contents left out/);
     // Git does not list one, so it holds nothing up either.
     expect((await collect()).scope.files).toEqual([]);
+  });
+
+  // Root reads everything, and Windows has no such permissions.
+  const cannotBlockReads = process.platform === "win32" || process.getuid?.() === 0;
+
+  it.skipIf(cannotBlockReads)("collects nothing when a new file cannot be read", async () => {
+    writeFileSync(join(repo, "task.ts"), "export const task = 'done';\n");
+    writeFileSync(join(repo, "locked.ts"), "export const locked = 1;\n", { mode: 0o000 });
+
+    await expect(collect()).rejects.toThrow(/EACCES.*locked\.ts/);
+  });
+
+  it.skipIf(cannotBlockReads)("collects nothing when it cannot tell whether a file from before the run is still there", async () => {
+    mkdirSync(join(repo, "folder"));
+    writeFileSync(join(repo, "folder", "notes.txt"), PRIVATE);
+    const baseline = await snapshot();
+    renameSync(join(repo, "folder", "notes.txt"), join(repo, "moved.txt"));
+    chmodSync(join(repo, "folder"), 0o000);
+    try {
+      await expect(collect(baseline)).rejects.toThrow(/EACCES/);
+    } finally {
+      chmodSync(join(repo, "folder"), 0o755);
+    }
   });
 
   it("names a nested repository without reading it", async () => {

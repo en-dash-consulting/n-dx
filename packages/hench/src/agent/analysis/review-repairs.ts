@@ -27,7 +27,7 @@ import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.j
 
 const GIT_TIMEOUT = 30_000;
 /** Longer git output (a status, a listing, a diff of one file) fails rather than arriving cut. */
-export const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** Sentinel hash for a path that is listed as dirty but unreadable (deleted). */
 const ABSENT = "<absent>";

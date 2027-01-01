@@ -87,7 +87,14 @@ items:
     lastModified: "2026-12-31T01:48:04.832Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2195426-3ec9-431c-a087-d8e43f980526":
-    lastModified: "2027-01-01T01:20:24.728Z"
+    status: "completed"
+    startedAt: "2027-01-01T01:21:17.303Z"
+    completedAt: "2027-01-01T01:30:01.217Z"
+    endedAt: "2027-01-01T01:30:01.217Z"
+    activeIntervals: [{"end":"2027-01-01T01:30:01.217Z","start":"2027-01-01T01:21:17.303Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Every git and file read of the quick review diff is checked; a failure starts no reviewer and the run says why."
+    lastModified: "2027-01-01T01:30:01.217Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d89cf879-9011-4ad2-96eb-28f941ee256b":
     status: "completed"
