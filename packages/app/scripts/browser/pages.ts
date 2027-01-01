@@ -46,6 +46,13 @@ export const LEFT = {
 };
 /** Has the project's own app in one of its states. */
 const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
+/** The app that runs goes on while the request it was started for is built again. */
+const builtAgain = (server: FakeServer) => { distance({ stage: "building" })(server); server.app({ state: "running" }); };
+/** And while that request has left the plan. */
+const leftThePlan = (server: FakeServer) => {
+  server.change({ nodes: fixture.nodes.filter((n) => n.id !== "distance"), edges: fixture.edges.filter((e) => e.from !== "distance" && e.to !== "distance") });
+  server.app({ state: "running" });
+};
 
 const CONFIG = [".n-dx.json", ".mcp.json"];
 const may = (settings: Partial<FakeSettings>) => (server: FakeServer) => server.trust.change(settings);
@@ -79,6 +86,7 @@ export const PAGES: Opened[] = [
   { name: "Pending work", route: "/pending", path: "/pending" },
   { name: "A request", route: "/requests/:id", path: "/requests/search" },
   { name: "Builds", route: "/building", path: "/building" },
+  { name: "Builds, with the app running", route: "/building", path: "/building", given: itsApp({ state: "running" }) },
   { name: "A build", route: "/building/:id", path: "/building/photos" },
   { name: "A result, ready to try", route: "/result/:id", path: "/result/distance" },
   { name: "A result, its app stopped", route: "/result/:id", path: "/result/distance", given: itsApp({ state: "stopped" }) },
@@ -93,6 +101,8 @@ export const PAGES: Opened[] = [
     name: "A result, with something wrong", route: "/result/:id", path: "/result/distance",
     given: distance({ trouble: "Some tests do not pass with this change.", troubleWhy: "They fail in files the build changed." }),
   },
+  { name: "A result, built again while its app runs", route: "/result/:id", path: "/result/distance", given: builtAgain },
+  { name: "A result that left the plan while its app runs", route: "/result/:id", path: "/result/distance", given: leftThePlan },
   { name: "A result, kept", route: "/result/:id", path: "/result/weather" },
   { name: "A result, set aside", route: "/result/:id", path: "/result/distance", given: distance({ stage: "out", outWas: "kept" }) },
   ...([["Its build", "/building"], ["Its result", "/result"], ["Its request", "/requests"]] as const).map(([name, route]): Opened => (

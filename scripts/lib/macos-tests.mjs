@@ -94,7 +94,7 @@ export const MACOS_TESTS = {
       "run-reconcile-worktrees", "seam-register-scheduler", "server-teardown-children",
     ]),
     "tests/integration/helpers/stand-in-liveness.test.ts",
-    ...ts("tests/integration/server", ["routes-hench-memory", "run-slot"]),
+    ...ts("tests/integration/server", ["routes-hench-memory", "run-slot", "workspaces-failed-look"]),
     ...ts("tests/unit/helpers", ["manual-dashboard-cleanup", "stop-dashboard-and-wait"]),
     ...ts("tests/unit/server", ["memory-leak-fixes", "run-liveness", "run-staleness", "sandbox-gate"]),
   ],
