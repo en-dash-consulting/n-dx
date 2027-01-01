@@ -78,17 +78,19 @@ const scriptedSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args
     const cacheCreation1h = checkpoint ? 5 : measured ? 8 : 0;
     const text = checkpoint ? "Checkpoint reply." : "Delivered answer.";
     const id = `scripted-session-${ordinal}`;
+    // Claude's messages carry a placeholder output count; the result line has the real one.
+    const claudeUsage = (outputTokens: number) => ({
+      input_tokens: input, output_tokens: outputTokens, cache_creation_input_tokens: cacheCreation, cache_read_input_tokens: cacheRead,
+      cache_creation: { ephemeral_1h_input_tokens: cacheCreation1h },
+    });
     const frames = vendor === "codex" ? [
       { type: "thread.started", thread_id: id },
       { type: "item.completed", item: { id: `reply-${ordinal}`, type: "agent_message", text } },
       { type: "turn.completed", usage: { input_tokens: input + cacheRead, output_tokens: output, cached_input_tokens: cacheRead } },
     ] : [
       { type: "system", subtype: "init", session_id: id },
-      { type: "assistant", message: { id: `reply-${ordinal}`, content: [{ type: "text", text }], usage: {
-        input_tokens: input, output_tokens: output, cache_creation_input_tokens: cacheCreation, cache_read_input_tokens: cacheRead,
-        cache_creation: { ephemeral_1h_input_tokens: cacheCreation1h },
-      } } },
-      { type: "result", session_id: id, result: text },
+      { type: "assistant", message: { id: `reply-${ordinal}`, content: [{ type: "text", text }], usage: claudeUsage(1) } },
+      { type: "result", session_id: id, result: text, usage: claudeUsage(output) },
     ];
     for (const frame of frames) stdout.write(JSON.stringify(frame) + "\n");
     stdout.end();
@@ -131,6 +133,14 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
   return response;
 }
 
+async function getEstimatedCost(id: string): Promise<{ outputCost: number; cacheWriteCost: number }> {
+  const req = { method: "GET", url: `/api/sidecar/sessions/${id}`, headers: {} } as IncomingMessage;
+  let body = "";
+  const res = { writeHead() {}, end(text: string) { body = text; } } as unknown as ServerResponse;
+  expect(await handleSidecarRoute(req, res, ctx, () => {})).toBe(true);
+  return JSON.parse(body).estimatedCost;
+}
+
 it("records a posted worktree turn using defaultRegistryFor's spend recorder", async () => {
   const created = await post("", { vendor: "claude", model: "claude-opus-5" });
   expect(created.status).toBe(201);
@@ -146,6 +156,24 @@ it("records a posted worktree turn using defaultRegistryFor's spend recorder", a
     command: "sidecar", vendor: "claude", model: "claude-opus-5",
     inputTokens: 10, outputTokens: 4, calls: 1, outcome: "success",
   })]);
+});
+
+it("records and prices a Claude turn by the result line's output and the 1-hour cache-write share", async () => {
+  checkpointing = true; // the larger turn; it stays under the default ceiling, so no checkpoint follows
+  const created = await post("", { vendor: "claude", model: "claude-opus-5" });
+  const { session: { id } } = JSON.parse(created.body) as { session: { id: string } };
+  expect((await post(`/${id}/turns`, { prompt: "Fixture question" })).status).toBe(202);
+  await vi.waitFor(() => expect(messages.some((m) => m.running === false)).toBe(true));
+  expect(calls).toHaveLength(1);
+
+  const lines = readFileSync(dashboardUsagePath(root), "utf-8").trim().split("\n").map((line) => JSON.parse(line));
+  expect(lines).toEqual([expect.objectContaining({
+    inputTokens: 100, outputTokens: 7, cacheCreationTokens: 11, cacheCreation1hTokens: 8, cacheReadTokens: 20,
+  })]);
+  // $5 in and $25 out per million; 5-minute writes cost 1.25x input, 1-hour writes 2x.
+  const estimatedCost = await getEstimatedCost(id);
+  expect(estimatedCost.outputCost).toBeCloseTo((7 * 25) / 1e6, 10);
+  expect(estimatedCost.cacheWriteCost).toBeCloseTo((3 * 6.25 + 8 * 10) / 1e6, 10);
 });
 
 const cases = (["claude", "codex"] as const).flatMap((vendor) =>

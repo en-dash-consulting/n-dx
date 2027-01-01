@@ -1,5 +1,32 @@
 # @n-dx/core
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1263](https://github.com/en-dash-consulting/n-dx/pull/1263) [`7681e36`](https://github.com/en-dash-consulting/n-dx/commit/7681e3625b2a2f4bc8eaba6a795210a29041fdaa) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: CI warns, without failing, when the committed sourcevision analysis is more than 30 days or 1,000 commits old; the new check script is allowlisted to run `git`.
+
+- [#1276](https://github.com/en-dash-consulting/n-dx/pull/1276) [`a75295b`](https://github.com/en-dash-consulting/n-dx/commit/a75295ba493cb0da6c0e1469a43889931390f02a) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Claude now defaults to `claude-sonnet-5-6` for standard work and `claude-opus-5-6` for the heavy tier, the reviewer and the `opus` alias, at unchanged prices.
+  
+  Action needed: `claude-opus-5-6` requires 30-day data retention. A zero-data-retention organization pins the previous model with `ndx config llm.tiers.claude.heavy claude-opus-5-5 .` and `ndx config llm.reviewModel claude-opus-5-5 .`.
+  
+  Models you configured yourself are unchanged, and `claude-opus-5-5` and `claude-sonnet-5-5` stay selectable and priced. `ndx init` lists both 5.6 models, with Sonnet 5.6 recommended. Unrecorded models are now priced as Sonnet 5.6, at the same rates as before.
+  
+  With no `llm.effort` rule, Claude API requests send `high` effort to `claude-opus-5-6` and `claude-opus-5-5` and none to other models, so the standard tier now runs Sonnet 5.6 at its API default of `medium`. Set an `llm.effort` rule to choose another level.
+
+- [#1305](https://github.com/en-dash-consulting/n-dx/pull/1305) [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now uses GPT-6.3 Astra by default for heavy Codex tasks and heavy reviews.
+  
+  Action needed: If your account lacks GPT-6.3 Astra, run `ndx config llm.tiers.codex.heavy gpt-6.2-astra .` to keep the previous heavy default.
+  
+  Standard work and routine reviews still use GPT-6.2 Sol. Light work still uses GPT-6 Luna. Existing model pins stay in effect.
+- Updated dependencies [[`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80), [`b998cf8`](https://github.com/en-dash-consulting/n-dx/commit/b998cf8641484714f024d655632d32aba1f21c04), [`1c908ff`](https://github.com/en-dash-consulting/n-dx/commit/1c908ffd920fa6842142f3bdb6cbcc5188ebcb70), [`a75295b`](https://github.com/en-dash-consulting/n-dx/commit/a75295ba493cb0da6c0e1469a43889931390f02a), [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e), [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4), [`e03f6c6`](https://github.com/en-dash-consulting/n-dx/commit/e03f6c6363e419822810398294e57c110e3b934b), [`432d5f3`](https://github.com/en-dash-consulting/n-dx/commit/432d5f3494d6cb8ade9be0484d56f04a9ad9dfa8), [`fd2d9dd`](https://github.com/en-dash-consulting/n-dx/commit/fd2d9ddd3790a09a20cc0619126685151c0a7c64), [`16121a9`](https://github.com/en-dash-consulting/n-dx/commit/16121a9a868e2e54e6f6060aae07891135c0612c), [`e30f182`](https://github.com/en-dash-consulting/n-dx/commit/e30f18203eb84b2daca339cff4a0d845fc39c403), [`a1af654`](https://github.com/en-dash-consulting/n-dx/commit/a1af654ee903615fe0cafe9227c880b7802fcee1), [`0ced14d`](https://github.com/en-dash-consulting/n-dx/commit/0ced14d19973a1bc6d9d26f573959e1aa34bc0d5), [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc), [`a0953b9`](https://github.com/en-dash-consulting/n-dx/commit/a0953b9b218ec21a5893f78bd468c204f3b0e556), [`9ddabdb`](https://github.com/en-dash-consulting/n-dx/commit/9ddabdb463aa3d910cdf4eaa91477de989a9a873), [`147b2d2`](https://github.com/en-dash-consulting/n-dx/commit/147b2d2f828129cdae418a287a52743f3d1c333d), [`78d2ea8`](https://github.com/en-dash-consulting/n-dx/commit/78d2ea88cd00d74c7b56a2332c6c5288ad2b6570)]:
+  - @n-dx/llm-client@1.0.4
+  - @n-dx/rex@1.0.4
+  - @n-dx/sourcevision@1.0.4
+  - @n-dx/web@1.0.4
+  - @n-dx/hench@1.0.4
+  - @n-dx/graview@1.0.4
+
 ## 1.0.3
 
 ### Patch Changes

@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "ee54029f-f1aa-48e4-bc06-b36e6e1a43ef":
+    status: "completed"
+    startedAt: "2026-12-31T21:14:18.680Z"
+    completedAt: "2026-12-31T21:24:23.840Z"
+    endedAt: "2026-12-31T21:24:23.840Z"
+    activeIntervals: [{"end":"2026-12-31T21:24:23.840Z","start":"2026-12-31T21:14:18.680Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The session driver completes Claude messages from the result line through UsageMessageFilter.take, with one filter per turn; the Sidecar and drawer context figures skip output-only usage."
+    appliedAt: "2026-12-31T21:24:23.840Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T20:59:06.252Z"
+    lastModified: "2026-12-31T21:24:23.840Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

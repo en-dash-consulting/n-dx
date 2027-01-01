@@ -227,6 +227,14 @@ export interface RuntimeEvent {
   readonly tokenUsage?: TokenUsage;
 
   /**
+   * `tokenUsage` only completes calls measured by earlier events: it counts
+   * toward spend, but is no call's context size. Set by the Claude session
+   * driver on a `result` line when the last call before it reported its own
+   * usage.
+   */
+  readonly tokenUsageSupplement?: true;
+
+  /**
    * What the parser concluded about this payload's usage fields, carried on
    * the event rather than re-derived from `tokenUsage` downstream.
    *
