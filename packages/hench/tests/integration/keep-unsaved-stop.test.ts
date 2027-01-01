@@ -287,6 +287,43 @@ describe.skipIf(process.platform === "win32")("while the hook runs that follows 
     isMade(head);
   });
 
+  /** What somebody did with the commit before the signal: it was made, but n-dx may not write it again. */
+  const GOES_ON: ReadonlyArray<[string, string[]]> = [
+    ["amended it", ["git commit -q --amend --only --no-verify -m 'my words'"]],
+    ["made another on top", ["echo mine > mine.txt", "git add mine.txt", "git commit -q --no-verify -m 'my own work' -- mine.txt"]],
+  ];
+  const thenSlow = (lines: string[]): void => p.hook(
+    "post-commit", "[ -e .git/once ] && exit 0", "touch .git/once",
+    "(", "unset GIT_INDEX_FILE GIT_DIR GIT_PREFIX GIT_EXEC_PATH", ...lines, ")", announce("hook"), "sleep 30",
+  );
+
+  it.each(GOES_ON)("one Ctrl-C does not make n-dx say it could not commit the plan once somebody %s", async (_what, lines) => {
+    leavePlanFile();
+    thenSlow(lines);
+    const run = startRealRun(p);
+    await pidOf(p, "hook", run);
+    const head = p.head();
+
+    run.kill("SIGINT");
+    await run.ended;
+
+    expect([p.head(), p.copies(), p.staged()]).toEqual([head, [], ["keep.txt"]]);
+    expect(run.output()).not.toMatch(/Could not commit|not as they were|has a copy|kept a copy/);
+  });
+
+  it.each(GOES_ON)("nor take back the completion of the build once somebody %s", async (_what, lines) => {
+    thenSlow(lines);
+    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"] });
+    await pidOf(p, "hook", run);
+    const head = p.head();
+
+    run.kill("SIGINT");
+    await run.ended;
+
+    expect([p.head(), p.git("status", "--porcelain", "--", ".rex", "app.txt").trim()]).toEqual([head, ""]);
+    expect(run.output()).not.toContain("Commit failed");
+  });
+
   it("one Ctrl-C does not take back the completion the build's commit holds", async () => {
     const head = p.head();
     const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"] });

@@ -136,16 +136,21 @@ export async function commitAndSettle(
   const before = getCurrentHead(projectDir);
   const move = (await readMoves(projectDir, before))[0];
   const staged = await readStaged(projectDir);
-  // Put right only when it still is as n-dx made it. The person can have amended it, made it again or put
-  // another on top: theirs is never written again. What a hook put into n-dx's then is found by the checks after it.
+  // Whether n-dx's commit was made, and it is put right when it still is as n-dx made it. The person can
+  // have amended it, made it again or put another on top: theirs is never written again. What a hook put
+  // into n-dx's then is found by the checks after it.
   const settle = async (isStopped: boolean): Promise<boolean> => {
     const head = getCurrentHead(projectDir);
     if (head === undefined || head === before) return false;
     const made = await commitsMade(projectDir, move) ?? [head];
-    if (made.length !== 1 || made[0] !== head) return false;
-    if (!await isLikeOwn(projectDir, head, before, { amends: opts.amends ?? false, isStopped })) return false;
-    await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made: head });
-    return true;
+    const isOwn = (commit: string): Promise<boolean> =>
+      isLikeOwn(projectDir, commit, before, { amends: opts.amends ?? false, isStopped });
+    if (made.length === 1 && made[0] === head && await isOwn(head)) {
+      await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made: head });
+      return true;
+    }
+    for (const commit of made) if (await isOwn(commit)) return true;
+    return false;
   };
   const start = keepUnsavedStart(projectDir);
   if (start) start.settling = { before };
