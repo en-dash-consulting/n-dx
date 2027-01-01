@@ -97,6 +97,14 @@ export function startStep<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * For each question: a terminal that closes at one can make `readline` fail,
+ * which would end n-dx on the spot. It counts as the closed terminal it is.
+ */
+export function hearClosedTerminal(readline: NodeJS.EventEmitter): void {
+  if (current) readline.on("error", () => current?.onTerminalGone());
+}
+
+/**
  * Ask git something whose answer does not say how git ended. When a signal came
  * meanwhile it is asked again: that can have ended git too, and no answer reads
  * like "there is no merge".
@@ -141,7 +149,7 @@ export class CarefulStop implements InterruptOwner {
       ["exit", () => this.onExit()],
     ];
     for (const [name, listener] of this.listeners) this.target.on(name as "exit", listener as () => void);
-    for (const stream of [process.stdout, process.stderr]) stream.on("error", this.onOutputGone);
+    for (const stream of [process.stdout, process.stderr]) stream.on("error", this.onTerminalGone);
     current = this;
     setInterruptOwner(this);
   }
@@ -149,14 +157,14 @@ export class CarefulStop implements InterruptOwner {
   dispose(): void {
     clearTimeout(this.alone);
     for (const [name, listener] of this.listeners) this.target.removeListener(name, listener as () => void);
-    for (const stream of [process.stdout, process.stderr]) stream.removeListener("error", this.onOutputGone);
+    for (const stream of [process.stdout, process.stderr]) stream.removeListener("error", this.onTerminalGone);
     if (current !== this) return;
     current = undefined;
     setInterruptOwner(undefined);
   }
 
-  /** Nobody reads the output any more, and writing to it must not end n-dx: that counts as a closed terminal. */
-  private readonly onOutputGone = (): void => this.onSignal("SIGHUP");
+  /** Nobody reads the output or answers any more, and that must not end n-dx: it counts as a closed terminal. */
+  readonly onTerminalGone = (): void => this.onSignal("SIGHUP");
 
   private onSignal(name: StopSignal): void {
     if (name !== "SIGHUP") this.asked++;

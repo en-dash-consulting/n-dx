@@ -132,9 +132,23 @@ export function hasTerminal(): boolean {
   return probe.stdout?.includes("READY") ?? false;
 }
 
-/** {@link startRealRun} in a terminal of its own, which `close` closes. */
+/**
+ * {@link startRealRun} in a terminal of its own, which `close` closes. Turning
+ * raw mode off once it is closed always fails, as it does now and then by
+ * itself, and says so as "closed", for {@link pidOf}.
+ */
 export function openTerminal(p: KeepUnsavedProject, turn: readonly string[], ...flags: string[]): { output(): string; close(): void } {
   const { args, env } = realRun(p, turn, ...flags);
+  const preload = `import { writeFileSync } from "node:fs";
+    import { ReadStream } from "node:tty";
+    const real = ReadStream.prototype.setRawMode;
+    ReadStream.prototype.setRawMode = function (isRaw) {
+      if (isRaw || !this.readableEnded) return real.call(this, isRaw);
+      writeFileSync(${JSON.stringify(announced(p, "closed"))}, String(process.pid));
+      this.emit("error", Object.assign(new Error("setRawMode EBADF"), { code: "EBADF", syscall: "setRawMode" }));
+      return this;
+    };`;
+  env.NODE_OPTIONS = `--import=data:text/javascript,${encodeURIComponent(preload)}`;
   const quoted = [process.execPath, ...args].map((arg) => `'${arg}'`).join(" ");
   const command = script(p, "in-terminal", `exec ${quoted}`);
   const inTerminal = isMac ? `/bin/cat | ${SCRIPT} -q /dev/null '${command}'` : `/bin/cat | ${SCRIPT} -qec '${command}' /dev/null`;

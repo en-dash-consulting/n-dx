@@ -25,6 +25,7 @@ import { explainSelection, collectCompletedIds, computeTimestampUpdates, enclosi
 import type { HenchConfig, RunRecord, RunCommitRecord, RunCommitItemMismatch,RunCompletionHold, RunLoopPosition, RunMemoryStats, RunReviewPlan, RunEscalation, RunSessionRecord, TaskBrief, TurnTokenUsage, TestGateResult, UnsavedFile } from "../../schema/index.js";
 import { FAILED_RUN_STATUSES } from "../../schema/index.js";
 import type { ReviewerVendor, RunReviewMode } from "../../schema/index.js";
+import { hearClosedTerminal } from "../../process/careful-stop.js";
 import { exec, getCurrentHead, execStdout } from "../../process/exec.js";
 import { execGitMutation } from "../../process/git-mutation.js";
 import { captureRunGitOrigin, checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
@@ -1257,6 +1258,7 @@ export async function promptTestGateFailure(
   try {
     const answer = await new Promise<string>((resolve) => {
       const rl = makeInterface({ input: process.stdin, output: process.stdout });
+      hearClosedTerminal(rl);
 
       // Suspend outer SIGINT handlers while the prompt is open
       const savedListeners = process.listeners("SIGINT") as Array<(...args: unknown[]) => void>;
@@ -1675,6 +1677,7 @@ export async function readLineWithSuspendedSigint(
   }
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
 
   return new Promise<string | null>((resolve) => {
     let settled = false;

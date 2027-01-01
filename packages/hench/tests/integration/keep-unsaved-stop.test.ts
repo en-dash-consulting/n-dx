@@ -194,6 +194,21 @@ describe.skipIf(process.platform === "win32")("while n-dx commits", () => {
     },
   );
 
+  it.skipIf(!hasTerminal())("a terminal that closes at a question ends the build like any other stop", async () => {
+    leaveFiles();
+    const head = p.head();
+    const window = openTerminal(p, ["echo \"the build's\" > app.txt", "git add app.txt"], "--approve-diff");
+    await vi.waitFor(() => expect(window.output()).toContain("Approve these changes?"), { timeout: 30_000, interval: 50 });
+
+    window.close();
+    const hench = await pidOf(p, "closed", window);
+    // Asked twice, so it does not wait half a minute for an answer first.
+    for (const after of [0, 150]) setTimeout(() => { if (isAlive(hench)) process.kill(hench, "SIGTERM"); }, after);
+    await vi.waitFor(() => expect(isAlive(hench)).toBe(false), { timeout: 30_000, interval: 50 });
+
+    expect([p.copies(), p.staged(), p.head(), locks()]).toEqual([[], ["keep.txt"], head, []]);
+  });
+
   /** A hook that keeps the person's files away for as long as it checks. */
   const HIDING = ["cp other.txt .git/held", "git checkout -q HEAD -- other.txt", announce("hook"), "sleep 3", "cp .git/held other.txt"];
 
