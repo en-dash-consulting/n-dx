@@ -33,6 +33,9 @@ items:
     resolutionDetail: "The first task a run would take is selected with the run's own selector and checked before --reset-deferred or the planning commit writes."
     lastModified: "2027-01-01T00:34:27.222Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "2740f06c-9f9a-4565-b9da-4b823fd0c334":
+    lastModified: "2027-01-01T00:43:26.886Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
     startedAt: "2026-12-31T21:35:50.043Z"
@@ -115,7 +118,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T00:12:31.797Z"
+    lastModified: "2027-01-01T00:43:22.068Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
@@ -149,6 +152,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Quick reviewers run after validation and before the review pass; findings reported (deferred/dropped) on run.quickReview, not fixed."
     lastModified: "2026-12-31T01:03:22.911Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d9395c09-6581-410a-927d-427b96cedb91":
+    lastModified: "2027-01-01T00:43:35.666Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
     status: "completed"
