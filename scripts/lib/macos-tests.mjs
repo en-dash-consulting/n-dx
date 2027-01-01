@@ -76,8 +76,8 @@ export const MACOS_TESTS = {
       "test-gate-tree-kill-warning",
     ]),
     ...ts("tests/integration", [
-      "claude-api-completion-slot-abort", "livelock-cli-spawn", "local-tool-loop", "plan-queue-worktrees",
-      "protected-config-backstop", "session-bounds-spawn", "test-gate", "test-gate-flaky-rerun",
+      "claude-api-completion-slot-abort", "keep-unsaved-stop", "livelock-cli-spawn", "local-tool-loop",
+      "plan-queue-worktrees", "protected-config-backstop", "session-bounds-spawn", "test-gate", "test-gate-flaky-rerun",
       "test-gate-inconclusive", "test-gate-kill-tree", "test-gate-message-diagnostics", "test-gate-template",
       "test-gate-timeout-config", "validation-gate-outcomes", "validation-slot-lookup-timeout",
     ]),

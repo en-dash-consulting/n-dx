@@ -265,19 +265,37 @@ passwords.
 - A file whose permissions alone changed gets its old ones back. The run says so
   and stays completed.
 - A run that ends without its commit unstages its own work; its files stay. A
-  version that was staged while it ran and is neither in the last commit nor in
-  the file stays staged: the run names the file, and a loop ends there.
+  version or a permission that was staged while it ran, also by a commit hook,
+  and is neither in the last commit nor in the file stays staged: the run names
+  the file, and a loop ends there.
+- While somebody is in the middle of a merge, a rebase, a cherry-pick or the
+  like, or the index got conflicts since the start, n-dx commits nothing, the run
+  fails, and git's index stays as it is: the next commit takes what is in it. The
+  run says to look at what is staged first, and names files that were unsaved or
+  ignored before and are staged now. `git merge --squash` and a clean
+  `git cherry-pick --no-commit` leave nothing open, so what they staged is
+  unstaged like the run's own work; the files stay.
+- When somebody makes a new commit while a hook of n-dx's commit runs, both
+  commits stay as they are, and the run fails when n-dx's holds a file that was
+  unsaved or ignored before.
 - A new file that holds the same as one that was unsaved is part of the build's
   work: it is committed, and the run names it and stays completed. Content git
   had before the run does not count. One a commit hook adds is taken out of the
   commit again.
 - What a commit hook adds of a file git ignored, also under another name, is
   taken out of n-dx's commit at once, and the run says so.
-- A file git ignored before the run is never committed, moved or copied to
-  another name included: the run fails and names it. When the agent committed
-  one itself, the run fails and names the commit, also when a later commit took
-  it out again. Content the project had committed already does not count, and
-  neither does content of under four characters, or `true`, `false` or `null`.
+- A file git ignored before the run is never committed, and what it held at the
+  start is not committed under another name either: the run fails and names it.
+  When the agent committed one itself, the run fails and names the commit, also
+  when a later commit took it out again. Content the last commit before the run
+  held does not count, but content only an older one held does. Content of under
+  four characters, or `true`, `false` or `null`, does not count.
+- That goes by what each of those files held at the start. Not recognized under
+  another name: what an ignored file got while the build ran, what lies in a
+  folder git ignores as a whole, and a copy that was changed. Otherwise a build
+  that copies files from `public` to `dist` could never end. A new file is
+  committed when the build adds it although git's ignore rules name it. Look at
+  a build's commit before you share it.
 - Commits on other branches, tags and refs made during the run are read too, by
   what they hold: one that holds what a file held that was unsaved or ignored
   fails the run, which names it. A deletion or a changed mode there is not
@@ -295,6 +313,14 @@ passwords.
   folder that is not in a git repository (`unsaved-no-git`).
 - The run counts toward `guard.maxConcurrentProcesses` from before the copy is
   made, also while it waits for free memory.
+
+Ctrl-C ends such a run without a question, and nothing is reverted. The first
+one stops the AI and git, waits for both, and then unstages the run's work and
+checks the files. The second one ends the AI at once and leaves that clean-up
+five seconds. The third one ends n-dx immediately. `SIGTERM` and a terminal that
+closes count as the first one, and the second follows by itself after 30
+seconds. When it ends without the clean-up, it says that what the build staged
+may still be staged. `ndx work` says so too when something else killed the run.
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:

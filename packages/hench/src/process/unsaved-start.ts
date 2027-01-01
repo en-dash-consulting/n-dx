@@ -34,7 +34,7 @@ export interface KeepUnsavedStart {
   told: Set<string>;
   /** Commits on other branches that were named, so the next run of a loop does not fail for them again. */
   toldElsewhere: Set<string>;
-  /** Files left staged at the end of a run, because only the index holds that version. Each is named once. */
+  /** What was said of files left staged at the end of a run, and why, so each is said once. */
   leftStaged: Set<string>;
   /** The plan's files, which n-dx itself stages and goes on writing while a run works. */
   isPlanFile: (path: string) => boolean;

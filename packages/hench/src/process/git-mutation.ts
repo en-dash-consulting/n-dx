@@ -3,6 +3,7 @@
 import { exec } from "./exec.js";
 import type { ExecResult } from "./exec.js";
 import { prepareConfinedHooks } from "../guard/git-hooks.js";
+import { carefulStop, type GitCall, type GitKind } from "./careful-stop.js";
 
 /**
  * Turn a failed structured Git result into the original command failure.
@@ -22,9 +23,10 @@ function gitMutationError(result: ExecResult): Error {
   const wrapped = new Error(`${result.error.message}${separator}${reported}`, {
     cause: result.error,
   });
-  // Callers that branch on the exit code must still see it after the wrap.
-  const code = (result.error as { code?: unknown }).code;
+  // Callers that branch on the exit code, or the signal, must still see it after the wrap.
+  const { code, signal } = result.error as { code?: unknown; signal?: unknown };
   if (code !== undefined) Object.assign(wrapped, { code });
+  if (signal) Object.assign(wrapped, { signal });
   return wrapped;
 }
 
@@ -46,6 +48,9 @@ export interface CheckedGitOptions {
  * index or ref write can run `post-index-change` or `reference-transaction`,
  * so every command here goes through the same path. With the sandbox off or
  * unavailable the hooks run unconfined, which the run's posture line reports.
+ *
+ * With `--keep-unsaved` a signal stops a commit that runs hooks and lets no
+ * other one start, and another command it ended runs again (`careful-stop.ts`).
  */
 export async function execCheckedGit(
   projectDir: string,
@@ -53,6 +58,20 @@ export async function execCheckedGit(
   timeout: number,
   env?: NodeJS.ProcessEnv,
   opts: CheckedGitOptions = {},
+): Promise<ExecResult> {
+  const run = (call?: GitCall): Promise<ExecResult> => runCheckedGit(projectDir, args, timeout, env, opts, call);
+  const kind: GitKind = args[0] === "commit" ? (opts.hooksPath === undefined ? "hooks" : "once")
+    : args[0] === "stash" ? "once" : "repeatable";
+  return carefulStop()?.git(kind, run) ?? run();
+}
+
+async function runCheckedGit(
+  projectDir: string,
+  args: string[],
+  timeout: number,
+  env: NodeJS.ProcessEnv | undefined,
+  opts: CheckedGitOptions,
+  call: GitCall | undefined,
 ): Promise<ExecResult> {
   const hooks = opts.hooksPath === undefined ? await prepareConfinedHooks(projectDir) : undefined;
   const hooksPath = opts.hooksPath ?? hooks?.hooksPath;
@@ -62,6 +81,7 @@ export async function execCheckedGit(
       cwd: projectDir, timeout, env,
       ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
       ...(opts.input === undefined ? {} : { input: opts.input }),
+      ...call,
     });
     if (!result.launched || result.exitCode !== 0) {
       throw gitMutationError(result);

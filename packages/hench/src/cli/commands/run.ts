@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { carefulStop, startStep } from "../../process/careful-stop.js";
 import { installRunInterrupt } from "../../process/run-interrupt.js";
 import { createInterface } from "node:readline";
 import { readFileSync, existsSync } from "node:fs";
@@ -17,7 +18,8 @@ import { commitResetDeferredChanges } from "../../agent/lifecycle/shared.js";
 import { performPreRunCommitGateIfNeeded } from "../../agent/lifecycle/pre-run-commit-gate.js";
 import { commitFailForward } from "../../agent/lifecycle/fail-forward.js";
 import { gitOperationRefusal } from "../../process/git-operation.js";
-import { beginKeepUnsaved, endKeepUnsaved, KeepUnsavedRefusal } from "../../agent/lifecycle/keep-unsaved-start.js";
+import { beginKeepUnsaved, endKeepUnsaved } from "../../agent/lifecycle/keep-unsaved-start.js";
+import { runKeepingUnsaved } from "./keep-unsaved-invocation.js";
 import { wasIgnored } from "../../process/unsaved-ignored.js";
 import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { keepUnsavedStart } from "../../process/unsaved-start.js";
@@ -1205,6 +1207,8 @@ function logQueueStatus(queue: ExecutionQueue): void {
 
 function promptUser(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  // Ctrl-C at a prompt reaches readline alone. --keep-unsaved has a copy to settle first.
+  if (carefulStop()) rl.on("SIGINT", () => { rl.close(); process.kill(process.pid, "SIGINT"); });
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
       rl.close();
@@ -2132,16 +2136,13 @@ export async function cmdRun(
   flags: Record<string, string>,
 ): Promise<void> {
   const held: HeldLock = {};
+  const invocation = (): Promise<void> => runInvocation(dir, flags, held);
+  const release = (): Promise<void> | undefined => held.lock?.release();
+  if (flags["keep-unsaved"] === "true" && flags["dry-run"] !== "true") return runKeepingUnsaved(dir, invocation, release);
   try {
-    await runInvocation(dir, flags, held);
-  } catch (err) {
-    // --keep-unsaved: n-dx could not be sure of the person's files.
-    if (err instanceof KeepUnsavedRefusal) throw new CLIError(err.message);
-    throw err;
+    await invocation();
   } finally {
-    // Nothing without the option. The lock is held until the copy is settled.
-    await endKeepUnsaved(dir);
-    await held.lock?.release();
+    await release();
   }
 }
 
@@ -2388,19 +2389,21 @@ async function runInvocation(
   const unsaved = keepUnsaved && !dryRun ? await beginKeepUnsaved(dir) : undefined;
   if (flags["reset-deferred"] === "true") {
     const store = await resolveStore(rexDir);
-    try {
-      await resetDeferredAndCommit(store, dir, {
-        dryRun,
-        ...(assignee ? { assignee } : {}),
-        ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
-      });
-    } catch (err) {
-      // A hook of the failed commit can have changed one, which is said first.
-      await unsaved?.checkBeforeRun(false);
-      throw err;
-    }
-    // So can a hook of one that went through, and the invocation may end before the next check.
-    await unsaved?.checkAfterReset();
+    await startStep(async () => {
+      try {
+        await resetDeferredAndCommit(store, dir, {
+          dryRun,
+          ...(assignee ? { assignee } : {}),
+          ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
+        });
+      } catch (err) {
+        // A hook of the failed commit can have changed one, which is said first.
+        await unsaved?.checkBeforeRun(false);
+        throw err;
+      }
+      // So can a hook of one that went through, and the invocation may end before the next check.
+      await unsaved?.checkAfterReset();
+    });
     if (dryRun) {
       wouldResetIds = new Set(collectResettableTasks((await store.loadDocument()).items, assignee).map((t) => t.id));
     }
@@ -2686,25 +2689,28 @@ async function runInvocation(
     // commit any pre-existing uncommitted changes so the user's in-progress
     // edits are not folded into hench's own commits. Runs once per invocation
     // (not per iteration) and only prompts in an attended TTY session.
-    const gate = await performPreRunCommitGateIfNeeded({
-      projectDir: dir,
-      henchDir,
-      model,
-      yes,
-      autonomous,
-      allowDirty,
-      keepUnsaved,
-      ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
-      dryRun,
-      origin: invocationGitOrigin,
-      ...(planningItemId ? { itemId: planningItemId } : {}),
-      // Size-aware escalation config (hench.git.*); --allow-dirty above
-      // takes precedence over both settings.
-      checkpointThreshold: config.git?.checkpointThreshold,
-      requireCleanTree: config.git?.requireCleanTree,
-      commitMessageSource: config.git?.commitMessage,
+    const gate = await startStep(async () => {
+      const result = await performPreRunCommitGateIfNeeded({
+        projectDir: dir,
+        henchDir,
+        model,
+        yes,
+        autonomous,
+        allowDirty,
+        keepUnsaved,
+        ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
+        dryRun,
+        origin: invocationGitOrigin,
+        ...(planningItemId ? { itemId: planningItemId } : {}),
+        // Size-aware escalation config (hench.git.*); --allow-dirty above
+        // takes precedence over both settings.
+        checkpointThreshold: config.git?.checkpointThreshold,
+        requireCleanTree: config.git?.requireCleanTree,
+        commitMessageSource: config.git?.commitMessage,
+      });
+      await unsaved?.checkBeforeRun(result === "proceed");
+      return result;
     });
-    await unsaved?.checkBeforeRun(gate === "proceed");
     if (gate === "stop") {
       info("Stopped before running. Commit or discard your changes, then re-run.");
       // A refusal to start is not success — without this the process exits 0
