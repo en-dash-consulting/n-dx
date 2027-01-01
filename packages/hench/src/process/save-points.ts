@@ -359,15 +359,18 @@ export interface FolderNow {
  * can name another index than the real one.
  */
 export async function readFolder(
-  projectDir: string, dir: string, earlier?: FolderFacts, env?: NodeJS.ProcessEnv,
+  projectDir: string, dir: string, earlier?: BeforePoint, env?: NodeJS.ProcessEnv,
 ): Promise<FolderNow> {
   const { root, trackMode, prefix } = await placeIn(projectDir);
   const tracked = await readIndexEntries(root, env);
   const before = earlier && ignoredIn(earlier);
-  const isOurs = (path: string): boolean => path.startsWith(prefix) && !(before && !tracked.has(path) && wasIgnored(before, path));
+  const held = new Map(earlier?.files.filter((file) => !file.ignored).map(({ path, file }) => [path, file]));
+  const isOurs = (path: string): boolean => path.startsWith(prefix)
+    && (held.has(path) || tracked.has(path) || !before || !wasIgnored(before, path));
 
   const listed = await listAfresh({ projectDir, root, prefix, dir, ...(env ? { env } : {}) });
-  const recorded = await leaveOutIgnored(root, await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) }), env);
+  const unsaved = await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) });
+  const recorded = await leaveOutIgnored(root, unsaved, env, ({ path, file }) => held.get(path) === file);
   const byPath = new Map(recorded.map((entry) => [entry.path, entry]));
   const repositories: InnerRepository[] = [];
   for (const path of await unsavedRepositories(projectDir, recorded, env)) {

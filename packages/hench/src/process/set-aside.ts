@@ -206,11 +206,12 @@ async function findStepFiles(
   return { steps, restage };
 }
 
-/** Refuse when git ignores a file of the person's by now: the next save point would not hold it. */
+/** Refuse when git ignores a file of the person's by now and did not before: the next save point would not hold it. */
 function refuseIgnored(place: Place, before: BeforePoint, now: FolderNow): void {
+  const known = ignoredIn(before);
   const listed = new Set(now.entries.map(({ path }) => path));
-  const ignored = theirsIn(place, before)
-    .filter(({ path, file }) => file !== ABSENT && !listed.has(path) && !now.tracked.has(path)).map(({ path }) => path);
+  const ignored = theirsIn(place, before).filter(({ path, file }) => file !== ABSENT && !listed.has(path) && !now.tracked.has(path)
+    && !wasIgnored(known, path)).map(({ path }) => path);
   if (ignored.length === 0) return;
   throw new SavePointRefused("files-differ", "Git ignores these files of yours since the step, so no save point would hold them", ignored);
 }

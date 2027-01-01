@@ -392,6 +392,11 @@ file of the step's the line ends git writes there.
   file was committed.
 - Files the step wrote and made git ignore, such as `node_modules/`, are named,
   not copied, and nothing is changed: move or delete them first.
+- A file the step stopped tracking and made git ignore (`git rm --cached`) goes
+  back to being tracked, with the edit you had in it. One you had stopped
+  tracking yourself before the step stays out of git. Either way the file is not
+  written to, and when it no longer holds what it held, nothing is changed and it
+  is named.
 - A save point is of one project folder. In another one of the same repository it
   is refused with `other-folder`, also in a new worktree that has the name of a
   removed one. A worktree that was moved or renamed keeps its save points.

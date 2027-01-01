@@ -143,14 +143,17 @@ async function objectsIn(absPath: string, format: ObjectFormat): Promise<string[
  * `entries` with each file that was taken out of git, is ignored now and holds
  * something else than the last commit recorded as its staged removal only. What
  * git ignores can be a password, whichever order it came to that in. One that
- * holds what git has stays as it is; behind a filter that can't be said.
+ * holds what git has stays as it is; behind a filter that can't be said. So does
+ * one that is `held`: n-dx has a copy of it as it is already, from when git did
+ * not ignore it.
  */
 export async function leaveOutIgnored(
   root: string, entries: readonly RecordedEntry[], env: NodeJS.ProcessEnv = process.env,
+  held: (entry: RecordedEntry) => boolean = () => false,
 ): Promise<RecordedEntry[]> {
   // One that is there and not ignored is listed as new as well, and `unstaged` says so.
   const left = entries.filter((entry) => entry.staged && !entry.unstaged && /^0+ 0+$/.test(entry.index)
-    && entry.file !== ABSENT && !isInnerRepository(entry)).map(({ path }) => path);
+    && entry.file !== ABSENT && !isInnerRepository(entry) && !held(entry)).map(({ path }) => path);
   const ignored = left.length > 0 ? await ignoredAmong(root, left, env) : [];
   if (ignored.length === 0) return [...entries];
   const format = await readObjectFormat(root);
