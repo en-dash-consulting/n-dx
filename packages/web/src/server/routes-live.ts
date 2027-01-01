@@ -76,7 +76,7 @@ import { commandJobsOf, type CommandJobKind } from "./routes-commands.js";
 import { rexAnalyzeJobStatus } from "./routes-rex-analysis.js";
 import { lastActiveAgentModel, resolveActiveAgentModel } from "./routes-llm.js";
 import { analyzeProgressPath, readAnalyzeProgress, type AnalyzeProgressReport, type ProcessCommandLine } from "./domain-gateway.js";
-import { collectCompletedIds, estimateCostFromTotals, findNextTask, findNextWorkTask, walkTree, type V2Tree } from "./rex-gateway.js";
+import { collectCompletedIds, findNextTask, findNextWorkTask, walkTree, type V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask } from "./runnable-units.js";
 import { runnableRowText, type RunnableChainLink } from "./runnable-row.js";
 import { loadPRDSync, isV2Tree, shownTitle, shortTitleField, PRD_CACHE_DIR, PRD_CACHE_JSON, type CachedPRDDocument } from "./prd-io.js";
@@ -564,20 +564,9 @@ function totalTokens(tokens: RunDigestTokens): number {
   return tokens.input + tokens.output + tokens.cacheCreationInput + tokens.cacheReadInput;
 }
 
-/** USD for a set of runs, priced per model by rex's table. */
+/** USD for a set of runs. */
 function priceRuns(runs: readonly RunDigest[]): number {
-  const byModel: Record<string, { inputTokens: number; outputTokens: number; cacheCreationTokens: number; cacheReadTokens: number }> = {};
-  const totals = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
-  for (const run of runs) {
-    const bucket = (byModel[run.model ?? "unknown"] ??= { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
-    for (const target of [bucket, totals]) {
-      target.inputTokens += run.tokens.input;
-      target.outputTokens += run.tokens.output;
-      target.cacheCreationTokens += run.tokens.cacheCreationInput;
-      target.cacheReadTokens += run.tokens.cacheReadInput;
-    }
-  }
-  return runs.length === 0 ? 0 : estimateCostFromTotals(totals, byModel).totalRaw;
+  return runs.reduce((sum, run) => sum + run.costUsd, 0);
 }
 
 function startOfLocalDay(now: number): number {

@@ -273,7 +273,7 @@ export { formatUsage } from "@n-dx/llm-client";
 // ---- Model pricing ----------------------------------------------------------
 // The spend caps (hench.maxCostUsdPerRun / PerDay) price the run ledger with
 // the same table and arithmetic `ndx usage` quotes, so a cap and the bill agree.
-export { resolveModelPricing, priceTokens } from "@n-dx/llm-client";
+export { priceRunUsage } from "@n-dx/llm-client";
 
 // ---- Runtime contract -------------------------------------------------------
 export {

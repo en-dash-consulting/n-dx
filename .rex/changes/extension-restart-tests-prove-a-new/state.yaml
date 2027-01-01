@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "412a00d1-879d-4484-9ed7-52d7ec07797e":
+    status: "completed"
+    startedAt: "2026-12-31T20:58:04.585Z"
+    completedAt: "2026-12-31T21:01:48.291Z"
+    endedAt: "2026-12-31T21:01:48.291Z"
+    activeIntervals: [{"end":"2026-12-31T21:01:48.291Z","start":"2026-12-31T20:58:04.585Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Restart checks compare the sidecar's launch secret and the hub's startedAt instead of process IDs. The three listed files pass in hench's sandbox; the run outside it is outstanding."
+    appliedAt: "2026-12-31T21:01:48.291Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T20:57:22.935Z"
+    lastModified: "2026-12-31T21:01:48.291Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

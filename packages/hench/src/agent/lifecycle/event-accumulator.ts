@@ -33,7 +33,7 @@ import { parseMaybeJson } from "./adapters/codex-cli-adapter.js";
 export interface CliRunResult {
   turns: number;
   toolCalls: ToolCallRecord[];
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: TokenUsage;
   turnTokenUsage: TurnTokenUsage[];
   summary?: string;
   error?: string;
@@ -256,6 +256,9 @@ export class EventAccumulator {
       if (usage.cacheCreationInput) {
         total.cacheCreationInput = (total.cacheCreationInput ?? 0) + usage.cacheCreationInput;
       }
+      if (usage.cacheCreation1hInput) {
+        total.cacheCreation1hInput = (total.cacheCreation1hInput ?? 0) + usage.cacheCreation1hInput;
+      }
       if (usage.cacheReadInput) {
         total.cacheReadInput = (total.cacheReadInput ?? 0) + usage.cacheReadInput;
       }
@@ -292,6 +295,7 @@ export class EventAccumulator {
             : "unavailable"),
         vendor: event.vendor,
         ...(usage.cacheCreationInput ? { cacheCreationInput: usage.cacheCreationInput } : {}),
+        ...(usage.cacheCreation1hInput ? { cacheCreation1hInput: usage.cacheCreation1hInput } : {}),
         ...(usage.cacheReadInput ? { cacheReadInput: usage.cacheReadInput } : {}),
       });
 
@@ -471,6 +475,10 @@ function accumulateTurnUsage(
   if (parsed.cacheCreationInput) {
     result.tokenUsage.cacheCreationInput = (result.tokenUsage.cacheCreationInput ?? 0) + parsed.cacheCreationInput;
     turnUsage.cacheCreationInput = parsed.cacheCreationInput;
+  }
+  if (parsed.cacheCreation1hInput) {
+    result.tokenUsage.cacheCreation1hInput = (result.tokenUsage.cacheCreation1hInput ?? 0) + parsed.cacheCreation1hInput;
+    turnUsage.cacheCreation1hInput = parsed.cacheCreation1hInput;
   }
   if (parsed.cacheReadInput) {
     result.tokenUsage.cacheReadInput = (result.tokenUsage.cacheReadInput ?? 0) + parsed.cacheReadInput;

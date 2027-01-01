@@ -28,6 +28,7 @@ const LLMClassUsageSchema = z.object({
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   cacheCreationTokens: z.number().int().nonnegative().optional(),
+  cacheCreation1hTokens: z.number().int().nonnegative().optional(),
   cacheReadTokens: z.number().int().nonnegative().optional(),
   durationMs: z.number().nonnegative(),
   vendor: z.string(),

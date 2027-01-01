@@ -50,7 +50,7 @@ import { LOE_DEFAULTS } from "../../schema/index.js";
 import type { BatchAcceptanceRecord } from "../../analyze/index.js";
 import type { PRDStore } from "../../store/index.js";
 import { loadClaudeConfig, loadLLMConfig } from "../../store/project-config.js";
-import { DEFAULT_LLM_VENDOR, LLM_VENDOR, isLLMVendor, printVendorModelHeader, priceTokens, resolveModelPricing, resolveVendorModel, cyan, yellow, dim } from "@n-dx/llm-client";
+import { DEFAULT_LLM_VENDOR, LLM_VENDOR, isLLMVendor, mergeAggregateTokenUsage, printVendorModelHeader, priceTokens, resolveModelPricing, resolveVendorModel, cyan, yellow, dim } from "@n-dx/llm-client";
 import { formatTaskLoE, formatTaskLoERationale } from "./format-loe.js";
 import { resolveVendorCompatibleRexModel } from "../model-resolution.js";
 
@@ -109,6 +109,7 @@ export function priceAnalyzeTokenUsage(
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cacheCreationTokens: usage.cacheCreationInputTokens ?? 0,
+    cacheCreation1hTokens: usage.cacheCreation1hInputTokens,
     cacheReadTokens: usage.cacheReadInputTokens ?? 0,
   };
   const billed =
@@ -808,24 +809,6 @@ async function generateProposals(
   return { proposals, tokenUsage };
 }
 
-/** Accumulate token usage from a sub-pass into the running total. */
-function accumulateTokenUsage(
-  total: AnalyzeTokenUsage,
-  addition: AnalyzeTokenUsage,
-): void {
-  total.calls += addition.calls;
-  total.inputTokens += addition.inputTokens;
-  total.outputTokens += addition.outputTokens;
-  if (addition.cacheCreationInputTokens) {
-    total.cacheCreationInputTokens =
-      (total.cacheCreationInputTokens ?? 0) + addition.cacheCreationInputTokens;
-  }
-  if (addition.cacheReadInputTokens) {
-    total.cacheReadInputTokens =
-      (total.cacheReadInputTokens ?? 0) + addition.cacheReadInputTokens;
-  }
-}
-
 /** Load LoE config from rex store. */
 async function loadLoEConfig(dir: string, noLlm: boolean): Promise<LoEConfig | undefined> {
   if (noLlm || !(await hasRexDir(dir))) return undefined;
@@ -861,7 +844,7 @@ async function postProcessProposals(
   guardSpin.stop();
   if (guardResult.triggered) {
     proposals = guardResult.proposals;
-    accumulateTokenUsage(tokenUsage, guardResult.tokenUsage);
+    mergeAggregateTokenUsage(tokenUsage,guardResult.tokenUsage);
 
     if (guardResult.reduced) {
       info(
@@ -878,7 +861,7 @@ async function postProcessProposals(
   decomposeSpin.stop();
   if (decompositionResult.decomposed.length > 0) {
     proposals = decompositionResult.proposals;
-    accumulateTokenUsage(tokenUsage, decompositionResult.tokenUsage);
+    mergeAggregateTokenUsage(tokenUsage,decompositionResult.tokenUsage);
     info(
       `Decomposed ${decompositionResult.decomposed.length} oversized task${decompositionResult.decomposed.length === 1 ? "" : "s"} (LoE exceeded threshold).`,
     );

@@ -22,7 +22,7 @@ import {
 import { resolveHenchPaths } from "../../store/paths.js";
 import { CLIError } from "../errors.js";
 import { result, info, warn } from "../output.js";
-import type { RunRecord, RunStatus, TokenUsage } from "../../schema/index.js";
+import type { RunRecord, RunStatus, CountedTokenUsage } from "../../schema/index.js";
 import { resolveActor, resolveHost } from "../../process/actor-identity.js";
 import { resolveCliPath, resolveNdxVersion } from "../../process/toolchain-identity.js";
 
@@ -44,7 +44,7 @@ const EXPLICIT_TOKEN_FLAGS = {
   "cache-read-tokens": "cacheReadInput",
 } as const;
 
-const ZERO_USAGE: Required<TokenUsage> = {
+const ZERO_USAGE: CountedTokenUsage = {
   input: 0,
   output: 0,
   cacheCreationInput: 0,
@@ -190,7 +190,7 @@ export async function cmdRecord(
 interface ResolvedUsage {
   vendor?: "claude" | "codex";
   diagnosticStatus?: "complete" | "partial" | "unavailable";
-  tokenUsage: Required<TokenUsage>;
+  tokenUsage: CountedTokenUsage;
   messages: number;
   model?: string;
   source: "flags" | "mark" | "transcript" | "none";
@@ -202,7 +202,7 @@ interface ResolvedUsage {
 }
 
 /** Per-class breakdown plus the fresh-work subtotal, for the record's output. */
-function describeUsage(usage: Required<TokenUsage>): string {
+function describeUsage(usage: CountedTokenUsage): string {
   const fresh = usage.input + usage.output + usage.cacheCreationInput;
   const total = fresh + usage.cacheReadInput;
   return (
@@ -227,7 +227,7 @@ function describePosition(pos: { lastUuid?: string; consumed: number }): string 
 async function resolveUsage(
   henchDir: string,
   flags: Record<string, string>,
-  explicitUsage: Required<TokenUsage> | null,
+  explicitUsage: CountedTokenUsage | null,
 ): Promise<ResolvedUsage> {
   const session = assistedSession(flags);
   const sessionId = session.id;
@@ -457,8 +457,8 @@ async function readTranscript(
 }
 
 /** Token counts passed by hand, or null when none were. */
-function readExplicitUsage(flags: Record<string, string>): Required<TokenUsage> | null {
-  const usage: Required<TokenUsage> = { ...ZERO_USAGE };
+function readExplicitUsage(flags: Record<string, string>): CountedTokenUsage | null {
+  const usage: CountedTokenUsage = { ...ZERO_USAGE };
   let any = false;
 
   for (const [flag, field] of Object.entries(EXPLICIT_TOKEN_FLAGS)) {

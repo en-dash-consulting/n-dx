@@ -687,6 +687,83 @@ describe("usage marks", () => {
     expect(delta.messages).toBe(0);
   });
 
+  describe("1-hour cache writes", () => {
+    /** `writes` cache-write tokens, `oneHour` of them kept for 1 hour. */
+    const line = (uuid: string, writes: number, oneHour: number) => assistantLine(uuid, {
+      output_tokens: 1,
+      cache_creation_input_tokens: writes,
+      ...{ cache_creation: { ephemeral_5m_input_tokens: writes - oneHour, ephemeral_1h_input_tokens: oneHour } },
+    });
+    const usage = (output: number, cacheCreationInput: number, cacheCreation1hInput?: number) => ({
+      input: 0, output, cacheCreationInput, cacheReadInput: 0,
+      ...(cacheCreation1hInput ? { cacheCreation1hInput } : {}),
+    });
+    const before = [line("a", 100, 100), line("b", 50, 0)];
+    const all = [...before, line("c", 30, 30), line("d", 20, 0)].join("\n");
+    const mark = takeUsageMark(before.join("\n"), "T1", "t1");
+
+    it("snapshots the share and claims only what followed the mark", () => {
+      expect(mark.totals).toEqual(usage(2, 150, 100));
+      expect(readUsageSinceMark(all, mark).tokenUsage).toEqual(usage(2, 50, 30));
+      expect(readUsageDelta(all, { lastUuid: "b", consumed: 2 }).tokenUsage).toEqual(usage(2, 50, 30));
+    });
+
+    it("caps each message's share at its own writes, whatever the message order", () => {
+      const lines = [line("a", 100, 0), line("b", 10, 110)];
+      for (const ordered of [lines, [...lines].reverse()]) {
+        expect(snapshotTranscriptUsage(ordered.join("\n")).totals).toEqual(usage(2, 110, 10));
+      }
+    });
+
+    it("takes a nested record's share off the enclosing mark", () => {
+      const marks = withClaimExcluded(all, { T1: mark }, {
+        from: { lastUuid: "b", consumed: 2 }, to: { lastUuid: "c", consumed: 3 },
+      });
+      expect(marks.T1.excluded).toEqual(usage(1, 30, 30));
+      expect(readUsageSinceMark(all, marks.T1).tokenUsage).toEqual(usage(1, 20));
+    });
+
+    it("subtracts the share when the marked message is gone", () => {
+      const delta = readUsageSinceMark(all, { ...mark, lastUuid: "gone" });
+      expect(delta.resynced).toBe(true);
+      expect(delta.tokenUsage).toEqual(usage(2, 50, 30));
+    });
+
+    it("loads a mark saved without the share, with the same counts and never more share than writes", async () => {
+      const henchDir = await mkdtemp(join(tmpdir(), "hench-marks-"));
+      try {
+        await mkdir(join(henchDir, "usage-cursors"), { recursive: true });
+        const old = { ...mark, totals: usage(2, 150), excluded: usage(1, 30) };
+        await writeFile(
+          join(henchDir, "usage-cursors", "old.json"),
+          JSON.stringify({ lastUuid: "b", consumed: 2, marks: { T1: old } }),
+          "utf-8",
+        );
+        const cursor = await loadUsageCursor(henchDir, "old");
+        expect(cursor.marks!.T1).toEqual(old);
+        expect(readUsageDelta(all, cursor).tokenUsage).toEqual(usage(2, 50, 30));
+
+        for (const saved of [cursor.marks!.T1, { ...cursor.marks!.T1, lastUuid: "gone" }]) {
+          const { tokenUsage } = readUsageSinceMark(all, saved);
+          expect(tokenUsage).toMatchObject(usage(1, 20));
+          expect(tokenUsage.cacheCreation1hInput ?? 0).toBeLessThanOrEqual(20);
+        }
+      } finally {
+        await rm(henchDir, { recursive: true, force: true });
+      }
+    });
+
+    it("round-trips the share through the cursor file", async () => {
+      const henchDir = await mkdtemp(join(tmpdir(), "hench-marks-"));
+      try {
+        await saveUsageMark(henchDir, "s1", mark);
+        expect((await loadUsageCursor(henchDir, "s1")).marks!.T1).toEqual(mark);
+      } finally {
+        await rm(henchDir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("persistence", () => {
     let henchDir: string;
     beforeEach(async () => { henchDir = await mkdtemp(join(tmpdir(), "hench-marks-")); });
