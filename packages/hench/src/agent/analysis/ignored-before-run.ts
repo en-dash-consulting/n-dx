@@ -13,6 +13,7 @@ import { isHenchRuntimeArtifact, repoRelativePrefix } from "../../store/artifact
 import type { RunUnignored } from "../../schema/index.js";
 import { exec } from "../../process/exec.js";
 import { readIgnored, type IgnoredPaths } from "./ignored-paths.js";
+import { canonicalPath } from "./moved-ignored-files.js";
 import { readGit } from "./review-repairs.js";
 
 /** What git ignored before the run, or why that is not known. */
@@ -58,16 +59,31 @@ export async function readUnignored(
     const visible = status.split("\0").filter(Boolean).map((entry) => entry.slice(3))
       .filter((path) => !isHenchRuntimeArtifact(path, repoPrefix));
     const paths = before.name(visible);
-    return paths.length > 0 ? { paths } : undefined;
+    if (paths.length === 0) return undefined;
+    const from = Object.fromEntries(paths.flatMap((path) => {
+      const origin = before.movedFrom(path);
+      return origin === undefined ? [] : [[path, origin]];
+    }));
+    return { paths, ...(Object.keys(from).length > 0 ? { from } : {}) };
   } catch (err) {
     return { paths: [], unknown: (err as Error).message };
   }
 }
 
+/** The names of `unignored` for a message, a moved or copied file with the one it had. */
+export function describeUnignored(unignored: RunUnignored | undefined): string[] {
+  return (unignored?.paths ?? []).map((path) => {
+    const origin = unignored?.from?.[path];
+    return origin === undefined ? path : `${path} (from ${origin})`;
+  });
+}
+
 /** Those of `paths` that none of `unignored` covers. */
 export function withoutUnignored(paths: readonly string[], unignored: RunUnignored | undefined): string[] {
-  const names = unignored?.paths ?? [];
-  // A nested repository is `dir/` while untracked and `dir` once added.
-  return paths.filter((path) => !names.some((name) =>
-    path === name || (name.endsWith("/") && `${path}/`.startsWith(name))));
+  const names = (unignored?.paths ?? []).map(canonicalPath);
+  return paths.filter((given) => {
+    const path = canonicalPath(given);
+    // A nested repository is `dir/` while untracked and `dir` once added.
+    return !names.some((name) => path === name || (name.endsWith("/") && `${path}/`.startsWith(name)));
+  });
 }

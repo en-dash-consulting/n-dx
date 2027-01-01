@@ -16,6 +16,7 @@
  * undone later, when the full test gate fails with it ({@link StandingQuickFix}).
  * A fix that cannot be undone, or whose files cannot be told, is held
  * (`fix.held`). So is an undone one that leaves git showing files it ignored.
+ * A fix whose session did not finish is kept only when its check ran and passed.
  * A stopped run holds a failing fix instead of repairing or undoing it, and
  * one whose session the stop cut short whatever passes. `finalizeRun` decides
  * about a standing fix, from `finished`, `checked` and `laterChange`.
@@ -117,7 +118,11 @@ export interface QuickFixSessionResult {
    * still have to be committed (HEAD moved under the session); otherwise none.
    */
   undo?: () => Promise<string[]>;
-  /** Take what this session and its resume staged back out of the index, leaving the files as they are. */
+  /**
+   * Put the index entries of every file this session and its resume touched or
+   * staged back as they were before it started, whoever staged them since,
+   * leaving the files as they are.
+   */
   unstage?: () => Promise<void>;
 }
 
@@ -471,9 +476,16 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
     return undefined;
   }
   if (deps.validate && !(await testFix(step, deps.validate, fix, given, result))) return undefined;
+  const checked = fix.checks?.at(-1)?.passed === true;
+  if (result.unfinished && !checked) {
+    // It may be half written, and validation alone cannot tell.
+    if (deps.stopped?.()) await holdStopped(step, fix, result, "its fix session finished");
+    else await undoFix(step, fix, result, describeUnfinished(fix, result));
+    return undefined;
+  }
   return {
     finished: !result.unfinished,
-    checked: fix.checks?.at(-1)?.passed === true,
+    checked,
     contents: result.contents ?? (async () => { throw new Error("the fix's files cannot be read"); }),
     undo: async (why) => {
       // The step is over: no stage is named, and the caller is finalizing the
@@ -487,6 +499,13 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
       await writeFindings(deps, record);
     },
   };
+}
+
+/** Why a fix whose session did not finish, and which no check passed, is undone: both failures. */
+function describeUnfinished(fix: RunQuickFixRecord, result: QuickFixSessionResult): string {
+  const session = [result.error, fix.repair?.error].filter(Boolean).join("; ") || "no reason given";
+  const check = fix.checks?.at(-1)?.notRun ?? "nothing ran it";
+  return `the fix session did not finish (${clip(session)}) and the check of the fix could not run (${clip(check)})`;
 }
 
 /** Settle the findings a session was given from its answer. Returns why the answer could not be read, if so. */
@@ -536,7 +555,7 @@ async function exposureFailure(session: QuickFixSessionResult): Promise<string |
     return files.length === 0
       ? undefined
       : `git ignored these files before the fix and shows them now, ${formatExposedFiles(files)}. ` +
-        "Put back the ignore rules that hid them, and leave the files as they are.";
+        "Put back the ignore rules that hid them, or a file you moved, and leave their contents as they are.";
   } catch (err) {
     return `could not tell whether the fix made ignored files visible to git: ${(err as Error).message}`;
   }
@@ -672,7 +691,7 @@ function addChangedFiles(fix: RunQuickFixRecord, paths: readonly string[]): void
  * Have one fresh reviewer check the fix's own diff against the findings it was
  * asked to handle. What it reports joins the record's findings: should-fix
  * ones deferred, lesser ones dropped. A check that cannot run is recorded and
- * leaves the fix in place, because validation passed.
+ * leaves a finished fix in place, because validation passed.
  *
  * @returns the must-fix findings: none means the fix stands.
  */

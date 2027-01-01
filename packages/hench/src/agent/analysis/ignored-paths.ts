@@ -3,7 +3,8 @@
  *
  * Git lists a wholly ignored folder as one entry. Taken as it is, a file added
  * there later would read as ignored from the start, so each such folder is
- * walked and its files recorded.
+ * walked and its files recorded. A recorded file is known by its path and,
+ * once moved or copied, by `moved-ignored-files.ts`.
  *
  * @module hench/agent/analysis/ignored-paths
  */
@@ -11,7 +12,8 @@
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { readGit } from "./review-repairs.js";
+import { canonicalPath as canonical, recordIgnoredFiles } from "./moved-ignored-files.js";
+import { GIT_MAX_BUFFER, readGit } from "./review-repairs.js";
 
 /**
  * How many directory entries the walk records for one ignored folder and for
@@ -22,22 +24,28 @@ import { readGit } from "./review-repairs.js";
  * them in the root `node_modules`), on an Apple silicon Mac: 18 ms, 47 ms on
  * the first run, beside 215 ms for the `git status` that lists the folders.
  * Without a bound: 230 to 500 ms. Three folders pass the first bound: two
- * `node_modules` and the web build.
+ * `node_modules` and the web build. Recording the identities of the 4,100
+ * files adds 6 to 10 ms, and reading their contents, bounded by
+ * `IGNORED_READ_BOUNDS`, about 65 ms: the whole read went from 123 to 144 ms
+ * to 172 to 211 ms.
  */
 export const IGNORED_WALK_BOUNDS = { perFolder: 1_000, total: 20_000 };
 
 /** A record of the paths git ignored. Every path is repository-relative, with `/`. */
 export interface IgnoredPaths {
   /**
-   * Whether git ignored this path then. A file where a folder was, or the
-   * reverse, is a new path. `dir/`, as git lists a nested repository, counts
-   * when anything recorded is in it.
+   * Whether git ignored this path then, or the file it holds now under another
+   * name ({@link movedFrom}). A file where a folder was, or the reverse, is a
+   * new path. `dir/`, as git lists a nested repository, counts when anything
+   * recorded is in it.
    */
   wasIgnored: (path: string) => boolean;
+  /** The name git ignored a file by, when `path` is new since and holds that file, moved or copied. Reads the disk. */
+  movedFrom: (path: string) => string | undefined;
   /**
    * Names for those of `visible` that git ignored, sorted: an ignored folder
    * once when all that was in it is in `visible` and nothing new beside it,
-   * otherwise the files.
+   * otherwise the files. Spelled as in `visible`.
    */
   name: (visible: readonly string[]) => string[];
 }
@@ -51,13 +59,14 @@ export interface IgnoredFolders {
   repositories: Set<string>;
 }
 
-/** Git prints composed names on macOS whatever the disk holds; `readdir` gives the disk's. */
-const canonical = (path: string): string => path.normalize("NFC");
-
 /** The folders `path` is in, outermost first, each ending in `/`. */
 function* foldersOf(path: string): Generator<string> {
   for (let slash = path.indexOf("/"); slash !== -1; slash = path.indexOf("/", slash + 1)) yield path.slice(0, slash + 1);
 }
+
+/** `folder`, one of the folders `path` is in, as `path` spells it. */
+const spelledIn = (path: string, folder: string): string =>
+  `${path.split("/").slice(0, folder.split("/").length - 1).join("/")}/`;
 
 /**
  * Record what is in `folders`, never following a link: a link is a file here,
@@ -114,25 +123,46 @@ export async function walkIgnoredFolders(
  * that is empty or holds only ignored files, and a new file there is not ignored.
  */
 export async function readIgnored(projectDir: string): Promise<IgnoredPaths> {
-  const raw = await readGit(projectDir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
-  const root = (await readGit(projectDir, ["rev-parse", "--show-toplevel"])).trim();
-  const ignored = raw.split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
+  const [raw, top, listing] = await Promise.all([
+    readGit(projectDir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]),
+    readGit(projectDir, ["rev-parse", "--show-toplevel"]),
+    readGit(projectDir, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"]).catch(() => undefined),
+  ]);
+  const root = top.trim();
+  // No commit yet, or a listing that failed or is too long. The index has every path of the commit
+  // except those staged as deleted, which the status lists. No bytes then count as committed.
+  const indexed = listing === undefined
+    ? (await readGit(root, ["ls-files", "-z"], { maxBuffer: 4 * GIT_MAX_BUFFER })).split("\0")
+    : [];
+  const entries = raw.split("\0").filter(Boolean);
+  const listed = entries.filter((entry) => !entry.startsWith("!! ")).map((entry) => entry.slice(3));
+  const ignored = entries.filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
   const folders = ignored.filter((entry) => entry.endsWith("/"));
-  return ignoredPaths(ignored.filter((entry) => !entry.endsWith("/")), folders, await walkIgnoredFolders(root, folders));
+  const inside = await walkIgnoredFolders(root, folders);
+  const recorded = [...ignored.filter((entry) => !entry.endsWith("/")), ...inside.files];
+  const originOf = await recordIgnoredFiles({ root, ignored: recorded, listed: [...listed, ...indexed], tree: listing ?? "" });
+  return ignoredPaths(recorded, folders, inside, originOf);
 }
 
-function ignoredPaths(single: readonly string[], folders: readonly string[], inside: IgnoredFolders): IgnoredPaths {
-  const files = new Set([...single, ...inside.files].map(canonical));
+function ignoredPaths(
+  recordedFiles: readonly string[],
+  folders: readonly string[],
+  inside: IgnoredFolders,
+  originOf: (path: string) => string | undefined,
+): IgnoredPaths {
+  const files = new Set(recordedFiles.map(canonical));
   const whole = new Set([...inside.whole].map(canonical));
   const repositories = new Set([...inside.repositories].map(canonical));
   const tops = new Set(folders.map(canonical));
 
-  const wasIgnored = (given: string): boolean => {
+  const isRecorded = (given: string): boolean => {
     const path = canonical(given);
     if (files.has(path) || repositories.has(`${path}/`)) return true;
     for (const folder of foldersOf(path)) if (whole.has(folder)) return true;
     return path.endsWith("/") && [...files, ...whole].some((recorded) => recorded.startsWith(path));
   };
+  const movedFrom = (path: string): string | undefined => isRecorded(path) ? undefined : originOf(path);
+  const wasIgnored = (path: string): boolean => isRecorded(path) || originOf(path) !== undefined;
 
   const name = (visible: readonly string[]): string[] => {
     const shown = new Set(visible.map(canonical));
@@ -147,14 +177,14 @@ function ignoredPaths(single: readonly string[], folders: readonly string[], ins
     const dropFoldersOf = (path: string): void => {
       for (const folder of foldersOf(path)) complete.delete(folder);
     };
-    for (const path of shown) if (!wasIgnored(path)) dropFoldersOf(path);
+    for (const path of shown) if (!isRecorded(path)) dropFoldersOf(path);
     for (const recorded of [...files, ...whole]) if (!isShown(recorded)) dropFoldersOf(recorded);
     return [...new Set(visible.filter(wasIgnored).map((given) => {
       const path = canonical(given);
-      for (const folder of foldersOf(path)) if (complete.has(folder) || whole.has(folder)) return folder;
-      return repositories.has(`${path}/`) ? `${path}/` : given;
+      for (const folder of foldersOf(path)) if (complete.has(folder) || whole.has(folder)) return spelledIn(given, folder);
+      return repositories.has(`${path}/`) ? `${given}/` : given;
     }))].sort();
   };
 
-  return { wasIgnored, name };
+  return { wasIgnored, movedFrom, name };
 }

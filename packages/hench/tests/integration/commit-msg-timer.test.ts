@@ -259,4 +259,37 @@ describe("startCommitMsgWatcher (auto-commit timer)", () => {
     expect(await getHeadSubject(projectDir)).toBe("feat: early write");
     expect(existsSync(join(projectDir, ".hench-commit-msg.txt"))).toBe(false);
   });
+
+  it("pause() waits for a commit already being made", async () => {
+    const { startCommitMsgWatcher } = await import(
+      "../../src/agent/lifecycle/commit-msg-watcher.js"
+    );
+    // The hook keeps git in the commit until the test lets it go.
+    await writeFile(
+      join(projectDir, ".git", "hooks", "pre-commit"),
+      "#!/bin/sh\n: > .git/committing\nwhile [ ! -e .git/go ]; do sleep 0.05; done\n",
+      { mode: 0o755 },
+    );
+    // The harness's gitconfig points hooks at an empty directory.
+    await execAsync("git config core.hooksPath .git/hooks", { cwd: projectDir });
+    await writeFile(join(projectDir, "src.ts"), "export const x = 2;\n", "utf-8");
+    await execAsync("git add src.ts", { cwd: projectDir });
+    await writeFile(join(projectDir, ".hench-commit-msg.txt"), "feat: in flight", "utf-8");
+
+    const watcher = startCommitMsgWatcher({ projectDir, timeoutMs: 20 });
+    try {
+      await waitFor(() => existsSync(join(projectDir, ".git", "committing")), 20_000);
+      let waited = false;
+      const paused = watcher.pause().then(() => { waited = true; });
+      await sleep(50);
+      expect([waited, await getHeadSubject(projectDir)]).toEqual([false, "initial"]);
+
+      await writeFile(join(projectDir, ".git", "go"), "", "utf-8");
+      await paused;
+      expect([watcher.didAutoCommit(), await getHeadSubject(projectDir)]).toEqual([true, "feat: in flight"]);
+    } finally {
+      await writeFile(join(projectDir, ".git", "go"), "", "utf-8");
+      watcher.cancel();
+    }
+  });
 });
