@@ -333,7 +333,14 @@ items:
     lastModified: "2026-12-31T06:07:31.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "df83fc6d-da0a-44e3-a63a-74ed317d88bb":
-    lastModified: "2027-01-01T03:48:14.019Z"
+    status: "completed"
+    startedAt: "2027-01-01T03:48:47.917Z"
+    completedAt: "2027-01-01T03:49:35.827Z"
+    endedAt: "2027-01-01T03:49:35.827Z"
+    activeIntervals: [{"end":"2027-01-01T03:49:35.827Z","start":"2027-01-01T03:48:47.917Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The dashboard guide now says where to look for a fix that was not undone: the last commit, the index and the working tree."
+    lastModified: "2027-01-01T03:49:35.827Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e5fe9340-f322-4af2-b8f5-73c737f0e10e":
     status: "completed"
