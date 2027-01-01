@@ -72,14 +72,32 @@ async function readCommit(projectDir: string, commit: string | undefined): Promi
   return { parents: [...head.matchAll(/^parent (\S+)$/gm)].map((match) => match[1]!), message: stdout.slice(head.length) };
 }
 
+/** The last two places HEAD was at, the newest first, as its reflog has them. None without a commit or a reflog. */
+async function readMoves(projectDir: string, head: string | undefined): Promise<string[]> {
+  if (!head) return [];
+  const args = ["log", "-g", "-2", "--no-show-signature", "--date=raw", "--format=%H %gd %gs", "HEAD"];
+  return (await execCheckedGit(projectDir, args, GIT_TIMEOUT)).stdout.split("\n").filter(Boolean);
+}
+
+/** Where HEAD was before a commit of n-dx's: the commit, and the newest entry of its reflog. */
+interface Before {
+  head: string | undefined;
+  move: string | undefined;
+}
+
 /**
  * Whether HEAD is the commit n-dx just made and none the person made meanwhile:
- * it follows `before`, or takes its place when n-dx amended. After a commit that
- * was stopped the one that follows can be theirs, so it must name n-dx as well.
+ * it follows `before`, or takes its place when n-dx amended. One they amended,
+ * or made in its place, does so too, but then HEAD moved more than once. After
+ * a commit that was stopped the one that follows can be theirs, so it must name
+ * n-dx as well.
  */
-async function isHeadOwn(projectDir: string, before: string | undefined, how: { amends: boolean; isStopped: boolean }): Promise<boolean> {
+async function isHeadOwn(projectDir: string, before: Before, how: { amends: boolean; isStopped: boolean }): Promise<boolean> {
+  const [newest, previous] = await readMoves(projectDir, "HEAD");
+  // Without a reflog there is no new entry, and the parents have to do.
+  if (newest !== before.move && previous !== before.move) return false;
   const { parents, message } = await readCommit(projectDir, "HEAD");
-  const expected = how.amends ? (await readCommit(projectDir, before)).parents : before ? [before] : [];
+  const expected = how.amends ? (await readCommit(projectDir, before.head)).parents : before.head ? [before.head] : [];
   return parents.join() === expected.join() && (!how.isStopped || /^N-DX(-\w+)?: /m.test(message));
 }
 
@@ -110,12 +128,13 @@ export async function commitAndSettle(
 ): Promise<void> {
   if (recorded.length === 0 && !keepUnsavedStart(projectDir)) return commit();
   const before = getCurrentHead(projectDir);
+  const move = (await readMoves(projectDir, before))[0];
   const staged = await readStaged(projectDir);
   const settle = async (isStopped: boolean): Promise<void> => {
     if (getCurrentHead(projectDir) === before) return;
     // Theirs is never written again. What a hook put into n-dx's is found by the checks after it.
     const made = getCurrentHead(projectDir);
-    if (!await isHeadOwn(projectDir, before, { amends: opts.amends ?? false, isStopped })) return;
+    if (!await isHeadOwn(projectDir, { head: before, move }, { amends: opts.amends ?? false, isStopped })) return;
     await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made });
   };
   const start = keepUnsavedStart(projectDir);
