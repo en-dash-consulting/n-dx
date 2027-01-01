@@ -10,6 +10,7 @@ items:
     resolutionDetail: "exec-exited-child-output-open-windows.test.ts runs through untilStarted with windows [1000, 3000] ms and a fresh directory per attempt; afterEach stops and removes every attempt's directory through stopHelpers. Patch changeset for @n-dx/llm-client."
     appliedAt: "2026-12-31T02:47:15.647Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
     createdAt: "2026-12-31T02:25:41.273Z"
     lastModified: "2026-12-31T02:47:15.647Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
