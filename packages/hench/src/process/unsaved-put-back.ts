@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
-import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
+import { readKnownTree } from "./known-tree.js";
+import { ABSENT, repoPathspec } from "./tree-files.js";
 import {
   copyDir, copyTree, entryObjects, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
@@ -33,8 +34,8 @@ const REMOVAL = { recursive: true, force: true, maxRetries: 3, retryDelay: 50 };
 export interface CopyState {
   path: string;
   kind: CopiedFile["kind"];
-  /** The file: as it was, holding something else, or not there any more. */
-  file: "same" | "changed" | "gone";
+  /** The file: as it was, holding something else, or not there any more; unknown for one git ignored, of which there is no copy. */
+  file: "same" | "changed" | "gone" | "unknown";
   /** Its index entry. */
   index: "same" | "changed";
 }
@@ -86,7 +87,7 @@ async function ifReadable<T>(read: Promise<T>, otherwise: T): Promise<T> {
 export async function readNow(
   projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file" | "ignored">>,
 ): Promise<Map<string, RecordedEntry>> {
-  const { root, trackMode } = await readTreeFacts(projectDir);
+  const { root, trackMode } = await readKnownTree(projectDir);
   const dirty = new Map((await ifReadable(listDirtyEntries(projectDir), [])).map((entry) => [entry.path, entry]));
   const all = await readIndexEntries(root);
   const now = new Map<string, RecordedEntry>();
@@ -117,7 +118,7 @@ export const sameEntry = (was: CopiedFile, is: IndexEntry, committed: ReadonlyMa
 /** Each copied file against the folder as it is now. Only reads. */
 export async function readCopyStates(projectDir: string, files: readonly CopiedFile[]): Promise<CopyState[]> {
   const now = await readNow(projectDir, files);
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const otherMode = await otherModes(root, files);
   const committed = await readHead(root);
   return files.map((file) => {
@@ -126,7 +127,7 @@ export async function readCopyStates(projectDir: string, files: readonly CopiedF
     return {
       path: file.path,
       kind: file.kind,
-      file: same ? "same" : is.file === ABSENT ? "gone" : "changed",
+      file: file.ignored ? "unknown" : same ? "same" : is.file === ABSENT ? "gone" : "changed",
       index: sameEntry(file, is, committed) ? "same" : "changed",
     };
   });
@@ -150,7 +151,7 @@ const EMPTY = new Set([objectId(Buffer.alloc(0), "sha1"), objectId(Buffer.alloc(
 async function readStagedAround(
   projectDir: string, files: readonly CopiedFile[], committed: ReadonlyMap<string, string>,
 ): Promise<{ entries: RecordedEntry[]; unsettled: string[] }> {
-  const { root, trackMode } = await readTreeFacts(projectDir);
+  const { root, trackMode } = await readKnownTree(projectDir);
   const names = new Set(files.map((file) => file.path));
   const above = new Set(files.flatMap((file) => foldersOf(file.path)));
   const isAround = (path: string): boolean =>
@@ -332,7 +333,7 @@ export async function countReplaced(projectDir: string, run: string): Promise<nu
 /** Set the index entries of `files` of a copy to what they were, where they differ. The files stay as they are. */
 export async function putIndexEntries(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<void> {
   if (files.length === 0) return;
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const now = await readNow(projectDir, files);
   const committed = await readHead(root);
   for (const file of files) {
@@ -363,7 +364,12 @@ export interface PutBackResult {
   /** Nothing to do. */
   alreadySame: string[];
   /**
-   * Of those two, the ones the project has another version of than when they
+   * Of these there is no copy, because git ignored them, so nobody can say
+   * whether they are as they were. Only their index entry can be put back.
+   */
+  notKept: Array<{ path: string; index: "same" | "put-back" }>;
+  /**
+   * Of those three, the ones the project has another version of than when they
    * were copied, or may have: a commit of theirs would undo it.
    */
   newer: string[];
@@ -387,8 +393,8 @@ async function readNewer(root: string, list: CopyList, committed: ReadonlyMap<st
  */
 export async function putBack(projectDir: string, list: CopyList, files: readonly CopiedFile[]): Promise<PutBackResult> {
   const dir = copyDir(projectDir, list.run);
-  const { root, trackMode } = await readTreeFacts(projectDir);
-  const result: PutBackResult = { putBack: [], alreadySame: [], newer: [], failed: [] };
+  const { root, trackMode } = await readKnownTree(projectDir);
+  const result: PutBackResult = { putBack: [], alreadySame: [], notKept: [], newer: [], failed: [] };
   const committed = await readHead(root);
   const isNewer = await readNewer(root, list, committed);
   const now = await readNow(projectDir, files);
@@ -396,10 +402,11 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
   const sameFile = (file: CopiedFile): boolean => now.get(file.path)!.file === file.file && !otherMode.has(file.path);
   const differ = files.filter((file) => {
     const same = sameFile(file) && sameEntry(file, now.get(file.path)!, committed);
-    if (same) result.alreadySame.push(file.path);
+    if (same && file.ignored) result.notKept.push({ path: file.path, index: "same" });
+    else if (same) result.alreadySame.push(file.path);
     return !same;
   });
-  result.newer.push(...result.alreadySame.filter(isNewer));
+  result.newer.push(...files.filter((file) => !differ.includes(file)).map(({ path }) => path).filter(isNewer));
   if (differ.length === 0) return result;
 
   await mkdir(join(dir, "replaced"), { recursive: true });
@@ -448,10 +455,18 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
       fail(file.path, err as Error);
     }
   }
-  for (const state of await readCopyStates(projectDir, differ.filter((file) => !failed.has(file.path)))) {
-    if (state.file === "same" && state.index === "same") result.putBack.push(state.path);
-    else result.failed.push({ path: state.path, reason: "it is still not as it was" });
+  const done = differ.filter((file) => !failed.has(file.path));
+  const states = await readCopyStates(projectDir, done).catch((err: unknown) => {
+    if (!(err instanceof UnsavedFilesUncheckedError)) throw err;
+    const unsure = new Error("git did not say whether it is as it was after it was put back. Try again to check it");
+    for (const { path } of done) fail(path, unsure);
+    return [];
+  });
+  for (const { path, file, index } of states) {
+    if (index !== "same" || (file !== "same" && file !== "unknown")) fail(path, new Error("it is still not as it was"));
+    else if (file === "unknown") result.notKept.push({ path, index: "put-back" });
+    else result.putBack.push(path);
   }
-  result.newer.push(...result.putBack.filter(isNewer));
+  result.newer.push(...done.map(({ path }) => path).filter((path) => !failed.has(path) && isNewer(path)));
   return result;
 }

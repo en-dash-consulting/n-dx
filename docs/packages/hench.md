@@ -340,11 +340,14 @@ takes the place of when a file has become a folder or the reverse. When one of
 those cannot be kept, the file is not put back. A file you had not staged is
 not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
-`done` say how much is under `replaced/`, which `done` deletes too. Each command
-takes `--format=json`, and none runs while a build starts, runs or cleans up in
-the folder, or in another project of the same checkout. Nor does a build start
-there while `put-back` or `done` is at work. A copy is used only in the worktree
-it was made in, which may be moved or renamed.
+`done` say how much is under `replaced/`, which `done` deletes too. A file you
+took out of git and ignored is not in the copy, so nobody can tell whether it is
+as it was: `list` and `put-back` say so, and name it under `notKept`. Each
+command takes `--format=json`, where a refusal is an answer too, as for save
+points below. None runs while a build starts, runs or cleans up in the folder,
+or in another project of the same checkout. Nor does a build start there while
+`put-back` or `done` is at work. A copy is used only in the worktree it was made
+in, which may be moved or renamed.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 

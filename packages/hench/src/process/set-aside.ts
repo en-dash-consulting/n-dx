@@ -31,9 +31,10 @@ import {
 } from "./folder-walk.js";
 import { operationName } from "./git-operation.js";
 import { readSpelling, sharedNames } from "./path-spelling.js";
+import { asRefusal, reasonOf, SavePointRefused, withOutcome } from "./save-point-refusal.js";
 import {
-  aloneInFolder, asRefusal, findSavePoint, halfDone, ignoredIn, isHalfDone, isOfFolder, readFolder, readSavePoints, reasonOf,
-  SavePointRefused, savePointsDir, withOutcome, type AsidePoint, type BeforePoint, type FileState, type FolderNow,
+  aloneInFolder, findSavePoint, halfDone, ignoredIn, isHalfDone, isOfFolder, readFolder, readSavePoints, savePointsDir, type AsidePoint,
+  type BeforePoint, type FileState, type FolderNow,
 } from "./save-points.js";
 import { clearScratchLeftovers, realIndexPath } from "./scratch-index.js";
 import { findDamaged, movesOf, saveStep, wasThere, type StepFiles, type StoppedRun } from "./step-copy.js";

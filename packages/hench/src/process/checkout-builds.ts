@@ -18,10 +18,9 @@ import { join } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import { knownRepoPrefix } from "../store/artifacts.js";
 import { resolveHenchPaths } from "../store/paths.js";
+import { readKnownTree, refuseUnansweredRepository } from "./known-tree.js";
 import { collectLiveLocks, locksDirOf } from "./run-liveness.js";
-import { readTreeFacts } from "./tree-files.js";
 import { gitDirOf, worktreeDirName } from "./unsaved-copy.js";
-import { refuseUnansweredRepository } from "./unsaved-files.js";
 
 /** What `read` gives, or `otherwise` when the file or folder is not there. */
 const ifThere = <T>(read: Promise<T>, otherwise: T): Promise<T> => read.catch((err: NodeJS.ErrnoException) => {
@@ -37,7 +36,7 @@ async function projectsDir(projectDir: string): Promise<string | null> {
 
 /**
  * Note that builds run in this project. The build has its lock by then and
- * looks for that of {@link buildRunsIn}'s caller after it. Throws when it can't be
+ * looks for that of {@link findBuild}'s caller after it. Throws when it can't be
  * noted. The repository's own folder is always asked, so nothing is noted for it.
  */
 export async function noteProject(projectDir: string): Promise<void> {
@@ -55,20 +54,55 @@ export async function noteProject(projectDir: string): Promise<void> {
   await rename(made, file);
 }
 
-/** Whether a build runs in this project, or in another one of this worktree. Throws when git does not say where that is. */
-export async function buildRunsIn(projectDir: string): Promise<boolean> {
-  const { root, inRepository } = await readTreeFacts(projectDir);
+/** What says whether a build runs can't be read: a project's folder, or the note of where one is. */
+export class BuildsUnreadableError extends Error {
+  constructor(readonly path: string, cause: unknown) {
+    super(`n-dx could not read ${path}`, { cause });
+    this.name = "BuildsUnreadableError";
+  }
+}
+
+/** What `read` gives of `path`; an error names it. */
+const naming = <T>(path: string, read: Promise<T>): Promise<T> =>
+  read.catch((err: unknown) => { throw new BuildsUnreadableError(path, err); });
+
+/** A project with a build, by its real path, and whether it is the one asked from. */
+export interface RunningBuild {
+  folder: string;
+  isHere: boolean;
+}
+
+/**
+ * The build that runs in this project or else in another one of this worktree;
+ * undefined for none. Throws when git does not say where that is, and a
+ * {@link BuildsUnreadableError} when a project can't be looked into.
+ */
+export async function findBuild(projectDir: string): Promise<RunningBuild | undefined> {
+  const { root } = await readKnownTree(projectDir);
   const dir = await projectsDir(projectDir);
-  if (!inRepository || !dir) throw new Error("Git did not say where this folder is in its repository.");
+  if (!dir) refuseUnansweredRepository(projectDir);
+  if (!dir) return undefined;
   const noted: string[] = [];
   for (const name of await ifThere(readdir(dir), [])) {
-    if (!name.startsWith(".")) noted.push(join(root, await readFile(join(dir, name), "utf-8")));
+    const note = join(dir, name);
+    if (!name.startsWith(".")) noted.push(join(root, await naming(note, readFile(note, "utf-8"))));
   }
   const projects = new Set<string>();
   for (const project of [projectDir, root, ...noted]) {
     // One that is gone has no build, and one by two names is asked once.
-    const at = await ifThere(realpath(project), undefined);
+    const at = await naming(project, ifThere(realpath(project), undefined));
     if (at !== undefined) projects.add(at);
   }
-  return [...projects].some((project) => collectLiveLocks(locksDirOf(resolveHenchPaths(project).henchDir)).length > 0);
+  const here = await ifThere(realpath(projectDir), undefined);
+  for (const project of projects) {
+    if (await naming(project, hasLiveLock(project))) return { folder: project, isHere: project === here };
+  }
+  return undefined;
+}
+
+async function hasLiveLock(project: string): Promise<boolean> {
+  const locks = locksDirOf(resolveHenchPaths(project).henchDir);
+  // To collectLiveLocks a folder it can't open has no locks.
+  await ifThere(readdir(locks), []);
+  return collectLiveLocks(locks).length > 0;
 }

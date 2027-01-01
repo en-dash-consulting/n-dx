@@ -42,6 +42,7 @@ import {
   matchesProjectPath,
   parsePorcelainPath,
   porcelainSourcePath,
+  knownRepoPrefix,
   repoRelativePrefix,
 } from "../../store/artifacts.js";
 import { saveRun } from "../../store/runs.js";
@@ -737,9 +738,10 @@ async function endRunLog(projectDir: string, run: RunRecord): Promise<string | u
   const writer = _activeRunLog;
   _activeRunLog = null;
   setCapturedLineSink(null);
-  // A .gitignore that was unsaved before a --keep-unsaved run is not ours to edit.
-  const gitignore = run.unsavedBefore ? `${await repoRelativePrefix(projectDir)}.gitignore` : undefined;
-  const leaveGitignore = run.unsavedBefore?.some((file) => file.path === gitignore) ?? false;
+  // A .gitignore that was unsaved before a --keep-unsaved run is not ours to edit, nor one when git does not say which it is.
+  const prefix = run.unsavedBefore && await knownRepoPrefix(projectDir);
+  const leaveGitignore = run.unsavedBefore !== undefined
+    && (prefix === undefined || run.unsavedBefore.some((file) => file.path === `${prefix}.gitignore`));
 
   if (writer) {
     const failure = await writer.close();

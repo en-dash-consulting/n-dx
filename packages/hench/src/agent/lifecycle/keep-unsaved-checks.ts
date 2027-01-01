@@ -21,7 +21,7 @@ import {
   sameAs, withPutBackHint,
 } from "../../process/unsaved-messages.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
-import { readTreeFacts } from "../../process/tree-files.js";
+import { readKnownTree } from "../../process/known-tree.js";
 import { draftOf, keepUnsavedStart } from "../../process/unsaved-start.js";
 import { detail, info } from "../../types/output.js";
 import { findUncommittedWork } from "./uncommitted-work-gate.js";
@@ -146,7 +146,7 @@ export class KeepUnsavedChecks {
 
   /** Give recorded files their old permissions back. The paths where that failed are not as they were. */
   async putModesBack(): Promise<string[]> {
-    return putModesBack(this.opts.projectDir, this.opts.run.unsavedBefore ?? []);
+    return (await this.read(() => putModesBack(this.opts.projectDir, this.opts.run.unsavedBefore ?? []))) ?? [];
   }
 
   /**
@@ -184,17 +184,16 @@ export class KeepUnsavedChecks {
     const ignored = keepUnsavedStart(projectDir)?.ignored;
     if (!ignored || run.status !== "completed") return;
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
-    const entries = await this.read(() => listDirtyEntries(projectDir));
-    const { root } = await readTreeFacts(projectDir);
+    const read = await this.read(async () => ({ entries: await listDirtyEntries(projectDir), ...await readKnownTree(projectDir) }));
     const found: string[] = [];
     const copies = new Map<string, string>();
-    for (const { path } of entries ?? []) {
+    for (const { path } of read?.entries ?? []) {
       if (isTheirs(path)) continue;
       if (wasIgnored(ignored, path)) {
         found.push(path);
         continue;
       }
-      const object = await objectOf(join(root, path), ignored.format);
+      const object = await objectOf(join(read!.root, path), ignored.format);
       const original = ignored.held.get(object);
       const draft = original === undefined ? await draftOf(projectDir, object) : undefined;
       if (original !== undefined) found.push(sameAs(path, original));
@@ -262,7 +261,7 @@ export class KeepUnsavedChecks {
     } catch (err) {
       info(`⚠ Git's index could not be put back to what it was before the build: ${(err as Error).message}`);
     }
-    const written = await takeChangedIgnored(projectDir, start.ignored);
-    if (written.length > 0) info(`\n${formatIgnoredFilesChanged(written)}`);
+    const written = await this.read(() => takeChangedIgnored(projectDir, start.ignored));
+    if (written?.length) info(`\n${formatIgnoredFilesChanged(written)}`);
   }
 }

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { aloneInFolder, asRefusal, deleteSavePoint, makeSavePoint, savePointWorkRefusal } from "../../src/process/save-points.js";
+import { asRefusal } from "../../src/process/save-point-refusal.js";
+import { aloneInFolder, deleteSavePoint, makeSavePoint, savePointWorkRefusal } from "../../src/process/save-points.js";
 import { bringBack, setAside } from "../../src/process/set-aside.js";
 import { asSeen, copyRequestRepo, doStep, folderOf, lines, REQUEST, RequestRepo } from "../helpers/request-repo.js";
 

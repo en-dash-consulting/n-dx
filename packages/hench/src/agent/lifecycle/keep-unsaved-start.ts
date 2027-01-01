@@ -11,12 +11,12 @@
 
 import { randomUUID } from "node:crypto";
 import type { UnsavedFile } from "../../schema/index.js";
-import { matchesProjectPath, repoRelativePrefix, splitPlanningPaths } from "../../store/artifacts.js";
+import { matchesProjectPath, splitPlanningPaths } from "../../store/artifacts.js";
 import { busyIndex } from "../../process/busy-index.js";
 import { cleaningUp } from "../../process/careful-stop.js";
 import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
-import { readTreeFacts } from "../../process/tree-files.js";
+import { readKnownPrefix, readKnownTree } from "../../process/known-tree.js";
 import {
   changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, isOfWorktree, readCopies, removeCopy,
   UnsavedCopyError, worktreeOf,
@@ -72,7 +72,7 @@ async function refuseRepositories(projectDir: string, recorded: readonly Unsaved
 /** Every unsaved file as it is now. Refuses a folder whose files no copy could keep. */
 async function recordOrRefuse(projectDir: string): Promise<RecordedEntry[]> {
   const entries = await recordUnsavedEntries(projectDir);
-  const { root, inRepository } = await readTreeFacts(projectDir);
+  const { root, inRepository } = await readKnownTree(projectDir);
   // Without git nothing says which files are unsaved, and the copy has no place.
   if (!inRepository) {
     throw new KeepUnsavedRefusal(
@@ -197,7 +197,9 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   let copy: CopyList | undefined;
   let objects: Map<string, string>;
   let history: HistoryAt;
+  let prefix: string;
   try {
+    prefix = await readKnownPrefix(projectDir);
     const entries = await recordOrRefuse(projectDir);
     await clearScratchLeftovers(projectDir);
     await clearUnfinishedCopies(projectDir);
@@ -254,7 +256,6 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     }
   } });
 
-  const prefix = await repoRelativePrefix(projectDir);
   const isPlanFile = (path: string): boolean => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix);
   const start: KeepUnsavedStart = {
     runId,

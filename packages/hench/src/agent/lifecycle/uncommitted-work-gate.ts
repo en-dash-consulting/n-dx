@@ -51,7 +51,7 @@ import {
 } from "../../store/artifacts.js";
 import type { UnsavedFile } from "../../schema/index.js";
 import { execCheckedGit } from "../../process/git-mutation.js";
-import { readTreeFacts } from "../../process/tree-files.js";
+import { readKnownTree } from "../../process/known-tree.js";
 import { changedUnsavedFiles, LIST_BUFFER, listDirtyEntries, recordedPaths } from "../../process/unsaved-files.js";
 
 /**
@@ -262,7 +262,7 @@ export async function listDirtyPaths(projectDir: string): Promise<string[]> {
  * miss some of the person's. Empty outside a repository.
  */
 export async function listAllDirtyPaths(projectDir: string): Promise<string[]> {
-  if (!(await readTreeFacts(projectDir)).inRepository) return [];
+  if (!(await readKnownTree(projectDir)).inRepository) return [];
   const { stdout } = await execCheckedGit(
     projectDir, ["status", "--porcelain", "--untracked-files=all"], 30_000, undefined, { maxBuffer: LIST_BUFFER },
   );

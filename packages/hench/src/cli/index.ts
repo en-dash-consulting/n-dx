@@ -159,19 +159,14 @@ async function main(): Promise<void> {
     const configDir = (): string =>
       positional[0] === "accept" ? usageDir() : resolveDir();
 
-    // `unsaved <sub> [run-id] [dir]`: either may be left out, so the command says which is which.
-    const unsavedDir = command === "unsaved"
-      ? (await import("./commands/unsaved.js")).parseUnsavedArgs(positional).dir
-      : process.cwd();
-
-    // Ensure .hench/ exists for all known commands except init and trust, and
-    // save-points, which looks for itself: its refusals are answers, in JSON when asked.
-    if (command !== "init" && command !== "trust" && command !== "save-points") {
+    // Ensure .hench/ exists for all known commands except init and trust, and those
+    // that look for themselves: their refusals are answers, in JSON when asked.
+    const isSetUp = (dir: string): boolean => existsSync(resolveHenchPaths(dir).henchDir);
+    if (!["init", "trust", "save-points", "unsaved"].includes(command)) {
       const dirFor: Record<string, () => string> = {
         usage: usageDir,
         review: reviewDir,
         runs: reviewDir,
-        unsaved: () => unsavedDir,
         cache: cacheDir,
         config: configDir,
       };
@@ -247,12 +242,12 @@ async function main(): Promise<void> {
       }
       case "unsaved": {
         const { cmdUnsaved } = await import("./commands/unsaved.js");
-        await cmdUnsaved(positional, flags);
+        await cmdUnsaved(positional, flags, isSetUp);
         break;
       }
       case "save-points": {
         const { cmdSavePoints } = await import("./commands/save-points.js");
-        await cmdSavePoints(positional, flags, (dir) => existsSync(resolveHenchPaths(dir).henchDir));
+        await cmdSavePoints(positional, flags, isSetUp);
         break;
       }
       case "config": {

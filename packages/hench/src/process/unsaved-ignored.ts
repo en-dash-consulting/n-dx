@@ -12,10 +12,11 @@ import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
-import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
+import { isHenchRuntimeArtifact } from "../store/artifacts.js";
 import { exec, getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
-import { ABSENT, readTreeFacts } from "./tree-files.js";
+import { readKnownPrefix, readKnownTree } from "./known-tree.js";
+import { ABSENT } from "./tree-files.js";
 import {
   isInnerRepository, readCommitEntries, readIndexEntries, UnsavedFilesUncheckedError, type RecordedEntry,
 } from "./unsaved-files.js";
@@ -172,14 +173,14 @@ export async function readIgnored(projectDir: string, isOwn: (path: string) => b
   const files = new Map<string, string>();
   const held = new Map<string, string>();
   const ignored: IgnoredAtStart = { files, held, format: "sha1", folders: [], gone: new Set() };
-  const { root, inRepository } = await readTreeFacts(projectDir);
+  const { root, inRepository } = await readKnownTree(projectDir);
   if (!inRepository) return ignored;
   // `matching`: a folder a pattern names is one line, a file a pattern names is its own.
   const { stdout } = await execCheckedGit(
     projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames"],
     GIT_TIMEOUT, { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER },
   );
-  const prefix = await repoRelativePrefix(projectDir);
+  const prefix = await readKnownPrefix(projectDir);
   ignored.format = await readObjectFormat(root);
   const paths = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
   const committed = new Set([...(await readCommitEntries(root, getCurrentHead(root))).values()].map((entry) => entry.split(" ")[1]!));
@@ -240,7 +241,7 @@ export function wasIgnored(ignored: Pick<IgnoredAtStart, "files" | "folders">, p
 /** The ignored files that are not as they were and the ignored folders that are gone, each told once. */
 export async function takeChangedIgnored(projectDir: string, ignored: IgnoredAtStart): Promise<string[]> {
   if (ignored.files.size === 0 && ignored.folders.length === 0) return [];
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const changed: string[] = [];
   for (const [path, before] of ignored.files) {
     const now = await print(join(root, path), ignored.format);

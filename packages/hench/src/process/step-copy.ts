@@ -11,9 +11,9 @@ import { chmod, copyFile, lstat, mkdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { modeOf, type Move, type Place } from "./folder-walk.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
+import { reasonOf, SavePointRefused } from "./save-point-refusal.js";
 import {
-  plainMode, reasonOf, SavePointRefused, savePointsDir, type AsidePoint, type BeforePoint, type FileState, type FolderNow,
-  type RestagedFile,
+  plainMode, savePointsDir, type AsidePoint, type BeforePoint, type FileState, type FolderNow, type RestagedFile,
 } from "./save-points.js";
 import { writeGitVersion } from "./git-version.js";
 import { copyIndex, withScratchIndex } from "./scratch-index.js";
