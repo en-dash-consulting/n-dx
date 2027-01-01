@@ -90,6 +90,17 @@ items:
     resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3f2f3d08-66cd-47a1-b50e-9e3b2ceae54d":
+    status: "completed"
+    startedAt: "2027-01-01T07:47:06.481Z"
+    completedAt: "2027-01-01T19:02:50.119Z"
+    endedAt: "2027-01-01T19:02:50.119Z"
+    activeIntervals: [{"end":"2027-01-01T10:05:56.511Z","start":"2027-01-01T07:47:06.481Z"},{"end":"2027-01-01T19:02:50.119Z","start":"2027-01-01T18:46:45.066Z"}]
+    failureReason: "The run timed out before finishing."
+    resolutionType: "code-change"
+    resolutionDetail: "Ignored files are now also recorded by their bytes at the start, so a moved file that a tool wrote again is recognised, and a copy of a linked file too. A file whose build output is the ignored one is the run's own. The run was stopped at its last test step; its code was tested and committed by hand."
+    lastModified: "2027-01-01T19:02:50.119Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3f7e2de9-f1fb-43a7-9c69-80542d6c666f":
     status: "completed"
     startedAt: "2026-12-31T06:09:00.400Z"
@@ -99,6 +110,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Live task route passes run.quickReview on; Review tab, Summary tab and stage strip show it. Phone width and dark mode have a browser spec that could not run in the sandbox."
     lastModified: "2026-12-31T06:20:02.679Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4071bb97-bd8e-4adc-8a1a-abeef153a7ba":
+    status: "completed"
+    startedAt: "2027-01-01T03:55:37.528Z"
+    completedAt: "2027-01-01T03:57:05.728Z"
+    endedAt: "2027-01-01T03:57:05.728Z"
+    activeIntervals: [{"end":"2027-01-01T03:57:05.728Z","start":"2027-01-01T03:55:37.528Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Both recursive removals in unignored-files.test.ts now pass maxRetries: 10, retryDelay: 100."
+    lastModified: "2027-01-01T03:57:05.728Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     status: "completed"
@@ -188,9 +209,19 @@ items:
     resolutionDetail: "The undo restores index entries, renames and file/folder swaps, saves a patch first and validates again; a failed full gate undoes the fix and runs once more; findings are resettled after a repair; the fix honours the turn cap and token budget."
     lastModified: "2026-12-31T05:28:08.852Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9ce909b8-d8af-44d0-8e60-46f6505b11df":
+    status: "completed"
+    startedAt: "2027-01-01T04:07:31.551Z"
+    completedAt: "2027-01-01T04:25:03.109Z"
+    endedAt: "2027-01-01T04:25:03.109Z"
+    activeIntervals: [{"end":"2027-01-01T04:25:03.109Z","start":"2027-01-01T04:07:31.551Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A moved private file is recognised by device, inode and birth time, and an unchanged copy by name and bytes (moved-ignored-files.ts); every user of the ignored-files record gets the answer. Names are compared in composed form and printed as git has them."
+    lastModified: "2027-01-01T04:25:03.109Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T03:48:08.915Z"
+    lastModified: "2027-01-01T07:15:53.698Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -211,6 +242,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "collectQuickReviewDiff reads the diff, the name list and the new files with :(top); bookkeeping excludes stay project-relative."
     lastModified: "2027-01-01T02:49:10.546Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a8fb1031-75cc-4f42-9b6c-4908bd0efc01":
+    status: "completed"
+    startedAt: "2027-01-01T19:03:28.878Z"
+    completedAt: "2027-01-01T19:24:39.661Z"
+    endedAt: "2027-01-01T19:24:39.661Z"
+    activeIntervals: [{"end":"2027-01-01T19:24:39.661Z","start":"2027-01-01T19:03:28.878Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The commit timer stays paused while a quick review fix stands or is held; a hold puts git add -N marks back; the review report is bookkeeping in nested projects too."
+    lastModified: "2027-01-01T19:24:39.661Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b0dffe06-7062-4535-be47-ade4e655c149":
     status: "completed"
@@ -261,6 +302,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Codex spawnOnce re-checks the signal right before spawn; hench review pending names the run record and omits quick.reportPath when no quick report was written. Commit f4d4f85c7."
     lastModified: "2026-12-31T01:48:04.832Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c031ca4c-b292-45fa-92d9-5a9d5e64c755":
+    status: "completed"
+    startedAt: "2027-01-01T05:13:13.160Z"
+    completedAt: "2027-01-01T05:30:47.409Z"
+    endedAt: "2027-01-01T05:30:47.409Z"
+    activeIntervals: [{"end":"2027-01-01T05:30:47.409Z","start":"2027-01-01T05:13:13.160Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Hench stages, checks and prints files by the right path when the project is a folder of a larger repository."
+    lastModified: "2027-01-01T05:30:47.409Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cdf4a583-9393-4c17-891f-ba0237a1e553":
     status: "completed"
@@ -385,6 +436,16 @@ items:
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T16:44:58.791Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f53edaf8-4ca0-424a-a079-e273cb7c98d5":
+    status: "completed"
+    startedAt: "2027-01-01T04:25:50.510Z"
+    completedAt: "2027-01-01T05:11:56.689Z"
+    endedAt: "2027-01-01T05:11:56.689Z"
+    activeIntervals: [{"end":"2027-01-01T05:11:56.689Z","start":"2027-01-01T04:25:50.510Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "An unfinished fix no check passed is undone; a failed gate prompts again after an overlapping review change and holds the fix unless a re-run passes; a hold restores the index from before the fix."
+    lastModified: "2027-01-01T05:11:56.689Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f8065f8c-1814-4d82-a4d5-72c410544628":
     status: "completed"
     startedAt: "2027-01-01T02:59:12.036Z"
@@ -414,6 +475,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "A held fix that was not undone now says to look in the last commit, the index and the working tree, in the terminal, verdict and live page. An undone fix held over ignored files has its own line."
     lastModified: "2027-01-01T02:46:08.932Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f91e465f-c7f1-4f87-9da8-b8defeb6637d":
+    status: "completed"
+    startedAt: "2027-01-01T05:31:13.318Z"
+    completedAt: "2027-01-01T05:49:17.607Z"
+    endedAt: "2027-01-01T05:49:17.607Z"
+    activeIntervals: [{"end":"2027-01-01T05:49:17.607Z","start":"2027-01-01T05:31:13.318Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The commit timer pauses around the quick review step and resumes with the time it had left."
+    lastModified: "2027-01-01T05:49:17.607Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"

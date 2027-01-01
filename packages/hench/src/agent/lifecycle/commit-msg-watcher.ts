@@ -15,7 +15,8 @@
  *
  * Call `cancel()` to disarm both the watcher and any pending timer — the normal
  * run lifecycle always cancels before calling `performCommitPromptIfNeeded` so
- * the two mechanisms cannot double-commit.
+ * the two mechanisms cannot double-commit. `pause()` and `resume()` stop the
+ * clock around work that a commit would break: the quick review step.
  *
  * @module
  */
@@ -44,6 +45,13 @@ const FALLBACK_POLL_INTERVAL_MS = 1000;
 export interface CommitMsgWatcher {
   /** Cancel the watcher and any pending timer. No-op if already cancelled. */
   cancel(): void;
+  /**
+   * Stop the clock: nothing is committed until `resume()`. Resolves once a
+   * commit already being made has ended.
+   */
+  pause(): Promise<void>;
+  /** Let the clock run on with the time that was left. No-op after `cancel()`. */
+  resume(): void;
   /**
    * Check if the timer fired and successfully auto-committed changes.
    * Returns true only if tryAutoCommit() ran and completed a git commit.
@@ -109,7 +117,13 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
 
   let cancelled = false;
   let timerArmed = false;
+  let paused = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Time left on the armed timer; undefined before it is armed and once it fired. */
+  let remainingMs: number | undefined;
+  let startedAt = 0;
+  /** The expiry being handled, or the last one. */
+  let expiry: Promise<void> | undefined;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let watcher: FSWatcher | undefined;
   let watcherClosed = false;
@@ -219,12 +233,35 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
     if (timerArmed || cancelled || timeoutMs === 0) return;
     timerArmed = true;
     stopPolling(); // file detected — the fallback poll has done its job
+    remainingMs = timeoutMs;
+    startClock();
+  }
+
+  function startClock(): void {
+    if (paused || cancelled || timer !== undefined || remainingMs === undefined) return;
+    startedAt = performance.now();
     timer = setTimeout(() => {
       timer = undefined;
+      remainingMs = undefined;
       if (!cancelled) {
-        tryAutoCommit().catch(() => { /* swallow — never block the process */ });
+        expiry = tryAutoCommit().catch(() => { /* swallow — never block the process */ });
       }
-    }, timeoutMs);
+    }, remainingMs);
+  }
+
+  async function pause(): Promise<void> {
+    paused = true;
+    if (timer !== undefined && remainingMs !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+      remainingMs = Math.max(0, remainingMs - (performance.now() - startedAt));
+    }
+    await expiry;
+  }
+
+  function resume(): void {
+    paused = false;
+    startClock();
   }
 
   function checkFile(): void {
@@ -286,6 +323,8 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
 
   return {
     cancel,
+    pause,
+    resume,
     didAutoCommit: () => autoCommitted,
   };
 }
