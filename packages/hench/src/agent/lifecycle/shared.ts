@@ -57,7 +57,7 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, repairPathspecs, repoPathspec, stageRepairs } from "../analysis/review-repairs.js";
 import { snapshotIndex, unstageSince, type IndexSnapshot } from "../analysis/file-copies.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
 import { describeUnignored, readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
@@ -1019,13 +1019,14 @@ export async function stageRunWork(
   if (candidates.length === 0) return { staged: [] };
 
   try {
-    // One `git add` per path, pathspec-literal: a path is a path here, never
+    // One `git add` per path, read from the repository root (the project may
+    // be a folder of it) and pathspec-literal: a path is a path here, never
     // a glob, and a file genuinely named with a bracket or star must stage as
     // itself. `--` additionally stops a leading-dash filename reading as a
     // flag. Deletions stage as deletions, which is what `git add` does for a
     // missing file given explicitly.
     for (const path of candidates) {
-      await execGitMutation(projectDir, ["add", "--", `:(literal)${path}`], 15_000);
+      await execGitMutation(projectDir, ["add", "--", repoPathspec(path)], 15_000);
     }
   } catch (err) {
     return { staged: [], error: err as Error };
@@ -2178,8 +2179,8 @@ async function commitOrphanedReviewRepairs(
   // discounted — the same discount the gate itself applies a moment later.
   const remaining = await findUncommittedWork({
     projectDir,
-    // Discounts are project-relative; repairs are repository-relative.
-    discountPaths: [...PRD_COMMIT_PATHS, ...projectRelativePaths(repairs, await repoRelativePrefix(projectDir))],
+    discountPaths: PRD_COMMIT_PATHS,
+    discountRepoPaths: repairs,
   });
   if (!remaining.clean) return undefined;
 
@@ -2453,7 +2454,8 @@ async function committedNodeIds(projectDir: string, rexDir: string, paths: strin
   const scratch = await mkdtemp(join(tmpdir(), "hench-placement-"));
   try {
     for (const path of [`${rexDir}/${V2_PRODUCT_DIRNAME}/index.md`, ...paths]) {
-      const shown = await exec("git", ["show", `:${path}`], { cwd: projectDir, timeout: 10_000 });
+      // `./`: git reads a bare `:path` from the repository root, and these are project-relative.
+      const shown = await exec("git", ["show", `:./${path}`], { cwd: projectDir, timeout: 10_000 });
       if (shown.exitCode !== 0) continue;
       await mkdir(join(scratch, dirname(path)), { recursive: true });
       await writeFile(join(scratch, path), shown.stdout, "utf-8");
@@ -3376,7 +3378,7 @@ async function keepAppliedCompletion(
   const mine = withoutUnignored(found.paths, run.unignored);
   const paths = mine.filter((p) => !preexisting.has(p));
   const preRun = mine.filter((p) => preexisting.has(p));
-  const deleted = deletedAmong(projectDir, paths);
+  const deleted = await deletedAmong(projectDir, paths);
   run.error = formatAppliedCompletionKept({
     cause: reason,
     changeId,
@@ -4537,7 +4539,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       // No commit follows now, so what is staged counts as uncommitted too.
       const left = await findUncommittedWork({ projectDir, discountPaths: PRD_COMMIT_PATHS });
       const paths = withoutUnignored(left.paths, run.unignored);
-      const deleted = deletedAmong(projectDir, paths);
+      const deleted = await deletedAmong(projectDir, paths);
       await refuseUncommitted(formatUnignoredRefusal(
         describeUnignored(run.unignored), paths, deleted, await prepareRecoveryPathspecs(projectDir, paths, deleted, left.renames),
       ));
@@ -4567,14 +4569,11 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     const leaked = await findUncommittedWork({
       projectDir,
       stagedCommitFollows: commitPromptFollows,
-      // Discounts are project-relative; repairs are repository-relative.
-      discountPaths: [
-        ...PRD_COMMIT_PATHS,
-        ...projectRelativePaths(pendingRepairs, pendingRepairs.length > 0 ? await repoRelativePrefix(projectDir) : ""),
-      ],
+      discountPaths: PRD_COMMIT_PATHS,
+      discountRepoPaths: pendingRepairs,
     });
     if (!leaked.clean) {
-      const leakedDeleted = deletedAmong(projectDir, leaked.paths);
+      const leakedDeleted = await deletedAmong(projectDir, leaked.paths);
       const pathspecs = await prepareRecoveryPathspecs(projectDir, leaked.paths, leakedDeleted, leaked.renames);
       const refusal = repairCommitError
         ? formatReviewRepairsUncommittedRefusal(
@@ -4748,11 +4747,14 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           paths: completionMetadata.paths ?? [],
           error: completionMetadata.error.message,
         };
+        // The record's paths are project-relative; the message's are the repository's.
+        const repoPrefix = await repoRelativePrefix(projectDir);
+        const pending = (completionMetadata.paths ?? []).map((p) => repoPrefix + p);
         info(`\n${formatRecordCommitPending(
-          completionMetadata.paths ?? [],
+          pending,
           run.taskId,
           completionMetadata.error.message,
-          await prepareRecoveryPathspecs(projectDir, completionMetadata.paths ?? []),
+          await prepareRecoveryPathspecs(projectDir, pending),
         )}`);
       }
     }

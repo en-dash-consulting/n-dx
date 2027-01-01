@@ -24,7 +24,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { join, posix, relative, resolve, sep } from "node:path";
 import { exec, execStdout } from "../../process/exec.js";
 import {
   PRD_CACHE_DIRNAME,
@@ -249,6 +249,11 @@ export interface UncommittedWorkOptions {
    */
   discountPaths?: readonly string[];
   /**
+   * As {@link discountPaths}, but repository-relative, so a file beside a
+   * nested project can be named: a review repair or a quick review fix.
+   */
+  discountRepoPaths?: readonly string[];
+  /**
    * True when a commit of the index still follows this gate — the commit
    * prompt runs `git commit -F`, which lands whatever is staged. Fully-staged
    * paths are then about to be committed and do not count.
@@ -317,7 +322,7 @@ function isFullyStaged(line: string): boolean {
 export async function findUncommittedWork(
   opts: UncommittedWorkOptions,
 ): Promise<UncommittedWorkResult> {
-  const { projectDir, discountPaths = [], stagedCommitFollows = false } = opts;
+  const { projectDir, discountPaths = [], discountRepoPaths = [], stagedCommitFollows = false } = opts;
   const listDirty = opts.deps?.listDirty ?? listDirtyPaths;
 
   const operatorLines = await excludeHenchRuntimeArtifacts(
@@ -327,11 +332,13 @@ export async function findUncommittedWork(
   if (operatorLines.length === 0) return { clean: true, paths: [] };
 
   const repoPrefix = discountPaths.length > 0 ? await repoRelativePrefix(projectDir) : "";
+  // One list, repository-relative: a rename is discounted only when both its paths are.
+  const discounted = [...discountPaths.map((p) => repoPrefix + p), ...discountRepoPaths];
 
   const remaining = operatorLines
     .filter((line) => !(stagedCommitFollows && isFullyStaged(line)))
-    .filter((line) => !matchesPorcelainLine(line, discountPaths, repoPrefix));
-  const paths = remaining.map((line) => reportedPath(line, discountPaths, repoPrefix));
+    .filter((line) => !matchesPorcelainLine(line, discounted));
+  const paths = remaining.map((line) => reportedPath(line, discounted));
   const renames = recoveryRenames(remaining);
 
   return { clean: paths.length === 0, paths, ...(renames.length > 0 ? { renames } : {}) };
@@ -342,9 +349,9 @@ export async function findUncommittedWork(
  * target the discount covers but whose source it does not, where the source is
  * what left the tree and the target alone would read as innocent.
  */
-function reportedPath(line: string, discountPaths: readonly string[], repoPrefix: string): string {
+function reportedPath(line: string, discounted: readonly string[]): string {
   const target = parsePorcelainPath(line);
-  if (!matchesProjectPath(target, discountPaths, repoPrefix)) return target;
+  if (!matchesProjectPath(target, discounted)) return target;
   return porcelainSourcePath(line) ?? target;
 }
 
@@ -627,6 +634,8 @@ export function formatOperatorPrdLeftovers(paths: string[], rexDir: string): str
  * flight, which is the same hazard the scoped completion commit exists to
  * avoid. The pathspec rides inline only when shell-inert; otherwise the
  * commands read the pathspec file (see {@link prepareRecoveryPathspecs}).
+ *
+ * @param paths Repository-relative, as in every other refusal.
  */
 export function formatRecordCommitPending(
   paths: string[],
@@ -635,7 +644,8 @@ export function formatRecordCommitPending(
   files?: RecoveryPathspecs,
 ): string {
   const message = `chore(prd): commit PRD tree changes (task ${taskId} completed)`;
-  const land = (list: string[], listFiles: RecoveryPathspecFiles | undefined): string => {
+  const land = (repoPaths: string[], listFiles: RecoveryPathspecFiles | undefined): string => {
+    const list = repoPaths.map((p) => pathFromProject(p, files?.projectPrefix));
     const mode = specMode(list, listFiles);
     if (mode.kind === "file") {
       return `Land the record once the cause is fixed (paths listed in ${mode.files.all}):\n` +
@@ -658,25 +668,50 @@ export function formatRecordCommitPending(
       commands = others.length === 0 ? pair : `${land(others, files.others)}\n${pair}`;
     }
   } else {
-    commands = land(paths, files);
+    commands = land(paths, pathspecFiles(files));
   }
   return (
     `⚠ Work committed; record not committed: the PRD record commit for task ${taskId} failed.\n` +
     `  ${error}\n` +
     `The task stays completed and its code commits are intact. Still uncommitted:\n` +
     `${renderPaths(paths)}\n` +
+    runFromProject(files) +
     commands
   );
 }
 
 /**
- * The subset of `paths` no longer on disk, checked at print time so the
- * suggested commands match what git will accept: `git add` on a missing
- * untracked path is an error, and a deleted tracked one is recovered with
- * `git rm --cached` instead.
+ * The subset of repository-relative `paths` no longer on disk, checked at print
+ * time so the suggested commands match what git will accept: `git add` on a
+ * missing untracked path is an error, and a deleted tracked one is recovered
+ * with `git rm --cached` instead.
  */
-export function deletedAmong(projectDir: string, paths: string[]): Set<string> {
-  return new Set(paths.filter((p) => !existsSync(join(projectDir, p))));
+export async function deletedAmong(projectDir: string, paths: string[]): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  const top = await execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout: 15_000 });
+  const root = top.trim() || projectDir;
+  return new Set(paths.filter((p) => !existsSync(join(root, p))));
+}
+
+/**
+ * A repository-relative path as a command run in the project folder names it:
+ * `apps/example/src/a.ts` is `src/a.ts` there, and `shared/b.ts` is
+ * `../../shared/b.ts`. Unchanged when the project is the repository root.
+ *
+ * Not git's `:/path`, which would work from any folder: Git Bash on Windows
+ * may rewrite such an argument as a file system path.
+ */
+function pathFromProject(path: string, projectPrefix = ""): string {
+  if (!projectPrefix) return path;
+  const rel = posix.relative(`/${projectPrefix}`, `/${path}`) || ".";
+  // `./` keeps a name that starts with a colon from reading as pathspec magic.
+  return `${rel.startsWith(":") ? "./" : ""}${rel}${path.endsWith("/") ? "/" : ""}`;
+}
+
+/** The line before the commands of a nested project, whose paths hold only in its folder. */
+function runFromProject(files: RecoveryPathspecs | undefined): string {
+  if (!files?.projectPrefix || ("withheld" in files && files.withheld)) return "";
+  return `Run these commands in the project folder, ${files.projectPrefix}\n`;
 }
 
 /**
@@ -692,12 +727,20 @@ export function deletedAmong(projectDir: string, paths: string[]): Set<string> {
  */
 const SHELL_INERT = /^[A-Za-z0-9._/-]+$/;
 
+interface RecoveryScope {
+  /**
+   * Where the project sits in its repository (`apps/example/`), set only for a
+   * nested one: the commands then name paths from the project folder.
+   */
+  projectPrefix?: string;
+}
+
 /**
  * The pathspec files a refusal's recovery commands read, written by
- * {@link prepareRecoveryPathspecs}. Paths are repo-root-relative and
- * shell-inert, so they can appear on a command line unquoted.
+ * {@link prepareRecoveryPathspecs}. Paths are relative to the project folder
+ * and shell-inert, so they can appear on a command line unquoted.
  */
-interface RecoveryPathspecFiles {
+interface RecoveryPathspecFiles extends RecoveryScope {
   /** Every listed path — read by `git commit` and `git stash push`. */
   all: string;
   /** Only the still-existing paths — read by `git add`. Absent when it would equal `all`. */
@@ -715,7 +758,7 @@ interface RecoveryPathspecFiles {
  * every other path's index entry alone), and the group's other paths keep
  * their ordinary commands.
  */
-export interface RenameRecovery {
+export interface RenameRecovery extends RecoveryScope {
   renames: RecoveryRename[];
   /** Pathspec files for the group's other paths, when their names need them. */
   others?: RecoveryPathspecFiles;
@@ -728,7 +771,12 @@ export interface RenameRecovery {
   withheld?: boolean;
 }
 
-export type RecoveryPathspecs = RecoveryPathspecFiles | RenameRecovery;
+/** With neither files nor renames, the commands carry the paths inline. */
+export type RecoveryPathspecs = RecoveryPathspecFiles | RenameRecovery | Required<RecoveryScope>;
+
+function pathspecFiles(recovery: RecoveryPathspecs | undefined): RecoveryPathspecFiles | undefined {
+  return recovery && "all" in recovery ? recovery : undefined;
+}
 
 function renameRecoveryNotice(renames: RecoveryRename[]): string {
   return "Automatic recovery commands are unavailable for this group because a listed path contains a rename's endpoint.\n" +
@@ -761,7 +809,7 @@ function overlapsEndpoint(path: string, endpoints: readonly string[]): boolean {
  * endpoint, and no `git add`, `git rm --cached` or `git stash` for them.
  */
 function renderRenameCommit(recovery: RenameRecovery, commit: string): string {
-  const endpoints = renameEndpoints(recovery.renames);
+  const endpoints = renameEndpoints(recovery.renames).map((p) => pathFromProject(p, recovery.projectPrefix));
   const lead = "Commit each rename with both its endpoints in one commit " +
     "(a one-endpoint commit or a stash would split it)";
   if (endpoints.every((p) => SHELL_INERT.test(p))) {
@@ -796,6 +844,9 @@ function pathspecFileEntry(path: string): string {
  * pathspec files the commands need. A display label alone is never enough to
  * scope a rename's recovery.
  *
+ * In a project nested in its repository the result always carries
+ * `projectPrefix`; the rest is as for a project at the root.
+ *
  * Returns `undefined` when every path is {@link SHELL_INERT} (the commands can
  * carry the paths inline, unquoted, safely in every shell), when the file
  * references themselves would not be shell-inert (a hostile directory name
@@ -820,49 +871,53 @@ export async function prepareRecoveryPathspecs(
   const renames = [...knownRenames, ...recoveryRenames(await listDirtyPaths(projectDir))]
     .filter(({ source, target }) => paths.some((path) => overlapsEndpoint(path, [source, target])))
     .filter((pair, index, pairs) => pairs.findIndex((p) => p.source === pair.source && p.target === pair.target) === index);
-  if (renames.length === 0) return writeRecoveryPathspecs(projectDir, paths, deleted);
+  const projectPrefix = await repoRelativePrefix(projectDir);
+  const scope: RecoveryScope = projectPrefix ? { projectPrefix } : {};
+  const fromProject = (p: string): string => pathFromProject(p, projectPrefix);
+  const write = (list: string[]) =>
+    writeRecoveryPathspecs(projectDir, list.map(fromProject), new Set([...deleted].map(fromProject)));
+  if (renames.length === 0) {
+    const files = write(paths);
+    return files ? { ...files, ...scope } : projectPrefix ? { projectPrefix } : undefined;
+  }
 
   // A stash of a rename's endpoints is never offered: the pair lands in one
   // commit naming both, and only the other paths keep the ordinary commands.
   const endpoints = renameEndpoints(renames);
   const others = paths.filter((p) => !namesEndpoint(p, endpoints));
-  if (others.some((p) => overlapsEndpoint(p, endpoints))) return { renames, withheld: true };
-  const otherFiles = await writeRecoveryPathspecs(projectDir, others, deleted);
-  const endpointFile = endpoints.every((p) => SHELL_INERT.test(p))
+  if (others.some((p) => overlapsEndpoint(p, endpoints))) return { renames, withheld: true, ...scope };
+  const otherFiles = write(others);
+  const endpointSpecs = endpoints.map(fromProject);
+  const endpointFile = endpointSpecs.every((p) => SHELL_INERT.test(p))
     ? undefined
-    : await writeRecoveryPathspecFile(projectDir, "pathspec-renames.txt", endpoints);
+    : writeRecoveryPathspecFile(projectDir, "pathspec-renames.txt", endpointSpecs);
   return {
     renames,
+    ...scope,
     ...(otherFiles ? { others: otherFiles } : {}),
     ...(endpointFile ? { endpoints: endpointFile } : {}),
   };
 }
 
 /**
- * Where the recovery pathspec files go, and how a command run from the repo
- * root names one; undefined when that name would not be shell-inert.
+ * Where the recovery pathspec files go, and how a command run in the project
+ * folder names one; undefined when that name would not be shell-inert.
  */
-async function recoveryPathspecDir(
+function recoveryPathspecDir(
   projectDir: string,
-): Promise<{ recoveryDir: string; ref: (name: string) => string } | undefined> {
+): { recoveryDir: string; ref: (name: string) => string } | undefined {
   const recoveryDir = resolveHenchPaths(projectDir).recoveryDir;
-  // The commands are run from the repo root (the listed paths are
-  // repo-root-relative), so the file references must be too. `recoveryRel`
-  // is the recovery directory's own location relative to `projectDir` —
-  // `.hench/recovery` on the legacy layout, `.ndx/hench/recovery` on the new
-  // one — so a project nested below the repo root still gets a correct
-  // `sub/.ndx/hench/recovery/…` reference.
-  const repoPrefix = await repoRelativePrefix(projectDir);
+  // `.hench/recovery` on the legacy layout, `.ndx/hench/recovery` on the new one.
   const recoveryRel = relative(projectDir, recoveryDir).split(sep).join("/");
-  const ref = (name: string): string => `${repoPrefix}${recoveryRel}/${name}`;
+  const ref = (name: string): string => `${recoveryRel}/${name}`;
   return SHELL_INERT.test(ref("pathspec.txt")) ? { recoveryDir, ref } : undefined;
 }
 
 const pathspecFileContent = (list: string[]): string => list.map(pathspecFileEntry).join("\n") + "\n";
 
 /** Write one pathspec file; its reference, or undefined when it cannot be written safely. */
-async function writeRecoveryPathspecFile(projectDir: string, name: string, paths: string[]): Promise<string | undefined> {
-  const dir = await recoveryPathspecDir(projectDir);
+function writeRecoveryPathspecFile(projectDir: string, name: string, paths: string[]): string | undefined {
+  const dir = recoveryPathspecDir(projectDir);
   if (!dir) return undefined;
   try {
     mkdirSync(dir.recoveryDir, { recursive: true });
@@ -873,15 +928,15 @@ async function writeRecoveryPathspecFile(projectDir: string, name: string, paths
   }
 }
 
-/** The pathspec files for `paths` without renames; see {@link prepareRecoveryPathspecs}. */
-async function writeRecoveryPathspecs(
+/** The pathspec files for `paths`, named from the project folder, without renames; see {@link prepareRecoveryPathspecs}. */
+function writeRecoveryPathspecs(
   projectDir: string,
   paths: string[],
   deleted: ReadonlySet<string>,
-): Promise<RecoveryPathspecFiles | undefined> {
+): RecoveryPathspecFiles | undefined {
   if (paths.length === 0 || paths.every((p) => SHELL_INERT.test(p))) return undefined;
 
-  const dir = await recoveryPathspecDir(projectDir);
+  const dir = recoveryPathspecDir(projectDir);
   if (!dir) return undefined;
   const { recoveryDir, ref } = dir;
 
@@ -967,24 +1022,30 @@ function renderRecoveryCommands(
 ): string {
   // One `-m` per paragraph. Callers pass only shell-inert text (ids, words), so double quotes hold in every shell.
   const commit = ["git commit", ...(opts.message ?? []).map((p) => `-m "${p}"`)].join(" ");
+  const fromProject = (p: string): string => pathFromProject(p, files?.projectPrefix);
+  const render = (list: string[], listFiles: RecoveryPathspecFiles | undefined): string =>
+    renderPathCommands(list.map(fromProject), new Set([...deleted].map(fromProject)), listFiles, commit, {
+      setAside: opts.setAside,
+      nested: Boolean(files?.projectPrefix),
+    });
   if (files && "renames" in files) {
     if (files.withheld) return renameRecoveryNotice(files.renames);
     const others = paths.filter((p) => !namesEndpoint(p, renameEndpoints(files.renames)));
     const pair = renderRenameCommit(files, commit);
-    return others.length === 0 ? pair : `${renderPathCommands(others, deleted, files.others, commit, opts)}\n${pair}`;
+    return runFromProject(files) + (others.length === 0 ? pair : `${render(others, files.others)}\n${pair}`);
   }
-  return renderPathCommands(paths, deleted, files, commit, opts);
+  return runFromProject(files) + render(paths, pathspecFiles(files));
 }
 
-/** {@link renderRecoveryCommands} for paths that hold no rename endpoint. */
+/** {@link renderRecoveryCommands} for paths, named from the project folder, that hold no rename endpoint. */
 function renderPathCommands(
   paths: string[],
   deleted: ReadonlySet<string>,
   files: RecoveryPathspecFiles | undefined,
   commit: string,
-  opts: { setAside?: boolean },
+  opts: { setAside?: boolean; nested?: boolean },
 ): string {
-  const { setAside = true } = opts;
+  const { setAside = true, nested = false } = opts;
   const existing = paths.filter((p) => !deleted.has(p));
   const gone = paths.filter((p) => deleted.has(p));
   const mode = specMode(paths, files);
@@ -999,7 +1060,10 @@ function renderPathCommands(
       lines.push(`  git add --pathspec-from-file=${mode.files.add ?? mode.files.all}`);
     }
     if (gone.length > 0) {
-      lines.push(`  git rm --cached --pathspec-from-file=${mode.files.rm ?? mode.files.all}`);
+      // In a subfolder git refuses `rm --pathspec-from-file` outright (it adds
+      // the folder as a pathspec of its own); `add -u` stages the same deletion.
+      const unlist = nested ? "git add -u" : "git rm --cached";
+      lines.push(`  ${unlist} --pathspec-from-file=${mode.files.rm ?? mode.files.all}`);
     }
     lines.push(`  ${commit} --pathspec-from-file=${mode.files.all}`);
     if (setAside) {

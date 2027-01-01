@@ -840,7 +840,7 @@ export async function resetDeferredAndCommit(
   if (dryRun) return resetCount;
 
   if (prdDirtyBeforeReset.length > 0) {
-    const deleted = deletedAmong(projectDir, prdDirtyBeforeReset);
+    const deleted = await deletedAmong(projectDir, prdDirtyBeforeReset);
     info(formatResetDeferredCommitSkipped(
       prdDirtyBeforeReset,
       deleted,
@@ -2930,7 +2930,7 @@ export async function shouldStopForUncommittedWork(
   }
 
   const paths = withoutUnignored(leftover.paths, unignored);
-  const deleted = deletedAmong(projectDir, paths);
+  const deleted = await deletedAmong(projectDir, paths);
   info(`\n${colorWarn(formatLoopRefusal(
     paths,
     deleted,
