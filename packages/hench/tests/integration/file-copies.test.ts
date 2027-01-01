@@ -206,6 +206,42 @@ describe("file copies and restore", () => {
     expect(git("ls-files", "theirs.ts")).toBe("theirs.ts\n");
   });
 
+  it.each(["with a commit", "on an unborn branch"])("puts a file only announced with git add -N back as announced, and a staged empty one as staged, %s", async (branch) => {
+    if (branch === "on an unborn branch") git("checkout", "-q", "--orphan", "fresh");
+    const announced = ["new.ts", "later gone.ts", "[x]*.ts", "src/clean.ts"];
+    for (const path of ["empty.ts", "[x]*.ts", "new.ts", "later gone.ts"]) writeFileSync(at(path), "");
+    git("add", "empty.ts");
+    git("rm", "-q", "--cached", "src/clean.ts");
+    for (const path of announced) git("--literal-pathspecs", "add", "-N", "--", path);
+    const index = await readIndex(repo);
+    const listed = git("ls-files", "--stage");
+    const staged = git("diff", "--cached", "--name-status");
+
+    for (const path of announced) writeFileSync(at(path), "filled\n");
+    writeFileSync(at("empty.ts"), "filled\n");
+    git("add", "-A");
+    rmSync(at("later gone.ts"));
+    const changed = changedIndexPaths(index, await readIndex(repo)).filter((path) => path !== "src/work.ts");
+    expect(changed.sort()).toEqual([...announced, "empty.ts"].sort());
+    git("rm", "-q", "--cached", "src/work.ts");
+    await restoreIndex({ root: repo, head: await readHead(repo) }, index, changed);
+
+    expect(git("ls-files", "--stage")).toBe(listed);
+    expect(git("diff", "--cached", "--name-status")).toBe(staged);
+    expect(changedIndexPaths(index, await readIndex(repo))).toEqual([]);
+    expect(staged).toContain("A\tempty.ts");
+    expect(staged).not.toContain("new.ts");
+    expect(readFileSync(at("new.ts"), "utf-8")).toBe("filled\n");
+  });
+
+  it("tells an announced file from an empty one staged since", async () => {
+    writeFileSync(at("new.ts"), "");
+    git("add", "-N", "new.ts");
+    const index = await readIndex(repo);
+    git("add", "new.ts");
+    expect(changedIndexPaths(index, await readIndex(repo))).toEqual(["new.ts"]);
+  });
+
   it("restores a file replaced by a folder and a folder replaced by a file, committed or not", async () => {
     // Uncommitted ones of the task's own.
     writeFileSync(at("plain"), "task's file\n");

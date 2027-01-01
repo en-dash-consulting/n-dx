@@ -1003,17 +1003,43 @@ describe("cliLoop — quick review", () => {
         expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
       });
 
-      it("lets the timer commit once the quick review is over", async () => {
-        cli.script(workWithoutMessage, reviewerAndMessage, fixOutlastsTimer, checkPasses, waitsForTimer);
+      it("lets the timer commit once a quick review that changed nothing is over", async () => {
+        const findsNothing: ScriptedTurn = (call) => {
+          reviewerAndMessage(call);
+          return checkPasses(call);
+        };
+        cli.script(workWithoutMessage, findsNothing, waitsForTimer);
 
         const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
 
         expect([run.status, run.error]).toEqual(["completed", undefined]);
-        // The timer committed what the task had staged; the fix has its own commit.
-        expect(subjects()[1]).toBe("feat: the feature");
-        expect(gitOut("show", "HEAD~1:feature.ts")).toBe(WORK);
-        expect(run.quickReview!.fix!.commit).toBe(gitOut("rev-parse", "HEAD").trim());
-        expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+        expect(subjects()).toContain("feat: the feature");
+        expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Auto-commit: committed staged changes");
+      });
+
+      it.each([true, false])("commits nothing while the fix waits for a gate that rejects it (review pass staged it: %s)", async (staged) => {
+        writeFileSync(join(projectDir, ".git", "gate.cjs"),
+          'const fs = require("node:fs");\nfs.appendFileSync(".git/gate-runs", "x");\n' +
+          'if (fs.readFileSync("feature.ts", "utf-8").includes("= 1;")) process.exit(1);\n', "utf-8");
+        await saveConfig(henchDir, { ...(await loadConfig(henchDir)), fullTestCommand: "node .git/gate.cjs" });
+        git("commit", "-qam", "test: a gate");
+        let afterReview: string[] = [];
+        const outlastsTimer: ScriptedTurn = (call) => {
+          const { lines } = waitsForTimer(call);
+          if (staged) git("add", "feature.ts");
+          return { lines, until: sleep(PAST_TIMER_MS).then(() => { afterReview = subjects(); }) };
+        };
+        cli.script(workWithoutMessage, reviewerAndMessage,
+          fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": FIXED }), checkPasses, outlastsTimer);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
+
+        expect(afterReview[0]).toBe("test: a gate");
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(readFileSync(join(projectDir, ".git", "gate-runs"), "utf-8")).toBe("xx");
+        expect(run.quickReview!.fix!.undone).toMatch(/^the full test gate failed with the fix/);
+        expect(gitOut("show", "HEAD:feature.ts")).toBe(WORK);
+        expect(gitOut("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(FIXED.trim());
       });
 
       it("lets the timer commit as before when quick review is off", async () => {
@@ -1278,6 +1304,24 @@ describe("cliLoop — quick review", () => {
           await expectLeftInTree(await runStopped(reviewerFails, { skipGate, work }), /^The quick review fix/,
             { why: "the run was stopped before the check of the fix passed" });
           expect(gitOut("show", ":feature.ts")).toBe(WORK);
+        });
+
+        it.runIf(!autoCommit).each([
+          ["only announced with git add -N", ["add", "-N", "feature.ts"], ""],
+          ["staged empty", ["add", "feature.ts"], "feature.ts\n"],
+        ])("leaves a file the task had %s as it was in the index", async (_label, add, staged) => {
+          const { skipGate } = await gateIs("skipped");
+          stopAt(/Post-Task Tests/);
+          const work: ScriptedTurn = (call) => {
+            writeFileSync(join(projectDir, "feature.ts"), "", "utf-8");
+            git(...add);
+            return workLeavesItUncommitted(call);
+          };
+          await expectLeftInTree(await runStopped(reviewerFails, { skipGate, work }), /^The quick review fix/,
+            { why: "the run was stopped before the check of the fix passed" });
+          expect(gitOut("ls-files", "feature.ts")).toBe("feature.ts\n");
+          expect(gitOut("show", ":feature.ts")).toBe("");
+          expect(gitOut("diff", "--cached", "--name-only", "--", "feature.ts")).toBe(staged);
         });
 
         it.each([true, false])("undoes, with no stop, a fix that crashed half way and whose check could not run (gate skipped %s)", async (skipGate) => {

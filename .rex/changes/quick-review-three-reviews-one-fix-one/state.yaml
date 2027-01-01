@@ -177,7 +177,14 @@ items:
     lastModified: "2027-01-01T02:49:10.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a8fb1031-75cc-4f42-9b6c-4908bd0efc01":
-    lastModified: "2027-01-01T07:15:53.698Z"
+    status: "completed"
+    startedAt: "2027-01-01T19:03:28.878Z"
+    completedAt: "2027-01-01T19:24:39.661Z"
+    endedAt: "2027-01-01T19:24:39.661Z"
+    activeIntervals: [{"end":"2027-01-01T19:24:39.661Z","start":"2027-01-01T19:03:28.878Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The commit timer stays paused while a quick review fix stands or is held; a hold puts git add -N marks back; the review report is bookkeeping in nested projects too."
+    lastModified: "2027-01-01T19:24:39.661Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"

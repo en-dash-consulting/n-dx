@@ -2730,8 +2730,9 @@ export async function runAdversarialReviewPass(
   if (preReviewState) {
     try {
       const postReviewState = await snapshotDirtyState(inv.projectDir);
+      const repoPrefix = await repoRelativePrefix(inv.projectDir);
       repairedFiles = diffDirtyState(preReviewState, postReviewState).filter(
-        (path) => !matchesProjectPath(path, BOOKKEEPING_PATHS),
+        (path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix),
       );
     } catch {
       repairedFiles = undefined;
@@ -3735,14 +3736,13 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   );
 
   // Its commit would move HEAD under the quick review, which then holds a good
-  // fix. A stopped run is ending: finalizeRun decides what it may commit.
-  const quickReviewUntimed: SuccessContext["quickReview"] = quickReview && (async (...args) => {
+  // fix. A fix left in the tree still waits for the review pass and the full
+  // gate, and a stopped run is ending: finalizeRun decides what either may commit.
+  const quickReviewUntimed: SuccessContext["quickReview"] = quickReview && (async (run, validate) => {
     await commitWatcher.pause();
-    try {
-      return await quickReview(...args);
-    } finally {
-      if (!opts.abortSignal?.aborted) commitWatcher.resume();
-    }
+    const standing = await quickReview(run, validate);
+    if (!standing && !heldQuickFix(run) && !opts.abortSignal?.aborted) commitWatcher.resume();
+    return standing;
   });
 
   // Prompt section diagnostics — captured on first attempt, stored on run record.

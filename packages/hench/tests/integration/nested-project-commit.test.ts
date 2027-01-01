@@ -7,9 +7,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { collectPairReviewScope } from "../../src/agent/analysis/review.js";
 import { commitFailForward } from "../../src/agent/lifecycle/fail-forward.js";
 import { captureBaselineDirty, captureStartingHead, finalizeRun } from "../../src/agent/lifecycle/shared.js";
 import {
@@ -21,7 +22,10 @@ import {
 } from "../../src/agent/lifecycle/uncommitted-work-gate.js";
 import { DEFAULT_HENCH_CONFIG } from "../../src/schema/index.js";
 import type { RunRecord } from "../../src/schema/index.js";
-import { initGitFixtureRepo, RM_RETRY } from "../helpers/index.js";
+import { loadConfig } from "../../src/store/config.js";
+import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
+import { cleanupProjectDir, commitGitFixtureBaseline, initGitFixtureRepo, RM_RETRY } from "../helpers/index.js";
+import { createScriptedClaudeCli, initLine, resultLine, setupScriptedProject } from "../helpers/scripted-claude-cli.js";
 
 const PROJECT = "apps/example";
 
@@ -233,5 +237,76 @@ describe("a project in a folder of a larger repository", () => {
     const message = formatUncommittedWorkRefusal([`${PROJECT}/src/`], new Set(), files);
     expect(message).toContain("Automatic recovery commands are unavailable");
     expect(message).not.toContain("Run these commands");
+  });
+});
+
+describe("hench's own review report in a nested project whose .gitignore does not name it", () => {
+  let repo: string;
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text, "utf-8");
+  };
+
+  beforeEach(() => {
+    repo = realpathSync.native(mkdtempSync(join(tmpdir(), "hench-nested-report-")));
+    for (const method of ["log", "error", "warn"] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.doUnmock("node:child_process");
+    vi.restoreAllMocks();
+    rmSync(repo, { recursive: true, force: true, ...RM_RETRY });
+  });
+
+  it("is not in what a pair reviewer is shown", async () => {
+    put("app/src/a.ts", "a\n");
+    commitGitFixtureBaseline(repo);
+    put("app/src/new.ts", "new\n");
+    put("app/.hench/reviews/run.json", "{}\n");
+
+    const { changedFiles } = await collectPairReviewScope(join(repo, "app"), undefined, BOOKKEEPING_PATHS);
+
+    expect(changedFiles).toEqual(["app/src/new.ts"]);
+  });
+
+  it("is neither a repair of the review pass nor committed with one", async () => {
+    const scripted = await setupScriptedProject("hench-nested-scripted-");
+    const project = join(repo, "app");
+    cpSync(scripted.projectDir, project, { recursive: true, filter: (path) => basename(path) !== ".git" });
+    await cleanupProjectDir(scripted.projectDir);
+    put("app/old.ts", "old\n");
+    commitGitFixtureBaseline(repo);
+
+    vi.resetModules();
+    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    const cli = createScriptedClaudeCli(actual.spawn);
+    vi.doMock("node:child_process", () => ({ ...actual, spawn: cli.spawn }));
+    let report = "";
+    cli.script(() => {
+      put("app/feature.ts", "export const feature = 1;\n");
+      git("add", "app/feature.ts");
+      git("commit", "-qm", "feat: the feature");
+      return { lines: [initLine("work"), resultLine("work", "Committed.")] };
+    }, (call) => {
+      report = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
+      mkdirSync(dirname(report), { recursive: true });
+      writeFileSync(report, JSON.stringify({ taskId: "task-1", fixesApplied: true, summary: "s", findings: [] }), "utf-8");
+      put("app/old.ts", "repaired\n");
+      return { lines: [initLine("work"), resultLine("work", "Report written.")] };
+    });
+    const { createStore } = await import("@n-dx/rex/dist/store/index.js");
+    const { cliLoop } = await import("../../src/agent/lifecycle/cli-loop.js");
+    const henchDir = join(project, ".hench");
+    const { run } = await cliLoop({
+      config: await loadConfig(henchDir), store: createStore("file", join(project, ".rex")),
+      projectDir: project, henchDir, taskId: "task-1", autonomous: true, yes: true, reviewPass: true,
+    });
+
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    expect(run.review!.repairedFiles).toEqual(["app/old.ts"]);
+    expect(git("show", "HEAD:app/old.ts")).toBe("repaired\n");
+    expect(existsSync(report)).toBe(true);
+    expect(git("log", "--all", "--format=%H", "--", "app/.hench/reviews")).toBe("");
   });
 });

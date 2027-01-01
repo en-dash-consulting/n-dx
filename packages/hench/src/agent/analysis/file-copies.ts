@@ -134,8 +134,18 @@ export async function restoreFiles(copies: FileCopies, paths: readonly string[])
   for (const path of paths) await writeEntry(join(copies.root, path), copies.files.get(path) ?? fromHead.get(path)!);
 }
 
-/** The index's entries by path, each as the `mode oid stage` lines git lists it with. */
+/**
+ * The index's entries by path, each as the `mode oid stage` lines git lists it
+ * with. One that only announces a file (`git add -N`) ends in {@link INTENT_TO_ADD}.
+ */
 export type IndexEntries = Map<string, string[]>;
+
+const INTENT_TO_ADD = " intent-to-add";
+/** The empty file's object id, in SHA-1 and SHA-256 repositories. */
+const EMPTY_BLOBS = [
+  "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+  "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
+];
 
 /** Read the index of the repository at `root`, conflict stages included. */
 export async function readIndex(root: string): Promise<IndexEntries> {
@@ -145,7 +155,27 @@ export async function readIndex(root: string): Promise<IndexEntries> {
     const path = line.slice(tab + 1);
     entries.set(path, [...(entries.get(path) ?? []), line.slice(0, tab)]);
   }
+  // Git lists an announced file like a staged empty one.
+  const empty = [...entries].filter(([, [line]]) => EMPTY_BLOBS.includes(line!.split(" ")[1]!));
+  if (empty.length === 0) return entries;
+  const announced = await intentToAddPaths(root);
+  for (const [path, [line]] of empty) {
+    if (announced.has(path)) entries.set(path, [`${line}${INTENT_TO_ADD}`]);
+  }
   return entries;
+}
+
+/** The paths `git add -N` announced: those whose difference from HEAD depends on whether git is told to see them. */
+async function intentToAddPaths(root: string): Promise<Set<string>> {
+  const compare = async (visibility: string): Promise<Map<string, string>> => {
+    const args = ["diff", "--cached", visibility, "--name-status", "--no-renames", "-z"];
+    const fields = (await readGit(root, args)).split("\0");
+    const statuses = new Map<string, string>();
+    for (let i = 0; i + 1 < fields.length; i += 2) statuses.set(fields[i + 1]!, fields[i]!);
+    return statuses;
+  };
+  const [seen, unseen] = await Promise.all([compare("--ita-visible-in-index"), compare("--ita-invisible-in-index")]);
+  return new Set([...seen.keys(), ...unseen.keys()].filter((path) => seen.get(path) !== unseen.get(path)));
 }
 
 /** Paths whose index entry differs between two readings. */
@@ -163,15 +193,34 @@ export async function restoreIndex(copies: Pick<FileCopies, "root" | "head">, be
   // A zero mode removes the path; the object id only has to have the repository's length.
   const noObject = "0".repeat(copies.head?.length ?? 40);
   // Every path is removed first, so a file and a folder of one name cannot collide.
+  const announced = new Set(paths.filter((path) => before.get(path)?.[0]?.endsWith(INTENT_TO_ADD)));
   const lines = [
     ...paths.map((path) => `0 ${noObject}\t${path}`),
-    ...paths.flatMap((path) => (before.get(path) ?? []).map((entry) => `${entry}\t${path}`)),
+    ...paths.filter((path) => !announced.has(path))
+      .flatMap((path) => (before.get(path) ?? []).map((entry) => `${entry}\t${path}`)),
   ];
-  const hooks = await mkdtemp(join(tmpdir(), "hench-no-hooks-"));
+  const scratch = await mkdtemp(join(tmpdir(), "hench-index-"));
   try {
-    await readGit(copies.root, ["-c", `core.hooksPath=${hooks}`, "update-index", "-z", "--index-info"], { input: `${lines.join("\0")}\0` });
+    const hooks = join(scratch, "hooks");
+    await mkdir(hooks);
+    const noHooks = ["-c", `core.hooksPath=${hooks}`];
+    await readGit(copies.root, [...noHooks, "update-index", "-z", "--index-info"], { input: `${lines.join("\0")}\0` });
+    if (announced.size === 0) return;
+    // `--index-info` cannot announce a file, and `add -N` needs one of that
+    // name: a stand-in, as the real one may be gone or be a folder by now.
+    const tree = join(scratch, "tree");
+    for (const path of announced) {
+      const mode = before.get(path)![0]!.startsWith("100755") ? 0o755 : 0o644;
+      await writeEntry(join(tree, path), { kind: "file", bytes: Buffer.alloc(0), mode });
+    }
+    const gitDir = (await readGit(copies.root, ["rev-parse", "--absolute-git-dir"])).trim();
+    const add = ["add", "--intent-to-add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"];
+    await readGit(tree, [...noHooks, "-c", "core.fsmonitor=false", ...add], {
+      env: { ...process.env, GIT_DIR: gitDir, GIT_WORK_TREE: tree, GIT_LITERAL_PATHSPECS: "1" },
+      input: `${[...announced].join("\0")}\0`,
+    });
   } finally {
-    await rm(hooks, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
   }
 }
 
