@@ -67,6 +67,13 @@ export async function copyDirtyFiles(projectDir: string, snapshot: DirtySnapshot
   return { root, head, files };
 }
 
+/** Those of `paths` the commit holds as files. */
+export async function pathsInCommit(root: string, commit: string, paths: readonly string[]): Promise<string[]> {
+  const listed = await readGit(root, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit, "--", ...paths.map((p) => `:(top,literal)${p}`)]);
+  const held = new Set(listed.split("\0"));
+  return paths.filter((path) => held.has(path));
+}
+
 /**
  * The paths clean when the copies were taken, as HEAD then held them: written
  * by git into a scratch folder from a temporary index, so filters and modes

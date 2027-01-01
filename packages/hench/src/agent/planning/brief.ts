@@ -83,12 +83,20 @@ export interface AssembleBriefOptions {
 }
 
 /** The items with every id in `ids` read as pending; the input is not changed. */
-function readAsReset(items: PRDItem[], ids: ReadonlySet<string>): PRDItem[] {
+export function readAsReset(items: PRDItem[], ids: ReadonlySet<string>): PRDItem[] {
   return items.map((item) => ({
     ...item,
     ...(ids.has(item.id) ? { status: "pending" as const } : {}),
     ...(item.children ? { children: readAsReset(item.children, ids) } : {}),
   }));
+}
+
+/** Autoselection came up empty. */
+export class NoActionableTasksError extends Error {
+  constructor(scope: "PRD" | "epic") {
+    super(`No actionable tasks found in ${scope}`);
+    this.name = "NoActionableTasksError";
+  }
 }
 
 /** Autoselect attempts before giving up on a claim race. */
@@ -297,8 +305,9 @@ export interface SelectTaskOptions {
    */
   requireUnblocked?: boolean;
   /**
-   * Called with the task about to be claimed. A throw refuses the run while the
-   * task is still unclaimed, and is not retried with another candidate.
+   * Called with the task about to be claimed, which no other worktree holds. A
+   * throw refuses the run while the task is still unclaimed, and is not retried
+   * with another candidate.
    */
   beforeClaim?: (item: PRDItem) => void;
 }
@@ -318,7 +327,7 @@ export interface SelectTaskOptions {
  * again, bounded so a store that refuses everything ends in an error rather
  * than a spin.
  *
- * @throws {Error} "No actionable tasks found in PRD" / "... in epic" when
+ * @throws {NoActionableTasksError} "No actionable tasks found in PRD" / "... in epic" when
  *   selection comes up empty — the sentinel `--loop` reads as "done".
  */
 export async function selectTaskEntry(
@@ -352,9 +361,7 @@ export async function selectTaskEntry(
       const blocked = openBlockersRefusal(entry.item, items, tree, cliName);
       if (blocked) throw blocked;
     }
-    options.beforeClaim?.(entry.item);
     // An explicit task another worktree is working on is refused, not stolen.
-    // Claiming is the check: the store answers atomically under its lock.
     if (claims) {
       // On v2 a claim on an enclosing change covers the work inside it (rex
       // refuses the same in claim_task), so the task's own id is not enough.
@@ -362,6 +369,13 @@ export async function selectTaskEntry(
         const held = await claims.heldByEnclosingChange(tree, entry.item.id);
         if (held) throw new TaskClaimedElsewhereError(held.changeId, held.claim, findItem(items, held.changeId)?.item.title);
       }
+      // A task held elsewhere will not run here, so it never reaches the check.
+      const heldBy = options.beforeClaim ? await claims.heldElsewhere(entry.item.id) : null;
+      if (heldBy) throw new TaskClaimedElsewhereError(entry.item.id, heldBy, entry.item.title);
+    }
+    options.beforeClaim?.(entry.item);
+    if (claims) {
+      // Claiming is the check: the store answers atomically under its lock.
       const refusedBy = await claims.claim(entry.item.id);
       if (refusedBy) throw new TaskClaimedElsewhereError(entry.item.id, refusedBy, entry.item.title);
     }
@@ -392,7 +406,7 @@ export async function selectTaskEntry(
         ...(tags?.length ? { tags } : {}),
         ...(assignee ? { assignee } : {}),
       });
-      if (!candidate) throw new Error("No actionable tasks found in PRD");
+      if (!candidate) throw new NoActionableTasksError("PRD");
     } else if (epicId) {
       // Epic filter active: get all actionable tasks and filter to the epic.
       const epicTaskIds = collectEpicTaskIds(items, epicId);
@@ -400,12 +414,12 @@ export async function selectTaskEntry(
       const epicActionable = allActionable.filter(
         (e) => epicTaskIds.has(e.item.id) && !excludeIds?.has(e.item.id),
       );
-      if (epicActionable.length === 0) throw new Error("No actionable tasks found in epic");
+      if (epicActionable.length === 0) throw new NoActionableTasksError("epic");
       // findActionableTasks already sorts by priority, so first is best.
       candidate = epicActionable[0];
     } else {
       candidate = findNextTask(items, skipIds, selectOptions);
-      if (!candidate) throw new Error("No actionable tasks found in PRD");
+      if (!candidate) throw new NoActionableTasksError("PRD");
     }
 
     options.beforeClaim?.(candidate.item);

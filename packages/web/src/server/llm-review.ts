@@ -12,11 +12,19 @@
 import { DEFAULT_LLM_VENDOR, LLM_VENDOR, resolveReviewModel } from "@n-dx/llm-client";
 import type { LLMConfig, LLMVendor } from "@n-dx/llm-client";
 import { VENDOR_PROVIDERS } from "./hench-config-fields.js";
-import { DEFAULT_QUICK_REVIEWS, MAX_QUICK_REVIEWS, MIN_QUICK_REVIEWS, isQuickReviewCount } from "./effective-agent-config.js";
+import {
+  DEFAULT_QUICK_REVIEWS,
+  MAX_QUICK_REVIEWS,
+  MIN_QUICK_REVIEWS,
+  isQuickReviewCount,
+  readHenchQuickReview,
+} from "./effective-agent-config.js";
 import type {
+  ConfigOrigin,
+  ConfigSnapshot,
   EffectiveAgentConfig,
-  HenchQuickReviewSettings,
   HenchReviewSettings,
+  IgnoredSection,
   ReviewSettingSource,
 } from "./effective-agent-config.js";
 
@@ -112,6 +120,41 @@ export interface QuickReviewInfo {
   available: boolean;
   /** A sentence for the page; present only when `available` is false. */
   unavailableReason?: string;
+  /** What hench ignores and what it uses instead; present only when a file's quick review settings are ignored. */
+  ignoredReason?: string;
+}
+
+/** What hench accepts for each quick review key, to end "until it is …". */
+const QUICK_REVIEW_ACCEPTS: Record<string, string> = {
+  "hench.quickReview": "an object",
+  "hench.quickReview.enabled": "true or false",
+  "hench.quickReview.reviews": `a whole number from ${MIN_QUICK_REVIEWS} to ${MAX_QUICK_REVIEWS}`,
+};
+
+/** Which file hench ignores, for which values, and what it accepts there. */
+function describeIgnored({ origin, refused }: IgnoredSection, snapshot: ConfigSnapshot): string {
+  const file = snapshot.fileNames[origin];
+  return refused
+    .map(({ key, value }) =>
+      `In ${file}, ${key} is ${JSON.stringify(value)}, and hench ignores that file's quick review settings until it is ${QUICK_REVIEW_ACCEPTS[key]}.`)
+    .join(" ");
+}
+
+/** Lowest first: hench lets each file override the ones before it. */
+const ORIGIN_ORDER: readonly ConfigOrigin[] = ["hench", "shared", "local"];
+
+function quickReviewIgnoredReason(snapshot: ConfigSnapshot, info: Pick<QuickReviewInfo, "enabled" | "reviews">): string | undefined {
+  const { setIn, ignored } = readHenchQuickReview(snapshot);
+  const isSetAbove = (from: ConfigOrigin | undefined, origin: ConfigOrigin) =>
+    from !== undefined && ORIGIN_ORDER.indexOf(from) > ORIGIN_ORDER.indexOf(origin);
+  // A file whose every setting a higher file replaces changes nothing by being ignored.
+  const felt = ignored.filter(({ origin }) => !(isSetAbove(setIn.enabled, origin) && isSetAbove(setIn.reviews, origin)));
+  if (felt.length === 0) return undefined;
+  const count = `${info.reviews.value} ${info.reviews.value === 1 ? "reviewer" : "reviewers"}`;
+  return [
+    ...felt.map((section) => describeIgnored(section, snapshot)),
+    `Until then quick review is ${info.enabled.value ? "on" : "off"}, set to ${count}.`,
+  ].join(" ");
 }
 
 function quickReviewUnavailableReason(effective: EffectiveAgentConfig): string | undefined {
@@ -123,18 +166,24 @@ function quickReviewUnavailableReason(effective: EffectiveAgentConfig): string |
 
 export function buildQuickReviewInfo(
   effective: EffectiveAgentConfig,
-  settings: HenchQuickReviewSettings,
+  snapshot: ConfigSnapshot,
 ): QuickReviewInfo {
   const reason = quickReviewUnavailableReason(effective);
-  return {
+  const { settings } = readHenchQuickReview(snapshot);
+  const resolved: Pick<QuickReviewInfo, "enabled" | "reviews"> = {
     enabled: settings.enabled ?? { value: false, source: "default" },
     reviews: {
       ...(settings.reviews ?? { value: DEFAULT_QUICK_REVIEWS, source: "default" }),
       min: MIN_QUICK_REVIEWS,
       max: MAX_QUICK_REVIEWS,
     },
+  };
+  const ignoredReason = quickReviewIgnoredReason(snapshot, resolved);
+  return {
+    ...resolved,
     available: reason === undefined,
     ...(reason ? { unavailableReason: reason } : {}),
+    ...(ignoredReason ? { ignoredReason } : {}),
   };
 }
 
@@ -168,6 +217,35 @@ export function validateQuickReviewChange(path: string, value: unknown): string 
       : `Invalid quickReview.reviews "${value}". Expected a whole number from ${MIN_QUICK_REVIEWS} to ${MAX_QUICK_REVIEWS}.`;
   }
   return null;
+}
+
+/**
+ * The `hench.quickReview.*` values in `changes` that the next run would not
+ * use, each with why. `snapshot` is the config with the changes applied to the
+ * shared file. A removed key is never listed.
+ */
+export function findShadowedQuickReviewChanges(
+  changes: Record<string, unknown>,
+  snapshot: ConfigSnapshot,
+): { path: string; message: string }[] {
+  const { settings, setIn, ignored } = readHenchQuickReview(snapshot);
+  const problems: { path: string; message: string }[] = [];
+  for (const field of ["enabled", "reviews"] as const) {
+    const path = `hench.quickReview.${field}`;
+    const requested = changes[path];
+    if (requested === undefined || requested === null || requested === "") continue;
+    const used = settings[field]?.value;
+    if (used === (field === "reviews" ? Number(requested) : requested)) continue;
+
+    const outcome = field === "enabled"
+      ? `Quick review would stay ${used ? "on" : "off"}.`
+      : `The number of quick reviewers would stay ${used ?? DEFAULT_QUICK_REVIEWS}.`;
+    const causes = setIn[field] === "local"
+      ? [`${snapshot.fileNames.local} sets ${path} to ${JSON.stringify(used)}, and hench uses that file's value over ${snapshot.fileNames.shared}. Change it there, or remove it.`]
+      : ignored.filter(({ origin }) => origin === "shared").map((section) => describeIgnored(section, snapshot));
+    problems.push({ path, message: [outcome, ...causes].join(" ") });
+  }
+  return problems;
 }
 
 /**

@@ -299,9 +299,10 @@ transcript. The main **Live** page lists every running task, the machine's run s
 and today's spend; its **Stop all** stops every run.
 
 If quick review is on, the run page's **Review** tab shows its stage: reviewing, fixing,
-validating the fix or checking it. Afterwards it shows whether the fix was kept, was undone, or
-failed and was left in the working tree uncommitted, what became of each finding, and the cost and
-time.
+validating the fix or checking it. Afterwards it shows whether the fix was kept or undone, what
+became of each finding, and the cost and time. If it says the run stopped and the fix was not undone,
+look for the fix in the last commit, the index and the working tree;
+[Quick review](./configuration#quick-review-experimental) explains when that happens.
 
 ![A run in progress on Live](/walkthrough/49-live-run-in-progress.png)
 

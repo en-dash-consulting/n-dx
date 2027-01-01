@@ -65,21 +65,6 @@ export async function readHead(projectDir: string): Promise<string | undefined> 
 }
 
 /**
- * Which paths git ignores now, as a test on repository-relative paths: an
- * ignored file, or anything in an ignored folder.
- *
- * `git status`, not `git ls-files -o -i --directory`: that also lists a folder
- * that is empty or holds only ignored files, and a new file there is not ignored.
- */
-export async function readIgnored(projectDir: string): Promise<(path: string) => boolean> {
-  const raw = await readGit(projectDir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
-  const ignored = raw.split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
-  const exact = new Set(ignored);
-  const folders = ignored.filter((path) => path.endsWith("/"));
-  return (path) => exact.has(path) || folders.some((folder) => path.startsWith(folder));
-}
-
-/**
  * Snapshot every dirty path in the working tree (tracked modifications,
  * deletions, and untracked files — `--untracked-files=all` so new files
  * inside untracked directories are listed individually) with a content hash.
