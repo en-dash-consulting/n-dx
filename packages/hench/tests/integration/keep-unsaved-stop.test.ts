@@ -1,0 +1,173 @@
+// @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
+import { announce, hasTerminal, isAlive, openTerminal, pidOf, startRealRun, slowGit } from "../helpers/real-keep-unsaved-run.js";
+
+/**
+ * What a signal leaves of a `--keep-unsaved` run: the index and the person's
+ * files as they were, or a word about it, and no git still at work.
+ */
+
+let p: KeepUnsavedProject;
+
+beforeEach(async () => { p = await setupKeepUnsavedProject("hench-stop-"); });
+afterEach(async () => { await p.dispose(); });
+
+const NOT_CLEANED_UP = /what the build staged may still be staged/;
+
+/** The person's unsaved files, and one git ignores. */
+function leaveFiles(): void {
+  p.leaveUnsavedFiles();
+  p.put(".git/info/exclude", "secret.env\n");
+  p.put("secret.env", "PASSWORD=hunter2\n");
+}
+
+const locks = (): string[] => readdirSync(join(p.henchDir, "locks")).filter((name) => name.endsWith(".lock"));
+
+/** One of the plan's own files is unsaved too, so the start makes a commit. */
+function leavePlanFile(): void {
+  p.put(".rex/pending-proposals.json", "[]\n");
+}
+
+describe.skipIf(process.platform === "win32")("while the agent works", () => {
+  /** It ignores a request to stop, as one that hangs does. */
+  const STUBBORN = [
+    "trap '' INT TERM", "echo \"the build's version\" > other.txt", "git add -f secret.env",
+    announce("agent"), "sleep 30 & wait", "sleep 30",
+  ];
+
+  it("a second Ctrl-C ends it at once, and what it staged is unstaged", async () => {
+    leaveFiles();
+    const run = startRealRun(p, { turn: STUBBORN });
+    const agent = await pidOf(p, "agent", run);
+
+    run.kill("SIGINT");
+    setTimeout(() => run.kill("SIGINT"), 150);
+    const ended = await run.ended;
+
+    expect(ended.code).toBe(1);
+    expect(isAlive(agent)).toBe(false);
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect(run.output()).toMatch(/not as they were[^]*other\.txt/);
+    expect(run.output()).not.toMatch(NOT_CLEANED_UP);
+    expect(p.copies()).toHaveLength(1);
+  });
+
+  it("a third ends n-dx immediately, and it says what may be left and how to see the copy", async () => {
+    leaveFiles();
+    const makeGitSlow = slowGit(p);
+    const run = startRealRun(p, { turn: STUBBORN });
+    await pidOf(p, "agent", run);
+
+    makeGitSlow();
+    run.kill("SIGINT");
+    setTimeout(() => run.kill("SIGINT"), 150);
+    setTimeout(() => run.kill("SIGINT"), 1_000);
+    const ended = await run.ended;
+
+    expect(ended.code).toBe(1);
+    expect(run.output()).toMatch(NOT_CLEANED_UP);
+    expect(run.output()).toContain("ndx hench unsaved list");
+    expect(locks()).toEqual([]);
+  });
+
+  it("a clean-up that takes longer than five seconds is cut, and n-dx says so", async () => {
+    leaveFiles();
+    const makeGitSlow = slowGit(p);
+    const run = startRealRun(p, { turn: STUBBORN });
+    await pidOf(p, "agent", run);
+
+    makeGitSlow();
+    run.kill("SIGINT");
+    setTimeout(() => run.kill("SIGINT"), 150);
+    const ended = await run.ended;
+
+    expect(ended.code).toBe(1);
+    expect(run.output()).toMatch(NOT_CLEANED_UP);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("while n-dx commits", () => {
+  /** A hook that puts everything into the commit, and is then still at work. */
+  const SWEEPING = ["git add -A", announce("hook"), "sleep 3"];
+
+  it.each([
+    ["SIGHUP", "the plan before the build"], ["SIGTERM", "the plan before the build"],
+    ["SIGHUP", "the build's work"], ["SIGTERM", "the build's work"],
+  ] as const)("%s stops the git that commits %s, and nothing of the person's is in a commit", async (signal, what) => {
+    leaveFiles();
+    if (what === "the plan before the build") leavePlanFile();
+    const head = p.head();
+    p.hook("pre-commit", ...SWEEPING);
+    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"] });
+    const hook = await pidOf(p, "hook", run);
+
+    run.kill(signal);
+    await run.ended;
+
+    expect(isAlive(hook)).toBe(false);
+    expect(p.committedSince(head).filter((path) => /keep|other|notes|secret/.test(path))).toEqual([]);
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect([p.read("other.txt"), p.read("notes.txt")]).toEqual(["the person's edit\n", "the person's notes\n"]);
+    expect(run.output()).not.toMatch(NOT_CLEANED_UP);
+  });
+
+  // `script` holds the terminal's other end, so killing it closes the terminal, as closing the window does.
+  it.skipIf(!hasTerminal()).each(["the plan before the build", "the build's work"])(
+    "a terminal that closes stops the git that commits %s, and the files are as they were",
+    async (what) => {
+      leaveFiles();
+      if (what === "the plan before the build") leavePlanFile();
+      const head = p.head();
+      p.hook("pre-commit", ...SWEEPING);
+      const window = openTerminal(p, ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"]);
+      const hook = await pidOf(p, "hook", window);
+      const hench = parseInt(locks()[0]!, 10);
+
+      window.close();
+      await vi.waitFor(() => expect(isAlive(hench)).toBe(false), { timeout: 30_000, interval: 50 });
+
+      expect(isAlive(hook)).toBe(false);
+      expect(p.committedSince(head).filter((path) => /keep|other|notes|secret/.test(path))).toEqual([]);
+      expect(p.staged()).toEqual(["keep.txt"]);
+      expect([p.read("other.txt"), p.copies()]).toEqual(["the person's edit\n", []]);
+      expect(locks()).toEqual([]);
+    },
+  );
+
+  /** A hook that keeps the person's files away for as long as it checks. */
+  const HIDING = ["cp other.txt .git/held", "git checkout -q HEAD -- other.txt", announce("hook"), "sleep 3", "cp .git/held other.txt"];
+
+  it("one Ctrl-C while it commits the plan names the files that are not as they were, and the copy", async () => {
+    leaveFiles();
+    leavePlanFile();
+    p.hook("pre-commit", ...HIDING);
+    const run = startRealRun(p);
+    await pidOf(p, "hook", run);
+
+    run.kill("SIGINT");
+    const ended = await run.ended;
+
+    expect(ended).not.toEqual({ code: 0, signal: null });
+    expect(run.output()).toMatch(/not as they were[^]*other\.txt[^]*n-dx kept a copy of them/);
+    expect(p.copies()).toHaveLength(1);
+    expect(p.staged()).toEqual(["keep.txt"]);
+  });
+
+  it("one Ctrl-C while it commits the plan leaves no copy when every file is as it was", async () => {
+    leaveFiles();
+    leavePlanFile();
+    p.hook("pre-commit", announce("hook"), "sleep 3");
+    const run = startRealRun(p);
+    await pidOf(p, "hook", run);
+
+    run.kill("SIGINT");
+    const ended = await run.ended;
+
+    expect(ended.signal).toBe("SIGINT");
+    expect(p.copies()).toEqual([]);
+    expect(p.staged()).toEqual(["keep.txt"]);
+  });
+});

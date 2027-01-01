@@ -60,7 +60,7 @@ export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs } from "../analysis/review-repairs.js";
 import { repairPathspecs, repoPathspec } from "../../process/tree-files.js";
-import { commitStagedWork, rememberStaged, settleOwnCommit } from "../../process/unsaved-commits.js";
+import { commitStagedWork, rememberStaged, commitAndSettle } from "../../process/unsaved-commits.js";
 import { dirtyPathsExcept, listDirtyEntries, recordedPaths, stagedPathsExcept } from "../../process/unsaved-files.js";
 import { formatUnsavedFilesTouched, sayCopyKept, withPutBackHint } from "../../process/unsaved-messages.js";
 import { commitTimeout, keepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
@@ -2733,12 +2733,11 @@ async function commitPrdTreeIfStaged(
       const from = await readHead();
       // The same pathspec rule as below: an amend with paths takes HEAD's tree
       // plus exactly these paths, and leaves every other index entry staged.
-      await execGitMutation(
+      await commitAndSettle(projectDir, () => execGitMutation(
         projectDir,
         ["commit", "--amend", "-m", amendMessage, "--", ...prdPaths],
         commitTimeout(projectDir),
-      );
-      await settleOwnCommit(projectDir, from, unsavedBefore ?? []);
+      ), unsavedBefore ?? []);
       return { staged, paths: prdPaths, amended: { from, to: await readHead() } };
     }
     // The pathspec is load-bearing. `git commit -m` with no pathspec commits
@@ -2761,13 +2760,11 @@ async function commitPrdTreeIfStaged(
       ...(itemId ? [`N-DX-Item: ${itemId}`] : []),
       buildCoAuthoredByTrailerLine(),
     ].join("\n");
-    const before = getCurrentHead(projectDir);
-    await execGitMutation(
+    await commitAndSettle(projectDir, () => execGitMutation(
       projectDir,
       ["commit", "-m", message, "-m", trailers, "--", ...prdPaths],
       commitTimeout(projectDir),
-    );
-    await settleOwnCommit(projectDir, before, unsavedBefore ?? []);
+    ), unsavedBefore ?? []);
     return { staged, paths: prdPaths };
   } catch (err) {
     return { staged, error: err as Error, paths: prdPaths };

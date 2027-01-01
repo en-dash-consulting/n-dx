@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { UnsavedFile } from "../../schema/index.js";
 import { matchesProjectPath, repoRelativePrefix, splitPlanningPaths } from "../../store/artifacts.js";
 import { busyIndex } from "../../process/busy-index.js";
+import { cleaningUp } from "../../process/careful-stop.js";
 import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
 import { readTreeFacts } from "../../process/tree-files.js";
@@ -155,17 +156,25 @@ export interface KeepUnsavedInvocation {
   checkBeforeRun(planCommitted: boolean): Promise<void>;
 }
 
-/** How to end the invocation that runs in a folder. */
-const endings = new Map<string, () => Promise<void>>();
+/** How to end the invocation that runs in a folder, and its end once that is under way. */
+const endings = new Map<string, { end: () => Promise<void>; underWay?: Promise<void> }>();
 
 /**
  * At the very end of an invocation, whatever way it ends: the index as it was,
  * and the copy gone when every file is as it was. Nothing without the option.
+ * A signal can ask for it while it is under way; that waits for the same end.
  */
 export async function endKeepUnsaved(projectDir: string): Promise<void> {
-  const end = endings.get(projectDir);
-  endings.delete(projectDir);
-  await end?.();
+  const ending = endings.get(projectDir);
+  if (!ending) return;
+  ending.underWay ??= cleaningUp(ending.end);
+  await ending.underWay;
+  if (endings.get(projectDir) === ending) endings.delete(projectDir);
+}
+
+/** Whether {@link endKeepUnsaved} has still something to do in this folder. */
+export function isKeepUnsavedOpen(projectDir: string): boolean {
+  return endings.has(projectDir);
 }
 
 /**
@@ -216,7 +225,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     return uncommitted;
   };
 
-  endings.set(projectDir, async () => {
+  endings.set(projectDir, { end: async () => {
     try {
       await unstageOwnWork(projectDir, [...unsavedBefore, ...await putPlanEntriesBack()]);
       if (!copy || copy.files.length === 0) return;
@@ -237,7 +246,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     } finally {
       clearKeepUnsavedStart(projectDir);
     }
-  });
+  } });
 
   const prefix = await repoRelativePrefix(projectDir);
   const isPlanFile = (path: string): boolean => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix);

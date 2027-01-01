@@ -1,0 +1,209 @@
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CarefulStop, carefulStop, startStep, toItsEnd, type CarefulStopOptions } from "../../../src/process/careful-stop.js";
+import { installRunInterrupt, RunInterruptedError, runStopsFor } from "../../../src/process/run-interrupt.js";
+
+/** Nothing here starts a process: the signals, the exit and the clean-up are stand-ins. */
+
+let target: EventEmitter;
+let exit: ReturnType<typeof vi.fn>;
+let cleanUp: ReturnType<typeof vi.fn>;
+let stop: CarefulStop;
+let isLeft: boolean;
+let said: number;
+
+/** Never settles, as work does that hangs. */
+const never = <T>(): Promise<T> => new Promise<T>(() => {});
+
+function install(opts: Partial<CarefulStopOptions> = {}): void {
+  stop = new CarefulStop({
+    cleanUp: async () => { await cleanUp(); isLeft = false; },
+    isLeft: () => isLeft,
+    sayLeft: () => { said++; },
+    target: target as unknown as NodeJS.Process,
+    exit,
+    ...opts,
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  [target, exit, cleanUp, isLeft, said] = [new EventEmitter(), vi.fn(), vi.fn(async () => {}), true, 0];
+});
+
+afterEach(() => {
+  stop.dispose();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("the signals of a run that keeps the person's unsaved files", () => {
+  it("the first asks the run to stop and ends nothing", async () => {
+    install();
+    const onStop = vi.fn();
+    const run = installRunInterrupt({ onStop });
+
+    target.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect([run.signal.aborted, run.stopping]).toEqual([true, true]);
+    expect(onStop).toHaveBeenCalledExactlyOnceWith("SIGINT");
+    expect([cleanUp.mock.calls.length, exit.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("the second cleans up and then ends n-dx", async () => {
+    install();
+    installRunInterrupt();
+
+    target.emit("SIGINT");
+    target.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(cleanUp).toHaveBeenCalledOnce();
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it("the clean-up gets five seconds", async () => {
+    cleanUp.mockImplementation(() => never());
+    install();
+
+    target.emit("SIGINT");
+    target.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(exit).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("the third ends n-dx while the clean-up still runs, which is said", async () => {
+    cleanUp.mockImplementation(() => never());
+    install();
+
+    for (let i = 0; i < 3; i++) target.emit("SIGINT");
+
+    expect(exit).toHaveBeenCalledOnce();
+    target.emit("exit");
+    expect(said).toBe(1);
+  });
+
+  it("nothing is said at the end once everything is cleaned up", async () => {
+    install();
+
+    target.emit("SIGTERM");
+    target.emit("SIGTERM");
+    await vi.advanceTimersByTimeAsync(0);
+    target.emit("exit");
+
+    expect(said).toBe(0);
+  });
+
+  it("a closed terminal's own signals, and the SIGTERM ndx then sends, are one stop", async () => {
+    install();
+    installRunInterrupt();
+
+    for (const signal of ["SIGHUP", "SIGHUP", "SIGTERM", "SIGHUP"]) target.emit(signal);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect([cleanUp.mock.calls.length, exit.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("after a closed terminal the clean-up follows by itself, as nobody can press a key again", async () => {
+    install();
+    installRunInterrupt();
+
+    target.emit("SIGHUP");
+    await vi.advanceTimersByTimeAsync(31_000);
+
+    expect(cleanUp).toHaveBeenCalledOnce();
+    expect(exit).toHaveBeenCalledOnce();
+  });
+
+  it("a process that runs out of work with the clean-up undone does it first", async () => {
+    install();
+
+    target.emit("beforeExit");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(cleanUp).toHaveBeenCalledOnce();
+  });
+});
+
+describe("git after a signal", () => {
+  it("a commit that runs hooks is stopped, and no other one starts", async () => {
+    install();
+    let signal: AbortSignal | undefined;
+    const commit = stop.git(true, (call) => new Promise((_resolve, reject) => {
+      signal = call.signal;
+      call.signal!.addEventListener("abort", () => reject(new Error("killed")));
+    }));
+    const ended = expect(commit).rejects.toBeInstanceOf(RunInterruptedError);
+
+    target.emit("SIGTERM");
+    await ended;
+
+    expect(signal!.aborted).toBe(true);
+    const next = vi.fn(async () => {});
+    await expect(stop.git(true, next)).rejects.toBeInstanceOf(RunInterruptedError);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("other git goes on after the first, and only in the clean-up after the second", async () => {
+    cleanUp.mockImplementation(() => never());
+    install();
+    installRunInterrupt();
+    target.emit("SIGINT");
+    await expect(stop.git(false, async () => "went on")).resolves.toBe("went on");
+
+    target.emit("SIGINT");
+    const held = vi.fn(async () => {});
+    void stop.git(false, held);
+    await expect(toItsEnd(() => stop.git(false, async () => "checked"))).resolves.toBe("checked");
+
+    expect(held).not.toHaveBeenCalled();
+  });
+});
+
+describe("a signal before the first run", () => {
+  it("ends the invocation at once while it only looks around", async () => {
+    install();
+    const ended = expect(stop.until(never())).rejects.toBeInstanceOf(RunInterruptedError);
+
+    target.emit("SIGINT");
+
+    await ended;
+  });
+
+  it("lets a step that writes end, and then ends the start", async () => {
+    install();
+    let finish = (): void => {};
+    const step = startStep(() => new Promise<void>((resolve) => { finish = resolve; }));
+    let isOver = false;
+    const ended = stop.until(step).catch((err: unknown) => { isOver = true; return err; });
+
+    target.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(isOver).toBe(false);
+
+    finish();
+    expect(await ended).toBeInstanceOf(RunInterruptedError);
+  });
+
+  it("a step that fails says its own reason", async () => {
+    install();
+    const step = startStep(async () => { target.emit("SIGINT"); throw new Error("not as it was"); });
+
+    await expect(stop.until(step)).rejects.toThrow("not as it was");
+  });
+});
+
+it("without the option nothing of this is there", async () => {
+  install();
+  stop.dispose();
+
+  expect(carefulStop()).toBeUndefined();
+  expect(runStopsFor("SIGHUP")).toBe(false);
+  await expect(startStep(async () => 1)).resolves.toBe(1);
+  await expect(toItsEnd(async () => 2)).resolves.toBe(2);
+});

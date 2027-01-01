@@ -115,6 +115,18 @@ export function formatIndexLeftAlone(why: string, theirs: readonly string[]): st
   return `${line}\nThese are staged now, and they were unsaved before the build or ignored by git:\n${list(theirs)}`;
 }
 
+/**
+ * n-dx ends without its clean-up. The command is in it also outside a terminal:
+ * nothing else says that there is a copy when no run's record was written.
+ */
+export function formatNotCleanedUp(projectDir: string): string {
+  const line = "\n⚠ n-dx ended before it could clean up: what the build staged may still be staged. " +
+    "Look at what is staged before you commit.";
+  if (!keepUnsavedStart(projectDir)?.copied.length) return line;
+  return `${line}\nn-dx has a copy of your unsaved files as they were before the build, on this computer.\n` +
+    "To see what is in it: ndx hench unsaved list";
+}
+
 /** What a commit on another branch or a tag holds that was the person's alone before. */
 export function formatCommittedElsewhere(names: readonly string[]): string {
   return "⚠ These were unsaved before the build, or ignored by git, and they were committed on another branch while it was running:\n" +

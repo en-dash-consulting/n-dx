@@ -11,6 +11,7 @@ import { join } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
 import { busyIndex, isConflict, sayIndexLeftAlone } from "./busy-index.js";
+import { toItsEnd } from "./careful-stop.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
@@ -57,6 +58,26 @@ async function copiesAmong(projectDir: string, paths: readonly string[], own: Re
     if (original !== undefined) copies.set(path, original);
   }
   return copies;
+}
+
+/**
+ * Make a commit of n-dx's own, then put right what its hooks did to it. Also
+ * when `commit` throws: git can have made it, and been stopped in a later hook.
+ */
+export async function commitAndSettle(
+  projectDir: string,
+  commit: () => Promise<void>,
+  recorded: Parameters<typeof settleOwnCommit>[2],
+  own: readonly string[] = [],
+): Promise<void> {
+  const before = getCurrentHead(projectDir);
+  await toItsEnd(async () => {
+    try {
+      await commit();
+    } finally {
+      await settleOwnCommit(projectDir, before, recorded, own);
+    }
+  });
 }
 
 /**
@@ -139,11 +160,11 @@ export async function commitStagedWork(
 ): Promise<void> {
   const args = ["commit", "-F", messageFile];
   const timeout = commitTimeout(projectDir);
-  const before = getCurrentHead(projectDir);
   if (!recorded?.length) {
-    await execGitMutation(projectDir, args, timeout);
-    keepUnsavedStart(projectDir)?.stagedOver.clear();
-    return settleOwnCommit(projectDir, before, []);
+    return commitAndSettle(projectDir, async () => {
+      await execGitMutation(projectDir, args, timeout);
+      keepUnsavedStart(projectDir)?.stagedOver.clear();
+    }, []);
   }
 
   const paths = await stagedPathsExcept(projectDir, recorded);
@@ -153,14 +174,15 @@ export async function commitStagedWork(
   if (operation) {
     throw new Error(`git is in the middle of a ${operation}, and a commit now would leave out the files that were unsaved before the run`);
   }
-  await withScratchIndex(projectDir, async (scratch) => {
-    await copyFile(scratch.realIndex, scratch.index);
-    await resetEntries(projectDir, recorded.map(({ path }) => path), scratch, { env: scratch.env });
-    await execGitMutation(projectDir, args, timeout, scratch.env);
-  });
-  // The commit holds what n-dx staged over them.
-  keepUnsavedStart(projectDir)?.stagedOver.clear();
-  await settleOwnCommit(projectDir, before, recorded, paths);
+  await commitAndSettle(projectDir, async () => {
+    await withScratchIndex(projectDir, async (scratch) => {
+      await copyFile(scratch.realIndex, scratch.index);
+      await resetEntries(projectDir, recorded.map(({ path }) => path), scratch, { env: scratch.env });
+      await execGitMutation(projectDir, args, timeout, scratch.env);
+    });
+    // The commit holds what n-dx staged over them.
+    keepUnsavedStart(projectDir)?.stagedOver.clear();
+  }, recorded, paths);
 }
 
 /** The objects a file would be committed as; undefined when there is none, and empty when it cannot be read. */

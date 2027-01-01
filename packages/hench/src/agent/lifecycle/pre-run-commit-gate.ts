@@ -19,7 +19,7 @@ import { measureChangeMagnitude } from "../analysis/change-magnitude.js";
 import type { ChangeMagnitude } from "../analysis/change-magnitude.js";
 import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
 import { execStdout, getCurrentHead } from "../../process/exec.js";
-import { settleOwnCommit } from "../../process/unsaved-commits.js";
+import { commitAndSettle } from "../../process/unsaved-commits.js";
 import { recordUnsavedFiles } from "../../process/unsaved-files.js";
 import { commitTimeout } from "../../process/unsaved-start.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
@@ -277,9 +277,7 @@ async function commitPlanningBesideUnsaved(
 ): Promise<void> {
   const planning = new Set(paths);
   const others = unsavedBefore ?? (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
-  const before = getCurrentHead(projectDir);
-  await commitPlanning(projectDir, paths, itemId);
-  await settleOwnCommit(projectDir, before, others, paths);
+  await commitAndSettle(projectDir, () => commitPlanning(projectDir, paths, itemId), others, paths);
 }
 
 /**
