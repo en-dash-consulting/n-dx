@@ -18,7 +18,10 @@ const canRead = process.getuid?.() === 0;
 let p: KeepUnsavedProject;
 
 beforeEach(async () => { p = await setupKeepUnsavedProject(); });
-afterEach(async () => { await p.dispose(); });
+afterEach(async () => {
+  process.exitCode = 0;
+  await p.dispose();
+});
 
 /** `hench unsaved … --format=json`, and what it printed. */
 async function unsaved(args: string[], flags: Record<string, string> = {}): Promise<any> {
@@ -202,7 +205,8 @@ describe("hench unsaved", () => {
 
     expect(p.read("notes.txt")).toBe("the person's notes\n");
     expect(p.read("other.txt")).toBe("the build's version\n");
-    await expect(unsaved(["put-back", id], { path: "app.txt" })).rejects.toThrow(/has no file app\.txt/);
+    expect(await unsaved(["put-back", id], { path: "app.txt" }))
+      .toMatchObject({ ok: false, code: "not-found", said: expect.stringMatching(/has no file app\.txt/) });
   });
 
   it.skipIf(!posix)("puts back a link, a deletion, a file whose folder became a file, and an entry of git add -N", async () => {
@@ -236,7 +240,7 @@ describe("hench unsaved", () => {
     p.leaveUnsavedFiles();
     const id = await spoil();
 
-    await expect(unsaved(["done", id])).rejects.toThrow(/cannot be undone/);
+    expect(await unsaved(["done", id])).toMatchObject({ ok: false, code: "needs-yes", said: expect.stringMatching(/cannot be undone/) });
     expect(p.copies()).toEqual([id]);
     expect(await unsaved(["done", id], { yes: "true" })).toEqual({ run: id, deleted: true });
     expect(p.copies()).toEqual([]);
@@ -251,7 +255,8 @@ describe("hench unsaved", () => {
     writeFileSync(join(locks, `${process.pid}.lock`), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
 
     for (const command of ["list", "put-back", "done"]) {
-      await expect(unsaved([command, id], { yes: "true" })).rejects.toThrow(/A build is running in this folder/);
+      expect(await unsaved([command, id], { yes: "true" }))
+        .toMatchObject({ ok: false, code: "build-running", said: expect.stringMatching(/A build is running in this folder/) });
     }
     expect(p.copies()).toEqual([id]);
     expect(p.read("other.txt")).toBe("the build's version\n");

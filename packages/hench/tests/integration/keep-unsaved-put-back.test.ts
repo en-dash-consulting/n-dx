@@ -292,7 +292,8 @@ describe("a commit made after put-back undoes nobody's work", () => {
     const before = p.git("status", "--porcelain", "--", "other.txt");
     expect(before).toBe("UU other.txt\n");
 
-    await expect(unsaved("put-back")).rejects.toThrow(/in the middle of a merge/);
+    expect(await unsaved("put-back"))
+      .toMatchObject({ ok: false, code: "git-busy", said: expect.stringMatching(/in the middle of a merge/) });
 
     expect(p.git("status", "--porcelain", "--", "other.txt")).toBe(before);
   });
