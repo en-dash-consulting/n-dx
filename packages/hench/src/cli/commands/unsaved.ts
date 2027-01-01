@@ -16,6 +16,7 @@ import { askYesNoWithSuspendedSigint } from "../../agent/lifecycle/shared.js";
 import { buildRunsIn } from "../../process/checkout-builds.js";
 import { operationName } from "../../process/git-operation.js";
 import { aloneInFolder, SavePointRefused } from "../../process/save-points.js";
+import { readTreeFacts } from "../../process/tree-files.js";
 import { isOfWorktree, readCopies, removeCopy, worktreeOf, type CopyList, type Worktree } from "../../process/unsaved-copy.js";
 import { countReplaced, putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";
 import { resolveHenchPaths } from "../../store/paths.js";
@@ -49,11 +50,14 @@ export function parseUnsavedArgs(positional: readonly string[]): { subcommand?: 
 
 /** The copies made in this worktree, those of its other worktrees left out. */
 async function copiesHere(dir: string): Promise<CopyList[]> {
+  if (!(await readTreeFacts(dir)).inRepository) {
+    throw new CLIError("This folder is not a git repository, so there are no copies of unsaved files.");
+  }
   let here: Worktree;
   try {
     here = await worktreeOf(dir);
-  } catch {
-    throw new CLIError("This folder is not a git repository, so there are no copies of unsaved files.");
+  } catch (err) {
+    throw new CLIError(`n-dx could not tell which copies of unsaved files are of this folder: ${(err as Error).message}`);
   }
   return (await readCopies(dir)).filter((copy) => isOfWorktree(copy, here));
 }

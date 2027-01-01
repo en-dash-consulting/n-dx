@@ -117,17 +117,19 @@ async function objectsOfLarge(absPath: string, format: ObjectFormat): Promise<st
   }
 }
 
-/** Those of `paths`, none of them in the index, that git ignores. `env` names the index. */
+/** Those of `paths`, none of them in the index, that git ignores. */
 async function ignoredAmong(root: string, paths: readonly string[], env: NodeJS.ProcessEnv): Promise<string[]> {
-  const asked = await exec("git", ["check-ignore", "-z", "--stdin"], {
+  // With the index git refuses a path in what is a submodule now, and takes a name with `[` or `*` for a pattern of tracked ones.
+  const asked = await exec("git", ["check-ignore", "--no-index", "-z", "--stdin"], {
     cwd: root, timeout: GIT_TIMEOUT, maxBuffer: LIST_BUFFER, env: { ...env, GIT_OPTIONAL_LOCKS: "0" },
-    input: paths.map((path) => `${path}\0`).join(""),
+    // A `:` at the start would be read as pathspec magic. Git gives each path back as it was asked.
+    input: paths.map((path) => `./${path}\0`).join(""),
   });
   // It ends with 1 when it ignores none of them.
   if (!asked.launched || (asked.exitCode !== 0 && asked.exitCode !== 1)) {
     throw new UnsavedFilesUncheckedError(asked.error ?? new Error(asked.stderr.trim()));
   }
-  return asked.stdout.split("\0").filter(Boolean);
+  return asked.stdout.split("\0").filter(Boolean).map((path) => path.slice("./".length));
 }
 
 /** The objects a file or link can be committed as, filters left out. */

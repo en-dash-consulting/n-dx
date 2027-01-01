@@ -14,7 +14,14 @@ items:
     lastModified: "2026-12-31T20:39:37.985Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "247130f9-8d07-4e3b-83f1-bfac1eb6b1e9":
-    lastModified: "2027-01-01T02:15:23.020Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:17:06.604Z"
+    completedAt: "2027-01-01T03:01:30.880Z"
+    endedAt: "2027-01-01T03:01:30.880Z"
+    activeIntervals: [{"end":"2027-01-01T03:01:30.880Z","start":"2027-01-01T02:17:06.604Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All seven points fixed in packages/hench, with three new integration test files and two patch changesets."
+    lastModified: "2027-01-01T03:01:30.880Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "31488acb-743e-4252-88db-a5d01e4d951b":
     status: "completed"
