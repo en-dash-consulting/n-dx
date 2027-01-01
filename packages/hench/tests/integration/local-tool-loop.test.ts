@@ -271,6 +271,27 @@ describe("Local (OpenAI-compatible) agentic tool-use loop", () => {
     }
   });
 
+  it("commits no file git ignored before the run when the model takes the ignore rule out", async () => {
+    mockLocalProvider();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+    await writeFile(join(projectDir, ".gitignore"), "*.log\n", "utf-8");
+    git("add", ".gitignore");
+    git("commit", "-qm", "test: ignore rule");
+    await writeFile(join(projectDir, "local.log"), "PRIVATE BYTES\n", "utf-8");
+    stubChatEndpoint([
+      { tool_calls: [{ id: "call-0", type: "function", function: { name: "edit_file", arguments: JSON.stringify({ path: ".gitignore", old_string: "*.log", new_string: "*.tmp" }) } }] },
+      ...writeAndComplete,
+    ]);
+
+    const { result } = await runLoop();
+
+    expect(result.run.status).toBe("failed");
+    expect(result.run.error).toMatch(/1 path\(s\) git ignored before the run now show as uncommitted/);
+    expect(result.run.unignored).toEqual({ paths: ["local.log"] });
+    expect(git("ls-tree", "-r", "--name-only", "HEAD") + git("ls-files")).not.toContain("local.log");
+    expect(await readFile(join(projectDir, "local.log"), "utf-8")).toBe("PRIVATE BYTES\n");
+  });
+
   it.each(["oversized brief", "tool context failure"] as const)("cleans up after %s before the first turn", async (failure) => {
     mockLocalProvider();
     const error = failure === "oversized brief"

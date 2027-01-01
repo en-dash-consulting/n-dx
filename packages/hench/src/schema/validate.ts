@@ -572,6 +572,7 @@ export const RunRecordSchema = z.object({
     .union([z.boolean(), z.object({ paths: z.array(z.string()), error: z.string() })])
     .optional(),
   uncommittedPaths: z.array(z.string()).optional(),
+  unignored: z.object({ paths: z.array(z.string()), unknown: z.string().optional() }).optional(),
   claimLost: z
     .object({ at: z.string(), taskId: z.string(), holderWorktree: z.string() })
     .optional(),

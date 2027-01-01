@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolveStore, findNextTask, findActionableTasks as findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout, walkTree } from "../../prd/rex-gateway.js";
 import type { PRDItem, PRDStore, TraversalBlock } from "../../prd/rex-gateway.js";
 import { collectEpicTaskIds as collectEpicTasks, NoActionableTasksError, readAsReset, selectTaskEntry, TaskNotActionableError } from "../../agent/planning/brief.js";
-import type { EscalationConfig, HenchConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord } from "../../schema/index.js";
+import type { EscalationConfig, HenchConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, RunUnignored, ToolCallRecord } from "../../schema/index.js";
 import { classifyChangedFiles } from "../../store/file-classifier.js";
 import type { FileCategory } from "../../store/file-classifier.js";
 import { loadConfig, loadConfiguredHenchKeys } from "../../store/config.js";
@@ -16,6 +16,7 @@ import { cliLoop } from "../../agent/lifecycle/cli-loop.js";
 import { commitResetDeferredChanges } from "../../agent/lifecycle/shared.js";
 import { performPreRunCommitGateIfNeeded } from "../../agent/lifecycle/pre-run-commit-gate.js";
 import { commitFailForward } from "../../agent/lifecycle/fail-forward.js";
+import { withoutUnignored } from "../../agent/analysis/ignored-before-run.js";
 import {
   PRD_COMMIT_PATHS,
   deletedAmong,
@@ -1795,7 +1796,7 @@ async function runOne(
   settingsCtx?: TaskRunContext,
   /** The invocation's interrupt signal: aborting it stops the vendor CLI in flight. */
   abortSignal?: AbortSignal,
-): Promise<{ status: string; taskTitle: string; selectedTaskId?: string; model?: string; fixHeld?: boolean }> {
+): Promise<{ status: string; taskTitle: string; selectedTaskId?: string; model?: string } & RunLeftovers> {
   // First statement in the task: a tree this build would re-slug stops the task
   // before the claim below is taken and before any token is spent. The tree can
   // have changed since the previous task finished.
@@ -2113,7 +2114,16 @@ async function runOne(
     status: run.status, taskTitle: run.taskTitle, selectedTaskId: run.taskId,
     ...(model ? { model } : {}),
     ...(heldQuickFix(run) ? { fixHeld: true } : {}),
+    ...(run.unignored ? { unignored: run.unignored } : {}),
   };
+}
+
+/** What a run left in the tree that fail-forward must not commit. */
+interface RunLeftovers {
+  /** A failed quick review fix (`heldQuickFix`). */
+  fixHeld?: boolean;
+  /** `RunRecord.unignored`. */
+  unignored?: RunUnignored;
 }
 
 /**
@@ -2869,6 +2879,9 @@ export async function cmdRun(
  *
  * @param fixHeld The last run left a failed quick review fix in the tree
  *   (`heldQuickFix`), which fail-forward must not commit.
+ * @param unignored What the last run left visible that git ignored before it.
+ *   Fail-forward commits nothing then, and the loop stops: to the next run
+ *   such a file would be an ordinary leftover.
  * @returns true when the caller should stop the loop.
  */
 export async function shouldStopForUncommittedWork(
@@ -2876,13 +2889,14 @@ export async function shouldStopForUncommittedWork(
   autonomous: boolean | undefined,
   allowDirty = false,
   fixHeld = false,
+  unignored?: RunUnignored,
 ): Promise<boolean> {
   if (!autonomous) return false;
   const leftover = await findUncommittedWork({
     projectDir,
     discountPaths: PRD_COMMIT_PATHS,
   });
-  if (leftover.clean) return false;
+  if (leftover.clean && !unignored?.paths.length) return false;
 
   // Fail-forward turns this refusal into a commit. The leftover is staged and
   // committed under a constant message, scoped to exactly these paths, and the
@@ -2897,7 +2911,7 @@ export async function shouldStopForUncommittedWork(
   // the first boundary the very work they told it to leave alone.
   // A rename lands only with both endpoints, so its pair is handed on: a
   // commit of the display path alone would land just the deletion.
-  if (!allowDirty && !fixHeld && isFailForwardEnabled(projectDir)) {
+  if (!allowDirty && !fixHeld && !unignored && isFailForwardEnabled(projectDir)) {
     const result = await commitFailForward(projectDir, leftover.paths, "loop-leftover", undefined, leftover.renames);
     if (result.committed) {
       info(colorSuccess(
@@ -2915,11 +2929,13 @@ export async function shouldStopForUncommittedWork(
     ));
   }
 
-  const deleted = deletedAmong(projectDir, leftover.paths);
+  const paths = withoutUnignored(leftover.paths, unignored);
+  const deleted = deletedAmong(projectDir, paths);
   info(`\n${colorWarn(formatLoopRefusal(
-    leftover.paths,
+    paths,
     deleted,
-    await prepareRecoveryPathspecs(projectDir, leftover.paths, deleted, leftover.renames),
+    await prepareRecoveryPathspecs(projectDir, paths, deleted, leftover.renames),
+    unignored,
   ))}`);
   process.exitCode = 1;
   return true;
@@ -2963,6 +2979,7 @@ async function runIterations(
   const attemptTracker = createAttemptTracker();
   // Tasks excluded from selection due to reaching 3 attempts
   const forcedExclusionIds = new Set<string>();
+  let left: RunLeftovers = {};
 
   // SIGINT/SIGTERM stop the vendor CLI in flight; a second one exits.
   const interrupt = installRunInterrupt({
@@ -2978,7 +2995,7 @@ async function runIterations(
     // Not emitted before the first iteration (i === 0).
     if (i > 0) {
       info(`\n${formatIterationBanner(i + 1, iterations)}`);
-      if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty)) break;
+      if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty, left.fixHeld, left.unignored)) break;
       if (stopForUpdateHold(iterations - i)) break;
     }
 
@@ -3028,6 +3045,7 @@ async function runIterations(
       break;
     }
     const { status, selectedTaskId } = outcome;
+    left = outcome;
 
     if (interrupt.stopping) {
       info(`\nRun stopped by interrupt after ${i + 1} iteration(s).`);
@@ -3125,7 +3143,7 @@ async function runLoop(
   });
 
   let completed = 0;
-  let fixHeld = false;
+  let left: RunLeftovers = {};
   // Tracks per-task outcomes when a tag filter is active (e.g. self-heal mode).
   const taggedCompletedItems: CompletedItem[] = [];
   // Track attempt counts per task ID within this run invocation
@@ -3151,7 +3169,7 @@ async function runLoop(
       // Banner between iterations: not emitted before the first iteration.
       if (completed > 1) {
         info(`\n${formatIterationBanner(completed)}`);
-        if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty, fixHeld)) break;
+        if (await shouldStopForUncommittedWork(dir, autonomous, allowDirty, left.fixHeld, left.unignored)) break;
         if (stopForUpdateHold(null)) break;
       }
 
@@ -3209,7 +3227,7 @@ async function runLoop(
             interrupt.signal,
           );
           status = result.status;
-          fixHeld = result.fixHeld === true;
+          left = result;
 
           // Track consecutive failures for 3-strike auto-cancel.
           // Uses isFailureStatus (not !shouldContinueLoop) so that
@@ -3435,7 +3453,7 @@ async function runEpicByEpic(
    * task one.
    */
   let tasksStarted = 0;
-  let fixHeld = false;
+  let left: RunLeftovers = {};
 
   try {
     const store = await resolveStore(rexDir);
@@ -3524,7 +3542,7 @@ async function runEpicByEpic(
         // Same between-task guard the fixed-iteration and loop modes run
         // (#363). `stopping` ends the outer epic loop too, so the refusal
         // stops the invocation rather than just this epic.
-        if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty, fixHeld)) {
+        if (tasksStarted > 0 && await shouldStopForUncommittedWork(dir, autonomous, allowDirty, left.fixHeld, left.unignored)) {
           stopping = true;
           break;
         }
@@ -3575,7 +3593,7 @@ async function runEpicByEpic(
               interrupt.signal,
             );
             status = result.status;
-            fixHeld = result.fixHeld === true;
+            left = result;
             tasksStarted++;
           } finally {
             // Release the queue slot after the task completes

@@ -20,6 +20,7 @@ import type {
 import type { RunEvent } from "../../store/run-events.js";
 import { classifyVendorError, isAuthError } from "../../prd/llm-gateway.js";
 import { classifyUnresolved, type ReviewReport } from "./adversarial-review.js";
+import { withoutUnignored } from "./ignored-before-run.js";
 import { heldQuickFix } from "./quick-review.js";
 
 /** How many attempts a task gets before the verdict stops recommending a re-run. */
@@ -194,16 +195,25 @@ const claimLost: Rule = ({ run }) => {
 /** The completion gate refused on uncommitted work: a held completion, not a lost claim. */
 const uncommittedRefusal: Rule = ({ run }) => {
   if (!run.error || !DIRTY_TREE_REFUSAL.test(run.error)) return null;
-  const paths = run.uncommittedPaths ?? [];
+  const unignored = run.unignored?.paths ?? [];
+  const paths = withoutUnignored(run.uncommittedPaths ?? [], run.unignored);
   return {
     class: "completion-held",
-    summary: "The completion was refused: the run left work uncommitted.",
+    summary: unignored.length > 0
+      ? `The completion was refused: git ignored these before the run and shows them now: ${list(unignored)}.`
+      : "The completion was refused: the run left work uncommitted.",
     evidence: [
       "Completion gate refused on uncommitted work",
       ...(paths.length > 0 ? [`Uncommitted: ${list(paths)}`] : []),
+      ...(unignored.length > 0 ? [`Ignored before the run: ${list(unignored)}`] : []),
     ],
     actions: [
-      { kind: "clean-tree", label: "Commit or discard the uncommitted paths, then verify" },
+      {
+        kind: "clean-tree",
+        label: unignored.length > 0
+          ? "Put the ignore rule back, or commit those files yourself if they belong in the repository, then complete the task"
+          : "Commit or discard the uncommitted paths, then verify",
+      },
       { kind: "re-run", label: "Re-run the task" },
     ],
   };

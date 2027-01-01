@@ -59,6 +59,7 @@ export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
+import { readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import type { StandingQuickFix } from "./quick-review-step.js";
 import {
   formatMissingReviewRefusal,
@@ -96,10 +97,12 @@ import {
   deletedAmong,
   findUncommittedWork,
   formatAppliedCompletionKept,
+  formatIgnoredUnknown,
   formatOperatorPrdLeftovers,
   formatRecordCommitPending,
   formatReviewRepairsUncommittedRefusal,
   formatUncommittedWorkRefusal,
+  formatUnignoredRefusal,
   listDirtyPaths,
   listOperatorOwnedPrdDirt,
   partitionDirtyPaths,
@@ -989,10 +992,13 @@ export interface StageRunWorkResult {
  *                       Undefined means no baseline was captured, and nothing
  *                       is staged — an unknown baseline cannot distinguish
  *                       the run's work from the operator's.
+ * @param ignoredBefore  What git ignored before the run: none of it is staged,
+ *                       and nothing at all when that could not be read.
  */
 export async function stageRunWork(
   projectDir: string,
   baselineDirty: string[] | undefined,
+  ignoredBefore?: IgnoredBeforeRun,
 ): Promise<StageRunWorkResult> {
   if (baselineDirty === undefined) return { staged: [] };
 
@@ -1005,8 +1011,7 @@ export async function stageRunWork(
   const preexisting = new Set(baselineDirty);
   const repoPrefix = await repoRelativePrefix(projectDir);
 
-  const candidates = dirtyNow
-    .map(parsePorcelainPath)
+  const candidates = stageable(dirtyNow.map(parsePorcelainPath), ignoredBefore)
     .filter((path) => !preexisting.has(path))
     .filter((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, repoPrefix));
 
@@ -1056,6 +1061,8 @@ export interface ReviewGateOptions {
   baselineUntracked?: string[];
   /** Pre-run directories; preserve all folders when the snapshot is unavailable. */
   baselineDirectories?: DirectoryBaseline;
+  /** What git ignored before the run: a rollback removes none of it. */
+  ignoredBefore?: IgnoredBeforeRun;
 }
 
 /**
@@ -1098,6 +1105,7 @@ export async function runReviewGate(
         autonomous: options.autonomous,
         baselineUntracked: options.baselineUntracked,
         baselineDirectories: options.baselineDirectories,
+        ignoredBefore: options.ignoredBefore,
         scope: "all",
       });
     }
@@ -1509,6 +1517,12 @@ export interface FinalizeRunOptions {
    */
   baselineDirty?: string[];
   /**
+   * What git ignored before the run (`readIgnoredBeforeRun`). Hench stages,
+   * commits and removes none of it, and refuses the completion while git shows
+   * any. Undefined outside git.
+   */
+  ignoredBefore?: IgnoredBeforeRun;
+  /**
    * Commit the run started from (via {@link captureStartingHead}).
    *
    * The baseline for changed-file discovery. It has to be the pre-run commit
@@ -1760,6 +1774,8 @@ interface PerformRollbackOptions {
   baselineUntracked?: string[];
   /** Pre-run directories; preserve all folders when the snapshot is unavailable. */
   baselineDirectories?: DirectoryBaseline;
+  /** What git ignored before the run; when that is not known, no untracked file is removed. */
+  ignoredBefore?: IgnoredBeforeRun;
 }
 
 /**
@@ -1797,7 +1813,14 @@ async function performRollbackIfNeeded(
   // the agent's work, so they must not make a rollback look necessary. What
   // survives that is then split by author — only hench's half is revertable.
   const scope = options.scope ?? "prd";
-  const { prd, other, plainMovesUnchecked } = await partitionDirtyPaths(projectDir);
+  const dirty = await partitionDirtyPaths(projectDir);
+  const { plainMovesUnchecked } = dirty;
+  const { ignoredBefore } = options;
+  const unknown = ignoredBefore !== undefined && "unavailable" in ignoredBefore;
+  // Never offered: with its rule gone, a private file reads as one the agent created.
+  const offered = (paths: string[]): string[] => unknown ? paths : stageable(paths, ignoredBefore);
+  const prd = offered(dirty.prd);
+  const other = offered(dirty.other);
   if (prd.length === 0 && other.length === 0) {
     return;
   }
@@ -1844,8 +1867,9 @@ async function performRollbackIfNeeded(
   // the caller (finalizeRun) from saving the run record.
   try {
     const result = await revertChanges(projectDir, {
-      baselineUntracked: options.baselineUntracked,
+      baselineUntracked: unknown ? undefined : options.baselineUntracked,
       baselineDirectories: options.baselineDirectories,
+      keep: (path) => offered([path]).length === 0,
       ...(scope === "prd" ? { paths: prd } : {}),
     });
     const removed = result.removedUntracked.length;
@@ -1966,8 +1990,8 @@ export function quarantinePendingCommitMessage(
  * autoCommit path. A repair that cannot be staged is returned to the caller,
  * which withdraws the completion claim rather than committing a partial task.
  */
-async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<Error | undefined> {
-  const repairs = runRepairFiles(run);
+async function stageReviewRepairs(projectDir: string, run: RunRecord, ignoredBefore?: IgnoredBeforeRun): Promise<Error | undefined> {
+  const repairs = runRepairFiles(run, ignoredBefore);
   if (repairs.length === 0) return;
 
   try {
@@ -2035,8 +2059,8 @@ async function countStagedFiles(
  * A failed repair commit is propagated to the caller so it can withdraw the
  * completion claim rather than leave the repair for a later task to absorb.
  */
-export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRecord): Promise<void> {
-  const paths = runRepairFiles(run);
+export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRecord, ignoredBefore?: IgnoredBeforeRun): Promise<void> {
+  const paths = runRepairFiles(run, ignoredBefore);
   if (paths.length === 0) return;
   const review = run.review;
   const reviewRepairs = reviewPassRepairs(run).length > 0;
@@ -2096,11 +2120,12 @@ function quickFixFiles(run: RunRecord): string[] {
  * commit-prompt path, committed on their own with run-scoped trailers when the
  * executor had already committed, and discounted by the uncommitted-work gate
  * only where one of those follows. A held fix's files are left out, whoever
- * else changed them.
+ * else changed them, and so is what git ignored before the run.
  */
-export function runRepairFiles(run: RunRecord): string[] {
+export function runRepairFiles(run: RunRecord, ignoredBefore?: IgnoredBeforeRun): string[] {
   const held = heldQuickFix(run)?.held.files ?? [];
-  return [...new Set([...reviewPassRepairs(run), ...quickFixFiles(run)])].filter((path) => !held.includes(path));
+  return stageable([...new Set([...reviewPassRepairs(run), ...quickFixFiles(run)])], ignoredBefore)
+    .filter((path) => !held.includes(path));
 }
 
 /**
@@ -2138,6 +2163,7 @@ async function commitOrphanedReviewRepairs(
   projectDir: string,
   run: RunRecord,
   repairs: readonly string[],
+  ignoredBefore?: IgnoredBeforeRun,
 ): Promise<Error | undefined> {
   if (repairs.length === 0) return undefined;
 
@@ -2156,7 +2182,7 @@ async function commitOrphanedReviewRepairs(
   if (!remaining.clean) return undefined;
 
   try {
-    await commitReviewRepairsIfNeeded(projectDir, run);
+    await commitReviewRepairsIfNeeded(projectDir, run, ignoredBefore);
     return undefined;
   } catch (err) {
     return err as Error;
@@ -2975,6 +3001,7 @@ export async function performCommitPromptIfNeeded(
   commitWatcher?: CommitMsgWatcher,
   baselineDirty?: string[],
   priorStatus?: string,
+  ignoredBefore?: IgnoredBeforeRun,
 ): Promise<CommitPromptOutcome> {
   if (autoCommit || run.status !== "completed") return "not-applicable";
 
@@ -3007,7 +3034,7 @@ export async function performCommitPromptIfNeeded(
   // completion gate already discounted them on that promise. Staged before
   // the count below, so an index the executor left empty does not skip the
   // commit and orphan the repairs the gate just waved through.
-  const reviewStageFailure = await stageReviewRepairs(projectDir, run);
+  const reviewStageFailure = await stageReviewRepairs(projectDir, run, ignoredBefore);
   if (reviewStageFailure) {
     run.status = "failed";
     run.error = `Could not stage review repairs: ${reviewStageFailure.message}`;
@@ -3344,8 +3371,9 @@ async function keepAppliedCompletion(
   // the commit commands cannot sweep it under the task's trailer (WM2048).
   const preexisting = new Set(baselineDirty);
   const found = await findUncommittedWork({ projectDir });
-  const paths = found.paths.filter((p) => !preexisting.has(p));
-  const preRun = found.paths.filter((p) => preexisting.has(p));
+  const mine = withoutUnignored(found.paths, run.unignored);
+  const paths = mine.filter((p) => !preexisting.has(p));
+  const preRun = mine.filter((p) => preexisting.has(p));
   const deleted = deletedAmong(projectDir, paths);
   run.error = formatAppliedCompletionKept({
     cause: reason,
@@ -3355,6 +3383,7 @@ async function keepAppliedCompletion(
     deleted,
     files: await prepareRecoveryPathspecs(projectDir, paths, deleted, found.renames),
     preRun,
+    unignored: run.unignored?.paths,
   });
   info(`\n${run.error}`);
   await toolRexAppendLog(store, taskId, {
@@ -3589,11 +3618,11 @@ async function settleAfterTestGateFailure(
     await withdrawCompletionClaim(opts.store, run, run.error ?? "Test gate failed", opts.projectDir, opts.baselineDirty);
   }
 
-  const repairs = runRepairFiles(run);
+  const repairs = runRepairFiles(run, opts.ignoredBefore);
   if (repairs.length === 0) return;
   if (opts.autoCommit === true) {
     try {
-      await commitReviewRepairsIfNeeded(opts.projectDir, run);
+      await commitReviewRepairsIfNeeded(opts.projectDir, run, opts.ignoredBefore);
     } catch {
       // commitReviewRepairsIfNeeded has already said the repairs remain in
       // the working tree; the run has already failed.
@@ -3975,6 +4004,14 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   };
   await refreshChangedFiles();
 
+  // Asked again after each step that can change an ignore rule.
+  const noteUnignored = async (): Promise<void> => {
+    const now = await readUnignored(projectDir, opts.ignoredBefore);
+    if (now) run.unignored = now;
+    else delete run.unignored;
+  };
+  await noteUnignored();
+
   // A quick review fix that failed and is still in the tree. Same machinery as
   // the review refusals below: withdraw the claim, keep the tree. Asked before
   // the gates, whose result could not be used, and again when the failed test
@@ -4306,6 +4343,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     }
   }
 
+  await noteUnignored();
   if (testGateFailed) {
     await settleAfterTestGateFailure(opts, run, completionHold);
     await recordGateFailureReason(opts, run);
@@ -4397,7 +4435,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // committed, and staging more here would hand the next commit files the
   // executor deliberately left out.
   if (run.status === "completed" && opts.autoCommit !== true) {
-    const staged = await stageRunWork(projectDir, opts.baselineDirty);
+    const staged = await stageRunWork(projectDir, opts.baselineDirty, opts.ignoredBefore);
     if (staged.error) {
       // Not fatal on its own. The gate below is about to look at the same
       // tree and will refuse if this failure actually left work behind, with
@@ -4415,10 +4453,61 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   }
 
   let uncommittedWorkRefused = false;
+  const refuseUncommitted = async (error: string): Promise<void> => {
+    uncommittedWorkRefused = true;
+    run.status = "failed";
+    run.error = error;
+    info(`\n${run.error}`);
+    if (opts.store) {
+      await withdrawCompletionClaim(opts.store, run, run.error, projectDir, opts.baselineDirty);
+    }
+    // Hold the cross-worktree claim rather than letting the run's `finally`
+    // release it. The refusal means finished work is sitting uncommitted in
+    // *this* worktree; a free task is an invitation for another worktree to
+    // claim it and do the same work again. The hold outlives this process
+    // and lapses at the claim's existing TTL, and it re-asserts the claim
+    // when the agent's own status write already released it through the MCP
+    // server — see TaskClaims.hold in process/task-claims.ts.
+    if (opts.claims && run.taskId) {
+      try {
+        const held = await opts.claims.hold(run.taskId, "uncommitted-work");
+        if (held === null) {
+          // Never silent again (run 01c990df): a hold that did not stick
+          // means the task is back on the market with its work uncommitted.
+          detail(
+            `Warning: could not hold the claim on ${run.taskId} — ` +
+              `another worktree may have taken the task, or this run never claimed it.`,
+          );
+        }
+      } catch {
+        // A claims-store failure must not change the run's outcome. The
+        // claim then dies with this pid, as it did before holds existed.
+      }
+    }
+  };
+  // Visible files git ignored before the run: nothing below may commit them,
+  // and the executor may have staged one, so no commit follows at all.
+  const refuseUnignored = async (): Promise<void> => {
+    if (run.status !== "completed" || !run.unignored) return;
+    if (run.unignored.paths.length > 0) {
+      // No commit follows now, so what is staged counts as uncommitted too.
+      const left = await findUncommittedWork({ projectDir, discountPaths: PRD_COMMIT_PATHS });
+      const paths = withoutUnignored(left.paths, run.unignored);
+      const deleted = deletedAmong(projectDir, paths);
+      await refuseUncommitted(formatUnignoredRefusal(
+        run.unignored.paths, paths, deleted, await prepareRecoveryPathspecs(projectDir, paths, deleted, left.renames),
+      ));
+    } else if (opts.ignoredBefore && "wasIgnored" in opts.ignoredBefore) {
+      await refuseUncommitted(
+        `⚠ Refusing to mark this task completed: git could not say what is uncommitted.\n  ${run.unignored.unknown}`,
+      );
+    }
+  };
+  await refuseUnignored();
   if (run.status === "completed") {
     const autoCommit = opts.autoCommit === true;
     const commitPromptFollows = !autoCommit && pendingCommitMessageExists(projectDir);
-    const repairs = runRepairFiles(run);
+    const repairs = runRepairFiles(run, opts.ignoredBefore);
     const pendingRepairs = autoCommit || commitPromptFollows ? repairs : [];
 
     // Neither path above owns the repairs: autoCommit is off, so
@@ -4428,7 +4517,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // did (GitHub #483).
     const repairCommitError =
       !autoCommit && !commitPromptFollows
-        ? await commitOrphanedReviewRepairs(projectDir, run, repairs)
+        ? await commitOrphanedReviewRepairs(projectDir, run, repairs, opts.ignoredBefore)
         : undefined;
 
     const leaked = await findUncommittedWork({
@@ -4441,11 +4530,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       ],
     });
     if (!leaked.clean) {
-      uncommittedWorkRefused = true;
-      run.status = "failed";
       const leakedDeleted = deletedAmong(projectDir, leaked.paths);
       const pathspecs = await prepareRecoveryPathspecs(projectDir, leaked.paths, leakedDeleted, leaked.renames);
-      run.error = repairCommitError
+      const refusal = repairCommitError
         ? formatReviewRepairsUncommittedRefusal(
             leaked.paths,
             repairCommitError.message,
@@ -4454,33 +4541,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
             pathspecs,
           )
         : formatUncommittedWorkRefusal(leaked.paths, leakedDeleted, pathspecs);
-      info(`\n${run.error}`);
-      if (opts.store) {
-        await withdrawCompletionClaim(opts.store, run, run.error, projectDir, opts.baselineDirty);
-      }
-      // Hold the cross-worktree claim rather than letting the run's `finally`
-      // release it. The refusal means finished work is sitting uncommitted in
-      // *this* worktree; a free task is an invitation for another worktree to
-      // claim it and do the same work again. The hold outlives this process
-      // and lapses at the claim's existing TTL, and it re-asserts the claim
-      // when the agent's own status write already released it through the MCP
-      // server — see TaskClaims.hold in process/task-claims.ts.
-      if (opts.claims && run.taskId) {
-        try {
-          const held = await opts.claims.hold(run.taskId, "uncommitted-work");
-          if (held === null) {
-            // Never silent again (run 01c990df): a hold that did not stick
-            // means the task is back on the market with its work uncommitted.
-            detail(
-              `Warning: could not hold the claim on ${run.taskId} — ` +
-                `another worktree may have taken the task, or this run never claimed it.`,
-            );
-          }
-        } catch {
-          // A claims-store failure must not change the run's outcome. The
-          // claim then dies with this pid, as it did before holds existed.
-        }
-      }
+      await refuseUncommitted(
+        run.unignored?.unknown === undefined ? refusal : `${refusal}\n\n${formatIgnoredUnknown(run.unignored.unknown)}`,
+      );
     }
   }
 
@@ -4509,6 +4572,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   }
 
   await runPostTaskTestsIfNeeded(run, projectDir, testCommand, config?.testGate?.maxWorkers, validationSlot);
+  await noteUnignored();
+  await refuseUnignored();
 
   // Attempt to retrieve Codex token usage from the OpenAI API after run completion.
   // This is a best-effort operation: if the API is unavailable or returns zero data,
@@ -4539,6 +4604,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     opts.commitWatcher,
     opts.baselineDirty,
     completionTransition?.from,
+    opts.ignoredBefore,
   );
 
   // Review repairs: only the autoCommit path needs them swept here. The
@@ -4550,7 +4616,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // `commitOrphanedReviewRepairs` ran back at the gate (#483).
   if (opts.autoCommit === true && run.status === "completed" && run.taskId) {
     try {
-      await commitReviewRepairsIfNeeded(projectDir, run);
+      await commitReviewRepairsIfNeeded(projectDir, run, opts.ignoredBefore);
     } catch (err) {
       const error = err as Error;
       run.status = "failed";
@@ -4675,6 +4741,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       autonomous: opts.autonomous,
       baselineUntracked: opts.baselineUntracked,
       baselineDirectories: opts.baselineDirectories,
+      ignoredBefore: opts.ignoredBefore,
     });
   }
 
@@ -4716,6 +4783,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // `findUncommittedWork` (no discounts) is the same view the completion gate
   // takes, minus hench's own runtime artifacts.
   run.uncommittedPaths = (await findUncommittedWork({ projectDir })).paths;
+  await noteUnignored();
 
   // The commit gate's verdict, emitted from the one place that sees every
   // commit regardless of which path made it. "Passed" means the run left

@@ -26,6 +26,8 @@ import { join } from "node:path";
 import { execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { detail, info } from "../../types/output.js";
+import { ignoredEntries, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { readGit } from "../analysis/review-repairs.js";
 import { appendTrailerBlock } from "./commit-trailers.js";
 
 /** The sentinel file the agent writes its proposed commit message to. */
@@ -69,8 +71,22 @@ export interface CommitMsgWatcherOptions {
    * message is committed as written.
    */
   trailers?: readonly string[];
+  /** What git ignored before the run: a staged file among it refuses the commit. */
+  ignoredBefore?: IgnoredBeforeRun;
   /** Test seam — defaults to the real git-backed check. */
   checkOrigin?: (dir: string, origin: RunGitOrigin | undefined) => string | undefined;
+}
+
+/** Why the index must not be committed: it holds files git ignored before the run, or cannot be read. */
+async function stagedUnignored(projectDir: string, before: IgnoredBeforeRun | undefined): Promise<string | undefined> {
+  if (!before || "unavailable" in before) return undefined;
+  try {
+    const staged = await readGit(projectDir, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+    const files = ignoredEntries(staged.split("\0").filter(Boolean), before.wasIgnored);
+    return files.length > 0 ? `git ignored staged files before the run: ${files.slice(0, 10).join(", ")}` : undefined;
+  } catch (err) {
+    return (err as Error).message;
+  }
 }
 
 /**
@@ -162,6 +178,12 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
         `⚠ Auto-commit refused: ${drift}. ` +
           `The staged changes and ${PENDING_COMMIT_FILE} were left untouched.`,
       );
+      return;
+    }
+
+    const unignored = await stagedUnignored(projectDir, opts.ignoredBefore);
+    if (unignored) {
+      info(`⚠ Auto-commit refused: ${unignored}. The staged changes and ${PENDING_COMMIT_FILE} were left untouched.`);
       return;
     }
 

@@ -77,13 +77,26 @@ describe("file copies and restore", () => {
   });
 
   it("knows an ignored file and an ignored folder's contents, not a folder that only holds ignored files", async () => {
-    writeFileSync(at(".gitignore"), "*.log\nbuild/\n");
-    for (const folder of ["build", "logs", "empty"]) mkdirSync(at(folder));
+    writeFileSync(at(".gitignore"), "*.log\nbuild/\ndist/\n");
+    // dist/ is ignored and empty: what is in it later is new.
+    for (const folder of ["build", "logs", "empty", "dist"]) mkdirSync(at(folder));
     writeFileSync(at("build/x"), "");
     writeFileSync(at("logs/a.log"), "");
     const ignored = await readIgnored(repo);
     expect(["build/x", "build/later", "logs/a.log"].filter((path) => !ignored(path))).toEqual([]);
-    expect(["logs/new.ts", "empty/new.ts", "src/work.ts", "staged.ts"].filter(ignored)).toEqual([]);
+    expect(["logs/new.ts", "empty/new.ts", "dist/", "dist/new.js", "src/work.ts", "staged.ts"].filter(ignored)).toEqual([]);
+  });
+
+  it("does not call a file git tracks ignored, beside ignored files or under a rule", async () => {
+    for (const folder of ["build", "all"]) mkdirSync(at(folder));
+    const tracked = ["build/kept.js", "all/kept.js", "kept.log"];
+    for (const path of [...tracked, "build/private.txt"]) writeFileSync(at(path), "");
+    git("add", ...tracked);
+    git("commit", "-qm", "tracked builds", "--", ...tracked);
+    writeFileSync(at(".gitignore"), "*.log\nbuild/\nall/\n");
+    const ignored = await readIgnored(repo);
+    expect(tracked.filter(ignored)).toEqual([]);
+    expect(ignored("build/private.txt")).toBe(true);
   });
 
   it("puts back every file a session touched, dirty or clean, created or deleted, and leaves the index alone", async () => {

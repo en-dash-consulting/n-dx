@@ -194,7 +194,14 @@ items:
     lastModified: "2026-12-31T00:26:00.661Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e5fe9340-f322-4af2-b8f5-73c737f0e10e":
-    lastModified: "2027-01-01T01:35:03.668Z"
+    status: "completed"
+    startedAt: "2027-01-01T01:36:09.154Z"
+    completedAt: "2027-01-01T02:08:37.127Z"
+    endedAt: "2027-01-01T02:08:37.127Z"
+    activeIntervals: [{"end":"2027-01-01T02:08:37.127Z","start":"2027-01-01T01:36:09.154Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One read of git's ignore list before the agent starts guards every place hench stages, commits, rolls back or shows files to the fix's checker."
+    lastModified: "2027-01-01T02:08:37.127Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
     lastModified: "2026-12-31T00:26:03.766Z"

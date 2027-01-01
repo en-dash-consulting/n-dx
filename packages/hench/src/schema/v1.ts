@@ -1811,6 +1811,14 @@ export interface RunQuickFixRecord {
   costUsd?: number;
 }
 
+/** See {@link RunRecord.unignored}. */
+export interface RunUnignored {
+  /** Repository-relative; a folder git ignored as a whole once, with a trailing slash. */
+  paths: string[];
+  /** Why the files could not be told: git could not list them before the run, or now. */
+  unknown?: string;
+}
+
 /**
  * The quick review step (`hench.quickReview`). See {@link RunRecord.quickReview}.
  * Must-fix and should-fix findings go to one fix session ({@link fix}), which
@@ -2389,6 +2397,8 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   uncommittedPaths?: string[];
+  /** What git ignored before the run and showed as uncommitted at its end. Hench stages and commits none of it. */
+  unignored?: RunUnignored;
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by

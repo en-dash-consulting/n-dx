@@ -96,7 +96,8 @@ import type {
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
 import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead, readIgnored } from "../analysis/review-repairs.js";
-import { changedIndexPaths, copyDirtyFiles, hashFiles, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
+import { ignoredEntries, ignoredEntry, readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { changedIndexPaths, copyDirtyFiles, hashFiles, pathsInCommit, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
 import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
@@ -2109,8 +2110,8 @@ export interface QuickFixSessionContext {
  * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
  * The index is read around each session too, because Codex can stage from its
  * shell. A Claude session cannot, so what is staged during one is somebody
- * else's and is left alone. So is a file git ignored before the session, even
- * when the fix made it visible ({@link QuickFixSessionResult.exposed}), and
+ * else's and is left alone. So is a file git ignored before the run or the
+ * session, even when it is visible now ({@link QuickFixSessionResult.exposed}), and
  * everything once the checkout moved ({@link checkoutMoved}). A file git tracks
  * that validation then builds from the fix joins it
  * ({@link QuickFixSessionResult.rebuilt}).
@@ -2134,14 +2135,23 @@ async function runQuickFixSession(
 
   const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
   let copies: FileCopies;
+  const ignoredBeforeRun = (path: string): boolean => ignoredEntry(path, ctx.treeBefore.wasIgnored) !== undefined;
   let wasIgnored: QuickFixStart["wasIgnored"];
   let index: IndexEntries = new Map();
   try {
     copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
-    wasIgnored = await readIgnored(ctx.projectDir);
+    const ignoredNow = await readIgnored(ctx.projectDir);
+    wasIgnored = (path) => ignoredBeforeRun(path) || ignoredNow(path);
     if (canStage) index = await readIndex(copies.root);
   } catch (err) {
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
+  }
+
+  // The session's edits to such a file could not be told from the run's, nor left out of what it reads.
+  const shownNow = ignoredEntries(
+    [...copies.files.keys()].filter((path) => !isHenchRuntimeArtifact(path, repoPrefix)), ctx.treeBefore.wasIgnored);
+  if (shownNow.length > 0) {
+    return { ...base, notStarted: `git ignored these files before the run and shows them now: ${formatExposedFiles(shownNow)}` };
   }
 
   const start: QuickFixStart = { head: copies.head, wasIgnored };
@@ -2179,7 +2189,7 @@ async function runQuickFixSession(
       const { paths } = await changedSince(ctx, start, since);
       if (paths.length === 0) return [];
       const tracked = await readIndex(copies.root);
-      return paths.filter((path) => tracked.has(path));
+      return paths.filter((path) => tracked.has(path) && !wasIgnored(path));
     };
     // Once more after a failure, as after the session.
     const paths = await read().catch(read);
@@ -2193,12 +2203,16 @@ async function runQuickFixSession(
     const visible = [...(await snapshotDirtyState(ctx.projectDir)).keys(), ...committed];
     // Asked last: what another checkout shows says nothing about this one.
     await refuseIfMoved();
-    return [...new Set(visible)].filter(wasIgnored).sort();
+    return [...new Set(visible)].filter((path) => wasIgnored(path) && !isHenchRuntimeArtifact(path, repoPrefix)).sort();
   };
   const undo = async (): Promise<string[]> => {
     const paths = [...touched];
     await refuseIfMoved();
-    await restoreFiles(copies, paths);
+    // A file git ignored before the run, committed since and changed by the fix, goes back to that commit.
+    const head = copies.head;
+    const changedPrivate = head ? (await exposed()).filter((path) => !path.endsWith("/") && !copies.files.has(path)) : [];
+    const committedPrivate = head && changedPrivate.length > 0 ? await pathsInCommit(copies.root, head, changedPrivate) : [];
+    await restoreFiles(copies, [...paths, ...committedPrivate]);
     await restoreIndex(copies, index, [...staged]);
     // A commit of the session's, or a rule outside the repository, still shows them.
     const shown = await exposed();
@@ -2885,6 +2899,8 @@ interface SuccessContext {
   /** Untracked files present before the run, for scoped rollback (#303). */
   baselineUntracked?: string[];
   baselineDirectories?: DirectoryBaseline;
+  /** What git ignored before the run: a rollback keeps it. */
+  ignoredBefore?: IgnoredBeforeRun;
   /** Per-attempt EventAccumulator (event pipeline path). */
   attemptAccumulator?: EventAccumulator;
   /** Cross-retry EventAccumulator (event pipeline path). */
@@ -3019,6 +3035,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         autonomous: ctx.autonomous,
         baselineUntracked: ctx.baselineUntracked,
         baselineDirectories: ctx.baselineDirectories,
+        ignoredBefore: ctx.ignoredBefore,
       });
       if (reviewGate.rejected) {
         run.summary = result.summary;
@@ -3517,6 +3534,8 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+  // Read now: once the run takes a rule away, nothing tells these files from new ones.
+  const ignoredBefore = await readIgnoredBeforeRun(projectDir);
 
   // Quick review: fresh reviewers of the executor's own vendor, on the review
   // model, each one model call with no tools. Bounded like every other
@@ -3527,7 +3546,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const standingQuickFix: { fix?: StandingQuickFix } = {};
   // Its own record of the tree, taken before the agent starts: the baselines
   // above read a failed git as a clean tree, and would show the operator's work.
-  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir) : undefined;
+  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir, ignoredBefore) : undefined;
   const quickReview = quickReviewOpts && treeBefore
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
@@ -3640,6 +3659,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         baselineUntracked,
         baselineDirectories,
         baselineDirty,
+        ignoredBefore,
         reviewOptional: opts.reviewOptional,
         // Stops a retried gate still queued for the validation slot.
         abortSignal: opts.abortSignal,
@@ -3701,7 +3721,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // run's pre-run commit gate offers the leftovers as a checkpoint. Set a
   // positive timeout to restore the timer, knowing it commits unverified.
   const commitWatcher: CommitMsgWatcher = startCommitMsgWatcher(
-    commitMsgWatcherOptions(run, taskId, config, projectDir),
+    { ...commitMsgWatcherOptions(run, taskId, config, projectDir), ...(ignoredBefore ? { ignoredBefore } : {}) },
   );
 
   // Prompt section diagnostics — captured on first attempt, stored on run record.
@@ -4300,6 +4320,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           autonomous,
           baselineUntracked,
           baselineDirectories,
+          ignoredBefore,
           attemptAccumulator,
           runAccumulator,
           readOnlyRetryAvailable: lastSpawnForked && !readOnlyRetryUsed,
@@ -4411,6 +4432,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     baselineUntracked,
     baselineDirectories,
     baselineDirty,
+    ignoredBefore,
     startingHead,
     reviewOptional: opts.reviewOptional,
     configBackstop: opts.configBackstop,

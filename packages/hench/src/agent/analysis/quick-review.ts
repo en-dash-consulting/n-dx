@@ -41,7 +41,9 @@ import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js
 import type { ReviewFinding } from "./adversarial-review.js";
 import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
 import type { FileCopies } from "./file-copies.js";
-import { readGit, readIgnored } from "./review-repairs.js";
+import { ignoredEntry, readIgnoredBeforeRun } from "./ignored-before-run.js";
+import type { IgnoredBeforeRun } from "./ignored-before-run.js";
+import { readGit } from "./review-repairs.js";
 
 /**
  * The reviewer prompt used in the trials (2026-12-29 to 2026-12-30). The
@@ -286,10 +288,12 @@ export interface CollectQuickReviewDiffOptions extends Partial<QuickReviewBaseli
  * read is checked: a list that failed to arrive looks like a clean tree, and
  * the operator's own files would then be shown as the run's.
  *
+ * @param ignoredBefore The run's own read of what git ignores, when it has one.
  * @returns `unavailable`, with the reason, when any part could not be read.
  */
 export async function readQuickReviewBaseline(
   projectDir: string,
+  ignoredBefore?: IgnoredBeforeRun,
 ): Promise<{ baseline: QuickReviewBaseline } | { unavailable: string }> {
   try {
     const origin = captureRunGitOrigin(projectDir);
@@ -298,32 +302,20 @@ export async function readQuickReviewBaseline(
     const status = await readGit(projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]);
     const entries = status.split("\0").filter(Boolean);
     const baselineDirty = entries.map((entry) => entry.slice(3));
+    const ignored = ignoredBefore ?? await readIgnoredBeforeRun(projectDir);
+    if (!ignored || "unavailable" in ignored) throw new Error(ignored?.unavailable ?? "git could not list what it ignores");
     return {
       baseline: {
         baselineDirty,
         baselineUntracked: entries.filter((entry) => entry.startsWith("?? ")).map((entry) => entry.slice(3)),
         baselineOnDisk: await pathsOnDisk(projectDir, baselineDirty),
-        wasIgnored: await readIgnored(projectDir),
+        wasIgnored: ignored.wasIgnored,
         origin,
       },
     };
   } catch (err) {
     return { unavailable: (err as Error).message };
   }
-}
-
-/**
- * The entry git listed when it ignored `path`: the outermost ignored folder
- * it is in, else the path itself. Undefined when git did not ignore it.
- */
-function ignoredEntry(path: string, wasIgnored: (path: string) => boolean): string | undefined {
-  for (let slash = path.indexOf("/"); slash !== -1; slash = path.indexOf("/", slash + 1)) {
-    const folder = path.slice(0, slash + 1);
-    if (wasIgnored(folder)) return folder;
-  }
-  if (wasIgnored(path)) return path;
-  // A nested repository is `dir/` while ignored and `dir` once added.
-  return wasIgnored(`${path}/`) ? `${path}/` : undefined;
 }
 
 /** The first names, then a count of the rest. */
