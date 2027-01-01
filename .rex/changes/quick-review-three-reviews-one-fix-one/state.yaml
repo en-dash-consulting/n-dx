@@ -54,7 +54,14 @@ items:
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4071bb97-bd8e-4adc-8a1a-abeef153a7ba":
-    lastModified: "2027-01-01T03:54:51.847Z"
+    status: "completed"
+    startedAt: "2027-01-01T03:55:37.528Z"
+    completedAt: "2027-01-01T03:57:05.728Z"
+    endedAt: "2027-01-01T03:57:05.728Z"
+    activeIntervals: [{"end":"2027-01-01T03:57:05.728Z","start":"2027-01-01T03:55:37.528Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Both recursive removals in unignored-files.test.ts now pass maxRetries: 10, retryDelay: 100."
+    lastModified: "2027-01-01T03:57:05.728Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "48d4d1d7-6e39-4429-ba8f-4d0d34a24367":
     status: "completed"

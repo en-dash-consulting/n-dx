@@ -274,7 +274,7 @@ describe("files git ignored before the run", () => {
 
       it("commits a file that took the folder's place", async () => {
         write("build/out.txt", PRIVATE);
-        const run = await addsTo(`${RULES}build/\n`, "build", () => rmSync(join(projectDir, "build"), { recursive: true }));
+        const run = await addsTo(`${RULES}build/\n`, "build", () => rmSync(join(projectDir, "build"), { recursive: true, maxRetries: 10, retryDelay: 100 }));
         expectCommitted(run, "build", ["build"]);
       });
 
@@ -303,7 +303,7 @@ describe("files git ignored before the run", () => {
       it("takes the same name written again as the private file", async () => {
         write("generated/old.txt", PRIVATE);
         const run = await addsTo(`${RULES}generated/\n`, "generated/new.ts", () => {
-          rmSync(join(projectDir, "generated"), { recursive: true });
+          rmSync(join(projectDir, "generated"), { recursive: true, maxRetries: 10, retryDelay: 100 });
           dropsRulesExceptPrivate();
           write("generated/old.txt", "written again\n");
         });
