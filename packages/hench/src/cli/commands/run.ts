@@ -2,9 +2,9 @@ import { join } from "node:path";
 import { installRunInterrupt } from "../../process/run-interrupt.js";
 import { createInterface } from "node:readline";
 import { readFileSync, existsSync } from "node:fs";
-import { resolveStore, findNextTask, findActionableTasks as findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout } from "../../prd/rex-gateway.js";
+import { resolveStore, findNextTask, findActionableTasks as findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout, walkTree } from "../../prd/rex-gateway.js";
 import type { PRDItem, PRDStore, TraversalBlock } from "../../prd/rex-gateway.js";
-import { collectEpicTaskIds as collectEpicTasks, selectTaskEntry, TaskNotActionableError } from "../../agent/planning/brief.js";
+import { collectEpicTaskIds as collectEpicTasks, NoActionableTasksError, readAsReset, selectTaskEntry, TaskNotActionableError } from "../../agent/planning/brief.js";
 import type { EscalationConfig, HenchConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord } from "../../schema/index.js";
 import { classifyChangedFiles } from "../../store/file-classifier.js";
 import type { FileCategory } from "../../store/file-classifier.js";
@@ -457,26 +457,28 @@ export async function getEpicScopeInfo(
   store: PRDStore,
   epicId: string,
 ): Promise<EpicScopeInfo> {
-  const doc = await store.loadDocument();
-  const epic = findEpicByIdOrTitle(doc.items, epicId);
+  return epicScopeInfo((await store.loadDocument()).items, epicId);
+}
+
+/** {@link getEpicScopeInfo} for items already read. */
+function epicScopeInfo(items: PRDItem[], epicId: string): EpicScopeInfo {
+  const epic = findEpicByIdOrTitle(items, epicId);
   if (!epic) {
-    throw new EpicNotFoundError(epicId, listEpics(doc.items));
+    throw new EpicNotFoundError(epicId, listEpics(items));
   }
   const resolvedEpicId = epic.id;
   // The epic's own node, for the scope-level block below. `findEpicByIdOrTitle`
   // answers identity (it accepts a title), not the item.
-  const epicItem = findItem(doc.items, resolvedEpicId)?.item;
+  const epicItem = findItem(items, resolvedEpicId)?.item;
   if (!epicItem) {
-    throw new EpicNotFoundError(epicId, listEpics(doc.items));
+    throw new EpicNotFoundError(epicId, listEpics(items));
   }
 
   // Walk the tree and count tasks belonging to this epic
-  const { walkTree } = await import("../../prd/rex-gateway.js");
-
   let totalTasks = 0;
   let completedTasks = 0;
 
-  for (const { item, parents } of walkTree(doc.items)) {
+  for (const { item, parents } of walkTree(items)) {
     // Check if this item is inside the target epic
     const isInEpic =
       item.id === resolvedEpicId ||
@@ -497,9 +499,9 @@ export async function getEpicScopeInfo(
   // Run-specific exclusions (stuck tasks, tasks another worktree holds) are
   // deliberately left out: "there is work here, but this run is skipping it"
   // is a different statement, and the loop reports it separately.
-  const completedIds = collectCompletedIds(doc.items);
-  const epicTaskIds = collectEpicTasks(doc.items, resolvedEpicId);
-  const actionableTasks = findActionable(doc.items, completedIds, Infinity, {})
+  const completedIds = collectCompletedIds(items);
+  const epicTaskIds = collectEpicTasks(items, resolvedEpicId);
+  const actionableTasks = findActionable(items, completedIds, Infinity, {})
     .filter((entry) => epicTaskIds.has(entry.item.id)).length;
 
   const isComplete = totalTasks === 0 || completedTasks === totalTasks;
@@ -1027,16 +1029,21 @@ export async function loadStuckTaskIds(
   escalation?: EscalationConfig,
 ): Promise<Set<string>> {
   if (threshold <= 0) return new Set();
-  const runs = await listRuns(henchDir);
-  const stuck = getStuckTaskIds(
-    runs,
-    threshold,
-    escalation?.enabled ? (taskId) => isEscalationPending(taskId, runs, escalation) : undefined,
-  );
+  const stuck = stuckTaskIds(await listRuns(henchDir), threshold, escalation);
   if (stuck.size > 0) {
     info(`Stuck tasks detected (${stuck.size}): ${[...stuck].join(", ")}`);
   }
   return stuck;
+}
+
+/** {@link loadStuckTaskIds} for runs already read, without its log line. */
+function stuckTaskIds(runs: RunRecord[], threshold: number, escalation?: EscalationConfig): Set<string> {
+  if (threshold <= 0) return new Set();
+  return getStuckTaskIds(
+    runs,
+    threshold,
+    escalation?.enabled ? (taskId) => isEscalationPending(taskId, runs, escalation) : undefined,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1581,34 +1588,181 @@ function resolveSelectedTask(
 }
 
 /**
- * Refuse `--quick-review` for the task `--task` names before the invocation
- * writes anything (`--reset-deferred`, the planning commit). `runOne` makes the
- * same check for every task, but only after those writes.
+ * The `--quick-review` check on a task about to run: throws when the task
+ * resolves to the API provider. Undefined when the flag is not set.
  */
-async function refuseQuickReviewForNamedTask(
+function quickReviewCheck(
+  dir: string,
+  config: HenchConfig,
+  ctx: TaskRunContext | undefined,
+  runs: RunRecord[],
+): ((item: PRDItem) => void) | undefined {
+  if (ctx?.flags["quick-review"] !== "true") return undefined;
+  return (item) => {
+    const { quickReviewError } = resolveSelectedTask(dir, config, ctx, item, runs).settings;
+    if (quickReviewError) throw quickReviewError;
+  };
+}
+
+/** Which task {@link selectRunTask} may pick. */
+interface RunTaskSelection {
+  taskId?: string;
+  excludeTaskIds?: Set<string>;
+  epicId?: string;
+  tags?: string[];
+  assignee?: string;
+  wouldResetIds?: ReadonlySet<string>;
+  /** The invocation's flags: `--queue-only` and `--require-unblocked` narrow the choice. */
+  flags: Record<string, string>;
+  /** See `SelectTaskOptions.beforeClaim`; a throw also ends the walk of the run queue. */
+  beforeClaim?: (item: PRDItem) => void;
+  /** Read-only claims also leave the run queue as it is. */
+  claims: TaskClaims;
+  /** Say nothing about the run queue: the run itself will. */
+  quiet?: boolean;
+}
+
+/**
+ * The task a run takes next, claimed.
+ *
+ * The planned run queue (the dashboard's Queue panel) steers plain
+ * autoselection: its first item that can run goes next, before rex's own
+ * pick. A filter the person asked for (--task, --epic, --tags, --mine) wins
+ * over it. Each item is taken as an explicit --task would be. Only a final
+ * refusal takes an item off: one that is finished (or otherwise not
+ * actionable) or no longer in the PRD. One that is blocked, still in the
+ * Inbox or held by another worktree may run later, so it is passed over and
+ * kept. The caller reads the PRD before this touches the queue, so a read
+ * that fails leaves the queue as it was.
+ *
+ * `--queue-only` (the dashboard's Run button on the queue) confines the run
+ * to the queue: an autoselected task comes from it or the run ends
+ * ({@link RunQueueDrainedError}).
+ */
+async function selectRunTask(
+  henchDir: string,
+  items: PRDItem[],
+  tree: Awaited<ReturnType<typeof loadV2Tree>>,
+  selection: RunTaskSelection,
+): Promise<Awaited<ReturnType<typeof selectTaskEntry>>> {
+  const { taskId, excludeTaskIds, epicId, tags, assignee, wouldResetIds, flags, beforeClaim, claims, quiet } = selection;
+  const { readOnly } = claims;
+  const queueOnly = flags["queue-only"] === "true";
+  let refusal: unknown;
+  const common = {
+    ...(tree ? { tree } : {}),
+    ...(wouldResetIds ? { wouldResetIds } : {}),
+    ...(beforeClaim
+      ? {
+          beforeClaim: (item: PRDItem): void => {
+            try {
+              beforeClaim(item);
+            } catch (err) {
+              refusal = err;
+              throw err;
+            }
+          },
+        }
+      : {}),
+    claims,
+  };
+  if (!taskId && (queueOnly || (!epicId && !tags?.length && !assignee && (await readRunQueue(henchDir)).length > 0))) {
+    const queued = await takeFromRunQueue(
+      henchDir,
+      (id) => selectTaskEntry(items, { ...common, taskId: id, requireUnblocked: true }),
+      {
+        dryRun: readOnly,
+        stop: (err) => refusal !== undefined && err === refusal,
+        // Finished or gone is final; blocked and deferred are statuses a task leaves again, so it waits.
+        final: (_id, err) =>
+          (err instanceof TaskNotActionableError && QUEUE_FINAL_STATUSES.has(err.status)) || err instanceof TaskNotFoundError,
+        ...(excludeTaskIds ? { skip: excludeTaskIds } : {}),
+      },
+    );
+    if (!quiet) {
+      for (const skip of queued.skipped) {
+        const off = skip.dropped ? (readOnly ? " and would take it off the queue" : " and took it off the queue") : "";
+        info(`Run queue: passed over ${skip.taskId} (${skip.reason})${off}.`);
+      }
+      if (queued.removalError) warn(`Run queue: could not update the queue (${queued.removalError}); it is tidied on a later run.`);
+      if (queued.picked) info(`Run queue: running ${queued.picked.taskId}, next in the queue.`);
+    }
+    if (queued.picked) return queued.picked.value;
+    if (queueOnly) throw new RunQueueDrainedError(queued.skipped.filter((s) => !s.dropped).length);
+  }
+  return selectTaskEntry(items, {
+    ...common,
+    ...(taskId ? { taskId } : {}),
+    ...(excludeTaskIds ? { excludeTaskIds } : {}),
+    ...(epicId ? { epicId } : {}),
+    ...(tags ? { tags } : {}),
+    ...(assignee ? { assignee } : {}),
+    // A queue-plan lane step: refuse the explicit task while a blocker is open,
+    // so `&&` stops even when the step before exited 0 without completing.
+    ...(taskId && flags["require-unblocked"] === "true" ? { requireUnblocked: true } : {}),
+  });
+}
+
+/** True when the person picks the task from a menu, which opens after `--reset-deferred`. */
+function asksForTask(flags: Record<string, string>): boolean {
+  return !flags.task && flags.auto !== "true" && flags.loop !== "true" && flags["epic-by-epic"] !== "true" &&
+    flags["dry-run"] !== "true" && Boolean(process.stdin.isTTY);
+}
+
+/**
+ * Refuse `--quick-review` for the task the invocation takes first before it
+ * writes anything (`--reset-deferred`, the planning commit). `runOne` makes the
+ * same check for every task, but only after those writes. Selects as the run
+ * will, with the tasks `--reset-deferred` returns read as pending, and claims,
+ * dequeues and prints nothing. An autoselecting run that finds no task is left
+ * to report that itself.
+ */
+async function refuseQuickReviewForFirstTask(
   dir: string,
   henchDir: string,
   rexDir: string,
   config: HenchConfig,
   ctx: TaskRunContext,
-  assignee: string | undefined,
+  filters: { tags?: string[]; assignee?: string },
 ): Promise<void> {
   const { flags } = ctx;
-  if (flags["quick-review"] !== "true" || !flags.task || flags["epic-by-epic"] === "true") return;
+  if (flags["quick-review"] !== "true" || asksForTask(flags)) return;
+  const epicByEpic = flags["epic-by-epic"] === "true";
+  const taskId = epicByEpic ? undefined : flags.task;
   const store = await resolveStore(rexDir);
   const { items } = await store.loadDocument();
-  const tree = await loadV2Tree(store);
-  const { item } = await selectTaskEntry(items, {
-    taskId: flags.task,
-    ...(tree ? { tree } : {}),
-    ...(flags["reset-deferred"] === "true"
-      ? { wouldResetIds: new Set(collectResettableTasks(items, assignee).map((t) => t.id)) }
-      : {}),
-    ...(flags["require-unblocked"] === "true" ? { requireUnblocked: true } : {}),
-    claims: TaskClaims.forProject(dir, { readOnly: true }),
-  });
-  const { settings } = resolveSelectedTask(dir, config, ctx, item, await listRuns(henchDir));
-  if (settings.quickReviewError) throw settings.quickReviewError;
+  const wouldResetIds = flags["reset-deferred"] === "true"
+    ? new Set(collectResettableTasks(items, filters.assignee).map((t) => t.id))
+    : undefined;
+
+  let epicId: string | undefined;
+  if (epicByEpic) {
+    const asReset = wouldResetIds ? readAsReset(items, wouldResetIds) : items;
+    epicId = listEpics(items).find((epic) => epicScopeInfo(asReset, epic.id).hasActionableTasks)?.id;
+    if (!epicId) return;
+  } else if (flags.epic) {
+    epicId = findEpicByIdOrTitle(items, flags.epic)?.id;
+    if (!epicId) return;
+  }
+
+  const runs = await listRuns(henchDir);
+  try {
+    await selectRunTask(henchDir, items, await loadV2Tree(store), {
+      ...(taskId ? { taskId } : { excludeTaskIds: stuckTaskIds(runs, config.maxFailedAttempts, config.escalation) }),
+      ...(epicId ? { epicId } : {}),
+      // --epic-by-epic applies no tag filter.
+      ...(filters.tags && !epicByEpic ? { tags: filters.tags } : {}),
+      ...(filters.assignee ? { assignee: filters.assignee } : {}),
+      ...(wouldResetIds ? { wouldResetIds } : {}),
+      flags,
+      beforeClaim: quickReviewCheck(dir, config, ctx, runs),
+      claims: TaskClaims.forProject(dir, { readOnly: true }),
+      quiet: true,
+    });
+  } catch (err) {
+    if (err instanceof RunQueueDrainedError || err instanceof NoActionableTasksError) return;
+    throw err;
+  }
 }
 
 async function runOne(
@@ -1715,85 +1869,24 @@ async function runOne(
   // Its "No actionable tasks" error is the sentinel `--loop` reads as "done",
   // and is deliberately left to propagate exactly as it did from the brief.
   const selectionTree = await loadV2Tree(store);
-  // --quick-review on a task that resolves to the API provider refuses the
-  // whole invocation, before the task is claimed or taken off the queue.
-  let quickReviewRefusal: CLIError | undefined;
-  const beforeClaim = settingsCtx?.flags["quick-review"] === "true" && !dryRun
-    ? (item: PRDItem): void => {
-        quickReviewRefusal = resolveSelectedTask(dir, config, settingsCtx, item, runs).settings.quickReviewError;
-        if (quickReviewRefusal) throw quickReviewRefusal;
-      }
-    : undefined;
-  // The planned run queue (the dashboard's Queue panel) steers plain
-  // autoselection: its first item that can run goes next, before rex's own
-  // pick. A filter the person asked for (--task, --epic, --tags, --mine) wins
-  // over it. Each item is taken as an explicit --task would be. Only a final
-  // refusal takes an item off: one that is finished (or otherwise not
-  // actionable) or no longer in the PRD. One that is blocked, still in the
-  // Inbox or held by another worktree may run later, so it is passed over and
-  // kept. The PRD is read once, before the queue is touched: a read that fails
-  // throws here, as rex's own pick would, and leaves the queue as it was.
-  //
-  // `--queue-only` (the dashboard's Run button on the queue) confines the run
-  // to the queue: an autoselected task comes from it or the run ends
-  // (RunQueueDrainedError), and an explicit --task that is on it is taken off
-  // as it starts, exactly as an autoselected item is.
-  const queueOnly = settingsCtx?.flags["queue-only"] === "true";
-  let queuedPick = false;
-  if (!taskId && (queueOnly || (!epicId && !tags?.length && !assignee && (await readRunQueue(henchDir)).length > 0))) {
-    const queueItems = (await store.loadDocument()).items;
-    const queued = await takeFromRunQueue(
-      henchDir,
-      async (id) => selectTaskEntry(queueItems, {
-        ...(selectionTree ? { tree: selectionTree } : {}),
-        taskId: id,
-        requireUnblocked: true,
-        ...(wouldResetIds ? { wouldResetIds } : {}),
-        ...(beforeClaim ? { beforeClaim } : {}),
-        claims,
-      }),
-      {
-        dryRun,
-        stop: (err) => quickReviewRefusal !== undefined && err === quickReviewRefusal,
-        // Finished or gone is final; blocked and deferred are statuses a task leaves again, so it waits.
-        final: (_id, err) =>
-          (err instanceof TaskNotActionableError && QUEUE_FINAL_STATUSES.has(err.status)) || err instanceof TaskNotFoundError,
-        ...(excludeTaskIds ? { skip: excludeTaskIds } : {}),
-      },
-    );
-    for (const skip of queued.skipped) {
-      const off = skip.dropped ? (dryRun ? " and would take it off the queue" : " and took it off the queue") : "";
-      info(`Run queue: passed over ${skip.taskId} (${skip.reason})${off}.`);
-    }
-    if (queued.removalError) warn(`Run queue: could not update the queue (${queued.removalError}); it is tidied on a later run.`);
-    if (queued.picked) {
-      info(`Run queue: running ${queued.picked.taskId}, next in the queue.`);
-      taskId = queued.picked.value.item.id;
-      queuedPick = true;
-    } else if (queueOnly) {
-      throw new RunQueueDrainedError(queued.skipped.filter((s) => !s.dropped).length);
-    }
-  }
-  const explicitQueued = queueOnly && !dryRun && taskId !== undefined && !queuedPick ? taskId : undefined;
-  const selected = await selectTaskEntry((await store.loadDocument()).items, {
-    ...(selectionTree ? { tree: selectionTree } : {}),
+  const selected = await selectRunTask(henchDir, (await store.loadDocument()).items, selectionTree, {
     ...(taskId ? { taskId } : {}),
     ...(excludeTaskIds ? { excludeTaskIds } : {}),
     ...(epicId ? { epicId } : {}),
     ...(tags ? { tags } : {}),
     ...(assignee ? { assignee } : {}),
     ...(wouldResetIds ? { wouldResetIds } : {}),
-    // A queue-plan lane step: refuse the explicit task while a blocker is open,
-    // so `&&` stops even when the step before exited 0 without completing.
-    ...(taskId && settingsCtx?.flags["require-unblocked"] === "true" ? { requireUnblocked: true } : {}),
-    ...(beforeClaim ? { beforeClaim } : {}),
+    flags: settingsCtx?.flags ?? {},
+    // --quick-review on a task that resolves to the API provider refuses the
+    // whole invocation, before the task is claimed or taken off the queue.
+    ...(dryRun ? {} : { beforeClaim: quickReviewCheck(dir, config, settingsCtx, runs) }),
     claims,
   });
   // --queue-only with an explicit task: it starts, so it leaves the queue, as
   // an autoselected item does. A task the selection above refused stays on it.
-  if (explicitQueued) {
+  if (taskId && !dryRun && settingsCtx?.flags["queue-only"] === "true") {
     try {
-      await removeFromRunQueue(henchDir, [explicitQueued]);
+      await removeFromRunQueue(henchDir, [taskId]);
     } catch (err) {
       warn(`Run queue: could not update the queue (${err instanceof Error ? err.message : String(err)}); it is tidied on a later run.`);
     }
@@ -2289,7 +2382,7 @@ export async function cmdRun(
     if (invocationSettings.reviewPairError) throw invocationSettings.reviewPairError;
     // A task's saved provider can lift this refusal, so it stands here only when
     // --provider, which outranks a saved one, chose the API. Otherwise it is made
-    // per task: below for --task, and in runOne before the claim.
+    // per task: below for the first one, and in runOne before each claim.
     if (invocationSettings.quickReviewError && invocationSettings.provider.source === "cli-flag") {
       throw invocationSettings.quickReviewError;
     }
@@ -2353,10 +2446,10 @@ export async function cmdRun(
   const gateTree = createPerTaskTreeGate(rexDir);
 
   if (!dryRun) {
-    await refuseQuickReviewForNamedTask(
+    await refuseQuickReviewForFirstTask(
       dir, henchDir, rexDir, config,
       { flags, configuredHenchKeys, llmConfig, vendor: llmVendor, autonomous: autonomousInvocation },
-      assignee,
+      { ...(tagsFilter ? { tags: tagsFilter } : {}), ...(assignee ? { assignee } : {}) },
     );
   }
 
@@ -2729,7 +2822,7 @@ export async function cmdRun(
 
     // Task selection: --task > interactive (TTY) > autoselect
     // In loop mode, always autoselect (skip interactive)
-    if (!taskId && !auto && !loop && process.stdin.isTTY && !dryRun) {
+    if (asksForTask(flags)) {
       taskId = await selectTask(dir, rexDir, epicId, assignee);
     }
     // If --auto, --loop, or non-TTY, taskId stays undefined → assembleTaskBrief autoselects

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,17 +15,17 @@ import {
   QUICK_REVIEW_PROMPT,
   buildQuickReviewMessage,
   collectQuickReviewDiff,
-  pathsOnDisk,
+  readQuickReviewBaseline,
   untrackedFileDiff,
   writeQuickReviewReply,
 } from "../../src/agent/analysis/quick-review.js";
-import {
-  captureBaselineDirty,
-  captureBaselineRenameSources,
-  captureBaselineUntracked,
-} from "../../src/agent/lifecycle/shared.js";
+import { chargeQuickReviewToRun } from "../../src/agent/lifecycle/cli-loop.js";
+import { runQuickReviewStep } from "../../src/agent/lifecycle/quick-review-step.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
+import type { RunRecord } from "../../src/schema/index.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
+import { writeFakeCli } from "../../../llm-client/tests/helpers/fake-cli.js";
+import { untilStarted } from "../helpers/until-started.js";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" });
@@ -198,13 +198,9 @@ describe("what the reviewers must not see", () => {
 
   /** Snapshot what is dirty now, as cli-loop does before the agent starts. */
   const snapshot = async () => {
-    const baselineUntracked = await captureBaselineUntracked(repo);
-    const dirty = await captureBaselineDirty(repo);
-    return {
-      baselineUntracked,
-      baselineDirty: [...dirty, ...await captureBaselineRenameSources(repo)],
-      baselineOnDisk: await pathsOnDisk(repo, [...new Set([...baselineUntracked, ...dirty])]),
-    };
+    const read = await readQuickReviewBaseline(repo);
+    if ("unavailable" in read) throw new Error(read.unavailable);
+    return read.baseline;
   };
 
   async function collect(baseline: Partial<Awaited<ReturnType<typeof snapshot>>> = {}) {
@@ -371,6 +367,49 @@ describe("what the reviewers must not see", () => {
   });
 });
 
+describe("what git ignored before the run", () => {
+  let repo: string;
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "hench-quick-ignored-"));
+    git(repo, "init", "-q");
+    git(repo, "config", "user.email", "t@example.com");
+    git(repo, "config", "user.name", "T");
+    git(repo, "config", "commit.gpgsign", "false");
+  });
+
+  afterEach(() => rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  it("names at most ten entries and counts the rest, a folder and a nested repository once", async () => {
+    writeFileSync(join(repo, ".gitignore"), "*.log\nprivate/\nnested/\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "base");
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    for (let i = 10; i < 20; i++) writeFileSync(join(repo, `${i}.log`), "PRIVATE");
+    mkdirSync(join(repo, "private", "deep"), { recursive: true });
+    for (const name of ["a.txt", "deep/b.txt"]) writeFileSync(join(repo, "private", name), "PRIVATE");
+    mkdirSync(join(repo, "nested"));
+    git(join(repo, "nested"), "init", "-q");
+    writeFileSync(join(repo, "nested", "c.txt"), "PRIVATE");
+    const read = await readQuickReviewBaseline(repo);
+    if ("unavailable" in read) throw new Error(read.unavailable);
+
+    writeFileSync(join(repo, ".gitignore"), "");
+    writeFileSync(join(repo, "new.ts"), "export const fresh = 1;\n");
+    const scope = await collectQuickReviewDiff(repo, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...read.baseline });
+
+    expect(scope.unignored).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `${i + 10}.log`), "and 2 more that git ignored before the run",
+    ]);
+    expect(scope.files).toEqual([".gitignore", "new.ts"]);
+    expect(scope.diff).not.toContain("PRIVATE");
+  });
+
+  it("gives a reason instead of an empty record when git cannot name the checkout", async () => {
+    expect(await readQuickReviewBaseline(repo)).toEqual({ unavailable: "git could not say which commit is checked out" });
+  });
+});
+
 describe("writeQuickReviewReply", () => {
   it("saves the reply as it came, beside the report", async () => {
     const henchDir = mkdtempSync(join(tmpdir(), "hench-quick-reply-"));
@@ -475,5 +514,68 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   it("stops the call at the session time limit", async () => {
     await expect(reviewer({ timeoutMs: 300 })("HANG")).rejects.toThrow(/timed out/);
+  });
+});
+
+describe("createQuickReviewer (Codex CLI)", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hench-quick-codex-"));
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  it("charges the step and the run once for a reviewer that reports usage and then times out", async () => {
+    const ready = join(dir, "ready");
+    const usageLine = `${JSON.stringify({
+      type: "turn.completed",
+      usage: { input_tokens: 10, output_tokens: 4, cached_input_tokens: 3 },
+    })}\n`;
+    const cliBinary = writeFakeCli(dir, {
+      name: "codex",
+      codexConfigRead: {},
+      // The usage is in the pipe before `ready` exists.
+      script: `
+        import fs from 'node:fs';
+        fs.writeSync(1, ${JSON.stringify(usageLine)});
+        fs.writeFileSync(${JSON.stringify(ready)}, 'x');
+        setTimeout(() => process.exit(0), 60_000);
+      `,
+    });
+
+    const { outcome, windowMs } = await untilStarted({
+      windowsMs: [1_500, 30_000],
+      started: () => existsSync(ready),
+      attempt: async (timeoutMs) => {
+        const run = { id: "run-1", tokenUsage: { input: 0, output: 0 } } as RunRecord;
+        const review = createQuickReviewer({
+          vendor: "codex",
+          llmConfig: { vendor: "codex" },
+          cliBinary,
+          cliEnv: { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+          model: "gpt-test",
+          timeoutMs,
+        });
+        const { record } = await runQuickReviewStep({
+          run,
+          reviews: 1,
+          model: "gpt-test",
+          taskTitle: "T",
+          taskBrief: "b",
+          collect: async () => ({ diff: "+a\n", files: ["a.ts"], testFiles: [], omittedFiles: [] }),
+          review,
+          charge: (usage) => chargeQuickReviewToRun(run, usage, "gpt-test", "codex"),
+        });
+        return { run, record };
+      },
+    });
+
+    expect(existsSync(ready)).toBe(true);
+    expect(outcome.record.failures).toEqual([`reviewer 1: codex exec timed out after ${windowMs}ms`]);
+    expect(outcome.record.usable).toBe(0);
+    expect(outcome.record.spend).toEqual({ turns: 1, input: 7, output: 4, cacheCreationInput: 0, cacheReadInput: 3 });
+    expect(outcome.run.tokenUsage).toMatchObject({ input: 7, output: 4, cacheReadInput: 3 });
+    expect(outcome.run.turnTokenUsage).toHaveLength(1);
   });
 });

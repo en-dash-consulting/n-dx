@@ -155,7 +155,7 @@ describe("formatRunQuickReviewStatus", () => {
     "names the files from before the run in a step %s", (_label, extra) => {
       const lines = formatRunQuickReviewStatus({ ...base, ...extra, preRunFiles: ["src/mine.ts", "b.ts"] });
       expect(lines).toContain(
-        "        2 file(s) left out of the diff, which may hold changes from before the run: src/mine.ts, b.ts",
+        "        Left out of the diff, may hold changes from before the run: src/mine.ts, b.ts",
       );
     });
 

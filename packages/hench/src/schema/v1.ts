@@ -1828,7 +1828,8 @@ export interface RunQuickReviewRecord {
   omittedFiles?: string[];
   /**
    * Changed files whose contents the reviewers were not shown, because they
-   * hold, or may hold, changes from before the run.
+   * hold, or may hold, changes from before the run, or git ignored them then
+   * (a folder once; past ten such entries the last item counts the rest).
    */
   preRunFiles?: string[];
   /** Set when no quick review ran at all: no reviewer started, or none reported. */

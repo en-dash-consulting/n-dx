@@ -84,7 +84,7 @@ import {
   collectQuickReviewDiff,
   formatExposedFiles,
   heldQuickFix,
-  pathsOnDisk,
+  readQuickReviewBaseline,
   writeQuickReviewReply,
   writeQuickReviewReport,
   writeQuickUndonePatch,
@@ -175,7 +175,6 @@ import {
   type DirectoryBaseline,
   captureBaselineDirty,
   hasPreRunWorkOutsidePrd,
-  captureBaselineRenameSources,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -3529,14 +3528,10 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Taken before the executor runs: changes already in the tree keep the fix
   // session from starting (see QuickFixSessionContext.preRunWork).
   const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
-  const quickReviewBaseline = quickReviewOpts
-    ? {
-        baselineUntracked,
-        baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)],
-        baselineOnDisk: await pathsOnDisk(projectDir, [...new Set([...baselineUntracked, ...baselineDirty])]),
-      }
-    : undefined;
-  const quickReview = quickReviewOpts
+  // Its own record of the tree, taken before the agent starts: the baselines
+  // above read a failed git as a clean tree, and would show the operator's work.
+  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir) : undefined;
+  const quickReview = quickReviewOpts && treeBefore
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
         const reviewerOptions = {
@@ -3576,9 +3571,16 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             preflight: async () => {
               if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
+              if ("unavailable" in treeBefore) return `could not read the working tree before the run: ${treeBefore.unavailable}`;
+              const moved = checkRunGitOrigin(projectDir, treeBefore.baseline.origin);
+              if (moved) return `the diff would be another checkout's: ${moved}`;
               return budgetReached() ?? (await spendGate?.())?.message;
             },
-            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...quickReviewBaseline }),
+            collect: async () => {
+              // Refused above; never collect without the record.
+              if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
+              return collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...treeBefore.baseline });
+            },
             review: (prompt) => reviewer!(prompt),
             ...(checker ? { check: checker } : {}),
             save: () => saveRun(henchDir, run),

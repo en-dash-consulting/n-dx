@@ -1,5 +1,15 @@
 schema: "rex/v2"
 items:
+  "089ac496-fa14-4c5c-9568-5c36c73a8b56":
+    status: "completed"
+    startedAt: "2027-01-01T00:12:56.052Z"
+    completedAt: "2027-01-01T00:20:58.480Z"
+    endedAt: "2027-01-01T00:20:58.480Z"
+    activeIntervals: [{"end":"2027-01-01T00:20:58.480Z","start":"2027-01-01T00:12:56.052Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "readQuickReviewBaseline takes one checked record before the executor starts; what git ignored then is named and never shown; no reviewer starts without the record or after the checkout moved."
+    lastModified: "2027-01-01T00:20:58.480Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "0cc2269c-1040-4184-b669-601aff34778c":
     status: "completed"
     startedAt: "2026-12-31T21:42:37.051Z"
@@ -12,6 +22,16 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "181e4f01-676a-4b70-bd75-2c3c9aab28b8":
     lastModified: "2026-12-31T00:25:57.569Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "186d6cf8-3e90-40c3-bbba-c0c007f70193":
+    status: "completed"
+    startedAt: "2027-01-01T00:23:56.778Z"
+    completedAt: "2027-01-01T00:34:27.222Z"
+    endedAt: "2027-01-01T00:34:27.222Z"
+    activeIntervals: [{"end":"2027-01-01T00:34:27.222Z","start":"2027-01-01T00:23:56.778Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The first task a run would take is selected with the run's own selector and checked before --reset-deferred or the planning commit writes."
+    lastModified: "2027-01-01T00:34:27.222Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
@@ -95,7 +115,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T23:45:11.716Z"
+    lastModified: "2027-01-01T00:12:31.797Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
@@ -155,6 +175,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Added hench.quickReview.enabled/reviews (schema, zod, CONFIG_FIELDS, web field list, core validators and BOOLEAN/NUMBER settings), --quick-review/--no-quick-review resolved in run-settings, API refusal/warning, --resolve quickReview block, help text, docs, tests, changeset."
     lastModified: "2026-12-31T00:45:57.328Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f40aa2df-94b7-449a-ac43-27eedb15d6db":
+    status: "completed"
+    startedAt: "2027-01-01T00:21:08.385Z"
+    completedAt: "2027-01-01T00:23:46.468Z"
+    endedAt: "2027-01-01T00:23:46.468Z"
+    activeIntervals: [{"end":"2027-01-01T00:23:46.468Z","start":"2027-01-01T00:21:08.385Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A failed quick reviewer call's reported tokens are charged once to the step and the run, as it fails."
+    lastModified: "2027-01-01T00:23:46.468Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T00:26:09.931Z"
