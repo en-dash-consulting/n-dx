@@ -97,7 +97,14 @@ items:
     lastModified: "2026-12-31T01:48:04.832Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d0605b74-8cd3-4e17-8cc0-dd7f175d8624":
-    lastModified: "2027-01-01T02:46:38.134Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:49:25.802Z"
+    completedAt: "2027-01-01T02:53:08.241Z"
+    endedAt: "2027-01-01T02:53:08.241Z"
+    activeIntervals: [{"end":"2027-01-01T02:53:08.241Z","start":"2027-01-01T02:49:25.802Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The Claude CLI provider puts reported usage on its errors and sums the attempts of a retried call in complete()."
+    lastModified: "2027-01-01T02:53:08.241Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2195426-3ec9-431c-a087-d8e43f980526":
     status: "completed"

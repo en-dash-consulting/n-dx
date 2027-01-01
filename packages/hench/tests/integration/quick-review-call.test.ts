@@ -517,7 +517,7 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
-  const reviewer = (extra: { signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
+  const reviewer = (extra: { cliBinary?: string; signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
     vendor: "claude",
     llmConfig: { vendor: "claude" },
     cliBinary: binary,
@@ -576,6 +576,33 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   it("stops the call at the session time limit", async () => {
     await expect(reviewer({ timeoutMs: 300 })("HANG")).rejects.toThrow(/timed out/);
+  });
+
+  it("charges the step and the run once for a reviewer that fails after spending tokens", async () => {
+    const cliBinary = writeFakeCli(dir, {
+      name: "claude-failing",
+      drainStdin: true,
+      exitCode: 1,
+      stdout: JSON.stringify({
+        type: "result", is_error: true, api_error_status: 400, result: "output limit reached",
+        usage: { input_tokens: 9, output_tokens: 32_000 },
+      }),
+    });
+    const run = { id: "run-1", tokenUsage: { input: 0, output: 0 } } as RunRecord;
+    const { record: step } = await runQuickReviewStep({
+      run,
+      reviews: 1,
+      model: "claude-opus-5",
+      taskTitle: "T",
+      taskBrief: "b",
+      collect: async () => ({ diff: "+a\n", files: ["a.ts"], testFiles: [], omittedFiles: [] }),
+      review: reviewer({ cliBinary }),
+      charge: (usage) => chargeQuickReviewToRun(run, usage, "claude-opus-5", "claude"),
+    });
+    expect(step.failures).toEqual(["reviewer 1: output limit reached (HTTP 400)"]);
+    expect(step.spend).toEqual({ turns: 1, input: 9, output: 32_000, cacheCreationInput: 0, cacheReadInput: 0 });
+    expect(run.tokenUsage).toMatchObject({ input: 9, output: 32_000 });
+    expect(run.turnTokenUsage).toHaveLength(1);
   });
 });
 
