@@ -884,9 +884,11 @@ const DEFAULT_PARENT_POLL_MS = 500;
  *   The parent-lifetime channel; defaults to this process's IPC channel, if any.
  * @param {() => boolean} [options.channelClosed]
  *   Whether this process had an IPC channel that already closed; defaults to
- *   `process.connected === false`. With the channel, it is the evidence that a
- *   dead parent pid that is no longer this process's parent died while this
- *   process was still starting, rather than being inherited from further up.
+ *   `process.connected === false`. It is the evidence that a dead pid that is
+ *   not this process's parent was its parent, and died while this process was
+ *   still starting. While the channel is open the pid may be a stale value a
+ *   living spawner passed on, so it stops nothing and only the channel's close
+ *   counts.
  * @returns {() => void}
  */
 export function watchParentProcess({
@@ -902,26 +904,27 @@ export function watchParentProcess({
   delete env[PARENT_PID_ENV];
   const parentPid = Number(raw);
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
-  if (ppid() !== parentPid) {
-    // Reparented before this ran: the parent died while this process loaded.
-    if ((channel || channelClosed()) && !isAlive(parentPid)) {
-      void Promise.resolve().then(onParentGone).catch(() => {});
-    }
-    return () => {};
-  }
+  const namesParent = ppid() === parentPid;
+  if (!namesParent && isAlive(parentPid)) return () => {};
 
   let watching = true;
+  let timer;
   const gone = () => {
     if (!watching) return;
     watching = false;
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
   };
-  const timer = setInterval(() => {
-    if (ppid() === parentPid && isAlive(parentPid)) return;
+  if (namesParent) {
+    timer = setInterval(() => {
+      if (ppid() === parentPid && isAlive(parentPid)) return;
+      gone();
+    }, intervalMs);
+    timer.unref();
+  } else if (channelClosed()) {
+    // Reparented before this ran: the parent died while this process loaded.
     gone();
-  }, intervalMs);
-  timer.unref();
+  }
   if (channel) {
     channel.unref();
     channel.once("disconnect", gone);

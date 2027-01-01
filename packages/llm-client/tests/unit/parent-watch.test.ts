@@ -28,15 +28,42 @@ describe("watchParentProcess", () => {
     expect(env[PARENT_PID_ENV]).toBeUndefined();
   });
 
-  it("takes a parent that died before the watch started as gone, given the channel it spawned (POSIX)", async () => {
+  it("takes a parent that died before the watch started as gone, given the channel it closed (POSIX)", async () => {
     // Killed while this CLI was still loading: already reparented, the pid dead.
-    const open = Object.assign(new EventEmitter(), { unref: vi.fn() });
-    for (const evidence of [{ channel: open }, { channel: null, channelClosed: () => true }]) {
-      const onParentGone = vi.fn();
-      watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, ...evidence });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(onParentGone).toHaveBeenCalledTimes(1);
-    }
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, channel: null, channelClosed: () => true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps running on a dead pid that is not its parent's while its channel is open", async () => {
+    // A launcher passed on a stale value; the channel says the launcher is alive.
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, channel, channelClosed: () => false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    expect(channel.unref).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a parent that died before the watch started as gone once its channel reports the close (POSIX)", async () => {
+    // The parent is dead, but this process has not read the end of the channel yet.
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, channel, channelClosed: () => false });
+    channel.emit("disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops watching the channel behind a stale pid when asked", async () => {
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    const stop = watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, channel, channelClosed: () => false });
+    stop();
+    channel.emit("disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).not.toHaveBeenCalled();
   });
 
   it("leaves a live pid that is not its parent's alone, even with a channel", async () => {

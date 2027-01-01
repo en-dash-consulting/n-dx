@@ -10,6 +10,9 @@
  * `taskkill /T /F` on the server's own pid (`terminateOwnTree`), a force-stop
  * that leaves the port file behind.
  *
+ * A stale `NDX_PARENT_PID`, naming a process that has already exited, does not
+ * stop a server whose real starter is alive: its open IPC channel proves it is.
+ *
  * Without a watch — no `NDX_PARENT_PID`, or one naming a process that is not
  * the server's parent — the server outlives its starter, as `ndx start`, the
  * hub's per-project servers and a server started by hand always have. On
@@ -27,6 +30,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
@@ -52,12 +56,13 @@ const OUTLIVES_FOR_MS = 3_000;
 /** How long cleanup gives a stand-in to exit once its probe connection is ended. */
 const STOP_WITHIN_MS = 10_000;
 
-type Mode = "watched" | "unwatched" | "foreign-pid";
+type Mode = "watched" | "unwatched" | "foreign-pid" | "dead-foreign-pid";
 
 /**
  * The stand-in parent. `watched` is startDashboard's spawn; `unwatched` has no
  * NDX_PARENT_PID; `foreign-pid` names a live process that is not its parent
- * (the test worker), with the IPC channel a watch would use.
+ * (the test worker), with the IPC channel a watch would use;
+ * `dead-foreign-pid` is the same spawn naming a process that has exited.
  */
 const STAND_IN = `
   const { spawn } = await import("node:child_process");
@@ -71,7 +76,7 @@ const STAND_IN = `
   if (mode === "watched") {
     const { spawnDashboardServer } = await import(spawnModule);
     server = spawnDashboardServer(webCli, dir, port, { cwd });
-  } else if (mode === "foreign-pid") {
+  } else if (mode === "foreign-pid" || mode === "dead-foreign-pid") {
     server = spawn(process.execPath, args, { cwd, stdio: ["pipe", "pipe", "pipe", "ipc"], env: { ...process.env, NDX_PARENT_PID: String(foreignPid) }, ...ownJob });
     server.channel.unref();
   } else {
@@ -91,6 +96,13 @@ function freePort(): Promise<number> {
       srv.close(() => done(typeof addr === "object" && addr ? addr.port : 0));
     });
   });
+}
+
+/** The pid of a process that has already exited. */
+async function exitedPid(): Promise<number> {
+  const proc = spawn(process.execPath, ["-e", ""], { stdio: "ignore", windowsHide: true });
+  await once(proc, "exit");
+  return proc.pid!;
 }
 
 /** Whether something accepts a connection on the port. */
@@ -116,6 +128,7 @@ interface Booted {
 async function boot(mode: Mode): Promise<Booted> {
   probe = await startLivenessProbe();
   const port = await freePort();
+  const foreignPid = mode === "dead-foreign-pid" ? await exitedPid() : process.pid;
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_OPTIONS: [process.env["NODE_OPTIONS"], `--import=${PRELOAD}`].filter(Boolean).join(" "),
@@ -123,7 +136,7 @@ async function boot(mode: Mode): Promise<Booted> {
     ...probe.env,
     NDX_PREFLIGHT_PAUSE_MS: "0",
     STAND_IN_CONFIG: JSON.stringify({
-      mode, webCli: WEB_CLI, dir, port, cwd: WEB_PKG, foreignPid: process.pid, spawnModule: DASHBOARD_SPAWN,
+      mode, webCli: WEB_CLI, dir, port, cwd: WEB_PKG, foreignPid,spawnModule: DASHBOARD_SPAWN,
     }),
   };
   // A value inherited from whatever started this worker must not reach the server.
@@ -213,6 +226,17 @@ describe("web serve and the process that started it", () => {
       expect(existsSync(portFile), "graceful shutdown removed the port file").toBe(false);
     }
   }, 180_000);
+
+  it("a server whose NDX_PARENT_PID names an exited process keeps running while its starter is alive", async () => {
+    const { port, base, output } = await boot("dead-foreign-pid");
+
+    await new Promise((r) => setTimeout(r, OUTLIVES_FOR_MS));
+
+    expect(standIn!.exitCode, "the starter is alive").toBe(null);
+    expect(await listening(port), `server stopped:\n${output()}`).toBe(true);
+    expect((await fetch(`${base}/api/status`)).ok).toBe(true);
+    expect(probe!.isAlive("web-serve")).toBe(true);
+  }, 120_000);
 
   for (const mode of ["unwatched", "foreign-pid"] as const) {
     it(`a ${mode === "unwatched" ? "server started without NDX_PARENT_PID" : "server whose NDX_PARENT_PID is not its parent"} keeps running when its starter dies`, async () => {

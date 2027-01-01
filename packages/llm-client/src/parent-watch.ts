@@ -112,9 +112,13 @@ function signalZero(pid: number): boolean {
  * A parent can die before this runs, while a large CLI is still loading its
  * modules (POSIX: this process is then already reparented). The variable then
  * names a dead pid that is not this process's parent, which reads like a value
- * inherited from further up. It is taken as the parent gone only with an IPC
- * channel, open or already closed, as evidence: a `parentWatch` spawn is the
- * one that sets both, and only for its own node child.
+ * inherited from further up. The IPC channel tells them apart, because it always
+ * leads to the process that really spawned this one. Already closed: the parent
+ * is gone. Open: the spawner may be alive and have passed on a stale value, so
+ * the dead pid stops nothing and the channel is watched instead. A parent that
+ * did die, but whose close is still unread, is caught by that `disconnect`.
+ * With neither, the value is ignored. A spawner that closes the channel on
+ * purpose reads as gone, as it does for a pid that is this process's parent.
  */
 export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const env = opts.env ?? process.env;
@@ -127,26 +131,28 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const isAlive = opts.isAlive ?? signalZero;
   const onParentGone = opts.onParentGone ?? (async () => { await terminateOwnTree(); });
   const channel = opts.channel === undefined ? processChannel() : opts.channel;
-  if (ppid() !== parentPid) {
-    const channelClosed = opts.channelClosed ?? (() => process.connected === false);
-    if ((channel || channelClosed()) && !isAlive(parentPid)) {
-      void Promise.resolve().then(onParentGone).catch(() => {});
-    }
-    return () => {};
-  }
+  const namesParent = ppid() === parentPid;
+  if (!namesParent && isAlive(parentPid)) return () => {};
 
   let watching = true;
+  let timer: NodeJS.Timeout | undefined;
   const gone = (): void => {
     if (!watching) return;
     watching = false;
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
   };
-  const timer = setInterval(() => {
-    if (ppid() === parentPid && isAlive(parentPid)) return;
-    gone();
-  }, opts.intervalMs ?? DEFAULT_PARENT_POLL_MS);
-  timer.unref();
+  if (namesParent) {
+    timer = setInterval(() => {
+      if (ppid() === parentPid && isAlive(parentPid)) return;
+      gone();
+    }, opts.intervalMs ?? DEFAULT_PARENT_POLL_MS);
+    timer.unref();
+  } else {
+    // A dead pid that is not the parent's: only the channel can say more.
+    const channelClosed = opts.channelClosed ?? (() => process.connected === false);
+    if (channelClosed()) gone();
+  }
   if (channel) {
     channel.unref();
     channel.once("disconnect", gone);
