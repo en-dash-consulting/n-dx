@@ -1,14 +1,16 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { createServer, type Server } from "node:net";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { createServer, Server } from "node:net";
 import {
   checkPort,
   checkPortWithRetry,
   findAvailablePort,
+  BROWSER_BLOCKED_PORTS,
   DEFAULT_PORT,
   PORT_RANGE_START,
   PORT_RANGE_END,
 } from "../../../src/server/port.js";
 import { PORT_FILE } from "../../../src/server/start.js";
+import { holdPort, occupyPairBelowEphemeral } from "../../helpers/ports.js";
 
 /** Occupy a port by binding a TCP server to it. */
 function occupyPort(port: number): Promise<Server> {
@@ -22,21 +24,6 @@ function occupyPort(port: number): Promise<Server> {
 /** Close a server and wait for it to finish. */
 function closeServer(server: Server): Promise<void> {
   return new Promise((resolve) => server.close(() => resolve()));
-}
-
-/**
- * Occupy two consecutive ports outside 3117–3200 and below every OS's
- * ephemeral range (Linux starts at 32768, macOS and Windows at 49152). macOS
- * hands ephemeral ports out in sequence, so beside an OS-assigned port an
- * ephemeral answer looks like a nearby one.
- */
-async function occupyPairBelowEphemeral(servers: Server[]): Promise<number> {
-  for (let port = 21000; port < 30000; port += 2) {
-    if (!(await checkPort(port)).available || !(await checkPort(port + 1)).available) continue;
-    servers.push(await occupyPort(port), await occupyPort(port + 1));
-    return port;
-  }
-  throw new Error("No two consecutive free ports between 21000 and 30000");
 }
 
 describe("port utilities", () => {
@@ -363,6 +350,51 @@ describe("port utilities", () => {
       expect(result.port).toBeGreaterThan(port + 1);
       expect(result.isFallback).toBe(true);
       expect(result.requestedPort).toBe(port);
+    });
+
+    /**
+     * A blocked port that is free, between two free ports browsers open: 6000
+     * between 5999 and 6001, unless this machine uses one of them.
+     */
+    async function findFreeBlockedPort(): Promise<number> {
+      const isFree = async (port: number): Promise<boolean> => (await checkPort(port)).available;
+      for (const port of [6000, 10080, 6566, 3659, 4190, 2049, 4045, 6679, 6697]) {
+        if (await isFree(port - 1) && await isFree(port) && await isFree(port + 1)) return port;
+      }
+      throw new Error("No browser-blocked port is free together with both its neighbours");
+    }
+
+    it("skips a free port that browsers block", async () => {
+      const blocked = await findFreeBlockedPort();
+      servers.push(await holdPort(blocked - 1));
+
+      const result = await findAvailablePort(blocked - 1);
+
+      expect(result.port).toBe(blocked + 1);
+      expect(result.isFallback).toBe(true);
+    });
+
+    it("uses a blocked port that was asked for", async () => {
+      const blocked = await findFreeBlockedPort();
+
+      const result = await findAvailablePort(blocked);
+
+      expect(result.port).toBe(blocked);
+      expect(result.isFallback).toBe(false);
+    });
+
+    it("asks the OS again when it answers with a blocked port", async () => {
+      const address = vi.spyOn(Server.prototype, "address")
+        .mockReturnValueOnce({ address: "127.0.0.1", family: "IPv4", port: 6000 });
+      try {
+        const result = await findAvailablePort(0);
+
+        expect(address).toHaveBeenCalledTimes(2);
+        expect(result.port).toBeGreaterThan(0);
+        expect(BROWSER_BLOCKED_PORTS.has(result.port)).toBe(false);
+      } finally {
+        address.mockRestore();
+      }
     });
 
     it("never looks past 65535", async () => {

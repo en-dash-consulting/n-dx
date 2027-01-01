@@ -101,6 +101,21 @@ const DASHBOARD_FILES = (dir) => {
 const PORT_RANGE_START = 3117;
 const PORT_RANGE_END = 3200;
 
+/**
+ * Ports browsers and Node's fetch refuse to open ("bad port",
+ * https://fetch.spec.whatwg.org/#port-blocking). Never picked as a fallback;
+ * one the user asks for is used. Mirrors packages/web/src/server/port.ts, for
+ * the reason above; tests/integration/browser-blocked-ports-contract.test.js
+ * keeps the two equal.
+ */
+export const BROWSER_BLOCKED_PORTS = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95,
+  101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179,
+  389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587,
+  601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061,
+  6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
 /** Highest valid TCP port — `net.createConnection` throws ERR_SOCKET_BAD_PORT above this. */
 const MAX_PORT = 65535;
 
@@ -178,7 +193,8 @@ export function isPortInUse(port) {
 }
 
 /**
- * Find the first free port in [start, end], skipping `exclude`.
+ * Find the first free port in [start, end], skipping `exclude` and
+ * {@link BROWSER_BLOCKED_PORTS}.
  * Returns the port, or null when every port in the range is taken.
  */
 export async function findFreePortInRange(
@@ -188,7 +204,7 @@ export async function findFreePortInRange(
   isPortInUseFn = isPortInUse,
 ) {
   for (let p = start; p <= end; p++) {
-    if (p === exclude) continue;
+    if (p === exclude || BROWSER_BLOCKED_PORTS.has(p)) continue;
     if (!(await isPortInUseFn(p))) return p;
   }
   return null;
@@ -3393,6 +3409,18 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
     });
     child.unref();
 
+    // The server outlives a failed write, and without its PID file nothing else
+    // says where it runs. The error still fails the command.
+    const recordServer = async (boundPort, describeServer) => {
+      try {
+        await writePidFile(absDir, child.pid, boundPort, files);
+      } catch (err) {
+        describeServer();
+        console.error(`Its PID file could not be written, so '${stopCmd}' cannot stop it.`);
+        throw err;
+      }
+    };
+
     // Wait for the server to write its port file with the actual bound port.
     // This handles dynamic port allocation — the actual port may differ from
     // the requested port if the requested port was already in use.
@@ -3417,7 +3445,9 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
         return 1;
       }
       // Process is alive but port file not written yet — use requested port as fallback
-      await writePidFile(absDir, child.pid, port, files);
+      await recordServer(port, () => {
+        console.error(`${label} (PID ${child.pid}) was started on :${port}, but has not confirmed that it is listening.`);
+      });
       log(`${label} started in background (PID ${child.pid}).`);
       const { nonce: fallbackNonce, status: fallbackStatus } = hereToken
         ? await mintNonceFromSpawnedServer(port, child.pid)
@@ -3428,7 +3458,10 @@ export async function runWeb(dir, rest, { exit, flushExit, run, tools, __dir, co
       return 0;
     }
 
-    await writePidFile(absDir, child.pid, actualPort, files);
+    await recordServer(actualPort, () => {
+      announceMove(actualPort);
+      console.error(`${label} is running on :${actualPort} (PID ${child.pid}).`);
+    });
 
     if (actualPort !== port) {
       console.error(movedPast

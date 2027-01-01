@@ -15,14 +15,15 @@
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { fork } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import type { AddressInfo, Server } from "node:net";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assertFreshServerBuild } from "../helpers/built-server-guard.js";
-import { removeTempDir } from "../helpers/temp-dir.js";
+import { assertFreshServerBuild } from "../../helpers/built-server-guard.js";
+import { holdPort, occupyPairBelowEphemeral } from "../../helpers/ports.js";
+import { removeTempDir } from "../../helpers/temp-dir.js";
 
-const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../..");
+const WEB_PKG = resolve(fileURLToPath(import.meta.url), "../../../..");
 const SERVER_ENTRY_URL = pathToFileURL(join(WEB_PKG, "dist/server/start.js")).href;
 const MAX_ATTEMPTS = 10;
 const TEST_TIMEOUT = 90_000;
@@ -33,12 +34,15 @@ interface DriverOptions {
   lose?: number;
   /** Fail every listen with this code instead. */
   failWith?: string;
-  /** Hold the first listen until the parent sends a message. */
-  hold?: boolean;
+  /**
+   * Hold the first listen until the parent sends a message, then send it to
+   * this port, which the parent holds, instead of the chosen one.
+   */
+  loseFirstTo?: number;
 }
 
 interface Report {
-  /** The port each listen call was given, in order. */
+  /** The port each listen really tried, in order. */
   listens: number[];
   error: string | null;
   port: number | null;
@@ -61,7 +65,7 @@ import { syncBuiltinESMExports } from "node:module";
 
 const projectDir = ${JSON.stringify(projectDir)};
 const portFilePath = ${JSON.stringify(join(projectDir, ".n-dx-web.port"))};
-const { requestedPort, lose = 0, failWith, hold } = ${JSON.stringify(options)};
+const { requestedPort, lose = 0, failWith, loseFirstTo } = ${JSON.stringify(options)};
 const listens = [];
 let portFileWrites = 0;
 
@@ -73,7 +77,9 @@ fsp.writeFile = (path, ...rest) => {
 syncBuiltinESMExports();
 
 const realListen = http.Server.prototype.listen;
-http.Server.prototype.listen = function (port, ...rest) {
+http.Server.prototype.listen = function (chosenPort, ...rest) {
+  const held = loseFirstTo !== undefined && listens.length === 0;
+  const port = held ? loseFirstTo : chosenPort;
   listens.push(port);
   const listen = () => realListen.call(this, port, ...rest);
   if (failWith) {
@@ -81,9 +87,9 @@ http.Server.prototype.listen = function (port, ...rest) {
   } else if (listens.length <= lose) {
     // An error here means somebody else holds the port: lost all the same.
     net.createServer().once("error", listen).listen(port, "127.0.0.1", listen);
-  } else if (hold && listens.length === 1) {
+  } else if (held) {
     process.once("message", listen);
-    process.send({ holding: port });
+    process.send({ holding: true });
   } else {
     listen();
   }
@@ -149,16 +155,12 @@ async function startDriver(projectDir: string, options: DriverOptions): Promise<
   };
 }
 
+const closeServer = (server: Server): Promise<void> => new Promise((done) => server.close(() => done()));
+
 /** Bind an ephemeral port and hold it. */
 async function occupyPort(): Promise<{ port: number; release: () => Promise<void> }> {
-  const server = createServer();
-  const port = await new Promise<number>((done) => {
-    server.listen(0, "127.0.0.1", () => {
-      const addr = server.address();
-      done(typeof addr === "object" && addr ? addr.port : 0);
-    });
-  });
-  return { port, release: () => new Promise<void>((done) => server.close(() => done())) };
+  const server = await holdPort();
+  return { port: (server.address() as AddressInfo).port, release: () => closeServer(server) };
 }
 
 async function freePort(): Promise<number> {
@@ -180,6 +182,8 @@ function expectStartedOnce(result: Result): void {
   expect(count(result.stdout, /dashboard running at/g)).toBe(1);
   expect(result.stdout).toContain(`dashboard running at http://127.0.0.1:${result.port}`);
   for (const lost of result.listens.slice(0, -1)) {
+    // Another server's port check can take a port for a moment; the next try then gets it.
+    if (lost === result.port) continue;
     expect(result.stdout).not.toContain(`127.0.0.1:${lost}`);
   }
 }
@@ -271,19 +275,18 @@ describe("the port is taken just before the server listens", () => {
     expect(result.stdout).not.toMatch(/is in use/);
   }, TEST_TIMEOUT);
 
-  it("gives servers that chose the same port one each", async () => {
-    const requestedPort = await takenPort();
+  it("gives servers that lost the same port one each", async () => {
+    const servers: Server[] = [];
+    cleanups.push(() => Promise.all(servers.map(closeServer)));
+    const requestedPort = await occupyPairBelowEphemeral(servers);
+    const heldPort = requestedPort + 1;
 
-    // One after another, so no check hides the next free port from the others:
-    // each is held at its first listen, and all of them chose the same port.
     const drivers: Driver[] = [];
-    const chosen = new Set<number>();
     for (let i = 0; i < 3; i++) {
-      const driver = await drive({ requestedPort, hold: true });
-      chosen.add((await driver.next<{ holding: number }>()).holding);
+      const driver = await drive({ requestedPort, loseFirstTo: heldPort });
+      await driver.next<{ holding: true }>();
       drivers.push(driver);
     }
-    expect(chosen.size).toBe(1);
 
     const pending = drivers.map((driver) => driver.next<{ report: Report }>());
     for (const driver of drivers) driver.release();
@@ -295,6 +298,8 @@ describe("the port is taken just before the server listens", () => {
 
     for (const result of results) {
       expectStartedOnce(result);
+      expect(result.listens[0]).toBe(heldPort);
+      expect(result.listens.length).toBeGreaterThan(1);
       expect(result.isFallback).toBe(true);
     }
     expect(new Set(results.map((result) => result.port)).size).toBe(3);

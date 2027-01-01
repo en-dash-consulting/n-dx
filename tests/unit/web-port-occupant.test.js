@@ -29,6 +29,7 @@ import { join, resolve } from "node:path";
 import { canCreateSymlinks } from "../helpers/symlink-support.js";
 
 import {
+  BROWSER_BLOCKED_PORTS,
   classifyPortOccupant,
   probeHubEndpoint,
   probeStatusEndpoint,
@@ -638,6 +639,13 @@ describe("runWeb, on a busy port", () => {
     }
   }
 
+  async function findFreeBlockedPort() {
+    for (const port of BROWSER_BLOCKED_PORTS) {
+      if (port > 1023 && !(await isPortInUse(port))) return port;
+    }
+    throw new Error("Every browser-blocked port above 1023 is in use");
+  }
+
   let dir;
   afterEach(async () => {
     if (dir) await removeTempDir(dir);
@@ -661,6 +669,16 @@ describe("runWeb, on a busy port", () => {
     const served = Number(serveArgs[1].replace("--port=", ""));
     expect(served).not.toBe(peer.port);
     expect(served).toBe(peer.port + 1);
+  }, 20_000);
+
+  it("uses a free port the user asked for even when browsers block it", async () => {
+    dir = await mkdtemp(join(tmpdir(), "ndx-start-blocked-"));
+    const port = await findFreeBlockedPort();
+
+    const { code, serveArgs } = await captureServeArgs(dir, [`--port=${port}`]);
+
+    expect(code).toBe(0);
+    expect(serveArgs[1]).toBe(`--port=${port}`);
   }, 20_000);
 
   it("relocates instead of killing when a token-protected n-dx server holds the port", async () => {
@@ -834,6 +852,15 @@ describe("findRelocationPort", () => {
     // CI allocation race this suite is meant to avoid.
     expect(probe).toHaveBeenCalledTimes(1);
     expect(probe).toHaveBeenCalledWith(PORT_RANGE_START);
+  });
+
+  it.each([
+    [5999, 6001],
+    [5059, 5062],
+    [3658, 3660],
+    [10079, 10081],
+  ])("moves from a taken %i past the ports browsers block, to %i", async (requested, expected) => {
+    expect(await findRelocationPort(requested, undefined, async () => false)).toBe(expected);
   });
 
   it("clamps the near window at 65535 instead of scanning past it", async () => {

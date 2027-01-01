@@ -38,7 +38,8 @@ share that single port via in-process routing:
 2. `EACCES` (permission denied) → fail immediately; no fallback.
 3. After retry exhaustion → scan `3117–3200` sequentially for the first free port. A
    preferred port outside that range → scan the 83 ports above it (never past 65535)
-   instead, then take an ephemeral port.
+   instead, then take an ephemeral port. Ports that browsers refuse to open
+   (`BROWSER_BLOCKED_PORTS`, such as 6000) are skipped; a preferred one is still used.
 4. Server binds. If another process took the port since it was checked, allocate again
    from the preferred port, without the retry delays, up to 10 binds in all.
 5. The port really bound is written to `.n-dx-web.port`.

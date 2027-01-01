@@ -17,6 +17,21 @@ export const DEFAULT_PORT = 3117;
 export const PORT_RANGE_START = 3117;
 export const PORT_RANGE_END = 3200;
 
+/**
+ * Ports browsers and Node's fetch refuse to open ("bad port",
+ * https://fetch.spec.whatwg.org/#port-blocking). Never picked as a fallback;
+ * one the user asks for is used. packages/core/web.js keeps a copy, because it
+ * must not import this package;
+ * tests/integration/browser-blocked-ports-contract.test.js keeps the two equal.
+ */
+export const BROWSER_BLOCKED_PORTS: ReadonlySet<number> = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95,
+  101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179,
+  389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587,
+  601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061,
+  6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
 /** Highest valid TCP port. */
 const MAX_PORT = 65535;
 
@@ -59,6 +74,7 @@ export interface PortAllocationResult {
   requestedPort: number;
 }
 
+/** A free port from the OS, never one in {@link BROWSER_BLOCKED_PORTS}. */
 async function allocateEphemeralPort(): Promise<number> {
   return await new Promise((resolve, reject) => {
     const server = createServer();
@@ -69,12 +85,18 @@ async function allocateEphemeralPort(): Promise<number> {
         server.close(() => reject(new Error("Failed to allocate an ephemeral port.")));
         return;
       }
+      const { port } = address;
+      if (BROWSER_BLOCKED_PORTS.has(port)) {
+        // Held until another is found, so the OS cannot answer with it again.
+        allocateEphemeralPort().then(resolve, reject).finally(() => server.close());
+        return;
+      }
       server.close((err) => {
         if (err) {
           reject(err);
           return;
         }
-        resolve(address.port);
+        resolve(port);
       });
     });
   });
@@ -194,10 +216,10 @@ function permissionDeniedError(port: number): Error {
   );
 }
 
-/** The first available port in [start, end], skipping `exclude`; null when there is none. */
+/** The first available port in [start, end], skipping `exclude` and {@link BROWSER_BLOCKED_PORTS}; null when there is none. */
 async function firstAvailablePort(start: number, end: number, exclude?: number): Promise<number | null> {
   for (let p = start; p <= end; p++) {
-    if (p === exclude) continue;
+    if (p === exclude || BROWSER_BLOCKED_PORTS.has(p)) continue;
     if ((await checkPort(p)).available) return p;
   }
   return null;
@@ -213,6 +235,8 @@ async function firstAvailablePort(start: number, end: number, exclude?: number):
  *   `rangeStart`, so the fallback is not necessarily near `preferred`;
  * - outside it, scans the ports just above `preferred`, as many as the range
  *   is wide and never past 65535, then takes an ephemeral port.
+ *
+ * A fallback is never one of {@link BROWSER_BLOCKED_PORTS}; `preferred` may be.
  *
  * Pass `retryOpts` to give the preferred port several retry attempts before
  * falling back.  This is useful when the preferred port was just released by a

@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "9307f88f-4ac2-4c7a-9976-d52991643e8b":
+    status: "completed"
+    startedAt: "2027-01-01T22:09:15.032Z"
+    completedAt: "2027-01-01T22:20:04.572Z"
+    endedAt: "2027-01-01T22:20:04.572Z"
+    activeIntervals: [{"end":"2027-01-01T22:20:04.572Z","start":"2027-01-01T22:09:15.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Both port scans and the ephemeral answer skip browser-blocked ports; a failed PID write reports port and PID; port tests made deterministic."
+    appliedAt: "2027-01-01T22:20:04.572Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2027-01-01T22:06:21.503Z"
-    lastModified: "2027-01-01T22:06:21.503Z"
+    lastModified: "2027-01-01T22:20:04.572Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
