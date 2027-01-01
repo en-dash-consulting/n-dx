@@ -169,12 +169,15 @@ export async function objectsCommittedElsewhere(
 export async function committedUnsavedFiles(
   projectDir: string,
   before: { tips: readonly string[]; time?: number },
-  recorded: ReadonlyArray<Pick<RecordedEntry, "path">>,
+  recorded: ReadonlyArray<Pick<RecordedEntry, "path" | "ignored">>,
   theirs?: ReadonlyMap<string, string>,
 ): Promise<string[]> {
   if (recorded.length === 0) return [];
+  // Of a file git ignored only the removal is recorded. A commit that holds the file is told of with the ignored ones.
+  const removals = new Set(recorded.filter(({ ignored }) => ignored).map(({ path }) => path));
   const committed = new Set((await objectsCommittedSince(projectDir, before))
-    .filter(({ old, object }) => !old || theirs?.has(object)).map(({ path }) => path));
+    .filter(({ old, object, path }) => (!old || theirs?.has(object)) && (object === "" || !removals.has(path)))
+    .map(({ path }) => path));
   return recorded.map(({ path }) => path).filter((path) => committed.has(path));
 }
 
@@ -279,7 +282,9 @@ export async function objectsOfFiles(projectDir: string, files: readonly Recorde
       if (Number(size) > SHORT) objects.set(object!, staged.get(object!)!);
     }
   }
-  for (const { path } of files) {
+  for (const { path, ignored } of files) {
+    // What git ignores is on a list of its own.
+    if (ignored) continue;
     const absPath = join(root, path);
     const entry = await lstat(absPath).catch(() => undefined);
     if (entry?.isSymbolicLink()) {

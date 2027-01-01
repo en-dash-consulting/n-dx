@@ -324,8 +324,14 @@ export async function isBehindLink(root: string, path: string): Promise<boolean>
   return false;
 }
 
-/** {@link hashUnsaved} of a file with a record: one recorded as missing still is when only something else answers to its name. */
-export async function hashRecorded(root: string, { path, file }: Pick<UnsavedFile, "path" | "file">, trackMode: boolean): Promise<string> {
+/**
+ * {@link hashUnsaved} of a file with a record: one recorded as missing still is when only something else answers to
+ * its name. One that was ignored is not looked at.
+ */
+export async function hashRecorded(
+  root: string, { path, file, ignored }: Pick<UnsavedFile, "path" | "file" | "ignored">, trackMode: boolean,
+): Promise<string> {
+  if (ignored) return ABSENT;
   const now = await hashUnsaved(join(root, path), trackMode);
   return file === ABSENT && now !== ABSENT && (await isBehindLink(root, path) || await goesByOtherCase(root, path)) ? ABSENT : now;
 }
@@ -374,7 +380,7 @@ export interface RecordedEntry extends UnsavedFile {
 export const asUnsavedFile = ({ staged: _staged, unstaged: _unstaged, ...file }: RecordedEntry): UnsavedFile => file;
 
 /** Throw when `projectDir` is in a repository git refuses to read, which is not the same as none. */
-function refuseUnansweredRepository(projectDir: string): void {
+export function refuseUnansweredRepository(projectDir: string): void {
   for (let at = resolve(projectDir), up = dirname(at); ; at = up, up = dirname(at)) {
     if (existsSync(join(at, ".git"))) throw new UnsavedFilesUncheckedError(new Error(`git could not read the repository at ${at}`));
     if (up === at) return;
@@ -445,11 +451,12 @@ export async function changedUnsavedFiles(
   // Git says nothing of a file it was told not to look at, so its entry is read.
   const marked = recorded.some((file) => file.flag) ? await readIndexEntries(root) : undefined;
   const changed: string[] = [];
-  for (const { path, file, index, flag } of recorded) {
+  for (const record of recorded) {
+    const { path, file, index, flag } = record;
     const entry = flag ? marked?.get(path) : now.get(path);
     const sameEntry = entry !== undefined && entry.index === index && entry.flag === flag;
     // One that can no longer be read is not known to be the same.
-    if (!sameEntry || (await hashRecorded(root, { path, file }, trackMode).catch(() => "")) !== file) changed.push(path);
+    if (!sameEntry || (await hashRecorded(root, record, trackMode).catch(() => "")) !== file) changed.push(path);
   }
   return changed;
 }

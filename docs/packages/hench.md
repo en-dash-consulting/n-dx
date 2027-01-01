@@ -307,6 +307,8 @@ passwords.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
+  The same holds for a file you took out of git and ignored, once it differs
+  from the last commit: only its removal from git is kept.
 - The run does not start when a file cannot be read or copied
   (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
   repository of its own, a submodule included: its branches, stash and ignored
@@ -340,7 +342,9 @@ not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
 `done` say how much is under `replaced/`, which `done` deletes too. Each command
 takes `--format=json`, and none runs while a build starts, runs or cleans up in
-the folder, or in another project of the same checkout that has a copy.
+the folder, or in another project of the same checkout. Nor does a build start
+there while `put-back` or `done` is at work. A copy is used only in the worktree
+it was made in, which may be moved or renamed.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 
@@ -390,7 +394,10 @@ file of the step's the line ends git writes there.
   not copied, and nothing is changed: move or delete them first. A new folder
   that ignores itself, as pytest makes for its cache, stays where it is.
 - A save point is of one project folder. In another one of the same repository it
-  is refused with `other-folder`.
+  is refused with `other-folder`, also in a new worktree that has the name of a
+  removed one. A worktree that was moved or renamed keeps its save points.
+- When git would drop something you staged, because a file takes the place of a
+  folder or the reverse, nothing is changed and the staged files are named.
 - Bringing back needs each file of the step's as setting aside left it. A file of
   yours that the step only staged, and that you changed or staged since, stays
   as you have it and is named under `kept`.

@@ -37,11 +37,11 @@ function inCommit(commit: string, path: string, original: string): string {
  * the agent may have changed or deleted the file since.
  */
 export async function committedIgnoredFiles(
-  projectDir: string, before: { tips: readonly string[]; time?: number }, recorded: ReadonlyArray<Pick<UnsavedFile, "path">>,
+  projectDir: string, before: { tips: readonly string[]; time?: number }, recorded: ReadonlyArray<Pick<UnsavedFile, "path" | "ignored">>,
 ): Promise<string[]> {
   const ignored = keepUnsavedStart(projectDir)?.ignored;
   if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
-  const isTheirs = recordedPaths(recorded);
+  const isTheirs = recordedPaths(recorded.filter((file) => !file.ignored));
   const found = new Set<string>();
   for (const { commit, path, object, old } of await objectsCommittedSince(projectDir, before)) {
     if (object === "" || isTheirs(path)) continue;

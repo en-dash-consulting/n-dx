@@ -87,6 +87,7 @@ import { formatQueueStatus } from "../../queue/format.js";
 import { resolveSchedulingPriority } from "../../queue/priority-scheduler.js";
 import type { TaskPriority } from "../../queue/execution-queue.js";
 import { ProcessLimiter } from "../../process/limiter.js";
+import { noteProject } from "../../process/checkout-builds.js";
 import { savePointWorkRefusal } from "../../process/save-points.js";
 import { MemoryThrottle } from "../../process/memory-throttle.js";
 import { checkQuotaRemaining, formatQuotaLog } from "../../quota/index.js";
@@ -2388,7 +2389,20 @@ async function runInvocation(
   held.lock = limiter;
   const takeLock = async (): Promise<void> => {
     await limiter.acquire(flags.task);
-    // Setting a step aside changes files. It looks for the lock just taken once it has its own.
+    // Before the look below: who has that lock reads here in which folders a build can run.
+    try {
+      await noteProject(dir);
+    } catch (err) {
+      const reason = (err as Error).message;
+      if (keepUnsaved) {
+        throw new CLIError(
+          "The build did not start, because n-dx could not make sure that nothing else of its own changes your unsaved files "
+            + `meanwhile: ${reason}\nNothing was changed.`,
+        );
+      }
+      detail(`Could not note in git's folder that a build runs here: ${reason}`);
+    }
+    // Setting a step aside or putting files back changes files. It looks for the lock just taken once it has its own.
     const inUse = await savePointWorkRefusal(dir);
     if (inUse) throw new CLIError(inUse);
   };

@@ -22,12 +22,12 @@
  * @module hench/process/unsaved-copy
  */
 
-import { constants } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { constants, copyFileSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
-import { repoRelativePrefix } from "../store/artifacts.js";
 import { warn } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
@@ -64,12 +64,10 @@ export interface CopyList {
   createdAt: string;
   /** Root of the worktree the files are in, for people. */
   folder: string;
-  /** That worktree's git directory below the common one, `""` for the main one: it survives a move of the folder. */
+  /** That worktree by its {@link worktreeName}, which survives a move of the folder. */
   worktree: string;
   /** The process that made it. */
   pid: number;
-  /** The project it was built in, below that worktree: its lock says whether the build still runs. Left out by older versions. */
-  project?: string;
   /** The commit the folder was at; left out before the first one. */
   head?: string;
   files: CopiedFile[];
@@ -96,11 +94,71 @@ export async function gitDirOf(dir: string): Promise<string> {
   return resolve(dir, out);
 }
 
-/** This worktree's git directory below the common one; `""` for the main worktree. */
-export function worktreeName(projectDir: string, gitDir: string): string {
-  const common = getGitCommonDir(projectDir);
-  // Both are read from git; only the last part tells worktrees apart, so links in the path do not matter.
-  return common && basename(dirname(gitDir)) === "worktrees" ? `worktrees/${basename(gitDir)}` : "";
+/** A worktree's git directory below the common one; `""` for the main worktree. Git uses that of a removed one again. */
+export function worktreeDirName(gitDir: string): string {
+  // Only the last part tells worktrees apart, so links in the path do not matter.
+  return basename(dirname(gitDir)) === "worktrees" ? `worktrees/${basename(gitDir)}` : "";
+}
+
+/** Holds the mark of a linked worktree, in its own git directory: it moves along with that, and goes with it. */
+const MARK_FILE = "ndx-worktree";
+
+const hasCode = (err: unknown, code: string): boolean => (err as NodeJS.ErrnoException).code === code;
+
+function readMark(gitDir: string): string | undefined {
+  try {
+    return readFileSync(join(gitDir, MARK_FILE), "utf-8");
+  } catch (err) {
+    if (hasCode(err, "ENOENT")) return undefined;
+    throw err;
+  }
+}
+
+/** Make the mark, whole from the start. Of two that do so at once the first one wins. */
+function makeMark(gitDir: string): void {
+  const mark = randomUUID();
+  const [file, made] = [join(gitDir, MARK_FILE), join(gitDir, `${MARK_FILE}-${mark}`)];
+  try {
+    writeFileSync(made, mark, { mode: 0o600 });
+    try {
+      linkSync(made, file);
+    } catch (err) {
+      // The disk may have no links.
+      if (!hasCode(err, "EEXIST")) copyFileSync(made, file, constants.COPYFILE_EXCL);
+    }
+  } catch (err) {
+    if (!hasCode(err, "EEXIST")) throw err;
+  } finally {
+    rmSync(made, { force: true });
+  }
+}
+
+/**
+ * What tells this worktree from every other one the repository has or had: its
+ * {@link worktreeDirName} and a random mark. `""` for the main one, which there
+ * is only one of.
+ */
+export function worktreeName(gitDir: string): string {
+  const name = worktreeDirName(gitDir);
+  if (name === "") return name;
+  if (readMark(gitDir) === undefined) makeMark(gitDir);
+  return `${name}/${readMark(gitDir)}`;
+}
+
+/** A worktree by its name, and the folder it is in. */
+export type Worktree = Pick<CopyList, "worktree" | "folder">;
+
+/** The worktree `projectDir` is in. Throws when git does not say. */
+export async function worktreeOf(projectDir: string): Promise<Worktree> {
+  const { root, inRepository } = await readTreeFacts(projectDir);
+  if (!inRepository) throw new Error("Git did not say where this folder is in its repository.");
+  return { folder: root, worktree: worktreeName(await gitDirOf(projectDir)) };
+}
+
+/** Whether a copy was made in the worktree `here`. One from before there were marks was when it names the same folder. */
+export function isOfWorktree(made: Worktree, here: Worktree): boolean {
+  if (made.worktree === here.worktree) return true;
+  return /^worktrees\/[^/]+$/.test(made.worktree) && here.worktree.startsWith(`${made.worktree}/`) && made.folder === here.folder;
 }
 
 /** Copy one file or link, and check that the copy holds the same. */
@@ -180,7 +238,7 @@ export async function writeCopies(
       const isLeaf = facts.kind === "file" || facts.kind === "link";
       const now = isLeaf ? await hashFile(to, trackMode) : await hashRecorded(root, file, trackMode);
       if (now !== file.file) throw new Error("it changed while n-dx was copying it");
-      const objects = staged && unstaged ? entryObjects(file.index) : [];
+      const objects = staged && (unstaged || file.ignored) ? entryObjects(file.index) : [];
       for (const id of objects) await saveObject(gitDir, dir, id);
       files.push({ ...file, ...facts, staged, ...(objects.length > 0 ? { objects } : {}) });
     } catch (err) {
@@ -205,8 +263,7 @@ export async function originOf(projectDir: string): Promise<CopyOrigin> {
   return {
     version: 1,
     createdAt: new Date().toISOString(),
-    folder: (await readTreeFacts(projectDir)).root,
-    worktree: worktreeName(projectDir, await gitDirOf(projectDir)),
+    ...await worktreeOf(projectDir),
     pid: process.pid,
     ...(head ? { head } : {}),
   };
@@ -218,7 +275,6 @@ export async function createCopy(projectDir: string, run: string, entries: reado
   if (!copies) throw new UnsavedCopyError([], new Error("git could not say where its directory is"));
   return createIn(copies, run, async (dir): Promise<CopyList> => ({
     ...await originOf(projectDir), run,
-    project: await repoRelativePrefix(projectDir),
     files: await writeCopies(projectDir, dir, entries),
   }));
 }
@@ -307,6 +363,8 @@ export async function isHeld(dir: string, file: Pick<CopiedFile, "path" | "kind"
 
 /** Those of `paths` a copy was made of that it no longer holds as it was made: somebody changed or deleted it. */
 export async function lostFromCopy(projectDir: string, run: string, paths: readonly string[]): Promise<string[]> {
+  // Nobody can look then, and the copy was made.
+  if (!copiesDir(projectDir)) return [];
   const dir = copyDir(projectDir, run);
   const { trackMode } = await readTreeFacts(projectDir);
   const files = await readFile(join(dir, LIST_FILE), "utf-8")
@@ -320,9 +378,14 @@ export async function lostFromCopy(projectDir: string, run: string, paths: reado
   return lost;
 }
 
-/** The folder of one copy. */
+/**
+ * The folder of one copy. Throws when git does not say where it is: a path
+ * without that part is one below the folder n-dx was started in.
+ */
 export function copyDir(projectDir: string, run: string): string {
-  return dirIn(copiesDir(projectDir) ?? "", run);
+  const copies = copiesDir(projectDir);
+  if (!copies) throw new Error("Git did not say where the copies of unsaved files are.");
+  return dirIn(copies, run);
 }
 
 /** The folder of the copy `id` under `copies`. */
@@ -347,7 +410,7 @@ export async function dropFromCopy(projectDir: string, list: CopyList, paths: Re
 
 /** Delete a whole copy. */
 export async function removeCopy(projectDir: string, run: string): Promise<void> {
-  await removeIn(copiesDir(projectDir) ?? "", run);
+  await removeIn(dirname(copyDir(projectDir, run)), run);
 }
 
 /**

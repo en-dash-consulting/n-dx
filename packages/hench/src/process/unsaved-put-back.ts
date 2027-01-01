@@ -13,14 +13,15 @@ import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, re
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { getCurrentHead } from "./exec.js";
-import { execCheckedGit } from "./git-mutation.js";
+import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { ABSENT, readTreeFacts, repoPathspec } from "./tree-files.js";
 import {
   copyDir, copyTree, entryObjects, writeCopies, writeList, type CopiedFile, type CopyList,
 } from "./unsaved-copy.js";
 import {
   goesByOtherCase, hashFile, hashRecorded, hashUnsaved, INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, listInnerFiles,
-  readCommitEntries, readIndexEntries, readList, UnsavedFilesUnreadableError, type IndexEntry, type RecordedEntry,
+  readCommitEntries, readIndexEntries, readList, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError,
+  type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
 import { objectId } from "./unsaved-history.js";
 import { otherModes } from "./unsaved-modes.js";
@@ -54,7 +55,19 @@ export function entryBack(file: CopiedFile, committed: ReadonlyMap<string, strin
   return now;
 }
 
-export const readHead = (root: string): Promise<Map<string, string>> => readCommitEntries(root, getCurrentHead(root));
+/**
+ * What the commit HEAD is at holds; nothing before a first commit. Throws when
+ * git does not say: every file would count as new, and lose its index entry.
+ */
+export async function readHead(root: string): Promise<Map<string, string>> {
+  const head = await execCheckedGit(root, ["rev-parse", "-q", "--verify", "HEAD"], GIT_TIMEOUT, undefined, { hooksPath: NO_HOOKS })
+    // It ends with 1 when there is no commit yet.
+    .then(({ stdout }) => stdout.trim(), (err: { code?: unknown }) => {
+      if (err.code === 1) return undefined;
+      throw new UnsavedFilesUncheckedError(err);
+    });
+  return readCommitEntries(root, head);
+}
 
 /** Instead of a hash: what stands there cannot be read. */
 const UNREAD = "unread";
@@ -71,18 +84,20 @@ async function ifReadable<T>(read: Promise<T>, otherwise: T): Promise<T> {
 
 /** The records of `files` as they stand in the folder now. One that cannot be read does not keep the others from being told. */
 export async function readNow(
-  projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file">>,
+  projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file" | "ignored">>,
 ): Promise<Map<string, RecordedEntry>> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const dirty = new Map((await ifReadable(listDirtyEntries(projectDir), [])).map((entry) => [entry.path, entry]));
   const all = await readIndexEntries(root);
   const now = new Map<string, RecordedEntry>();
-  for (const { path, file } of files) {
+  for (const { path, file, ignored } of files) {
     const entry = dirty.get(path);
     const flag = all.get(path)?.flag;
+    const mark = ignored ? { ignored } : {};
     now.set(path, {
       path,
-      file: await ifReadable(hashRecorded(root, { path, file }, trackMode), UNREAD),
+      file: await ifReadable(hashRecorded(root, { path, file, ...mark }, trackMode), UNREAD),
+      ...mark,
       index: entry?.index ?? all.get(path)?.index ?? "",
       ...(flag ? { flag } : {}),
       staged: entry?.staged ?? false,
@@ -293,7 +308,10 @@ export async function putEntries(dir: string, root: string, changes: readonly In
   });
 }
 
-/** How many files each time of putting back kept in the copy: what stood in the folder or was staged, edits made after the build among them. */
+/**
+ * How many files each time of putting back kept in the copy: what stood in the
+ * folder or was staged, edits made after the build among them.
+ */
 export async function countReplaced(projectDir: string, run: string): Promise<number> {
   const dir = join(copyDir(projectDir, run), "replaced");
   // By path: one can be there as it was copied, as it was moved out of the way, and as it was staged.
@@ -417,10 +435,11 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
       if (file.kind !== "missing" && await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
         throw new Error("the copy of it was changed since it was made");
       }
-      const kept = now.get(file.path)!.file;
+      const standing = now.get(file.path)!;
+      const kept = standing.file;
       if (kept === UNREAD) await moveUnread(root, replaced, file.path);
       // One that is gone by now was moved with the folder it was in, or holds nothing to lose.
-      else if (![kept, ABSENT].includes(await hashRecorded(root, { path: file.path, file: kept }, trackMode))) {
+      else if (![kept, ABSENT].includes(await hashRecorded(root, standing, trackMode))) {
         throw new Error("it changed while files were being put back");
       }
       if (!sameFile(file)) await putFile(dir, root, replaced, file);
