@@ -359,11 +359,12 @@ async function isOnDisk(abs: string): Promise<boolean> {
  * A file the task copies is not covered: its source stays where it was.
  *
  * A path git ignored before the run is named and never shown, committed by the
- * run or not, also after the run moved it or copied it unchanged
- * (`moved-ignored-files.ts`); a file the run added to a folder git ignored is
- * shown. Not recognised, and so shown: a copy under another name or with other
- * bytes, a copy whose original is gone, and a file out of a folder that is
- * covered as a whole.
+ * run or not, also after the run moved it, wrote it again or copied it
+ * unchanged (`moved-ignored-files.ts`); a file the run added to a folder git
+ * ignored is shown, and so is one its build copied there. Not recognised, and
+ * so shown: a copy under another name or with other bytes, a moved file then
+ * written again with other bytes or too large to have been read, and a file
+ * out of a folder that is covered as a whole.
  *
  * @throws when git fails or a file cannot be read, so the caller can name why
  * the reviewers saw nothing: part of a change must not pass for all of it.

@@ -13,7 +13,7 @@ import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { canonicalPath as canonical, recordIgnoredFiles } from "./moved-ignored-files.js";
-import { readGit } from "./review-repairs.js";
+import { GIT_MAX_BUFFER, readGit } from "./review-repairs.js";
 
 /**
  * How many directory entries the walk records for one ignored folder and for
@@ -25,8 +25,9 @@ import { readGit } from "./review-repairs.js";
  * the first run, beside 215 ms for the `git status` that lists the folders.
  * Without a bound: 230 to 500 ms. Three folders pass the first bound: two
  * `node_modules` and the web build. Recording the identities of the 4,100
- * files adds 6 to 10 ms; the whole read took 93 ms, and 104 to 134 ms before
- * its three git calls ran at the same time.
+ * files adds 6 to 10 ms, and reading their contents, bounded by
+ * `IGNORED_READ_BOUNDS`, about 65 ms: the whole read went from 123 to 144 ms
+ * to 172 to 211 ms.
  */
 export const IGNORED_WALK_BOUNDS = { perFolder: 1_000, total: 20_000 };
 
@@ -122,20 +123,25 @@ export async function walkIgnoredFolders(
  * that is empty or holds only ignored files, and a new file there is not ignored.
  */
 export async function readIgnored(projectDir: string): Promise<IgnoredPaths> {
-  const [raw, top, tree] = await Promise.all([
+  const [raw, top, listing] = await Promise.all([
     readGit(projectDir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]),
     readGit(projectDir, ["rev-parse", "--show-toplevel"]),
-    // No commit yet, or a listing too long to read: every path then counts as new, and no bytes as committed.
-    readGit(projectDir, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"]).catch(() => ""),
+    readGit(projectDir, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"]).catch(() => undefined),
   ]);
   const root = top.trim();
+  // No commit yet, or a listing that failed or is too long. The index has every path of the commit
+  // except those staged as deleted, which the status lists. No bytes then count as committed.
+  const indexed = listing === undefined
+    ? (await readGit(root, ["ls-files", "-z"], { maxBuffer: 4 * GIT_MAX_BUFFER })).split("\0")
+    : [];
   const entries = raw.split("\0").filter(Boolean);
   const listed = entries.filter((entry) => !entry.startsWith("!! ")).map((entry) => entry.slice(3));
   const ignored = entries.filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
   const folders = ignored.filter((entry) => entry.endsWith("/"));
   const inside = await walkIgnoredFolders(root, folders);
   const recorded = [...ignored.filter((entry) => !entry.endsWith("/")), ...inside.files];
-  return ignoredPaths(recorded, folders, inside, recordIgnoredFiles({ root, ignored: recorded, listed, tree }));
+  const originOf = await recordIgnoredFiles({ root, ignored: recorded, listed: [...listed, ...indexed], tree: listing ?? "" });
+  return ignoredPaths(recorded, folders, inside, originOf);
 }
 
 function ignoredPaths(

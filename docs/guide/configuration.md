@@ -424,9 +424,23 @@ Such a file is recognised:
 
 - by its path, whatever it holds now;
 - after a move or rename, under any new name, as long as the file system reports birth times (most do);
-- as a copy, when a new file has the same name and the same bytes as the original, and the original is still where it was. Bytes the starting commit already holds, such as a licence, are not private, and an empty file is not matched.
+- after a move, when a tool then wrote it again (`git stash`, `sed -i`), under any new name: the original is gone and a new file has the bytes it had before the run;
+- as a copy, when a new file has the same name and the same bytes as the original, and the original is still where it was. An original that is a link counts with the file it points to.
 
-Not recognised, and so treated as the task's own work: a copy under another name, a copy whose contents differ from the original, a copy whose original was then deleted or moved, a file moved over one that was there before the run, a file that was replaced by a new one and then moved, and a file moved or copied out of a folder protected as a whole (below). Check the diff of a task that handles such files.
+Bytes the starting commit already holds, such as a licence, are not private, and an empty file is not matched. A new file that the project's build copies or links into an ignored folder is the task's own work, and is committed: the build wrote the ignored one last.
+
+Not recognised, and so treated as the task's own work:
+
+- a copy under another name while the original is there, or with contents that differ from the original;
+- a copy whose original was written again or touched after it, or was replaced by a new file and then linked instead of copied: that looks like a build;
+- a moved file whose contents a tool then changed by writing a new file, or that was written again while another file took its old name;
+- a moved file over 1 MiB that was written again, or one past the first 32 MiB of ignored files, smallest first: their contents are not read at the start;
+- a file moved over one that was there before the run;
+- a file moved or copied out of a folder protected as a whole (below).
+
+Check the diff of a task that handles such files.
+
+The reverse can happen too: the task is refused although the named file is its own work. That is so when an ignored build output from an earlier attempt already holds the new file's bytes and the build did not write it again, or when the task deleted an ignored file and added a new one with the same bytes. Commit the named file yourself, then complete the task.
 
 A new file the task adds to a folder git used to ignore is the task's own work, and is committed. Only the files that were in the folder before the run are protected. A folder that is a repository of its own, cannot be read, or holds more than 1,000 entries (`node_modules`, for example) is protected as a whole, new files included; so is a folder not fully read once 20,000 entries were recorded in all.
 

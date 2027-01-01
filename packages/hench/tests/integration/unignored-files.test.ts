@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { serializeDocument } from "@n-dx/rex";
 import { cleanupProjectDir } from "../helpers/index.js";
@@ -353,6 +353,11 @@ describe("files git ignored before the run", () => {
 
       it.each([
         ["git mv", () => git("mv", "server", "api")],
+        ["git mv, and a stash that writes it again", () => {
+          git("mv", "server", "api");
+          git("stash", "-u");
+          git("stash", "pop", "--index");
+        }],
         ["a recursive copy", () => {
           cpSync(join(projectDir, "server"), join(projectDir, "api"), { recursive: true });
           if (autoCommit) git("add", "api/app.ts");
@@ -367,6 +372,41 @@ describe("files git ignored before the run", () => {
         expect(run.error).toContain("api/.env (from server/.env)");
         expect(run.diagnosis?.summary).toContain("api/.env (from server/.env)");
         if (!autoCommit) expect(run.error).toMatch(/git (add|commit) -- .*api\/app\.ts/);
+      });
+
+      // Creating a link needs a privilege on Windows.
+      it.skipIf(process.platform === "win32")("keeps out the copy of a private file that is a link", async () => {
+        serverFolder();
+        const elsewhere = join(projectDir, ".git", "shared.env");
+        renameSync(join(projectDir, "server/.env"), elsewhere);
+        symlinkSync(elsewhere, join(projectDir, "server/.env"));
+        cli.script(works(autoCommit, () => {
+          mkdirSync(join(projectDir, "api"));
+          copyFileSync(join(projectDir, "server/.env"), join(projectDir, "api/.env"));
+        }));
+        expectKeptOut(await runLoop(), FROM_SERVER, "api/.env");
+      });
+
+      it.each([
+        ["new", false],
+        ["tracked, when git cannot list the starting commit", true],
+      ])("commits and shows a page the build copies to an ignored folder: %s", async (_label, tracked) => {
+        write(".gitignore", `${RULES}dist/\n`);
+        write("dist/index.html", "<p>old</p>\n");
+        if (tracked) write("public/index.html", "<p>old</p>\n");
+        git("add", ".gitignore", ...(tracked ? ["public"] : []));
+        git("commit", "-qm", "test: site");
+        if (tracked) gitFails = (args) => args.includes("ls-tree");
+        cli.script(works(autoCommit, () => {
+          write("public/index.html", "<p>page</p>\n");
+          write("dist/index.html", "<p>page</p>\n");
+          if (autoCommit) git("add", "public");
+        }), nothingFound);
+        const run = await runLoop({ quickReview: { reviews: 1 } });
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(git("show", "HEAD:public/index.html")).toBe("<p>page</p>\n");
+        expect(cli.invocations[1]!.stdin).toContain("+<p>page</p>");
+        expectFilesUntouched();
       });
 
       it("keeps a file out that was renamed in a folder git ignored", async () => {

@@ -54,10 +54,15 @@ items:
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3f2f3d08-66cd-47a1-b50e-9e3b2ceae54d":
+    status: "completed"
     startedAt: "2027-01-01T07:47:06.481Z"
-    activeIntervals: [{"end":"2027-01-01T10:05:56.511Z","start":"2027-01-01T07:47:06.481Z"}]
+    completedAt: "2027-01-01T19:02:50.119Z"
+    endedAt: "2027-01-01T19:02:50.119Z"
+    activeIntervals: [{"end":"2027-01-01T10:05:56.511Z","start":"2027-01-01T07:47:06.481Z"},{"end":"2027-01-01T19:02:50.119Z","start":"2027-01-01T18:46:45.066Z"}]
     failureReason: "The run timed out before finishing."
-    lastModified: "2027-01-01T10:06:27.445Z"
+    resolutionType: "code-change"
+    resolutionDetail: "Ignored files are now also recorded by their bytes at the start, so a moved file that a tool wrote again is recognised, and a copy of a linked file too. A file whose build output is the ignored one is the run's own. The run was stopped at its last test step; its code was tested and committed by hand."
+    lastModified: "2027-01-01T19:02:50.119Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4071bb97-bd8e-4adc-8a1a-abeef153a7ba":
     status: "completed"
