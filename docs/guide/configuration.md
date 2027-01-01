@@ -416,9 +416,17 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 **Per task.** A task can save its own `reviewMode` and `reviewVendor` in its `run` block, so one task is pair-reviewed by a chosen vendor whatever the project default is. A saved value that cannot be honoured is skipped with a warning and never stops a loop: a `reviewVendor` equal to the executor's vendor falls back to `hench.review.vendor`, then the executor's other vendor; a `reviewMode` of `pair` on an executor with no CLI counterpart, or on the API provider, falls back to the task's `run.review`, then the project. A reviewer or mode typed on the command line is refused instead.
 
+### Files git ignored before the run
+
+`ndx work` never stages, commits or deletes a file git ignored before the run, with or without quick review. When the task or its tests take the ignore rule out and git shows such a file as uncommitted, the task is not completed and a loop stops. The error names the file: put the rule back, or commit the file yourself if it belongs in the repository, then complete the task. A file the agent committed itself is left as it is.
+
+A new file the task adds to a folder git used to ignore is the task's own work, and is committed. Only the files that were in the folder before the run are protected. A folder that is a repository of its own, cannot be read, or holds more than 1,000 entries (`node_modules`, for example) is protected as a whole, new files included; so is a folder not fully read once 20,000 entries were recorded in all.
+
 ### Quick review (experimental)
 
 Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call, run in an empty folder; new files the run has not committed are shown with their contents, a new symlink as its own text and never its target, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out. A tracked file that already held changes before the run (`--allow-dirty`) is named and never shown, even if the task changed it too. If a file with work from before the run is gone afterwards, the task may have moved it, so every file the task added is named and not shown.
+
+A file git ignored before the run is named and never shown either, even if the task takes the ignore rule out or commits the file. When git cannot report the working tree before the run or the change after it, a new file cannot be read, or the run ends on another branch, no reviewer starts and the run summary says why.
 
 **When to use it.** Quick review is a first pass and does not replace an adversarial review. Use it alone for small, everyday tasks that would otherwise get no review. Add a [self or pair review](#review-modes) when a missed bug would be costly, such as in security, data or shared code: quick review runs first, and the review pass then reads the result.
 
@@ -435,7 +443,7 @@ If the Codex fix session commits, hench reports the commit and leaves it in the 
 
 **The fix.** Every must-fix and should-fix finding, from all the reviewers, goes to one fresh session of the executor's vendor and model. It checks each finding against the code, fixes the real ones, and gives a reason for each one it skips; findings below should-fix are dropped. When no finding is must-fix or should-fix, no fix session starts.
 
-Hench commits the session's changes with the task's work, or on their own with the run's trailers when the work was already committed. When the tree held changes outside the PRD before the run (`--allow-dirty`), no fix session starts: the findings are deferred and the summary says why. A self-mode review pass that follows is told which files the fix changed.
+Hench commits the session's changes with the task's work, or on their own with the run's trailers when the work was already committed. When the tree held changes outside the PRD before the run (`--allow-dirty`), the checkout moved to another branch since, or git now shows a file it ignored before the run, no fix session starts: the findings are deferred and the summary says why. A self-mode review pass that follows is told which files the fix changed.
 
 A finding the session could not settle (it did not start, its answer could not be read, or the answer left the finding out) is deferred with that reason, and `hench review pending <run-id>` lists it. The session also says which findings report the same problem: the run record keeps them all, and the summary, `hench review pending` and the dashboard count and list each problem once.
 
@@ -443,11 +451,18 @@ A finding the session could not settle (it did not start, its answer could not b
 
 Validation runs the project's own test command, `test` in the rex config (`ndx config rex.test "<command>" .`). With none set, hench only checks that something changed, so the last reviewer and the full test gate are all that check the fix. Set one before you turn quick review on.
 
-The fix gets one repair, for a failed validation or for a must-fix finding of the check, whichever comes first; validation and the check then run again. If either still fails, hench undoes the fix: it puts back every file the fix touched and whatever Codex staged, keeps the task's own work, defers the findings the fix had handled, and runs validation once more. What the undo took out, with any later edit to those files, is saved first to `.hench/reviews/<run-id>-quick-undone.patch`; the summary names it. When the full test gate fails with the fix in the tree, the fix is undone the same way and the gate runs once more, unless a later review pass changed the same files.
+The fix gets one repair, for a failed validation or for a must-fix finding of the check, whichever comes first; validation and the check then run again. If either still fails, hench undoes the fix: it puts back every file the fix touched and whatever Codex staged, keeps the task's own work, defers the findings the fix had handled, and runs validation once more. What the undo took out, with any later edit to those files, is saved first to `.hench/reviews/<run-id>-quick-undone.patch`; the summary names it. The undo does not reach files git ignores: git does not show an edit to one, so it stays. The fix session is told not to edit them.
 
-If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed: it commits none of the fix's files, the task is not completed, and the error names the files and any saved patch. The same happens when the checkout moved to another branch after the fix started.
+A file git ignored before the run or the fix and shows now, whether the fix or validation made it visible, counts as a failed validation, and so does a fix's edit of one the task committed; if validation shows one again after the undo, the run ends as failed and commits nothing more.
 
-A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, an interrupt, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
+A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
+
+**Kept, undone or held.** A fix that passes is kept and committed. When the full test gate fails with it, the fix is undone as above and the gate runs once more. A fix is held instead when undoing it is not safe or the run was stopped too early. The run then ends as failed, hench commits none of the fix's files and the task is not completed; the files stay as they are for you to look at, and the error names them and the patch with their changes, when it could be saved. A commit the Codex session made stays, so look for the fix in the last commit, the index and the working tree. A fix is held when:
+
+- it cannot be undone, its changes cannot be saved before an undo, or the checkout moved to another branch after it started;
+- the full test gate fails and a later review pass changed the same files, so the two changes cannot be told apart. Repairs the review made in other files are handled as after any failed gate;
+- you stop the run while the fix session works, whatever passes afterwards;
+- you stop the run before the full test gate passes with the fix. When that gate is skipped (`--skip-test-gate`) or finds nothing to test, validation and the check must both have passed instead, with no later review change to the same files.
 
 While the step runs, `quickReview.stage` on the saved run record is `reviewing`, `fixing`, `testing` or `checking`.
 

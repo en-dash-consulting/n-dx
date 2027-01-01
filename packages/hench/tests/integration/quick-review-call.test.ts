@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,17 +15,17 @@ import {
   QUICK_REVIEW_PROMPT,
   buildQuickReviewMessage,
   collectQuickReviewDiff,
-  pathsOnDisk,
+  readQuickReviewBaseline,
   untrackedFileDiff,
   writeQuickReviewReply,
 } from "../../src/agent/analysis/quick-review.js";
-import {
-  captureBaselineDirty,
-  captureBaselineRenameSources,
-  captureBaselineUntracked,
-} from "../../src/agent/lifecycle/shared.js";
+import { chargeQuickReviewToRun } from "../../src/agent/lifecycle/cli-loop.js";
+import { runQuickReviewStep } from "../../src/agent/lifecycle/quick-review-step.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
+import type { RunRecord } from "../../src/schema/index.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
+import { writeFakeCli } from "../../../llm-client/tests/helpers/fake-cli.js";
+import { untilStarted } from "../helpers/until-started.js";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" });
@@ -143,7 +143,7 @@ describe("collectQuickReviewDiff", () => {
     expect(scope.unreadFiles).toBeUndefined();
   });
 
-  it("in a project in a subfolder, shows a new file with its contents and leaves hench's and rex's files out", async () => {
+  it("in a project in a subfolder, shows a new file with its contents and leaves only that project's hench and rex files out", async () => {
     const project = join(repo, "app");
     mkdirSync(join(project, ".hench"), { recursive: true });
     mkdirSync(join(project, ".rex"), { recursive: true });
@@ -155,19 +155,60 @@ describe("collectQuickReviewDiff", () => {
     writeFileSync(join(project, "added.ts"), "export const added = 'shown';\n");
     writeFileSync(join(project, ".hench", "state.json"), "{}\n");
     writeFileSync(join(project, ".rex", "execution-log.jsonl"), "{}\n");
-    writeFileSync(join(repo, "outside.ts"), "not this project\n");
+    mkdirSync(join(repo, "other", ".hench"), { recursive: true });
+    writeFileSync(join(repo, "other", ".hench", "state.json"), "{}\n");
 
     const scope = await collectQuickReviewDiff(project, base, {
       bookkeepingPaths: BOOKKEEPING_PATHS,
       baselineUntracked: ["operator-notes.txt"],
     });
 
-    expect(scope.files).toEqual(["app/added.ts", "app/main.ts"]);
+    expect(scope.files).toEqual(["app/added.ts", "app/main.ts", "other/.hench/state.json"]);
     expect(scope.diff).toContain("+export const added = 'shown';");
     expect(scope.diff).toContain("+export const main = 2;");
-    expect(scope.diff).not.toContain(".hench");
-    expect(scope.diff).not.toContain(".rex");
-    expect(scope.diff).not.toContain("outside.ts");
+    expect(scope.diff).not.toContain("app/.hench");
+    expect(scope.diff).not.toContain("app/.rex");
+  });
+
+  describe.each([["nested in its repository", "app"], ["at the repository root", ""]])("a project %s", (_label, folder) => {
+    it.each([["committed by the run", true], ["left uncommitted", false]])(
+      "shows the run's changes anywhere in the repository, and only names or leaves out what was there before, %s",
+      async (_when, committed) => {
+        const project = join(repo, folder);
+        for (const dir of ["app", "shared"]) mkdirSync(join(repo, dir));
+        writeFileSync(join(repo, "shared", ".gitignore"), "*.log\n");
+        writeFileSync(join(repo, "app", "main.ts"), "export const main = 1;\n");
+        writeFileSync(join(repo, "shared", "lib.ts"), "export const lib = 1;\n");
+        writeFileSync(join(repo, "shared", "mine.ts"), "export const mine = 1;\n");
+        git(repo, "add", "app", "shared");
+        git(repo, "commit", "-q", "-m", "layout");
+        const base = git(repo, "rev-parse", "HEAD").trim();
+        writeFileSync(join(repo, "shared", "mine.ts"), "PRIVATE edit\n");
+        writeFileSync(join(repo, "shared", "notes.txt"), "PRIVATE notes\n");
+        writeFileSync(join(repo, "shared", "local.log"), "PRIVATE log\n");
+        const read = await readQuickReviewBaseline(project);
+        if ("unavailable" in read) throw new Error(read.unavailable);
+
+        writeFileSync(join(repo, "app", "main.ts"), "export const main = 2;\n");
+        writeFileSync(join(repo, "shared", "lib.ts"), "export const lib = 2;\n");
+        writeFileSync(join(repo, "shared", "new.ts"), "export const fresh = 1;\n");
+        // Without its rule, git lists the ignored file as new.
+        writeFileSync(join(repo, "shared", ".gitignore"), "# nothing\n");
+        if (committed) {
+          git(repo, "add", "app", "shared/lib.ts", "shared/new.ts", "shared/.gitignore");
+          git(repo, "commit", "-q", "-m", "the run");
+        }
+
+        const scope = await collectQuickReviewDiff(project, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...read.baseline });
+        const message = buildQuickReviewMessage({ taskTitle: "T", taskBrief: "b", base, scope });
+
+        expect(scope.files).toEqual(["app/main.ts", "shared/.gitignore", "shared/lib.ts", "shared/new.ts"]);
+        expect(message).toContain("+export const lib = 2;");
+        expect(message).toContain("+export const fresh = 1;");
+        expect(scope.preRunFiles).toEqual(["shared/mine.ts"]);
+        expect(scope.unignored).toEqual(["shared/local.log"]);
+        expect(message).not.toMatch(/PRIVATE|notes\.txt/);
+      });
   });
 });
 
@@ -198,13 +239,9 @@ describe("what the reviewers must not see", () => {
 
   /** Snapshot what is dirty now, as cli-loop does before the agent starts. */
   const snapshot = async () => {
-    const baselineUntracked = await captureBaselineUntracked(repo);
-    const dirty = await captureBaselineDirty(repo);
-    return {
-      baselineUntracked,
-      baselineDirty: [...dirty, ...await captureBaselineRenameSources(repo)],
-      baselineOnDisk: await pathsOnDisk(repo, [...new Set([...baselineUntracked, ...dirty])]),
-    };
+    const read = await readQuickReviewBaseline(repo);
+    if ("unavailable" in read) throw new Error(read.unavailable);
+    return read.baseline;
   };
 
   async function collect(baseline: Partial<Awaited<ReturnType<typeof snapshot>>> = {}) {
@@ -246,9 +283,7 @@ describe("what the reviewers must not see", () => {
     execFileSync("mkfifo", [join(repo, "pipe")]);
     const looksRegular = () => lstat(join(repo, "task.ts"));
 
-    const link = await untrackedFileDiff(join(repo, "swapped"), "swapped", 1000, looksRegular);
-    expect(link).toMatch(/could not be read: ELOOP/);
-    expect(link).not.toContain(PRIVATE);
+    await expect(untrackedFileDiff(join(repo, "swapped"), "swapped", 1000, looksRegular)).rejects.toThrow(/ELOOP/);
     expect(await untrackedFileDiff(join(repo, "pipe"), "pipe", 1000, looksRegular)).toMatch(/new special file .*contents left out/);
   });
 
@@ -257,6 +292,29 @@ describe("what the reviewers must not see", () => {
     expect(await untrackedFileDiff(join(repo, "pipe"), "pipe", 1000)).toMatch(/new special file .*contents left out/);
     // Git does not list one, so it holds nothing up either.
     expect((await collect()).scope.files).toEqual([]);
+  });
+
+  // Root reads everything, and Windows has no such permissions.
+  const cannotBlockReads = process.platform === "win32" || process.getuid?.() === 0;
+
+  it.skipIf(cannotBlockReads)("collects nothing when a new file cannot be read", async () => {
+    writeFileSync(join(repo, "task.ts"), "export const task = 'done';\n");
+    writeFileSync(join(repo, "locked.ts"), "export const locked = 1;\n", { mode: 0o000 });
+
+    await expect(collect()).rejects.toThrow(/EACCES.*locked\.ts/);
+  });
+
+  it.skipIf(cannotBlockReads)("collects nothing when it cannot tell whether a file from before the run is still there", async () => {
+    mkdirSync(join(repo, "folder"));
+    writeFileSync(join(repo, "folder", "notes.txt"), PRIVATE);
+    const baseline = await snapshot();
+    renameSync(join(repo, "folder", "notes.txt"), join(repo, "moved.txt"));
+    chmodSync(join(repo, "folder"), 0o000);
+    try {
+      await expect(collect(baseline)).rejects.toThrow(/EACCES/);
+    } finally {
+      chmodSync(join(repo, "folder"), 0o755);
+    }
   });
 
   it("names a nested repository without reading it", async () => {
@@ -371,6 +429,49 @@ describe("what the reviewers must not see", () => {
   });
 });
 
+describe("what git ignored before the run", () => {
+  let repo: string;
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "hench-quick-ignored-"));
+    git(repo, "init", "-q");
+    git(repo, "config", "user.email", "t@example.com");
+    git(repo, "config", "user.name", "T");
+    git(repo, "config", "commit.gpgsign", "false");
+  });
+
+  afterEach(() => rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  it("names at most ten entries and counts the rest, a folder and a nested repository once", async () => {
+    writeFileSync(join(repo, ".gitignore"), "*.log\nprivate/\nnested/\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "base");
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    for (let i = 10; i < 20; i++) writeFileSync(join(repo, `${i}.log`), "PRIVATE");
+    mkdirSync(join(repo, "private", "deep"), { recursive: true });
+    for (const name of ["a.txt", "deep/b.txt"]) writeFileSync(join(repo, "private", name), "PRIVATE");
+    mkdirSync(join(repo, "nested"));
+    git(join(repo, "nested"), "init", "-q");
+    writeFileSync(join(repo, "nested", "c.txt"), "PRIVATE");
+    const read = await readQuickReviewBaseline(repo);
+    if ("unavailable" in read) throw new Error(read.unavailable);
+
+    writeFileSync(join(repo, ".gitignore"), "");
+    writeFileSync(join(repo, "new.ts"), "export const fresh = 1;\n");
+    const scope = await collectQuickReviewDiff(repo, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...read.baseline });
+
+    expect(scope.unignored).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `${i + 10}.log`), "and 2 more that git ignored before the run",
+    ]);
+    expect(scope.files).toEqual([".gitignore", "new.ts"]);
+    expect(scope.diff).not.toContain("PRIVATE");
+  });
+
+  it("gives a reason instead of an empty record when git cannot name the checkout", async () => {
+    expect(await readQuickReviewBaseline(repo)).toEqual({ unavailable: "git could not say which commit is checked out" });
+  });
+});
+
 describe("writeQuickReviewReply", () => {
   it("saves the reply as it came, beside the report", async () => {
     const henchDir = mkdtempSync(join(tmpdir(), "hench-quick-reply-"));
@@ -416,7 +517,7 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
-  const reviewer = (extra: { signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
+  const reviewer = (extra: { cliBinary?: string; signal?: AbortSignal; timeoutMs?: number; platform?: NodeJS.Platform } = {}) => createQuickReviewer({
     vendor: "claude",
     llmConfig: { vendor: "claude" },
     cliBinary: binary,
@@ -475,5 +576,95 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   it("stops the call at the session time limit", async () => {
     await expect(reviewer({ timeoutMs: 300 })("HANG")).rejects.toThrow(/timed out/);
+  });
+
+  it("charges the step and the run once for a reviewer that fails after spending tokens", async () => {
+    const cliBinary = writeFakeCli(dir, {
+      name: "claude-failing",
+      drainStdin: true,
+      exitCode: 1,
+      stdout: JSON.stringify({
+        type: "result", is_error: true, api_error_status: 400, result: "output limit reached",
+        usage: { input_tokens: 9, output_tokens: 32_000 },
+      }),
+    });
+    const run = { id: "run-1", tokenUsage: { input: 0, output: 0 } } as RunRecord;
+    const { record: step } = await runQuickReviewStep({
+      run,
+      reviews: 1,
+      model: "claude-opus-5",
+      taskTitle: "T",
+      taskBrief: "b",
+      collect: async () => ({ diff: "+a\n", files: ["a.ts"], testFiles: [], omittedFiles: [] }),
+      review: reviewer({ cliBinary }),
+      charge: (usage) => chargeQuickReviewToRun(run, usage, "claude-opus-5", "claude"),
+    });
+    expect(step.failures).toEqual(["reviewer 1: output limit reached (HTTP 400)"]);
+    expect(step.spend).toEqual({ turns: 1, input: 9, output: 32_000, cacheCreationInput: 0, cacheReadInput: 0 });
+    expect(run.tokenUsage).toMatchObject({ input: 9, output: 32_000 });
+    expect(run.turnTokenUsage).toHaveLength(1);
+  });
+});
+
+describe("createQuickReviewer (Codex CLI)", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hench-quick-codex-"));
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  it("charges the step and the run once for a reviewer that reports usage and then times out", async () => {
+    const ready = join(dir, "ready");
+    const usageLine = `${JSON.stringify({
+      type: "turn.completed",
+      usage: { input_tokens: 10, output_tokens: 4, cached_input_tokens: 3 },
+    })}\n`;
+    const cliBinary = writeFakeCli(dir, {
+      name: "codex",
+      codexConfigRead: {},
+      // The usage is in the pipe before `ready` exists.
+      script: `
+        import fs from 'node:fs';
+        fs.writeSync(1, ${JSON.stringify(usageLine)});
+        fs.writeFileSync(${JSON.stringify(ready)}, 'x');
+        setTimeout(() => process.exit(0), 60_000);
+      `,
+    });
+
+    const { outcome, windowMs } = await untilStarted({
+      windowsMs: [1_500, 30_000],
+      started: () => existsSync(ready),
+      attempt: async (timeoutMs) => {
+        const run = { id: "run-1", tokenUsage: { input: 0, output: 0 } } as RunRecord;
+        const review = createQuickReviewer({
+          vendor: "codex",
+          llmConfig: { vendor: "codex" },
+          cliBinary,
+          cliEnv: { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+          model: "gpt-test",
+          timeoutMs,
+        });
+        const { record } = await runQuickReviewStep({
+          run,
+          reviews: 1,
+          model: "gpt-test",
+          taskTitle: "T",
+          taskBrief: "b",
+          collect: async () => ({ diff: "+a\n", files: ["a.ts"], testFiles: [], omittedFiles: [] }),
+          review,
+          charge: (usage) => chargeQuickReviewToRun(run, usage, "gpt-test", "codex"),
+        });
+        return { run, record };
+      },
+    });
+
+    expect(existsSync(ready)).toBe(true);
+    expect(outcome.record.failures).toEqual([`reviewer 1: codex exec timed out after ${windowMs}ms`]);
+    expect(outcome.record.usable).toBe(0);
+    expect(outcome.record.spend).toEqual({ turns: 1, input: 7, output: 4, cacheCreationInput: 0, cacheReadInput: 3 });
+    expect(outcome.run.tokenUsage).toMatchObject({ input: 7, output: 4, cacheReadInput: 3 });
+    expect(outcome.run.turnTokenUsage).toHaveLength(1);
   });
 });

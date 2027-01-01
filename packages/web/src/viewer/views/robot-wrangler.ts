@@ -121,6 +121,8 @@ interface QuickReviewInfo {
   reviews: { value: number; min: number; max: number };
   available: boolean;
   unavailableReason?: string;
+  /** Present when hench ignores a file's quick review settings. */
+  ignoredReason?: string;
 }
 
 interface EffectiveConfig {
@@ -971,7 +973,11 @@ function QuickReviewGroup({ info, on, reviews, dirtyKeys, dirtyToggles, onChange
     info.available
       ? null
       : h("p", { class: "llm-review-unavailable", role: "status" }, info.unavailableReason),
-    info.available && on
+    info.ignoredReason
+      ? h("p", { class: "llm-review-warning", role: "alert" }, info.ignoredReason)
+      : null,
+    // While a file is ignored a save sends the number with the switch, so show it either way.
+    info.available && (on || info.ignoredReason)
       ? h("div", { class: "llm-review-options" },
           h(CountChoice, {
             fieldKey: QUICK_REVIEWS_KEY,
@@ -2101,9 +2107,27 @@ export function RobotWranglerView() {
   };
   const quickReviewOn = editToggles[QUICK_REVIEW_KEY] ?? quickReview?.enabled.value ?? false;
   const quickReviews = editValues[QUICK_REVIEWS_KEY] ?? String(quickReview?.reviews.value ?? "");
+  // hench ignores a file's quick review settings together, so while it does,
+  // either control edits both, and an edit counts even when it matches the value
+  // in use: saving the pair replaces whichever saved value is in the way.
+  const quickReviewIgnored = quickReview?.ignoredReason !== undefined;
+  const handleQuickReviewToggle = (key: string, val: boolean) => {
+    handleToggle(key, val);
+    if (quickReviewIgnored) handleField(QUICK_REVIEWS_KEY, quickReviews);
+  };
+  const handleQuickReviewCount = (key: string, val: string) => {
+    handleField(key, val);
+    if (quickReviewIgnored) handleToggle(QUICK_REVIEW_KEY, quickReviewOn);
+  };
   if (tiersShown && quickReview?.available) {
-    if (quickReviewOn !== quickReview.enabled.value) dirtyToggles.add(QUICK_REVIEW_KEY);
-    if (quickReviewOn && quickReviews !== String(quickReview.reviews.value)) dirtyKeys.add(QUICK_REVIEWS_KEY);
+    if (quickReviewIgnored ? QUICK_REVIEW_KEY in editToggles : quickReviewOn !== quickReview.enabled.value) {
+      dirtyToggles.add(QUICK_REVIEW_KEY);
+    }
+    if (quickReviewIgnored
+      ? QUICK_REVIEWS_KEY in editValues
+      : quickReviewOn && quickReviews !== String(quickReview.reviews.value)) {
+      dirtyKeys.add(QUICK_REVIEWS_KEY);
+    }
   }
   if (data) {
     // The tier rows describe the saved vendor; only they are editable, and only
@@ -2429,7 +2453,7 @@ export function RobotWranglerView() {
           quickReview: quickReview
             ? {
                 info: quickReview, on: quickReviewOn, reviews: quickReviews,
-                dirtyKeys, dirtyToggles, onChange: handleField, onToggle: handleToggle,
+                dirtyKeys, dirtyToggles, onChange: handleQuickReviewCount, onToggle: handleQuickReviewToggle,
               }
             : null,
           review: data.review,

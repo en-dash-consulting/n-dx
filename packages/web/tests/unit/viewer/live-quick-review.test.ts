@@ -68,6 +68,9 @@ const REPEATED: Quick = {
 const withFix =(fix: Quick): Quick => ({ ...KEPT, fix: { ...(KEPT.fix as Quick), ...fix } });
 const read = (quick: Quick) => quickReviewOf(run(quick))!;
 
+const NOT_UNDONE = "The run stopped before it completed the task, and the fix was not undone. " +
+  "Look for it in the last commit, the index and the working tree.";
+
 describe("reading a quick review", () => {
   it("places the step among its four stages, with the real number of reviewers", () => {
     const rows = quickStages(read({ stage: "testing", reviews: 3 }));
@@ -105,12 +108,12 @@ describe("reading a quick review", () => {
     }
   });
 
-  it("says a held fix was left in the working tree and not committed, with its files and patch", () => {
+  it("says where to look for a fix that was not undone, with its files and patch", () => {
     const held = { reason: "could not be undone (EACCES): validation failed", files: ["a.ts", "b.ts"] };
     const quick = read(withFix({ held, undonePatch: ".hench/reviews/r1.patch" }));
     expect(quickResult(quick)).toEqual({
-      line: "The fix failed and was left in the working tree. The run did not commit it.",
-      reason: "It could not be undone (EACCES): validation failed",
+      line: NOT_UNDONE,
+      reason: "The fix could not be undone (EACCES): validation failed",
       warn: true,
     });
     expect(quickNotes(quick)).toEqual([
@@ -120,8 +123,27 @@ describe("reading a quick review", () => {
     ]);
     // Its files could not be told, so the record names none.
     const unknown = read(withFix({ held: { files: [] }, changedFiles: [] }));
-    expect(quickResult(unknown)).toMatchObject({ line: expect.stringContaining("left in the working tree"), reason: "The run recorded no reason." });
+    expect(quickResult(unknown)).toMatchObject({ line: NOT_UNDONE, reason: "The run recorded no reason." });
     expect(quickNotes(unknown)).toEqual(["reviewer 3: timed out", "Files the fix changed: not known"]);
+    // The run was stopped before the full test gate passed: the fix did not fail.
+    const stopped = read(withFix({ held: { reason: "was left as it is, because the run was stopped", files: ["a.ts"] } }));
+    expect(quickResult(stopped)).toEqual({
+      line: NOT_UNDONE, reason: "The fix was left as it is, because the run was stopped", warn: true,
+    });
+  });
+
+  it("says an undone fix is gone and the ignore rules need attention when git shows ignored files", () => {
+    const quick = read(withFix({
+      undone: "validation failed", undonePatch: "p.patch", changedFiles: [],
+      held: { reason: "was undone, but git shows a.log", files: [] },
+    }));
+    expect(quickResult(quick)).toEqual({
+      line: "The fix was undone, but git shows files it ignored before, so the task was not completed. " +
+        "Put the ignore rules back, then commit the task's work without those files.",
+      reason: "The fix was undone, but git shows a.log",
+      warn: true,
+    });
+    expect(quickNotes(quick)).toEqual(["reviewer 3: timed out", "What the undo took out is saved at p.patch"]);
   });
 
   it("lists the files the reviewers were not shown, by reason", () => {
@@ -297,7 +319,7 @@ describe("the page of a run with a quick review", () => {
 
   it("shows a held fix with its reason and files", async () => {
     await open(run(withFix({ held: { reason: "could not be undone (EACCES)", files: ["src/held.ts"] } }), { ...FINISHED, status: "failed" }));
-    for (const part of ["left in the working tree. The run did not commit it.", "It could not be undone (EACCES)", "src/held.ts"]) {
+    for (const part of [NOT_UNDONE, "The fix could not be undone (EACCES)", "src/held.ts"]) {
       expect(section()!.textContent).toContain(part);
     }
     expect(section()!.textContent).not.toContain("kept");

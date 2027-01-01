@@ -53,6 +53,20 @@ function classify(r: RunRecord, extra: { events?: RunEvent[]; review?: ReviewRep
 }
 
 describe("classifyRun — one fixture per class", () => {
+  it.each([
+    ["could not be undone (EACCES)", undefined],
+    ["was left as it is, because the run was stopped", undefined],
+    ["was undone, but git shows a.log", "validation failed"],
+  ])("completion-held: a quick review fix that %s", (reason, undone) => {
+    const fix = { held: { reason, files: undone ? [] : ["a.ts"] }, undone };
+    const d = classify(run({ quickReview: { fix } as unknown as RunRecord["quickReview"] }));
+    expect(d.class).toBe("completion-held");
+    expect(d.summary).toBe(undone
+      ? "A failed quick review fix was undone, but git still shows files it ignored before the fix."
+      : "The run stopped before it completed the task, and its quick review fix was not undone: a.ts.");
+    expect(d.actions[0]!.label).toMatch(undone ? /^Put the ignore rules back/ : /the last commit, the index and the working tree/);
+  });
+
   it("test-gate-new: the digest names a file the run changed", () => {
     const d = classify(run({
       testGate: failedGate(DIGEST),

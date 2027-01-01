@@ -1,5 +1,15 @@
 schema: "rex/v2"
 items:
+  "089ac496-fa14-4c5c-9568-5c36c73a8b56":
+    status: "completed"
+    startedAt: "2027-01-01T00:12:56.052Z"
+    completedAt: "2027-01-01T00:20:58.480Z"
+    endedAt: "2027-01-01T00:20:58.480Z"
+    activeIntervals: [{"end":"2027-01-01T00:20:58.480Z","start":"2027-01-01T00:12:56.052Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "readQuickReviewBaseline takes one checked record before the executor starts; what git ignored then is named and never shown; no reviewer starts without the record or after the checkout moved."
+    lastModified: "2027-01-01T00:20:58.480Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "0cc2269c-1040-4184-b669-601aff34778c":
     status: "completed"
     startedAt: "2026-12-31T21:42:37.051Z"
@@ -40,6 +50,16 @@ items:
     resolutionDetail: "run.quickReview added to rex's run block and hench's resolver: flag > task.run > hench.quickReview.enabled > off"
     lastModified: "2026-12-31T05:52:57.457Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "186d6cf8-3e90-40c3-bbba-c0c007f70193":
+    status: "completed"
+    startedAt: "2027-01-01T00:23:56.778Z"
+    completedAt: "2027-01-01T00:34:27.222Z"
+    endedAt: "2027-01-01T00:34:27.222Z"
+    activeIntervals: [{"end":"2027-01-01T00:34:27.222Z","start":"2027-01-01T00:23:56.778Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The first task a run would take is selected with the run's own selector and checked before --reset-deferred or the planning commit writes."
+    lastModified: "2027-01-01T00:34:27.222Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "218f22a5-5ba4-4f34-9ca9-d37a405e89aa":
     status: "completed"
     startedAt: "2026-12-31T23:24:28.084Z"
@@ -49,6 +69,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "The quick review guide has a Claude/Codex table of what is enforced and what is only asked, and says what happens when Codex commits; the walkthrough names the validating stage and the failed fix left in the tree."
     lastModified: "2026-12-31T23:26:45.455Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "2740f06c-9f9a-4565-b9da-4b823fd0c334":
+    status: "completed"
+    startedAt: "2027-01-01T00:44:27.726Z"
+    completedAt: "2027-01-01T01:01:27.135Z"
+    endedAt: "2027-01-01T01:01:27.135Z"
+    activeIntervals: [{"end":"2027-01-01T01:01:27.135Z","start":"2027-01-01T00:44:27.726Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The fix is held to the checkout and dirty files recorded before the run; ignored files are checked for after validation, after the last check and after an undo; a failed check's tokens are charged once."
+    lastModified: "2027-01-01T01:01:27.135Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
@@ -89,6 +119,14 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
     lastModified: "2026-12-31T08:53:15.804Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4bb8bf9a-da31-429f-8fba-1bf94deea4d4":
+    status: "completed"
+    startedAt: "2027-01-01T03:10:19.265Z"
+    completedAt: "2027-01-01T03:29:18.619Z"
+    endedAt: "2027-01-01T03:29:18.619Z"
+    activeIntervals: [{"end":"2027-01-01T03:29:18.619Z","start":"2027-01-01T03:10:19.265Z"}]
+    lastModified: "2027-01-01T03:29:18.619Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "577f3043-3895-4d27-bbfc-d723c7879959":
     status: "completed"
@@ -152,7 +190,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2026-12-31T23:45:11.716Z"
+    lastModified: "2027-01-01T02:58:50.716Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -163,6 +201,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "One pattern replaces the path walk; a connection picked during a save is kept; the Work tab of a dead run marks no current step."
     lastModified: "2026-12-31T09:16:09.998Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a809912a-4349-4968-8cb3-fe760a0c4de8":
+    status: "completed"
+    startedAt: "2027-01-01T02:47:08.837Z"
+    completedAt: "2027-01-01T02:49:10.546Z"
+    endedAt: "2027-01-01T02:49:10.546Z"
+    activeIntervals: [{"end":"2027-01-01T02:49:10.546Z","start":"2027-01-01T02:47:08.837Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "collectQuickReviewDiff reads the diff, the name list and the new files with :(top); bookkeeping excludes stay project-relative."
+    lastModified: "2027-01-01T02:49:10.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b0dffe06-7062-4535-be47-ade4e655c149":
     status: "completed"
@@ -214,6 +262,36 @@ items:
     resolutionDetail: "Codex spawnOnce re-checks the signal right before spawn; hench review pending names the run record and omits quick.reportPath when no quick report was written. Commit f4d4f85c7."
     lastModified: "2026-12-31T01:48:04.832Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cdf4a583-9393-4c17-891f-ba0237a1e553":
+    status: "completed"
+    startedAt: "2027-01-01T02:20:12.589Z"
+    completedAt: "2027-01-01T02:34:49.395Z"
+    endedAt: "2027-01-01T02:34:49.395Z"
+    activeIntervals: [{"end":"2027-01-01T02:34:49.395Z","start":"2027-01-01T02:20:12.589Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "PUT and preview refuse a quick review value the next run would not use; the page warns about ignored settings and saves the switch and number together to correct them."
+    lastModified: "2027-01-01T02:34:49.395Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d0605b74-8cd3-4e17-8cc0-dd7f175d8624":
+    status: "completed"
+    startedAt: "2027-01-01T02:49:25.802Z"
+    completedAt: "2027-01-01T02:53:08.241Z"
+    endedAt: "2027-01-01T02:53:08.241Z"
+    activeIntervals: [{"end":"2027-01-01T02:53:08.241Z","start":"2027-01-01T02:49:25.802Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The Claude CLI provider puts reported usage on its errors and sums the attempts of a retried call in complete()."
+    lastModified: "2027-01-01T02:53:08.241Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d2195426-3ec9-431c-a087-d8e43f980526":
+    status: "completed"
+    startedAt: "2027-01-01T01:21:17.303Z"
+    completedAt: "2027-01-01T01:30:01.217Z"
+    endedAt: "2027-01-01T01:30:01.217Z"
+    activeIntervals: [{"end":"2027-01-01T01:30:01.217Z","start":"2027-01-01T01:21:17.303Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Every git and file read of the quick review diff is checked; a failure starts no reviewer and the run says why."
+    lastModified: "2027-01-01T01:30:01.217Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d89cf879-9011-4ad2-96eb-28f941ee256b":
     status: "completed"
     startedAt: "2026-12-31T00:46:41.299Z"
@@ -223,6 +301,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Quick reviewers run after validation and before the review pass; findings reported (deferred/dropped) on run.quickReview, not fixed."
     lastModified: "2026-12-31T01:03:22.911Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d9395c09-6581-410a-927d-427b96cedb91":
+    status: "completed"
+    startedAt: "2027-01-01T01:01:43.692Z"
+    completedAt: "2027-01-01T01:19:44.767Z"
+    endedAt: "2027-01-01T01:19:44.767Z"
+    activeIntervals: [{"end":"2027-01-01T01:19:44.767Z","start":"2027-01-01T01:01:43.692Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "finalizeRun holds a standing quick review fix when the run was stopped before the full test gate passed; StandingQuickFix gained hold()."
+    lastModified: "2027-01-01T01:19:44.767Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
     status: "completed"
@@ -244,6 +332,16 @@ items:
     resolutionDetail: "Robot Wrangler sets quick review and 1-5 reviewers; Prepare task turns it on or off for a run or saves it on the task; both disable it with a reason on the API provider."
     lastModified: "2026-12-31T06:07:31.783Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "e5fe9340-f322-4af2-b8f5-73c737f0e10e":
+    status: "completed"
+    startedAt: "2027-01-01T01:36:09.154Z"
+    completedAt: "2027-01-01T02:08:37.127Z"
+    endedAt: "2027-01-01T02:08:37.127Z"
+    activeIntervals: [{"end":"2027-01-01T02:08:37.127Z","start":"2027-01-01T01:36:09.154Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "One read of git's ignore list before the agent starts guards every place hench stages, commits, rolls back or shows files to the fix's checker."
+    lastModified: "2027-01-01T02:08:37.127Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eae05daa-297e-4efe-8b84-565d32104d6a":
     status: "completed"
     startedAt: "2026-12-31T16:31:41.190Z"
@@ -264,8 +362,28 @@ items:
     resolutionDetail: "Added hench.quickReview.enabled/reviews (schema, zod, CONFIG_FIELDS, web field list, core validators and BOOLEAN/NUMBER settings), --quick-review/--no-quick-review resolved in run-settings, API refusal/warning, --resolve quickReview block, help text, docs, tests, changeset."
     lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f40aa2df-94b7-449a-ac43-27eedb15d6db":
+    status: "completed"
+    startedAt: "2027-01-01T00:21:08.385Z"
+    completedAt: "2027-01-01T00:23:46.468Z"
+    endedAt: "2027-01-01T00:23:46.468Z"
+    activeIntervals: [{"end":"2027-01-01T00:23:46.468Z","start":"2027-01-01T00:21:08.385Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A failed quick reviewer call's reported tokens are charged once to the step and the run, as it fails."
+    lastModified: "2027-01-01T00:23:46.468Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T16:44:58.791Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f8065f8c-1814-4d82-a4d5-72c410544628":
+    status: "completed"
+    startedAt: "2027-01-01T02:59:12.036Z"
+    completedAt: "2027-01-01T03:09:41.840Z"
+    endedAt: "2027-01-01T03:09:41.840Z"
+    activeIntervals: [{"end":"2027-01-01T03:09:41.840Z","start":"2027-01-01T02:59:12.036Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The record of what git ignored now lists the files inside each ignored folder, within bounds, so a file added there later is the task's own."
+    lastModified: "2027-01-01T03:09:41.840Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
@@ -276,6 +394,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Claude reviewers get QUICK_REVIEW_PROMPT as --system-prompt (file on Windows) with --no-session-persistence; diff collected with pinned git flags and names from --name-only -z; subfolder bookkeeping filter uses repoPrefix; Codex caller timeout not retried; unusable replies saved; pre-check throw recorded as not run."
     lastModified: "2026-12-31T01:35:25.921Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f8761c5f-28f0-4c2d-b3c6-450f369d3b59":
+    status: "completed"
+    startedAt: "2027-01-01T02:35:22.403Z"
+    completedAt: "2027-01-01T02:46:08.932Z"
+    endedAt: "2027-01-01T02:46:08.932Z"
+    activeIntervals: [{"end":"2027-01-01T02:46:08.932Z","start":"2027-01-01T02:35:22.403Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A held fix that was not undone now says to look in the last commit, the index and the working tree, in the terminal, verdict and live page. An undone fix held over ignored files has its own line."
+    lastModified: "2027-01-01T02:46:08.932Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"
