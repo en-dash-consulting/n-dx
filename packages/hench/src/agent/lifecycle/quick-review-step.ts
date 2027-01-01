@@ -64,8 +64,8 @@ export interface QuickReviewStepDeps {
    */
   review: (prompt: string, reviewer: number) => Promise<QuickReviewReply>;
   /**
-   * Charge one returned call's tokens to the run, as it returns, so the cost
-   * limits see it before anything else is spent.
+   * Charge one call's tokens to the run the moment it returns or fails, so the
+   * cost limits see them before anything else is spent.
    */
   charge?: (usage: TokenUsage) => void;
   /** The step's spend in USD at the review model's price. */
@@ -86,8 +86,37 @@ export interface QuickReviewStepDeps {
 
 export interface QuickReviewStepResult {
   record: RunQuickReviewRecord;
-  /** Token usage of each reviewer call that returned, for the run's accounting. */
+  /** Token usage of each reviewer call that reported any, failed ones included. */
   usage: TokenUsage[];
+}
+
+/**
+ * Settle as `call` does, charging its tokens once: a reply's, or those the
+ * error of a failed call carries (`ClaudeClientError.tokenUsage`).
+ */
+async function chargeWhenSettled(
+  call: Promise<QuickReviewReply>,
+  charge: (usage: TokenUsage) => void,
+): Promise<QuickReviewReply> {
+  let reply: QuickReviewReply;
+  try {
+    reply = await call;
+  } catch (err) {
+    const spent = (err as { tokenUsage?: unknown } | undefined)?.tokenUsage;
+    if (isTokenUsage(spent)) charge(spent);
+    throw err;
+  }
+  if (reply.tokenUsage) charge(reply.tokenUsage);
+  return reply;
+}
+
+/** Whether an error's `tokenUsage` holds counters that can be charged. */
+function isTokenUsage(value: unknown): value is TokenUsage {
+  if (typeof value !== "object" || value === null) return false;
+  const usage = value as Partial<Record<keyof TokenUsage, unknown>>;
+  const isCount = (n: unknown): boolean => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  return isCount(usage.input) && isCount(usage.output)
+    && [usage.cacheCreationInput, usage.cacheReadInput].every((n) => n === undefined || isCount(n));
 }
 
 /**
@@ -177,12 +206,9 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
   });
 
   // Every call starts before any is awaited: the reviewers run at the same time.
-  // Each call is charged the moment it returns.
+  // Each call is charged the moment it returns or fails.
   const calls = Array.from({ length: reviews }, (_, index) =>
-    deps.review(prompt, index + 1).then((reply) => {
-      if (reply.tokenUsage) chargeCall(reply.tokenUsage);
-      return reply;
-    }));
+    chargeWhenSettled(deps.review(prompt, index + 1), chargeCall));
   const settled = await Promise.allSettled(calls);
 
   const findings: UnnumberedQuickFinding[] = [];

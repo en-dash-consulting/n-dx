@@ -9,6 +9,7 @@ import { describe, it, expect, vi } from "vitest";
 import { runQuickReviewStep } from "../../../../src/agent/lifecycle/quick-review-step.js";
 import type { QuickReviewReply, QuickReviewStepDeps } from "../../../../src/agent/lifecycle/quick-review-step.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
+import { chargeQuickReviewToRun } from "../../../../src/agent/lifecycle/cli-loop.js";
 import type { RunRecord } from "../../../../src/schema/index.js";
 
 const SCOPE: QuickReviewDiff = {
@@ -298,7 +299,60 @@ describe("runQuickReviewStep — what it records", () => {
     expect(record.durationMs).toBe(500);
   });
 
-  it("writes the findings in full and records where", async () => {
+  it("charges a failed call's tokens once, as it fails, beside those of one that succeeds", async () => {
+    const run = { ...newRun(), tokenUsage: { input: 0, output: 0 } } as RunRecord;
+    const charged: object[] = [];
+    let release!: () => void;
+    const failureCharged = new Promise<void>((resolve) => { release = resolve; });
+    const { record, usage } = await runQuickReviewStep(deps({
+      run,
+      reviews: 2,
+      review: async (_prompt, reviewer) => {
+        if (reviewer === 1) {
+          throw Object.assign(new Error("call timed out after 300ms"), {
+            tokenUsage: { input: 70, output: 5, cacheReadInput: 30 },
+          });
+        }
+        // Hangs unless the failure is charged while this call still runs.
+        await failureCharged;
+        return reply([]);
+      },
+      charge: (tokens) => {
+        charged.push(tokens);
+        chargeQuickReviewToRun(run, tokens, "claude-opus-5", "claude");
+        release();
+      },
+    }));
+    expect(charged).toEqual([{ input: 70, output: 5, cacheReadInput: 30 }, { input: 100, output: 10 }]);
+    expect(usage).toEqual(charged);
+    expect(record.spend).toEqual({ turns: 2, input: 170, output: 15, cacheCreationInput: 0, cacheReadInput: 30 });
+    expect(run.tokenUsage).toMatchObject({ input: 170, output: 15, cacheReadInput: 30 });
+    expect(run.turnTokenUsage).toHaveLength(2);
+    expect(record.usable).toBe(1);
+    expect(record.failures).toEqual(["reviewer 1: call timed out after 300ms"]);
+  });
+
+  it.each([
+    ["no usage", {}],
+    ["undefined usage", { tokenUsage: undefined }],
+    ["a counter that is not a number", { tokenUsage: { input: "70", output: 5 } }],
+    ["a missing counter", { tokenUsage: { input: 70 } }],
+    ["a NaN counter", { tokenUsage: { input: NaN, output: 5 } }],
+    ["a negative cache counter", { tokenUsage: { input: 70, output: 5, cacheReadInput: -1 } }],
+  ])("charges nothing for a failed call whose error has %s", async (_label, carried) => {
+    const charge = vi.fn();
+    const { record, usage } = await runQuickReviewStep(deps({
+      reviews: 1,
+      charge,
+      review: async () => { throw Object.assign(new Error("down"), carried); },
+    }));
+    expect(charge).not.toHaveBeenCalled();
+    expect(usage).toEqual([]);
+    expect(record.spend).toBeUndefined();
+    expect(record.failures).toEqual(["reviewer 1: down"]);
+  });
+
+  it("writes the findings in full and records where",async () => {
     const written: unknown[] = [];
     const { record } = await runQuickReviewStep(deps({
       reviews: 1,

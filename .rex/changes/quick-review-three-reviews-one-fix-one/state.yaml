@@ -109,7 +109,14 @@ items:
     lastModified: "2026-12-31T00:45:57.328Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f40aa2df-94b7-449a-ac43-27eedb15d6db":
-    lastModified: "2027-01-01T00:12:29.699Z"
+    status: "completed"
+    startedAt: "2027-01-01T00:21:08.385Z"
+    completedAt: "2027-01-01T00:23:46.468Z"
+    endedAt: "2027-01-01T00:23:46.468Z"
+    activeIntervals: [{"end":"2027-01-01T00:23:46.468Z","start":"2027-01-01T00:21:08.385Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A failed quick reviewer call's reported tokens are charged once to the step and the run, as it fails."
+    lastModified: "2027-01-01T00:23:46.468Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T00:26:09.931Z"

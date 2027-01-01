@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
  */
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,8 +19,13 @@ import {
   untrackedFileDiff,
   writeQuickReviewReply,
 } from "../../src/agent/analysis/quick-review.js";
+import { chargeQuickReviewToRun } from "../../src/agent/lifecycle/cli-loop.js";
+import { runQuickReviewStep } from "../../src/agent/lifecycle/quick-review-step.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
+import type { RunRecord } from "../../src/schema/index.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
+import { writeFakeCli } from "../../../llm-client/tests/helpers/fake-cli.js";
+import { untilStarted } from "../helpers/until-started.js";
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf-8" });
@@ -509,5 +514,68 @@ describe("createQuickReviewer (Claude CLI)", () => {
 
   it("stops the call at the session time limit", async () => {
     await expect(reviewer({ timeoutMs: 300 })("HANG")).rejects.toThrow(/timed out/);
+  });
+});
+
+describe("createQuickReviewer (Codex CLI)", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hench-quick-codex-"));
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  it("charges the step and the run once for a reviewer that reports usage and then times out", async () => {
+    const ready = join(dir, "ready");
+    const usageLine = `${JSON.stringify({
+      type: "turn.completed",
+      usage: { input_tokens: 10, output_tokens: 4, cached_input_tokens: 3 },
+    })}\n`;
+    const cliBinary = writeFakeCli(dir, {
+      name: "codex",
+      codexConfigRead: {},
+      // The usage is in the pipe before `ready` exists.
+      script: `
+        import fs from 'node:fs';
+        fs.writeSync(1, ${JSON.stringify(usageLine)});
+        fs.writeFileSync(${JSON.stringify(ready)}, 'x');
+        setTimeout(() => process.exit(0), 60_000);
+      `,
+    });
+
+    const { outcome, windowMs } = await untilStarted({
+      windowsMs: [1_500, 30_000],
+      started: () => existsSync(ready),
+      attempt: async (timeoutMs) => {
+        const run = { id: "run-1", tokenUsage: { input: 0, output: 0 } } as RunRecord;
+        const review = createQuickReviewer({
+          vendor: "codex",
+          llmConfig: { vendor: "codex" },
+          cliBinary,
+          cliEnv: { PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+          model: "gpt-test",
+          timeoutMs,
+        });
+        const { record } = await runQuickReviewStep({
+          run,
+          reviews: 1,
+          model: "gpt-test",
+          taskTitle: "T",
+          taskBrief: "b",
+          collect: async () => ({ diff: "+a\n", files: ["a.ts"], testFiles: [], omittedFiles: [] }),
+          review,
+          charge: (usage) => chargeQuickReviewToRun(run, usage, "gpt-test", "codex"),
+        });
+        return { run, record };
+      },
+    });
+
+    expect(existsSync(ready)).toBe(true);
+    expect(outcome.record.failures).toEqual([`reviewer 1: codex exec timed out after ${windowMs}ms`]);
+    expect(outcome.record.usable).toBe(0);
+    expect(outcome.record.spend).toEqual({ turns: 1, input: 7, output: 4, cacheCreationInput: 0, cacheReadInput: 3 });
+    expect(outcome.run.tokenUsage).toMatchObject({ input: 7, output: 4, cacheReadInput: 3 });
+    expect(outcome.run.turnTokenUsage).toHaveLength(1);
   });
 });
