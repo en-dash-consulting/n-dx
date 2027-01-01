@@ -229,6 +229,57 @@ describe.skipIf(process.platform === "win32")("while n-dx commits", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("while the hook runs that follows a commit n-dx has made", () => {
+  beforeEach(() => {
+    leaveFiles();
+    p.hook("post-commit", announce("hook"), "sleep 30");
+  });
+  const isMade = (head: string): void => {
+    expect(p.git("rev-list", "--count", `${head}..HEAD`).trim()).toBe("1");
+    expect(p.git("status", "--porcelain", "--", ".rex", "app.txt").trim()).toBe("");
+    expect([p.copies(), p.staged()]).toEqual([[], ["keep.txt"]]);
+  };
+
+  it.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("%s ends the start, and the plan's commit is not said to have failed", async (signal) => {
+    leavePlanFile();
+    const head = p.head();
+    const run = startRealRun(p);
+    await pidOf(p, "hook", run);
+
+    run.kill(signal);
+    const ended = await run.ended;
+
+    expect(ended.signal, run.output()).toBe(signal);
+    isMade(head);
+    expect(run.output()).not.toMatch(/Could not commit|not as they were|has a copy|kept a copy/);
+  });
+
+  it.skipIf(!hasTerminal())("a terminal that closes leaves no copy of the plan's files either", async () => {
+    leavePlanFile();
+    const head = p.head();
+    const window = openTerminal(p, []);
+    await pidOf(p, "hook", window);
+    const hench = parseInt(locks()[0]!, 10);
+
+    window.close();
+    await vi.waitFor(() => expect(isAlive(hench)).toBe(false), { timeout: 30_000, interval: 50 });
+
+    isMade(head);
+  });
+
+  it("one Ctrl-C does not take back the completion the build's commit holds", async () => {
+    const head = p.head();
+    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"] });
+    await pidOf(p, "hook", run);
+
+    run.kill("SIGINT");
+    await run.ended;
+
+    isMade(head);
+    expect(run.output()).not.toContain("Commit failed");
+  });
+});
+
 describe.skipIf(process.platform === "win32")("while n-dx takes out of its own commit what a hook put in", () => {
   const THEIRS = /keep|other|notes|secret/;
   const TURN = ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"];

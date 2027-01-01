@@ -115,7 +115,8 @@ async function readStaged(projectDir: string): Promise<Map<string, DirtyEntry>> 
 /**
  * Make a commit of n-dx's own, then put right what its hooks did to it. Git
  * makes none when it refuses; one that was stopped can have made it, and have
- * been in a later hook. Nothing but `commit` in a run without the option.
+ * been in a later hook. That one counts as made, as it does for git when such
+ * a hook fails. Nothing but `commit` in a run without the option.
  *
  * @param opts.own See {@link settleOwnCommit}.
  * @param opts.amends Whether `commit` amends the commit HEAD is at.
@@ -130,12 +131,13 @@ export async function commitAndSettle(
   const before = getCurrentHead(projectDir);
   const move = (await readMoves(projectDir, before))[0];
   const staged = await readStaged(projectDir);
-  const settle = async (isStopped: boolean): Promise<void> => {
-    if (getCurrentHead(projectDir) === before) return;
+  const settle = async (isStopped: boolean): Promise<boolean> => {
+    if (getCurrentHead(projectDir) === before) return false;
     // Theirs is never written again. What a hook put into n-dx's is found by the checks after it.
     const made = getCurrentHead(projectDir);
-    if (!await isHeadOwn(projectDir, { head: before, move }, { amends: opts.amends ?? false, isStopped })) return;
+    if (!await isHeadOwn(projectDir, { head: before, move }, { amends: opts.amends ?? false, isStopped })) return false;
     await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made });
+    return true;
   };
   const start = keepUnsavedStart(projectDir);
   if (start) start.settling = { before };
@@ -144,7 +146,7 @@ export async function commitAndSettle(
       try {
         await commit();
       } catch (err) {
-        if (wasStopped(err)) await settle(true);
+        if (wasStopped(err) && await settle(true)) return;
         throw err;
       }
       await settle(false);
