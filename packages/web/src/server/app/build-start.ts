@@ -20,7 +20,7 @@ import { dashboardExecutionsFor, SERVER_INSTANCE_ID, startTaskExecution, type Ru
 import { setStepHooks, type StepHooks } from "../step-hooks.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
-import { takeBack, type Begun } from "./build-begun.js";
+import { takeBack } from "./build-begun.js";
 import { aheadRefusal, optionsOf, readAnswer, routeRefusal } from "./build-check.js";
 import { inTheWay, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { newestRunOf } from "./build-processes.js";
@@ -55,15 +55,16 @@ export function resetBuildStarts(): void {
 /**
  * Start `step` of a request. A refusal comes back once the record is as it was
  * before (`previous`). Null: it started, it waits, or somebody stopped it.
- * `begun` is what the press wrote to the plan for it.
+ * `press` is what the record says of the press it comes from.
  */
 export async function startStep(
-  ctx: ServerContext, through: Through, asked: Asked, step: string, previous: Build | undefined, begun?: Begun,
+  ctx: ServerContext, through: Through, asked: Asked, step: string, previous: Build | undefined,
+  press: Pick<Build, "begun" | "markedAround">,
 ): Promise<ActRefused | null> {
   const build = putBuild(ctx, {
     request: asked.id, step, without: [...asked.without], phase: "asked", askedAt: new Date().toISOString(),
     server: SERVER_INSTANCE_ID, prefix: through.prefix, workspace: through.workspace, kept: previous?.kept ?? [],
-    ...(begun ? { begun } : {}),
+    ...press,
   });
   const answering = send(ctx, through, build);
   sending.set(asked.id, answering);
@@ -134,8 +135,8 @@ async function pointBefore(ctx: ServerContext, asked: Asked): Promise<NonNullabl
 }
 
 /** Asked at every start. Nobody presses anything here, so a mark that was accepted before is not accepted again. */
-const notAllowed = (ctx: ServerContext, now: Wanted): ActRefused | null =>
-  (isProjectRestricted(ctx.projectDir) ? restricted() : notBuildable(now) ?? markedAsBlocked(now));
+const notAllowed = (ctx: ServerContext, now: Wanted, build: Build): ActRefused | null =>
+  (isProjectRestricted(ctx.projectDir) ? restricted() : notBuildable(now) ?? markedAsBlocked(now, build.markedAround));
 
 const CALLED_OFF = { status: 409, body: { error: "The build was stopped before it started." } };
 const isStarting = ({ phase }: Build): boolean => phase === "asked" || phase === "waiting" || phase === "starting";
@@ -156,7 +157,7 @@ const hooks: StepHooks = {
     const now = await wanted(ctx, { id: build.request, without: build.without });
     if (now instanceof ActRefused) return no(now);
     // Either can have changed since the button was pressed, and the start below knows of neither.
-    const cant = notAllowed(ctx, now);
+    const cant = notAllowed(ctx, now, build);
     if (cant) return no(cant);
     // The queue lets two builds of one folder through when there is room for both.
     const other = await inTheWay(ctx, { prefix: null, workspace: null }, now, step);
@@ -193,7 +194,7 @@ async function refusedAtItsTurn(ctx: ServerContext, build: Build, status: number
   // Somebody else's start of the same step was refused, and ours still has its place.
   if (build.phase === "waiting" && (await waitingHere(build))?.includes(build.step)) return;
   const now = await wanted(ctx, { id: build.request, without: build.without });
-  const refusal = now instanceof ActRefused ? now : markedAsBlocked(now) ?? await readAnswer(ctx, now.asked, status, body);
+  const refusal = now instanceof ActRefused ? now : markedAsBlocked(now, build.markedAround) ?? await readAnswer(ctx, now.asked, status, body);
   if (refusal) await failed(ctx, build, build, refusal);
 }
 
@@ -227,10 +228,10 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
 
 async function goOn(ctx: ServerContext, through: Through, now: Wanted, step: string, between: Build): Promise<void> {
   // The step that just ended can have changed what the project lets the AI do. Nothing is asked of hench before that.
-  const ahead = notAllowed(ctx, now) ?? await routeRefusal(ctx, now.asked, step) ?? await aheadRefusal(ctx, now.asked, step);
+  const ahead = notAllowed(ctx, now, between) ?? await routeRefusal(ctx, now.asked, step) ?? await aheadRefusal(ctx, now.asked, step);
   if (ending || buildOf(ctx, between.request) !== between) return;
   if (ahead) return failed(ctx, between, between, ahead);
-  const refusal = await startStep(ctx, through, now.asked, step, between);
+  const refusal = await startStep(ctx, through, now.asked, step, between, { markedAround: between.markedAround });
   if (refusal) await failed(ctx, between, between, refusal);
 }
 

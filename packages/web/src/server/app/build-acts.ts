@@ -17,7 +17,7 @@ import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { takeBack, type Begun } from "./build-begun.js";
 import { aheadRefusal, routeRefusal } from "./build-check.js";
-import { begin, inTheWay, isGoingOn, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
+import { begin, inTheWay, isGoingOn, markedAround, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { leftInTheWay } from "./build-left.js";
 import { builtAlready, busyWith, notStarted, restricted } from "./build-refusals.js";
 import { finishHalfDone, startStep } from "./build-start.js";
@@ -118,7 +118,7 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, released
   // Stopped while all that was asked. From here on it has a record, and stopping goes by that.
   const isOff = asking.get(askingKey(ctx, id))?.isOff ?? false;
   // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
-  const refusal = isOff ? null : await startStep(ctx, through, asked, step, buildOf(ctx, id), begun);
+  const refusal = isOff ? null : await startStep(ctx, through, asked, step, buildOf(ctx, id), { begun, markedAround: markedAround(now) });
   if (isOff || refusal) await takeBack(ctx, { request: id, begun });
   if (refusal) throw refusal;
   return { ok: true, id };

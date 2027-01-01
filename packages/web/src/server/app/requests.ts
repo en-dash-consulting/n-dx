@@ -369,7 +369,7 @@ function inQueueOrder(plan: Plan, startable: readonly RuleNode[], open: RuleNode
 }
 
 /** A change and those it is inside, from the inside out. */
-function withEnclosing(plan: Plan, change: RuleNode): RuleNode[] {
+export function withEnclosing(plan: Plan, change: RuleNode): RuleNode[] {
   const parent = plan.parentOf.get(change);
   return [change, ...(parent ? withEnclosing(plan, parent) : [])];
 }

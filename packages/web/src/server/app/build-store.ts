@@ -59,6 +59,8 @@ export interface Build {
   /** The save point from before the step, the files in it, which are the person's, and the commit it was made at. */
   before?: { id: string; files: string[]; head?: string | null };
   startedAt?: string;
+  /** Requests it is inside of that were marked as blocked when the person said to build it anyway. Their marks stay. */
+  markedAround?: string[];
   /** What the press wrote to the plan, which is taken back when nothing of this step is built. */
   begun?: Begun;
   /** The process it was started as, and when that was: it is there before any run is recorded. */

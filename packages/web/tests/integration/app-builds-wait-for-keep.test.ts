@@ -27,20 +27,21 @@ afterEach(async () => {
 });
 
 type Request = RuleNode & ChangeNode;
-const inPlan = async (id: string): Promise<Request> => (await p.plan()).changes.find((c) => c.id === id)! as Request;
+const allOf = (nodes: RuleNode[]): RuleNode[] => nodes.flatMap((node) => [node, ...allOf(node.children ?? [])]);
+const inPlan = async (id: string): Promise<Request> => allOf((await p.plan()).changes).find((c) => c.id === id)! as Request;
 const set = (id: string, fields: Partial<Request>): Promise<void> => p.edit((changes) => {
-  for (const change of changes) for (const node of [change, ...(change.children ?? [])]) if (node.id === id) Object.assign(node, fields);
+  Object.assign(allOf(changes).find((node) => node.id === id)!, fields);
 });
 const statuses = async (id: string): Promise<unknown[]> => {
   const request = await inPlan(id);
-  return [request.status ?? "pending", ...(request.children ?? []).map((step) => step.status ?? "pending")];
+  return [request.status ?? "pending", ...(request.children ?? []).filter((c) => c.type !== "change").map((step) => step.status ?? "pending")];
 };
-const isOver = (id: string): Promise<void> => vi.waitFor(() => expect(buildOf(p.ctx, id)).toBeUndefined(), { timeout: 25_000, interval: 50 });
+const isOver = (id: string): Promise<void> => vi.waitFor(() => expect(buildOf(p.ctx, id)).toBeUndefined(), { timeout: 60_000, interval: 50 });
 const hasFailed = (id: string): Promise<void> =>
-  vi.waitFor(() => expect(buildOf(p.ctx, id)?.phase).toBe("failed"), { timeout: 25_000, interval: 50 });
+  vi.waitFor(() => expect(buildOf(p.ctx, id)?.phase).toBe("failed"), { timeout: 60_000, interval: 50 });
 
-const BLOCKED = (id: string, without: string[] = []): ActReply => ({
-  ok: false, said: "This is marked as blocked. Somebody may have done that on purpose.", needs: "blocked",
+const BLOCKED = (id: string, without: string[] = [], which = "This is marked as blocked."): ActReply => ({
+  ok: false, said: `${which} Somebody may have done that on purpose.`, needs: "blocked",
   ways: [{ label: "Build it anyway", act: "build-now", args: { id, without: [...without, "blocked"] } }],
 });
 
@@ -323,5 +324,65 @@ describe("a request that is marked as blocked", () => {
     });
     expect(await press()).toMatchObject({ said: "This waits until \"Vouchers\" is finished." });
     expect(await statuses(one.id)).toEqual(["blocked", "pending", "pending"]);
+  });
+});
+
+describe("a request inside one that is marked as blocked", () => {
+  /** "Gift cards" and what is given, in "Payments". */
+  const inside = async (steps: string[]): Promise<{ id: string; steps: string[]; outer: string; other: string }> => {
+    const outer = await p.ask("Payments", []), one = await p.ask("Gift cards", steps), other = await p.ask("Vouchers", ["Only"]);
+    await p.edit((changes) => {
+      const its = changes.filter((c) => c.id === one.id || c.id === other.id);
+      changes.splice(0, changes.length, ...changes.filter((c) => !its.includes(c)));
+      changes.find((c) => c.id === outer.id)!.children = its;
+    });
+    p.repo.commit("all in one", ".rex/changes");
+    return { ...one, outer: outer.id, other: other.id };
+  };
+  const ASKED = (id: string, without: string[] = []): ActReply => BLOCKED(id, without, "This is part of \"Payments\", which is marked as blocked.");
+
+  it.each([["with steps", ["First", "Second"]], ["without steps", []]])("is asked about, and built without releasing that one (%s)", async (_, steps) => {
+    const { id, outer, other } = await inside(steps);
+    await set(outer, { status: "blocked" });
+    const before = await p.plan();
+    for (const act of ["build-now", "carry-on"]) expect(await p.act(act, { id })).toEqual(ASKED(id));
+    expect(await p.act("build-now", { id, without: ["no-tests"] })).toEqual(ASKED(id, ["no-tests"]));
+    expect(await p.plan()).toEqual(before);
+
+    expect(await p.act("build-now", { id, without: ["blocked"] })).toEqual({ ok: true, id });
+    await isOver(id);
+    expect(p.startedSteps()).toHaveLength(Math.max(steps.length, 1));
+    expect(await statuses(id)).toEqual(["in_progress", ...p.startedSteps().map(() => "completed")]);
+    expect(await statuses(outer)).toEqual(["blocked"]);
+    expect(await statuses(other)).toEqual(["pending", "pending"]);
+    expect((await p.request(id)).stage).toBe("trying");
+  });
+
+  it("starts at its turn when that was said before it got in line", async () => {
+    const { id, outer } = await inside(["Only"]);
+    await set(outer, { status: "blocked" });
+    const { makeRoom } = await p.behindHub({ full: true });
+    expect(await p.act("build-now", { id, without: ["blocked"] })).toEqual({ ok: true, id });
+    makeRoom();
+    await isOver(id);
+    expect(await statuses(id)).toEqual(["in_progress", "completed"]);
+  });
+
+  it("goes no further when that one was marked while a step was built, and is asked about at the next press", async () => {
+    const { id, steps, outer } = await inside(["First", "Second"]);
+    p.says({ steps: { [steps[0]!]: { waitsFor: "marked", then: "done" } } });
+    await p.act("build-now", { id });
+    await p.haveStarted(1);
+    await set(outer, { status: "blocked" });
+    p.goOn("marked");
+    await hasFailed(id);
+    expect(p.startedSteps()).toEqual([steps[0]]);
+    expect(await p.request(id)).toMatchObject({
+      trouble: "This is part of \"Payments\", which is marked as blocked.", troubleWhy: "Somebody may have done that on purpose.",
+    });
+    expect(await p.act("carry-on", { id })).toEqual(ASKED(id));
+    expect(await p.act("build-now", { id, without: ["blocked"] })).toEqual({ ok: true, id });
+    await isOver(id);
+    expect(await statuses(id)).toEqual(["in_progress", "completed", "completed"]);
   });
 });

@@ -26,7 +26,7 @@ import { besideChanges, replaceCopy } from "./plan-copy.js";
 import { momentSaid } from "./plan-limit.js";
 import { clip, planOf, textOf, type Plan } from "./plan.js";
 import type { ActRefused } from "./refusal.js";
-import { finishLine, inBuildOrder, isAgreed, isClosed, isStep, requestOf } from "./requests.js";
+import { finishLine, inBuildOrder, isAgreed, isClosed, isStep, requestOf, withEnclosing } from "./requests.js";
 
 /** The request a build is of, with the plan it is in. */
 export interface Wanted {
@@ -90,17 +90,26 @@ export function nextStep({ asked, plan, request }: Wanted): Next {
   return ready ? { of: "step", id: ready.id, status: ready.status } : waitsFor(waits(left[0]!));
 }
 
+/** Those a request is inside of that somebody marked as blocked. Building it changes nothing about them. */
+export const markedAround = ({ plan, request }: Pick<Wanted, "plan" | "request">): string[] =>
+  withEnclosing(plan, request).filter((node) => node !== request && node.status === "blocked").map((node) => node.id);
+
 /**
- * Why a request that somebody marked as blocked, or whose next step is, isn't
- * built by itself, or null. One that waits for something says that instead.
- * `released` once the person said to build it anyway, which is no answer to
- * what was never agreed on.
+ * Why a request that somebody marked as blocked, or whose next step is, or one
+ * it is inside of, isn't built by itself, or null. One that waits for something
+ * says that instead. `released` once the person said to build it anyway, which
+ * is no answer to what was never agreed on. After that it is the list of those
+ * around it that were marked then.
  */
-export function markedAsBlocked(now: Wanted, released = false): ActRefused | null {
-  const { asked, request } = now, next = nextStep(now);
-  if (next.of !== "step" || (request.status !== "blocked" && next.status !== "blocked")) return null;
-  if (!isAgreed(request)) return noFinishLine(request.id);
-  return released ? null : markedBlocked(asked);
+export function markedAsBlocked(now: Wanted, released: boolean | readonly string[] = false): ActRefused | null {
+  const { asked, plan, request } = now, next = nextStep(now);
+  if (next.of !== "step") return null;
+  const isMarked = request.status === "blocked" || next.status === "blocked";
+  if (isMarked && !isAgreed(request)) return noFinishLine(request.id);
+  if (released === true) return null;
+  if (isMarked) return markedBlocked(asked);
+  const around = markedAround(now).find((id) => !released || !released.includes(id));
+  return around ? markedBlocked(asked, namedIn(plan, around)) : null;
 }
 
 /**

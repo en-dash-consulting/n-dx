@@ -77,9 +77,9 @@ export const hasQuestion = (id: string, question: string): ActRefused =>
 export const noFinishLine = (id: string): ActRefused =>
   refuse("Nobody has said yet how to tell when this is finished.", [open("Say how", `/ask/${id}`)]);
 export const waitsForSomething = (): ActRefused => refuse("This is marked as waiting for something.", [SEE_PENDING]);
-/** Nobody can tell from the plan who marked it, or why. */
-export const markedBlocked = ({ id, without }: Asked): ActRefused => refuse(
-  "This is marked as blocked. Somebody may have done that on purpose.", [buildAgain(id, [...without, "blocked"], "Build it anyway")], "blocked",
+/** Nobody can tell from the plan who marked it, or why. `around` when that is the one it is inside of. */
+export const markedBlocked = ({ id, without }: Asked, around?: Named): ActRefused => refuse(
+  `${around ? `This is part of "${around.label}", which is marked as blocked.` : "This is marked as blocked."} Somebody may have done that on purpose.`, [buildAgain(id, [...without, "blocked"], "Build it anyway")], "blocked",
 );
 export const waitsUntil = (other: Named): ActRefused => refuse(`This waits until "${other.label}" is finished.`, [
   buildAgain(other.id, [], "Build that first"), SEE_PENDING,
