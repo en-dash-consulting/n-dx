@@ -22,8 +22,17 @@
  * long-lived process (a browser tab, a service) takes it, the poll reads the
  * parent as alive for as long as that process runs. The operating system closes
  * a dead process's end of the channel whatever its pid becomes, so the child
- * sees the death at once. On Windows the
- * child must be spawned outside the parent's job object
+ * sees the death at once.
+ *
+ * A spawner that gives the child a channel says so with
+ * {@link PARENT_CHANNEL_ENV}, set to the same pid. The mark is what lets the
+ * child believe a closed channel while something still answers at the pid: the
+ * dead parent as a zombie its own parent has not reaped yet (POSIX), or a
+ * process that took its freed pid (Windows). An inherited copy cannot be
+ * mistaken for it: the watch removes both variables when it reads them, and only
+ * a spawner that also gives a channel sets the mark.
+ *
+ * On Windows the child must be spawned outside the parent's job object
  * ({@link parentWatchSpawnOptions}), or it dies with the parent before it can
  * look — and its descendants behind a shell are left unreachable.
  *
@@ -39,7 +48,7 @@
  *
  * TWIN: `packages/core/child-lifecycle.js` (`watchParentProcess`) — the
  * orchestration tier cannot import this module. `tests/unit/tree-kill-parity.test.js`
- * keeps the env name in step.
+ * keeps the env names in step.
  *
  * @module @n-dx/llm-client/parent-watch
  */
@@ -49,13 +58,19 @@ import { terminateOwnTree } from "./process-tree.js";
 /** The env var a parent sets to its own pid for a child that watches it. */
 export const PARENT_PID_ENV = "NDX_PARENT_PID";
 
+/**
+ * The env var a parent sets, to its own pid again, only when it also gives the
+ * child an IPC channel: this channel is mine, so its close is my death.
+ */
+export const PARENT_CHANNEL_ENV = "NDX_PARENT_CHANNEL";
+
 /** How often the child checks its parent. */
 const DEFAULT_PARENT_POLL_MS = 500;
 
 export interface WatchParentOptions {
   /** Runs once when the parent is gone. Defaults to {@link terminateOwnTree}. */
   onParentGone?: () => void | Promise<void>;
-  /** Defaults to `process.env`. The variable is removed from it once read, so this process's own children do not watch the same pid. */
+  /** Defaults to `process.env`. Both variables are removed from it once read, so this process's own children inherit neither. */
   env?: NodeJS.ProcessEnv;
   intervalMs?: number;
   /** Defaults to the live `process.ppid`. */
@@ -118,7 +133,8 @@ function ignoreBrokenPipe(err: NodeJS.ErrnoException): void {
 /**
  * Watch the parent named by {@link PARENT_PID_ENV}; returns the function that
  * stops watching. A no-op unless the variable names this process's actual
- * parent, so a value inherited from further up (or exported by hand) is ignored.
+ * parent or its spawner marked the channel as its own, so a value inherited from
+ * further up (or exported by hand) is ignored.
  *
  * The parent is gone when the IPC channel to it closes, when its pid stops
  * answering, or when this process was reparented (POSIX). Neither the channel
@@ -130,9 +146,16 @@ function ignoreBrokenPipe(err: NodeJS.ErrnoException): void {
  * one; only a child spawned some other way is left with the pid alone.
  *
  * A parent can die before this runs, while a large CLI is still loading its
- * modules (POSIX: this process is then already reparented). The variable then
- * names a dead pid that is not this process's parent, which reads like a value
- * inherited from further up. The IPC channel tells them apart, because it always
+ * modules (POSIX: this process is then already reparented). When
+ * {@link PARENT_CHANNEL_ENV} equals the pid and this process has a channel, the
+ * channel is the parent's own and decides whatever the pid says: already closed
+ * means gone, even if a zombie or a process that reused the pid still answers;
+ * open means the close is watched, with the poll as a backup when the pid is this
+ * process's parent.
+ *
+ * Without that mark, a live pid that is not the parent is an inherited value and
+ * is ignored, and a parent that died during loading leaves a dead pid that is not
+ * this process's parent, which reads like a value inherited from further up. The IPC channel tells them apart, because it always
  * leads to the process that really spawned this one. Already closed: the parent
  * is gone. Open: the spawner may be alive and have passed on a stale value, so
  * the dead pid stops nothing and the channel is watched instead. A parent that
@@ -147,7 +170,9 @@ function ignoreBrokenPipe(err: NodeJS.ErrnoException): void {
 export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const env = opts.env ?? process.env;
   const raw = env[PARENT_PID_ENV];
+  const mark = env[PARENT_CHANNEL_ENV];
   delete env[PARENT_PID_ENV];
+  delete env[PARENT_CHANNEL_ENV];
   const parentPid = Number(raw);
   const ppid = opts.ppid ?? (() => process.ppid);
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
@@ -155,11 +180,13 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
   const isAlive = opts.isAlive ?? signalZero;
   const onParentGone = opts.onParentGone ?? (async () => { await terminateOwnTree(); });
   const channel = opts.channel === undefined ? processChannel() : opts.channel;
+  const closed = (opts.channelClosed ?? (() => process.connected === false))();
+  const ownsChannel = mark === raw && (closed || channel !== null);
   const namesParent = ppid() === parentPid;
-  if (!namesParent && isAlive(parentPid)) return () => {};
-  // A dead pid that is not the parent's: only the channel can say more.
-  const channelClosed = opts.channelClosed ?? (() => process.connected === false);
-  const alreadyGone = !namesParent && channelClosed();
+  if (!ownsChannel && !namesParent && isAlive(parentPid)) return () => {};
+  // The parent's own channel, or a dead pid that is not the parent's, about
+  // which only the channel can say more.
+  const alreadyGone = (ownsChannel || !namesParent) && closed;
   if (!namesParent && !alreadyGone && !channel) return () => {};
 
   const outputs: readonly OutputStream[] = opts.outputs ?? [process.stdout, process.stderr];
@@ -173,14 +200,14 @@ export function watchParentProcess(opts: WatchParentOptions = {}): () => void {
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
   };
-  if (namesParent) {
+  if (alreadyGone) {
+    gone();
+  } else if (namesParent) {
     timer = setInterval(() => {
       if (ppid() === parentPid && isAlive(parentPid)) return;
       gone();
     }, opts.intervalMs ?? DEFAULT_PARENT_POLL_MS);
     timer.unref();
-  } else if (alreadyGone) {
-    gone();
   }
   if (channel) {
     channel.unref();

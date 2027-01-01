@@ -14,6 +14,11 @@
  * A stale `NDX_PARENT_PID`, naming a process that has already exited, does not
  * stop a server whose real starter is alive: its open IPC channel proves it is.
  *
+ * A starter that exits while the server is still loading, and is not reaped yet,
+ * still answers at its pid as a zombie. The server must stop all the same: its
+ * starter marked the IPC channel as its own (`NDX_PARENT_CHANNEL`), and the
+ * channel is closed. POSIX only, since Windows has no zombies.
+ *
  * Without a watch — no `NDX_PARENT_PID`, or one naming a process that is not
  * the server's parent — the server outlives its starter, as `ndx start`, the
  * hub's per-project servers and a server started by hand always have. On
@@ -57,10 +62,12 @@ const OUTLIVES_FOR_MS = 3_000;
 /** How long cleanup gives a stand-in to exit once its probe connection is ended. */
 const STOP_WITHIN_MS = 10_000;
 
-type Mode = "watched" | "unwatched" | "foreign-pid" | "dead-foreign-pid";
+type Mode = "watched" | "watched-exits-at-once" | "unwatched" | "foreign-pid" | "dead-foreign-pid";
 
 /**
- * The stand-in parent. `watched` is startDashboard's spawn; `unwatched` has no
+ * The stand-in parent. `watched` is startDashboard's spawn;
+ * `watched-exits-at-once` is the same spawn by a starter that then exits, long
+ * before the server has loaded; `unwatched` has no
  * NDX_PARENT_PID; `foreign-pid` names a live process that is not its parent
  * (the test worker), with the IPC channel a watch would use;
  * `dead-foreign-pid` is the same spawn naming a process that has exited.
@@ -74,9 +81,10 @@ const STAND_IN = `
   // this process whether or not it watches. POSIX spawns get nothing extra.
   const ownJob = process.platform === "win32" ? { detached: true, windowsHide: true } : {};
   let server;
-  if (mode === "watched") {
+  if (mode === "watched" || mode === "watched-exits-at-once") {
     const { spawnDashboardServer } = await import(spawnModule);
     server = spawnDashboardServer(webCli, dir, port, { cwd });
+    if (mode === "watched-exits-at-once") process.exit(0);
   } else if (mode === "foreign-pid" || mode === "dead-foreign-pid") {
     server = spawn(process.execPath, args, { cwd, stdio: ["pipe", "pipe", "pipe", "ipc"], env: { ...process.env, NDX_PARENT_PID: String(foreignPid) }, ...ownJob });
     server.channel.unref();
@@ -86,6 +94,25 @@ const STAND_IN = `
   server.stdout.on("data", (d) => process.stderr.write(d));
   server.stderr.on("data", (d) => process.stderr.write(d));
   setInterval(() => {}, 60_000);
+`;
+
+/**
+ * Runs its arguments as a child, prints the child's pid, then `exited` when the
+ * child does, and reaps it only once stdin closes, so the exited child stays a
+ * zombie for as long as the test needs. Its exit code is the child's, which only
+ * the one process that reaps it can learn. Perl because node reaps its children
+ * as soon as they exit.
+ */
+const LATE_REAPER = String.raw`
+  $| = 1;
+  $SIG{CHLD} = sub { print "exited\n" };
+  my $pid = fork;
+  die "fork: $!" unless defined $pid;
+  if (!$pid) { exec @ARGV or die "exec: $!" }
+  print "$pid\n";
+  1 while <STDIN>;
+  waitpid($pid, 0) == $pid or die "waitpid: $!";
+  exit($? >> 8);
 `;
 
 function freePort(): Promise<number> {
@@ -128,24 +155,31 @@ interface Booted {
   output(): string;
 }
 
-async function boot(mode: Mode): Promise<Booted> {
-  probe = await startLivenessProbe();
-  const port = await freePort();
-  const exitFile = join(dir, `serve-exit-code-${port}`);
-  const foreignPid = mode === "dead-foreign-pid" ? await exitedPid() : process.pid;
+/** The stand-in parent's environment, which the server inherits. */
+function standInEnv(mode: Mode, port: number, liveness: LivenessProbe, exitFile: string, foreignPid: number): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_OPTIONS: [process.env["NODE_OPTIONS"], `--import=${PRELOAD}`].filter(Boolean).join(" "),
     NDX_TEST_ORPHAN_DIR: dir,
     NDX_TEST_SERVE_EXIT_FILE: exitFile,
-    ...probe.env,
+    ...liveness.env,
     NDX_PREFLIGHT_PAUSE_MS: "0",
     STAND_IN_CONFIG: JSON.stringify({
-      mode, webCli: WEB_CLI, dir, port, cwd: WEB_PKG, foreignPid,spawnModule: DASHBOARD_SPAWN,
+      mode, webCli: WEB_CLI, dir, port, cwd: WEB_PKG, foreignPid, spawnModule: DASHBOARD_SPAWN,
     }),
   };
-  // A value inherited from whatever started this worker must not reach the server.
+  // Values inherited from whatever started this worker must not reach the server.
   delete env["NDX_PARENT_PID"];
+  delete env["NDX_PARENT_CHANNEL"];
+  return env;
+}
+
+async function boot(mode: Mode): Promise<Booted> {
+  probe = await startLivenessProbe();
+  const port = await freePort();
+  const exitFile = join(dir, `serve-exit-code-${port}`);
+  const foreignPid = mode === "dead-foreign-pid" ? await exitedPid() : process.pid;
+  const env = standInEnv(mode, port, probe, exitFile, foreignPid);
   const proc = spawn(process.execPath, ["--input-type=module", "-e", STAND_IN], {
     // Never the project as cwd: Windows locks a process's cwd outright.
     cwd: WEB_PKG,
@@ -233,6 +267,40 @@ describe("web serve and the process that started it", () => {
       expect(existsSync(portFile), "the server removed its port file").toBe(false);
     }
   }, 180_000);
+
+  it.skipIf(process.platform === "win32")("a watched server stops when its starter exited while it was loading and is still unreaped", async () => {
+    probe = await startLivenessProbe();
+    const port = await freePort();
+    const env = standInEnv("watched-exits-at-once", port, probe, join(dir, `serve-exit-code-${port}`), process.pid);
+    const reaper = spawn("perl", ["-e", LATE_REAPER, process.execPath, "--input-type=module", "-e", STAND_IN], {
+      cwd: WEB_PKG, stdio: ["pipe", "pipe", "pipe"], env,
+    });
+    standIn = reaper;
+    let reported = "";
+    let errors = "";
+    reaper.stdout.on("data", (d: Buffer) => { reported += d.toString(); });
+    reaper.stderr.on("data", (d: Buffer) => { errors += d.toString(); });
+
+    await vi.waitFor(() => expect(reported, errors).toMatch(/^\d+\nexited\n$/), { timeout: 30_000, interval: 50 });
+    // Exited and still answering signal 0: a zombie. Judged here rather than by
+    // `ps`, which is setuid on macOS and so refused inside hench's sandbox. The
+    // pid cannot have been reused: the reaper collects it at the end.
+    const starterPid = parseInt(reported, 10);
+    const answers = () => process.kill(starterPid, 0);
+    expect(answers(), "the exited starter is a zombie").toBe(true);
+    // The server did start; without this, one that never ran would pass.
+    await probe.waitForRegistered(["web-serve"], 30_000);
+
+    await vi.waitFor(async () => {
+      expect(probe!.isAlive("web-serve"), "server still connected").toBe(false);
+      expect(await listening(port), `server still listening on ${port}`).toBe(false);
+    }, { timeout: GONE_WITHIN_MS, interval: 200 });
+
+    expect(answers(), "the starter was a zombie throughout").toBe(true);
+    const exited = once(reaper, "exit");
+    reaper.stdin.end();
+    expect(await exited, errors).toEqual([0, null]);
+  }, 120_000);
 
   it("a server whose NDX_PARENT_PID names an exited process keeps running while its starter is alive", async () => {
     const { port, base, output } = await boot("dead-foreign-pid");

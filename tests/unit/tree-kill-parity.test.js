@@ -26,11 +26,12 @@ import {
   treeKillSpawnOptions as spawnOptionsLlm,
   taskkillExitFailure as taskkillExitFailureLlm,
 } from "../../packages/llm-client/src/process-tree.ts";
-import { PARENT_PID_ENV as parentPidEnvLlm } from "../../packages/llm-client/src/parent-watch.ts";
+import { PARENT_CHANNEL_ENV as parentChannelEnvLlm, PARENT_PID_ENV as parentPidEnvLlm } from "../../packages/llm-client/src/parent-watch.ts";
 import {
   treeKillCommand as treeKillCommandCore,
   treeKillSpawnOptions as spawnOptionsCore,
   taskkillExitFailure as taskkillExitFailureCore,
+  PARENT_CHANNEL_ENV as parentChannelEnvCore,
   PARENT_PID_ENV as parentPidEnvCore,
 } from "../../packages/core/child-lifecycle.js";
 
@@ -88,7 +89,8 @@ describe("tree-kill parity across the orchestration/foundation twins", () => {
     }
   });
 
-  it("names the parent-watch env var the same way, so the web server's ndx children watch it", () => {
+  it("names the parent-watch env vars the same way, so the web server's ndx children watch it", () => {
     expect(parentPidEnvCore).toBe(parentPidEnvLlm);
+    expect(parentChannelEnvCore).toBe(parentChannelEnvLlm);
   });
 });

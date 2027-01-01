@@ -851,6 +851,14 @@ export function installTrackedChildProcessHandlers({
  */
 export const PARENT_PID_ENV = "NDX_PARENT_PID";
 
+/**
+ * The env var a parent sets, to its own pid again, only when it also gives the
+ * child an IPC channel: this channel is mine, so its close is my death.
+ * TWIN of `PARENT_CHANNEL_ENV` in `packages/llm-client/src/parent-watch.ts`,
+ * kept equal by the same test.
+ */
+export const PARENT_CHANNEL_ENV = "NDX_PARENT_CHANNEL";
+
 const DEFAULT_PARENT_POLL_MS = 500;
 
 /** EPIPE is the dead parent's pipe; anything else stays an uncaught exception. */
@@ -865,8 +873,9 @@ function ignoreBrokenPipe(err) {
  * Windows, spawns them outside its job object: a server killed outright
  * (TerminateProcess) runs no cleanup, so the child must notice and stop its own
  * tree, which on Windows only a still-living child can walk. A no-op unless the
- * variable names this process's actual parent; removed from `env` once read so
- * this process's own children do not watch the same pid. The timer is unref'd.
+ * variable names this process's actual parent or the spawner marked the channel
+ * as its own (below). Both variables are removed from `env` once read, so this
+ * process's own children inherit neither. The timer is unref'd.
  * Returns the function that stops watching.
  *
  * The parent is also gone when this process's IPC channel closes: the server
@@ -875,6 +884,14 @@ function ignoreBrokenPipe(err) {
  * the server's pid would make the poll read it as alive indefinitely; the
  * channel closes with the server whatever its pid becomes. Unref'd here, so it
  * never keeps this process alive.
+ *
+ * When {@link PARENT_CHANNEL_ENV} equals the pid and this process has a channel,
+ * the channel is the parent's own and decides whatever the pid says: already
+ * closed means gone, even if the dead parent is an unreaped zombie (POSIX) or its
+ * pid was reused (Windows) and still answers; open means the close is watched. An
+ * inherited copy cannot be mistaken for the mark: both variables are consumed on
+ * read, and only a spawner that also gives a channel sets it. Without the mark, a
+ * live pid that is not this process's parent is ignored.
  *
  * While the watch is installed, and during the shutdown it starts, EPIPE on
  * stdout and stderr is ignored: the parent that died usually held their read
@@ -896,9 +913,9 @@ function ignoreBrokenPipe(err) {
  *   The parent-lifetime channel; defaults to this process's IPC channel, if any.
  * @param {() => boolean} [options.channelClosed]
  *   Whether this process had an IPC channel that already closed; defaults to
- *   `process.connected === false`. It is the evidence that a dead pid that is
- *   not this process's parent was its parent, and died while this process was
- *   still starting. While the channel is open the pid may be a stale value a
+ *   `process.connected === false`. Without the mark it is the evidence that a
+ *   dead pid that is not this process's parent was its parent, and died while
+ *   this process was still starting. While the channel is open the pid may be a stale value a
  *   living spawner passed on, so it stops nothing and only the channel's close
  *   counts.
  * @param {readonly Pick<NodeJS.EventEmitter, "on" | "removeListener">[]} [options.outputs]
@@ -917,13 +934,18 @@ export function watchParentProcess({
   outputs = [process.stdout, process.stderr],
 }) {
   const raw = env[PARENT_PID_ENV];
+  const mark = env[PARENT_CHANNEL_ENV];
   delete env[PARENT_PID_ENV];
+  delete env[PARENT_CHANNEL_ENV];
   const parentPid = Number(raw);
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
+  const closed = channelClosed();
+  const ownsChannel = mark === raw && (closed || channel !== null);
   const namesParent = ppid() === parentPid;
-  if (!namesParent && isAlive(parentPid)) return () => {};
-  // A dead pid that is not the parent's: only the channel can say more.
-  const alreadyGone = !namesParent && channelClosed();
+  if (!ownsChannel && !namesParent && isAlive(parentPid)) return () => {};
+  // The parent's own channel, or a dead pid that is not the parent's, about
+  // which only the channel can say more.
+  const alreadyGone = (ownsChannel || !namesParent) && closed;
   if (!namesParent && !alreadyGone && !channel) return () => {};
 
   for (const stream of outputs) stream.on("error", ignoreBrokenPipe);
@@ -936,15 +958,15 @@ export function watchParentProcess({
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
   };
-  if (namesParent) {
+  if (alreadyGone) {
+    // The parent died while this process loaded.
+    gone();
+  } else if (namesParent) {
     timer = setInterval(() => {
       if (ppid() === parentPid && isAlive(parentPid)) return;
       gone();
     }, intervalMs);
     timer.unref();
-  } else if (alreadyGone) {
-    // Reparented before this ran: the parent died while this process loaded.
-    gone();
   }
   if (channel) {
     channel.unref();

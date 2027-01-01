@@ -14,7 +14,14 @@ items:
     lastModified: "2026-12-31T02:53:28.985Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "32c8a8b3-3532-4d23-9cff-c6f3a5f03c48":
-    lastModified: "2027-01-01T22:11:30.672Z"
+    status: "completed"
+    startedAt: "2027-01-01T23:03:22.145Z"
+    completedAt: "2027-01-01T23:08:54.602Z"
+    endedAt: "2027-01-01T23:08:54.602Z"
+    activeIntervals: [{"end":"2027-01-01T23:08:54.602Z","start":"2027-01-01T23:03:22.145Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "NDX_PARENT_CHANNEL marks the IPC channel as the spawner's own; both watchParentProcess twins then trust its close whatever the pid says."
+    lastModified: "2027-01-01T23:08:54.602Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "3cab55dd-2466-4e94-bf54-b8abf09139b5":
     status: "completed"
