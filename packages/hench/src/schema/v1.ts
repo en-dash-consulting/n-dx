@@ -1819,7 +1819,7 @@ export interface RunQuickFixRecord {
 
 /** See {@link RunRecord.unignored}. */
 export interface RunUnignored {
-  /** Repository-relative; a folder git ignored as a whole once, with a trailing slash. */
+  /** Repository-relative; a folder once, with a trailing slash, when all git ignored in it shows and nothing new beside it. */
   paths: string[];
   /** Why the files could not be told: git could not list them before the run, or now. */
   unknown?: string;

@@ -673,6 +673,33 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(refusal.includes("Put the ignore rules back")).toBe(Boolean(undone));
   });
 
+  it.each([
+    ["validation fails once the run was stopped", {}, 0, "validation passed with the fix"],
+    ["the stop cuts its repair short", { inRepair: true }, 1, "its fix session finished"],
+  ])("holds the fix, with no undo, when %s", async (_name, { inRepair = false }, repairs, missing) => {
+    let stopped = !inRepair;
+    const undo = vi.fn(async () => [] as string[]);
+    const resume = vi.fn(async () => {
+      stopped = true;
+      return { vendor: "claude", model: "m", changedFiles: ["src/a.ts"], error: "it was stopped", unfinished: true };
+    });
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one,
+      stopped: () => stopped,
+      validate: async () => failed("Tests did not run: interrupted"),
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo, resume, savePatch: async () => "/p/undone.patch",
+      }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(repairs);
+    expect(undo).not.toHaveBeenCalled();
+    expect(standing).toBeUndefined();
+    expect(record.fix).toMatchObject({
+      held: { reason: `was left as it is, because the run was stopped before ${missing}`, files: ["src/a.ts"] },
+      undonePatch: "/p/undone.patch",
+    });
+  });
+
   it("holds the fix without an undo when which files its repair changed cannot be told", async () => {
     const undo = vi.fn(async () => [] as string[]);
     const { record, standing } = await runQuickReviewStep(deps({

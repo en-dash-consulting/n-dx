@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { detail, info } from "../../types/output.js";
-import { ignoredEntries, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import type { IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import { readGit } from "../analysis/review-repairs.js";
 import { appendTrailerBlock } from "./commit-trailers.js";
 
@@ -82,7 +82,7 @@ async function stagedUnignored(projectDir: string, before: IgnoredBeforeRun | un
   if (!before || "unavailable" in before) return undefined;
   try {
     const staged = await readGit(projectDir, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
-    const files = ignoredEntries(staged.split("\0").filter(Boolean), before.wasIgnored);
+    const files = before.name(staged.split("\0").filter(Boolean));
     return files.length > 0 ? `git ignored staged files before the run: ${files.slice(0, 10).join(", ")}` : undefined;
   } catch (err) {
     return (err as Error).message;

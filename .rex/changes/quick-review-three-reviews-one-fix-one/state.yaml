@@ -110,6 +110,14 @@ items:
     resolutionDetail: "Fixed the nine items in the places named, each with a test; the browser spec was corrected but not run (no Chromium in the sandbox)."
     lastModified: "2026-12-31T08:53:15.804Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4bb8bf9a-da31-429f-8fba-1bf94deea4d4":
+    status: "completed"
+    startedAt: "2027-01-01T03:10:19.265Z"
+    completedAt: "2027-01-01T03:29:18.619Z"
+    endedAt: "2027-01-01T03:29:18.619Z"
+    activeIntervals: [{"end":"2027-01-01T03:29:18.619Z","start":"2027-01-01T03:10:19.265Z"}]
+    lastModified: "2027-01-01T03:29:18.619Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "577f3043-3895-4d27-bbfc-d723c7879959":
     status: "completed"
     startedAt: "2026-12-31T21:54:09.003Z"
@@ -172,7 +180,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T02:17:54.336Z"
+    lastModified: "2027-01-01T02:58:50.716Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -183,6 +191,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "One pattern replaces the path walk; a connection picked during a save is kept; the Work tab of a dead run marks no current step."
     lastModified: "2026-12-31T09:16:09.998Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a809912a-4349-4968-8cb3-fe760a0c4de8":
+    status: "completed"
+    startedAt: "2027-01-01T02:47:08.837Z"
+    completedAt: "2027-01-01T02:49:10.546Z"
+    endedAt: "2027-01-01T02:49:10.546Z"
+    activeIntervals: [{"end":"2027-01-01T02:49:10.546Z","start":"2027-01-01T02:47:08.837Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "collectQuickReviewDiff reads the diff, the name list and the new files with :(top); bookkeeping excludes stay project-relative."
+    lastModified: "2027-01-01T02:49:10.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b0dffe06-7062-4535-be47-ade4e655c149":
     status: "completed"
@@ -236,6 +254,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "PUT and preview refuse a quick review value the next run would not use; the page warns about ignored settings and saves the switch and number together to correct them."
     lastModified: "2027-01-01T02:34:49.395Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d0605b74-8cd3-4e17-8cc0-dd7f175d8624":
+    status: "completed"
+    startedAt: "2027-01-01T02:49:25.802Z"
+    completedAt: "2027-01-01T02:53:08.241Z"
+    endedAt: "2027-01-01T02:53:08.241Z"
+    activeIntervals: [{"end":"2027-01-01T02:53:08.241Z","start":"2027-01-01T02:49:25.802Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The Claude CLI provider puts reported usage on its errors and sums the attempts of a retried call in complete()."
+    lastModified: "2027-01-01T02:53:08.241Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2195426-3ec9-431c-a087-d8e43f980526":
     status: "completed"
@@ -322,6 +350,16 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f4f684bc-7c83-4800-93c9-2c744df92cf4":
     lastModified: "2026-12-31T00:26:09.931Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f8065f8c-1814-4d82-a4d5-72c410544628":
+    status: "completed"
+    startedAt: "2027-01-01T02:59:12.036Z"
+    completedAt: "2027-01-01T03:09:41.840Z"
+    endedAt: "2027-01-01T03:09:41.840Z"
+    activeIntervals: [{"end":"2027-01-01T03:09:41.840Z","start":"2027-01-01T02:59:12.036Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The record of what git ignored now lists the files inside each ignored folder, within bounds, so a file added there later is the task's own."
+    lastModified: "2027-01-01T03:09:41.840Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"
