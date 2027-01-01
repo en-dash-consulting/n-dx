@@ -169,7 +169,7 @@ describe("stopping a build whose work can't be set aside", () => {
 
 describe("a build that is refused for what another one left", () => {
   it("sends the way's own args, and says what was done about that request", async () => {
-    const map: AppNode = { id: "map", kind: "request", label: "A bigger map", stage: "ready", order: 5 };
+    const map: AppNode = { id: "map", kind: "request", label: "A bigger map", stage: "ready", order: 5, turn: 3 };
     const edges = [...again.edges, { kind: "about" as const, from: "map", to: "logbook" }];
     await open({ ...again, nodes: [...again.nodes, map], edges }, "/requests/map");
     drawn.server.replies["build-now"] = {

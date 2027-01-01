@@ -142,9 +142,28 @@ describe("GET /api/app/state with runs", () => {
     writeRun("r1");
     const read = await answer();
     expect(runGaps(read)).toEqual([]);
-    // Caught half written, it keeps what was read before.
+    // Damaged, it keeps what was read before and says so while that lasts.
     writeFileSync(join(runsDir(), "r1.json"), '{"id":"r1"');
-    expect(nodeOf(await answer(), "run").id).toBe("r1");
+    for (const state of [await answer(), await answer()]) {
+      expect(nodeOf(state, "run").id).toBe("r1");
+      expect(runGaps(state)).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
+    }
+  });
+
+  it("answers when a record says that thousands of reviewers read the change", async () => {
+    writeRun("r1", { quickReview: { reviews: 200_000, findings: [] } });
+    const res = await get();
+    expect(res.status).toBe(200);
+    const state = (await res.json()) as AppState;
+    expect(nodeOf(state, "run").id).toBe("r1");
+    expect(nodeOf(state, "review")).toBeUndefined();
+    expect(runGaps(state)).toHaveLength(1);
+  });
+
+  it("says a build is running when the plan can't be read", async () => {
+    writeRun("r1");
+    ctx = { ...ctx, rexDir: join(dir, "no-plan") };
+    expect(runGaps(await answer())).toEqual([{ about: "runs", said: "One build is running that could not be matched to a request." }]);
   });
 
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says a log that cannot be read is about the log, not about the build", async () => {
@@ -164,7 +183,7 @@ describe("GET /api/app/state with runs", () => {
     expect(runGaps(one)).toEqual([{ about: "runs", said: "The record of one build could not be read." }]);
     expect(nodeOf(one, "run").id).toBe("r2");
 
-    rmSync(runsDir(), { recursive: true });
+    rmSync(runsDir(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     writeFileSync(runsDir(), "");
     dropAppGroups(ctx);
     const none = await answer();
@@ -181,7 +200,7 @@ describe("GET /api/app/state with runs", () => {
     writeRun("r1");
     symlinkSync(stream, join(runsDir(), "r1.events.jsonl"));
     const linked = nodeOf(await answer(), "step");
-    rmSync(outside, { recursive: true });
+    rmSync(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     expect([named.log, linked.log]).toEqual([[], []]);
   });
 

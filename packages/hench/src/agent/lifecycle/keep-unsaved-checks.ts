@@ -6,23 +6,51 @@
  * @module hench/agent/lifecycle/keep-unsaved-checks
  */
 
-import type { RunRecord } from "../../schema/index.js";
+import { join } from "node:path";
+import type { RunRecord, UnsavedFile } from "../../schema/index.js";
+import { busyIndex } from "../../process/busy-index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../../process/unsaved-files.js";
 import {
   committedUnsavedFiles, objectsCommittedElsewhere, objectsCommittedSince,
 } from "../../process/unsaved-history.js";
-import { sameAsIgnored, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
+import { objectOf, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
 import {
-  formatCommittedElsewhere, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint,
+  formatCommittedElsewhere, formatDraftCopies, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatNotCommittedInto,
+  formatUnsavedFilesTouched,
+  sameAs, withPutBackHint,
 } from "../../process/unsaved-messages.js";
+import { putModesBack } from "../../process/unsaved-modes.js";
 import { readTreeFacts } from "../../process/tree-files.js";
-import { keepUnsavedStart } from "../../process/unsaved-start.js";
+import { draftOf, keepUnsavedStart } from "../../process/unsaved-start.js";
 import { detail, info } from "../../types/output.js";
 import { findUncommittedWork } from "./uncommitted-work-gate.js";
 
-const inCommit = (commit: string, path: string, original: string): string =>
-  `${path} in commit ${commit.slice(0, 8)}${path === original ? "" : ` (it holds the same as ${original})`}`;
+function inCommit(commit: string, path: string, original: string): string {
+  const name = `${path} in commit ${commit.slice(0, 8)}`;
+  return path === original ? name : sameAs(name, original);
+}
+
+/**
+ * Files git ignored at the start that a commit since `before` holds, and what
+ * one of them held under another name. The commits are read, not the folder:
+ * the agent may have changed or deleted the file since.
+ */
+export async function committedIgnoredFiles(
+  projectDir: string, before: { tips: readonly string[]; time?: number }, recorded: ReadonlyArray<Pick<UnsavedFile, "path">>,
+): Promise<string[]> {
+  const ignored = keepUnsavedStart(projectDir)?.ignored;
+  if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
+  const isTheirs = recordedPaths(recorded);
+  const found = new Set<string>();
+  for (const { commit, path, object, old } of await objectsCommittedSince(projectDir, before)) {
+    if (object === "" || isTheirs(path)) continue;
+    const original = ignored.held.get(object);
+    if (!old && wasIgnored(ignored, path)) found.add(path);
+    else if (original !== undefined) found.add(inCommit(commit, path, original));
+  }
+  return [...found];
+}
 
 export interface KeepUnsavedChecksOptions {
   run: RunRecord;
@@ -35,6 +63,8 @@ export class KeepUnsavedChecks {
   /** Recorded files already named in this run's error, so a later check names only new ones. */
   private readonly told = new Set<string>();
   private readonly toldIgnored = new Set<string>();
+  /** Copies of recorded files already named. */
+  private readonly toldCopies = new Set<string>();
 
   constructor(private readonly opts: KeepUnsavedChecksOptions) {}
 
@@ -90,9 +120,42 @@ export class KeepUnsavedChecks {
     return { ...history, tips: [...run.startHead ? [run.startHead] : [], ...history?.tips ?? []] };
   }
 
-  /** The recorded files a commit of this run holds. The agent can commit for itself, so the commits are read. */
+  /** Name new files that hold what a recorded one held, each once. They are the build's work, so the run's outcome stays. */
+  private nameCopies(copies: ReadonlyMap<string, string>): void {
+    const { run } = this.opts;
+    const untold = [...copies].filter(([path]) => !this.toldCopies.has(path));
+    if (untold.length === 0) return;
+    for (const [path] of untold) this.toldCopies.add(path);
+    run.unsavedTouched = [...new Set([...(run.unsavedTouched ?? []), ...untold.map(([path]) => path)])];
+    info(`\n${formatDraftCopies(untold.map(([, name]) => name))}`);
+  }
+
+  /** Name the copies of recorded files that commits of this run hold. */
+  private async nameCommittedCopies(): Promise<void> {
+    const { run, projectDir } = this.opts;
+    if (!keepUnsavedStart(projectDir)?.theirs.size) return;
+    const isTheirs = recordedPaths(run.unsavedBefore ?? []);
+    const copies = new Map<string, string>();
+    for (const { commit, path, object, old } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
+      if (old || isTheirs(path) || this.toldCopies.has(path)) continue;
+      const original = await draftOf(projectDir, object);
+      if (original !== undefined) copies.set(path, inCommit(commit, path, original));
+    }
+    this.nameCopies(copies);
+  }
+
+  /** Give recorded files their old permissions back. The paths where that failed are not as they were. */
+  async putModesBack(): Promise<string[]> {
+    return putModesBack(this.opts.projectDir, this.opts.run.unsavedBefore ?? []);
+  }
+
+  /**
+   * The recorded files a commit of this run holds. The agent can commit for
+   * itself, so the commits are read. A copy of one under a new name is only named.
+   */
   async committed(): Promise<string[]> {
     const { run, projectDir } = this.opts;
+    await this.nameCommittedCopies();
     const theirs = keepUnsavedStart(projectDir)?.theirs;
     return (await this.read(() => committedUnsavedFiles(projectDir, this.before, run.unsavedBefore ?? [], theirs))) ?? [];
   }
@@ -113,7 +176,8 @@ export class KeepUnsavedChecks {
 
   /**
    * Before anything is staged or committed: a file git ignored at the start and
-   * would now take fails the run, and nothing is committed.
+   * would now take fails the run, and nothing is committed. So does what it held
+   * under another name. A copy of an unsaved file is only named.
    */
   async refuseIgnored(): Promise<void> {
     const { run, projectDir } = this.opts;
@@ -123,36 +187,44 @@ export class KeepUnsavedChecks {
     const entries = await this.read(() => listDirtyEntries(projectDir));
     const { root } = await readTreeFacts(projectDir);
     const found: string[] = [];
+    const copies = new Map<string, string>();
     for (const { path } of entries ?? []) {
       if (isTheirs(path)) continue;
-      const original = wasIgnored(ignored, path) ? path : await sameAsIgnored(root, ignored, path);
-      if (original !== undefined) found.push(original === path ? path : `${path} (it holds the same as ${original})`);
+      if (wasIgnored(ignored, path)) {
+        found.push(path);
+        continue;
+      }
+      const object = await objectOf(join(root, path), ignored.format);
+      const original = ignored.held.get(object);
+      const draft = original === undefined ? await draftOf(projectDir, object) : undefined;
+      if (original !== undefined) found.push(sameAs(path, original));
+      if (draft !== undefined) copies.set(path, sameAs(path, draft));
     }
     const committed = await this.committedIgnored();
     if (found.length > 0 || committed.length > 0) {
       await this.fail(formatIgnoredFilesRefusal(found.filter((path) => !committed.includes(path)), committed));
     }
+    this.nameCopies(copies);
     await this.refuseElsewhere();
   }
 
   /**
-   * Files git ignored at the start that a commit of this run holds, and what one
-   * of them held under another name, each told once. The commits are read, not
-   * the folder: the agent may have changed or deleted the file since.
+   * Before anything is staged: a commit while somebody is in the middle of a
+   * merge, a pick or a conflict would become part of it, or end it with the
+   * conflicts as they are. So n-dx makes none, and the run fails.
    */
+  async refuseOperation(): Promise<void> {
+    const { run, projectDir } = this.opts;
+    if (!keepUnsavedStart(projectDir) || run.status !== "completed") return;
+    const why = await this.read(() => busyIndex(projectDir, run.unsavedBefore ?? []));
+    if (why) await this.fail(formatNotCommittedInto(why));
+  }
+
+  /** {@link committedIgnoredFiles} of this run, each told once. */
   private async committedIgnored(): Promise<string[]> {
     const { run, projectDir } = this.opts;
-    const ignored = keepUnsavedStart(projectDir)?.ignored;
-    if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
-    const isTheirs = recordedPaths(run.unsavedBefore ?? []);
-    const found = new Set<string>();
-    for (const { commit, path, object, old } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
-      if (object === "" || isTheirs(path)) continue;
-      const original = ignored.held.get(object);
-      if (!old && wasIgnored(ignored, path)) found.add(path);
-      else if (original !== undefined) found.add(inCommit(commit, path, original));
-    }
-    const untold = [...found].filter((name) => !this.toldIgnored.has(name));
+    const found = (await this.read(() => committedIgnoredFiles(projectDir, this.before, run.unsavedBefore ?? []))) ?? [];
+    const untold = found.filter((name) => !this.toldIgnored.has(name));
     for (const name of untold) this.toldIgnored.add(name);
     return untold;
   }
@@ -165,9 +237,11 @@ export class KeepUnsavedChecks {
   async afterCommit(): Promise<void> {
     const { run, projectDir } = this.opts;
     if (run.unsavedBefore) {
+      const otherModes = await this.putModesBack();
       const left = await this.read(() => findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore }));
       const committed = (await this.committed()).filter((path) => !this.told.has(path));
-      const changed = (left?.unsavedBefore ?? []).filter((path) => !this.told.has(path) && !committed.includes(path));
+      const changed = [...new Set([...left?.unsavedBefore ?? [], ...otherModes])]
+        .filter((path) => !this.told.has(path) && !committed.includes(path));
       if (changed.length > 0 || committed.length > 0) {
         this.record([...changed, ...committed]);
         await this.fail(await formatUnsavedFilesTouched(projectDir, { changed, committed, stashed: await this.stashed() }));

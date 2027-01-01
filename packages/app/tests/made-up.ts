@@ -20,7 +20,7 @@ export function madeUp({ parts = 0, abilities = 0, pending = 0, kept = 0, older 
     });
   });
   times(pending, (i) => {
-    nodes.push({ id: `wish-${i}`, kind: "request", label: `Wish number ${i}`, stage: "ready", done: `Wish ${i} is so`, order: i });
+    nodes.push({ id: `wish-${i}`, kind: "request", label: `Wish number ${i}`, stage: "ready", done: `Wish ${i} is so`, order: i, turn: i + 1 });
     inPart("about", `wish-${i}`, i);
   });
   times(kept, (i) => {

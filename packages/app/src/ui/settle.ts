@@ -21,9 +21,11 @@ export function missingIn(shop: Shop, r: Req): Missing[] {
   if (!shop.pending.some((p) => p.id === r.id)) return [];
   return [
     ...(r.question ? ["answer" as const] : []), ...(r.done.length ? [] : ["finish" as const]),
-    ...(r.part || r.runs.length || !shop.parts.length ? [] : ["part" as const]),
+    ...(shop.parts.length && isLoose(r) ? ["part" as const] : []),
   ];
 }
+/** One with a turn is built as it is, and one that was built before was past that. */
+const isLoose = (r: Req) => r.held === "no part" || !(r.part || r.runs.length || r.turn !== undefined);
 export const canSettle = (shop: Shop, missing: Missing) => shop.can(SETTLES[missing].act);
 
 /** What it lacks, in a sentence or two, and the way there when something can be done about it here. */

@@ -111,7 +111,7 @@ describe("a pre-commit hook that runs git add -u", () => {
     const from = p.head();
     p.cli.script(p.agent(() => {
       p.git("add", "--", "new.txt");
-      p.git("commit", "-q", "--no-verify", "-m", "feat: the app", "--", "app.txt", "new.txt");
+      p.git("commit", "-q", "--no-verify", "-m", "feat: the app", "-m", "N-DX-Item: task-1", "--", "app.txt", "new.txt");
     }, null));
 
     const run = await p.run({ keepUnsaved: true });

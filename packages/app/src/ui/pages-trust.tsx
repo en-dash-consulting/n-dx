@@ -6,7 +6,7 @@ import { Button, Dot, Page, Panel, useFew } from "./kit.js";
 import { useShop, type Ctx } from "./model.js";
 import { asText, isSerious, linesOf, type Line } from "./trust-lines.js";
 import { isAsked, isOpen, useTrust, type Shown } from "./trusting.js";
-import { dayHere, dayOf, figure } from "./words.js";
+import { dayOf, figure } from "./words.js";
 
 /*
  * WHAT A PROJECT MAY DO THAT IS WIDER THAN NORMAL, and the one place it is
@@ -65,7 +65,7 @@ function Press({ sending, busy, onPress, children }: PressProps) {
 
 /* ------------------------------------------------------- the two questions */
 
-const whenOf = ({ trustedAt }: Trust, now: string) => (trustedAt ? ` on ${dayOf(dayHere(trustedAt), dayHere(now))}` : " before");
+const whenOf = ({ trustedAt }: Trust, now: string) => (trustedAt ? ` on ${dayOf(trustedAt, now)}` : " before");
 
 function MayIt({ trust, now, onAllow, ...asked }: Asked & { trust: Trust; now: string; onAllow: () => void }) {
   const { round, again } = asked.shown;

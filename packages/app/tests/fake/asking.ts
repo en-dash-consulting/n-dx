@@ -54,20 +54,48 @@ function readingOf(state: AppState, { said, before = [], answer }: AppActs["read
   };
 }
 
+/** Somebody settled it another way since the page was read, so theirs stays. */
+const since = (said: string, way: WayOn): ActReply => ({ ok: false, needs: "changed-since", said, ways: [way] });
+/** A line break in a question makes it no other question. */
+const oneLine = (words: unknown) => String(words ?? "").trim().replace(/\s+/g, " ");
+const seeRequest = (id: string): WayOn => ({ label: "See the request", open: `/requests/${id}` });
+
+function agreeing(state: AppState, { id, done, question, answer }: AppActs["agree"]): ActReply | undefined {
+  const r = state.nodes.find((n) => n.id === id), open = r?.["question"], had = r?.["done"];
+  if ((question === undefined) !== (answer === undefined) || question?.trim() === "") {
+    return refused("Something in what was sent could not be read, so nothing was changed.", [{ label: "See pending work", open: "/pending" }]);
+  }
+  if (answer && (!open || oneLine(question) !== oneLine(open)) && !(r?.["answer"] === answer && !open)) {
+    return open
+      ? since("The question changed while you were answering, so nothing was saved.", { label: "See the question", open: `/ask/${id}` })
+      : since("This request has no question waiting for an answer.", seeRequest(id));
+  }
+  return done && had && had !== done.join("\n")
+    ? since("Somebody already said how to tell when this is finished, so nothing was changed.", seeRequest(id)) : undefined;
+}
+
 function sorting(state: AppState, args: AppActs["sort-into"]): ActReply | undefined {
-  const { fix, fixes, part } = args, r = state.nodes.find((n) => n.id === args.id), words = `${r?.label} ${r?.["said"]}`;
-  if (fixes || fix === false) return undefined;
-  const as = (answer: { fix: boolean } | { fixes: string }) => ({ act: "sort-into" as const, args: { id: args.id, part, ...answer } });
-  if (fix === undefined && !isFix(words)) {
+  const { fix, fixes, all, part } = args, r = state.nodes.find((n) => n.id === args.id), words = `${r?.label} ${r?.["said"]}`;
+  const there = state.edges.find((e) => e.kind === "about" && e.from === args.id)?.to;
+  if (there && there !== part) {
+    const { label } = state.nodes.find((n) => n.id === there)!;
+    return since(`Somebody already put this in “${label}”, so nothing was changed.`, seeRequest(args.id));
+  }
+  if (there || fixes || fix === false) return undefined;
+  const as = (answer: { fix: boolean } | { fixes: string } | { all: true }) =>
+    ({ act: "sort-into" as const, args: { id: args.id, part, ...answer } });
+  if (!all && fix === undefined && !isFix(words)) {
     if (!unclear(words)) return undefined;
     return refused(NEW_OR_FIX, [{ label: SOMETHING_NEW, ...as({ fix: false }) }, { label: "It's a fix", ...as({ fix: true }) }]);
   }
-  const offered = state.edges.filter((e) => (e.kind === "ability-of" || e.kind === "rule-of") && e.to === part)
-    .map((e) => state.nodes.find((n) => n.id === e.from)).filter((n): n is AppNode => !!n).slice(0, MOST_OFFERED);
+  const fixable = state.edges.filter((e) => (e.kind === "ability-of" || e.kind === "rule-of") && e.to === part)
+    .map((e) => state.nodes.find((n) => n.id === e.from)).filter((n): n is AppNode => !!n);
+  const offered = all ? fixable : fixable.slice(0, MOST_OFFERED);
   const said = offered.length ? "What does this fix? Choose what does not work as it should."
     : "There is nothing in that part yet that this could fix.";
   return refused(said, [
     ...offered.map((n) => ({ label: n.label, ...as({ fixes: n.id }) })),
+    ...(offered.length < fixable.length ? [{ label: `See all ${fixable.length}`, ...as({ all: true }) }] : []),
     { label: "Choose another part", open: `/ask/${args.id}` }, { label: SOMETHING_NEW, ...as({ fix: false }) },
   ]);
 }
@@ -76,12 +104,7 @@ function sorting(state: AppState, args: AppActs["sort-into"]): ActReply | undefi
 export function insteadOf(state: AppState, name: AppActName, args: unknown): ActReply | undefined {
   if (name === "read") return { ok: true, reading: readingOf(state, args as AppActs["read"]) };
   if (name === "sort-into") return sorting(state, args as AppActs["sort-into"]);
-  if (name === "agree") {
-    const { question, answer } = args as AppActs["agree"];
-    if (question === undefined || (question.trim() && answer !== undefined)) return undefined;
-    const ways = [{ label: "See pending work", open: "/pending" }];
-    return refused("Something in what was sent could not be read, so nothing was changed.", ways);
-  }
+  if (name === "agree") return agreeing(state, args as AppActs["agree"]);
   if (name === "build-now" || name === "carry-on") {
     const { id } = args as { id: string }, left = state.nodes.some((n) => n.id === id && n["stillInFolder"]);
     const aside: WayOn = { label: "Set it aside", act: "stop-build", args: { id }, note: GOES_ALONG };

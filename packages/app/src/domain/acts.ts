@@ -1,4 +1,5 @@
 import { ActRefusal, bindSchema, nodeRef, z } from "@graview/core";
+import { dayHere } from "./day.js";
 import { schema } from "./schema.js";
 
 /*
@@ -75,11 +76,11 @@ const save = defineMutation("save", {
     draft: draft.optional(), build: z.boolean().optional(),
   }),
   describe: (args) => `${args.build ? "Build" : "Save"} “${args.draft?.label ?? args.said}”`,
-  apply(ctx, { said, answer, draft: drafted, build }) {
+  apply(ctx, { said, question, answer, draft: drafted, build }) {
     const label = drafted?.label ?? said.slice(0, NAME), id = ctx.freshId(label, "request");
     ctx.addNode({
       id, kind: "request", label, said, stage: build ? "building" : drafted ? "ready" : "idea",
-      order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : {}),
+      order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : question ? { question } : {}),
       ...(drafted ? { plain: drafted.plain, done: linesOf(drafted.done), plan: drafted.plan, size: drafted.plan.length } : {}),
     });
     // What a fix repairs is for a person to say, so it waits to be sorted whatever part the draft named.
@@ -87,22 +88,16 @@ const save = defineMutation("save", {
   },
 });
 
-export const QUESTION_CHANGED = "The question changed while you were answering, so nothing was saved.";
-const oneLine = (words: string) => words.trim().replace(/\s+/g, " ");
-
 const agree = defineMutation("agree", {
   title: "Agree what it is",
   description: "Answer the open question about a request, or say how anybody will know it is finished.",
   subject: onRequest,
   writes: ["done", "answer", "question", "stage"],
-  input: oneRequest.extend({ done: z.array(text).min(1).optional(), question: text.optional(), answer: text.optional() })
-    .refine(({ question, answer }) => question === undefined || answer !== undefined, "A question is sent with its answer."),
+  // Whether the question is still the open one is asked before this (tests/fake/asking.ts).
+  input: oneRequest.extend({ done: z.array(text).min(1).optional(), question: text.optional(), answer: text.optional() }),
   describe: (args, graph) => `Agree what ${quoted(graph, args.id)} is`,
-  apply(ctx, { id, done, question, answer }) {
-    const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"], open = was?.["question"];
-    if (answer && !open) throw new ActRefusal("This request has no question waiting for an answer.");
-    // As the server compares them: a line break in a question is no other question.
-    if (question && oneLine(question) !== oneLine(String(open))) throw new ActRefusal(QUESTION_CHANGED);
+  apply(ctx, { id, done, answer }) {
+    const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"];
     ctx.patchNode(id, {
       ...(done ? { done: linesOf(done) } : {}),
       ...(answer ? { answer, question: undefined } : {}),
@@ -220,7 +215,7 @@ const keep = defineMutation("keep", {
   describe: (args, graph) => `Keep ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
     mustBe(ctx, id, ["trying"], "Only a finished result can be kept.");
-    ctx.patchNode(id, { stage: "kept", ...(ctx.now ? { keptOn: ctx.now.slice(0, 10) } : {}) });
+    ctx.patchNode(id, { stage: "kept", ...(ctx.now ? { keptOn: dayHere(ctx.now) } : {}) });
     abilities(ctx, id, "works");
   },
 });

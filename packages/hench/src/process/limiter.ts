@@ -12,9 +12,11 @@
  * @module hench/process/limiter
  */
 
-import { readdir, writeFile, unlink, mkdir, readFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { readdir, rename, writeFile, unlink, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LOCKS_DIRNAME } from "../store/paths.js";
+import { runStopsFor } from "./run-interrupt.js";
 
 // ---------------------------------------------------------------------------
 // Error types
@@ -157,6 +159,31 @@ export async function countActiveLocksReadOnly(henchDir: string): Promise<number
   return live;
 }
 
+/** Signals that end the process unless something listens. */
+const ENDING_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+
+/**
+ * Remove `path` when the process ends without a release: `process.exit`, or a
+ * signal, which then ends the process as it would have. A run that stops for
+ * the signal itself is left to do so. Gives back how to stop watching.
+ */
+function removeWhenProcessEnds(path: string): () => void {
+  const remove = (): void => rmSync(path, { force: true });
+  const onSignal = (signal: NodeJS.Signals): void => {
+    if (runStopsFor(signal)) return;
+    remove();
+    stop();
+    process.kill(process.pid, signal);
+  };
+  const stop = (): void => {
+    process.removeListener("exit", remove);
+    for (const signal of ENDING_SIGNALS) process.removeListener(signal, onSignal);
+  };
+  process.on("exit", remove);
+  for (const signal of ENDING_SIGNALS) process.on(signal, onSignal);
+  return stop;
+}
+
 // ---------------------------------------------------------------------------
 // ProcessLimiter
 // ---------------------------------------------------------------------------
@@ -185,6 +212,7 @@ export class ProcessLimiter {
   private readonly _maxConcurrent: number;
   private readonly _pid: number;
   private _acquired = false;
+  private _stopWatching: (() => void) | undefined;
 
   constructor(henchDir: string, maxConcurrent: number) {
     if (maxConcurrent < 1) {
@@ -239,12 +267,13 @@ export class ProcessLimiter {
       startedAt: new Date().toISOString(),
       ...(taskId ? { taskId } : {}),
     };
-    await writeFile(
-      lockFilePath(this._henchDir, this._pid),
-      JSON.stringify(data, null, 2),
-      "utf-8",
-    );
+    const path = lockFilePath(this._henchDir, this._pid);
+    // Renamed into place: another process that reads half a lock removes it as corrupt.
+    const beside = `${path}.new`;
+    await writeFile(beside, JSON.stringify(data, null, 2), "utf-8");
+    await rename(beside, path);
     this._acquired = true;
+    this._stopWatching = removeWhenProcessEnds(path);
   }
 
   /**
@@ -261,6 +290,7 @@ export class ProcessLimiter {
     } catch {
       // Lock file already gone — that's fine
     }
+    this._stopWatching?.();
     this._acquired = false;
   }
 

@@ -1,5 +1,6 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COPY_KEPT } from "../../src/process/unsaved-messages.js";
@@ -140,6 +141,90 @@ describe("put-back names a file it cannot put back, and brings the others back",
     rmSync(lock);
     expect((await unsaved("put-back")).failed).toEqual([]);
     expect(p.stateOf(["other.txt", "keep.txt", "notes.txt"])).toEqual(before);
+  });
+});
+
+describe("put-back keeps the staged versions it takes the place of", () => {
+  const STAGED = "staged after the build, and nowhere else\n";
+  /** What `replaced/1` holds of a path's index entry. */
+  const keptVersion = (id: string, path: string): string => {
+    const replaced = join(p.copiesDir(), id, "replaced", "1");
+    const { files } = JSON.parse(readFileSync(join(replaced, "list.json"), "utf-8"));
+    const [object] = files.find((file: any) => file.path === path).objects;
+    return readFileSync(join(replaced, "index", object), "utf-8");
+  };
+  const stageOnly = (path: string): string => {
+    p.put(path, STAGED);
+    p.git("add", "-f", path);
+    p.remove(path);
+    return p.git("ls-files", "-s", path).split(" ")[1]!;
+  };
+
+  it("when a file had become a folder, also of a child that is only staged", async () => {
+    p.leaveUnsavedFiles();
+    const id = await buildThat(() => p.remove("notes.txt"));
+    p.put("notes.txt/a.txt", STAGED);
+    p.git("add", "notes.txt/a.txt");
+    p.put("notes.txt/a.txt", "edited after staging\n");
+    stageOnly("notes.txt/deep/b.txt");
+
+    // Not staged by the person, so it goes back without an entry; staged, its entry takes the others' place.
+    expect(await unsaved("put-back", id)).toMatchObject({ putBack: ["notes.txt"], failed: [] });
+
+    expect(p.read("notes.txt")).toBe("the person's notes\n");
+    expect([keptVersion(id, "notes.txt/a.txt"), keptVersion(id, "notes.txt/deep/b.txt")]).toEqual([STAGED, STAGED]);
+    expect((await unsaved("list")).copies[0].replaced).toBe(2);
+  });
+
+  it("when a staged file of the person's had become a folder that is only staged", async () => {
+    p.leaveUnsavedFiles();
+    const id = await buildThat(() => { p.git("rm", "-q", "-f", "keep.txt"); });
+    stageOnly("keep.txt/b.txt");
+
+    expect((await unsaved("put-back", id)).failed).toEqual([]);
+
+    expect(p.git("ls-files", "keep.txt")).toBe("keep.txt\n");
+    expect(keptVersion(id, "keep.txt/b.txt")).toBe(STAGED);
+  });
+
+  it("when a folder had become a file", async () => {
+    p.put("conf/a.txt", "the person's\n");
+    p.git("add", "conf/a.txt");
+    const id = await buildThat(() => { p.git("rm", "-q", "-r", "-f", "conf"); });
+    p.put("conf", STAGED);
+    p.git("add", "conf");
+    p.put("conf", "edited after staging\n");
+
+    expect(await unsaved("put-back", id)).toMatchObject({ putBack: ["conf/a.txt"], failed: [] });
+
+    expect(p.read("conf/a.txt")).toBe("the person's\n");
+    expect(keptVersion(id, "conf")).toBe(STAGED);
+    expect((await unsaved("list")).copies[0].replaced).toBe(1);
+  });
+
+  it.each([
+    ["git no longer has it", (object: string) => {
+      rmSync(join(p.gitDir(), "objects", object.slice(0, 2), object.slice(2)), { force: true });
+    }],
+    ["it is half of a conflict", (object: string) => {
+      p.git("rm", "-q", "--cached", "keep.txt/b.txt");
+      const stages = [2, 3].map((stage) => `100644 ${object} ${stage}\tkeep.txt/b.txt\n`).join("");
+      execFileSync("git", ["update-index", "--index-info"], { cwd: p.projectDir, input: stages });
+    }],
+  ])("or leaves the file alone and names it, when %s", async (_, spoil) => {
+    p.leaveUnsavedFiles();
+    const id = await buildThat(() => { p.git("rm", "-q", "-f", "keep.txt"); p.put("other.txt", "the build's\n"); });
+    spoil(stageOnly("keep.txt/b.txt"));
+    const index = p.git("ls-files", "-s", "keep.txt");
+
+    const outcome = await unsaved("put-back", id);
+
+    expect(outcome).toMatchObject({
+      putBack: ["other.txt"], failed: [{ path: "keep.txt", reason: expect.stringContaining("keep.txt/b.txt") }],
+    });
+    expect(p.git("ls-files", "-s", "keep.txt")).toBe(index);
+    expect(existsSync(at("keep.txt/b.txt"))).toBe(false);
+    expect(p.read("other.txt")).toBe("the person's edit\n");
   });
 });
 

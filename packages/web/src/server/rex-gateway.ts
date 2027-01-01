@@ -36,9 +36,6 @@ export { prdLayout } from "@n-dx/rex";
 // prdLayout says v1 whenever product/ is absent, PRD or not; Ready next tells
 // a project with no PRD to run init, not migrate.
 export { rexDirHoldsPrd } from "@n-dx/rex";
-// Which test checks a line of a finish line is rex's mapping, the one
-// verify_criteria reports by; the desktop app's answer reads it.
-export { mapCriteriaToTests } from "@n-dx/rex";
 export { findNextWorkTask, findActionableWork } from "@n-dx/rex";
 // Whether a change runs as one task (a task-less change is the unit `ndx work`
 // runs) is rex's selection rule; the server sends the viewer the computed flag.

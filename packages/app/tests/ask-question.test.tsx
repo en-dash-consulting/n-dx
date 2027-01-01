@@ -78,7 +78,7 @@ describe("the practice server", () => {
 
   it("refuses an answer when no question is open", async () => {
     const { reply } = await send({ id: "search", question: OLD, answer: "After a month" });
-    expect(reply).toEqual({ ok: false, said: NONE, ways: [{ label: "See pending work", open: "/pending" }] });
+    expect(reply).toEqual({ ok: false, said: NONE, needs: "changed-since", ways: [{ label: "See the request", open: "/requests/search" }] });
   });
 
   it.each<[string, AppActs["agree"]]>([

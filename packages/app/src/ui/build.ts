@@ -1,8 +1,9 @@
 import type { AppActName } from "../contract.js";
 import { STAGE, type StageName } from "../domain/schema.js";
-import { cantWork, isLeft, pathOf, type Outcome, type Problem, type Req, type Review, type Run, type Shop, type Step } from "./model.js";
+import { canBuild, cantWork, isBarred, isLeft, isStartable, pathOf } from "./model.js";
+import type { Outcome, Problem, Req, Review, Run, Shop, Step } from "./model.js";
 import { BRICKS, LAMPS, type Act, type Work } from "./rex/wall.js";
-import { count, list, sentence, stageWord } from "./words.js";
+import { count, list, sentence, stageWord, whyNotInLine } from "./words.js";
 
 /*
  * WHAT A BUILD'S PAGE SAYS, from its records and nothing else: how the build
@@ -50,7 +51,10 @@ export function titleOf(r: Req): string {
 /** Why it is not going on, in the records' own words where they have some. `unread` is when builds could not be read. */
 export function whyOf(r: Req, unread = false): string {
   switch (howOf(r)) {
-    case "failed": case "stuck": case "quiet": case "elsewhere": return troubleOf(r);
+    case "failed": return [troubleOf(r), whyNotInLine(r)].filter(Boolean).join(" ");
+    // The records of one that is stuck say themselves that it won't start again, but not why a person can't build it.
+    case "stuck": return [troubleOf(r), isStartable(r) ? "" : whyNotInLine({ ...r, stuck: false })].filter(Boolean).join(" ");
+    case "quiet": case "elsewhere": return troubleOf(r);
     case "paused": return sentence(cantWork(r.ai));
     case "queued": return "It hasn't started yet. It starts when its turn comes.";
     case "idle":
@@ -88,7 +92,7 @@ export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", 
 /** Whether what its stopped build had done can be set aside now, which comes before it can carry on. */
 export const setsAside = (r: Req) => isLeft(r) && !!r.stillInFolder && !r.elsewhere;
 /** Only a request nothing else holds up can be built, whatever its last build came to. */
-const canStart = (r: Req) => r.standing === "ready" || r.standing === "shape" || r.standing === "sort";
+const canStart = (r: Req) => canBuild(r) || ((r.standing === "shape" || r.standing === "sort") && isStartable(r));
 
 /** The acts that fit how it stands. Whether the server can do them is `shop.can`. */
 export function actsFor(r: Req): Offer["act"][] {
@@ -96,7 +100,7 @@ export function actsFor(r: Req): Offer["act"][] {
     case "going": case "queued": case "quiet": return ["stop-build"];
     case "paused": return ["carry-on", "stop-build"];
     case "failed": case "stuck": return canStart(r) ? ["build-now"] : [];
-    case "idle": return r.standing === "ready" ? ["build-now"] : [];
+    case "idle": return canBuild(r) ? ["build-now"] : [];
     case "out": return setsAside(r) ? ["stop-build"] : r.outWas === "building" && !r.elsewhere ? ["carry-on"] : [];
     default: return [];
   }
@@ -121,11 +125,14 @@ export function wayOn(r: Req, shop: Shop): WayOn | undefined {
   if (r.after) {
     const first = shop.requests.find((x) => x.id === r.after!.id);
     return {
-      said: `It can be built again once “${r.after.label}” is kept.`,
+      // Such a one still can't be built once that one is kept.
+      said: isBarred(r) ? `It also waits for “${r.after.label}”.` : `It can be built again once “${r.after.label}” is kept.`,
       ...(first ? { to: { path: pathOf(first), label: "Open that one" } } : {}),
     };
   }
   if (r.standing === "held") return { said: `${r.holder} has it now.` };
+  // A new build of it would be refused, here and on the dashboard. The line under its name says why.
+  if (!canStart(r)) return undefined;
   if (shop.stopped) return { said: "This week's plan is used up. It can be built again once the week starts again." };
   if (shop.can("build-now")) return undefined;
   return { said: "It goes on with a new build. This page can't start one yet, but the dashboard can.", dashboard: true };

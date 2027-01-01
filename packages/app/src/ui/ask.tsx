@@ -4,7 +4,7 @@ import type { AppActs, Asking } from "../contract.js";
 import { ActButton } from "./act-button.js";
 import { DraftPage } from "./ask-draft.js";
 import { Decide, isEditing, NEW, Said, sendNothing, Title, TypedWords, useGoOn, type Field, type StateProps } from "./ask-parts.js";
-import { addressOf, ELSE, keyOf, sentAs, typedIn, type Answered, type Typed } from "./asking.js";
+import { addressOf, ELSE, keyOf, leftOpen, sentAs, typedIn, type Answered, type Typed } from "./asking.js";
 import { stoppedLine } from "./build.js";
 import { Discarded } from "./discarded.js";
 import { useKept, useTab, useWholeTab } from "./kept.js";
@@ -189,12 +189,13 @@ function AsItIs(state: StateProps) {
     </Page>
   );
 }
-/** An answer that is typed and not sent is saved too. */
+/** An answer that is typed and not sent is saved too. Without one, the question that is open is, and can be answered later. */
 function SaveAsItIs({ kept, look = "" }: { kept: Entry; look?: "" | "primary" }) {
-  const tab = useTab(), entry = keyOf(kept.typed), all = withOwn(kept);
+  const tab = useTab(), entry = keyOf(kept.typed), all = withOwn(kept), { typed, reading } = kept;
+  const args = all === typed && reading?.of === "asking" ? leftOpen(typed, reading.asking.ask) : sentAs(all);
   return (
     <ActButton
-      act="save" args={sentAs(all)} look={look} busy="Saving…" entry={entry} slot="save" words={kept.typed.said}
+      act="save" args={args} look={look} busy="Saving…" entry={entry} slot="save" words={kept.typed.said}
       onDone={({ act, args, id }) => { if (act === "save") saved(entry, all, args as AppActs["save"], id, tab); }}
     >
       Save it as it is

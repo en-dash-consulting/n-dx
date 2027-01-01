@@ -163,8 +163,12 @@ export class Desktop {
   #generation = 0;
   #themeReported = false;
   readonly #monitor: Monitor;
-  /** The dashboard view the next load opens, when not the landing page (a monitor row's run). */
-  #pendingView: string | null = null;
+  /**
+   * What to open in a project instead of its landing page (a monitor row's run,
+   * a notification's page), until it has come or the person chose something
+   * else. It outlasts a hub or project that is away and a load that fails.
+   */
+  #pending: { projectId: string; view: string; asked: boolean } | null = null;
   /**
    * The monitor view a run was opened from. Back returns to it from the page
    * the run opened on (`entryIndex`, the history index it landed at, set on
@@ -365,7 +369,10 @@ export class Desktop {
       this.#window.hide();
       return;
     }
-    this.#window.once("leave-full-screen", () => this.#window.hide());
+    this.#window.once("leave-full-screen", () => {
+      // The person may have opened it again meanwhile.
+      if (this.#hidden) this.#window.hide();
+    });
     this.#window.setFullScreen(false);
   }
 
@@ -845,12 +852,15 @@ export class Desktop {
 
   #openSection(section: WorkspaceSection): void {
     this.#returnTo = null;
+    this.#pending = null;
     this.#state.view = { kind: "section", section };
     this.#update();
   }
 
   async #select(selection: Selection): Promise<void> {
     this.#returnTo = null;
+    // Pressing the very project whose page still waits for it is no other choice.
+    if (this.#loaded !== null || !sameSelection(selection, this.#state.selection)) this.#pending = null;
     // In the new look, pressing a project in the sidebar leads from its dashboard back to its new pages.
     if (this.#newLook && !this.#appShown && !this.#look.isOlder(selection.projectId)) this.#loaded = null;
     const wasSection = this.#state.view.kind === "section";
@@ -885,7 +895,7 @@ export class Desktop {
     this.#state.view = { kind: "dashboard" };
     // Load even when this worktree's dashboard is already showing: the page differs.
     this.#loaded = null;
-    this.#pendingView = runView(target);
+    this.#pending = { projectId: target.projectId, view: runView(target), asked: false };
     this.#update();
   }
 
@@ -894,7 +904,8 @@ export class Desktop {
     this.#returnTo = null;
     this.#state.view = { kind: "dashboard" };
     this.#loaded = null;
-    this.#pendingView = view;
+    const { selection } = this.#state;
+    this.#pending = view !== null && selection ? { projectId: selection.projectId, view, asked: false } : null;
     this.#update();
   }
 
@@ -911,6 +922,7 @@ export class Desktop {
     this.#savePrefs();
     this.#forgetHistory = this.#loaded !== null;
     this.#returnTo = null;
+    this.#pending = null;
     this.#loaded = null;
     this.#update();
   }
@@ -965,10 +977,11 @@ export class Desktop {
   #update(): void {
     this.#state.repositories = buildSidebar(this.#projects, this.#workspaces, this.#state.selection);
     const { selection, connection, view } = this.#state;
+    // Its project is gone, or another one was opened.
+    if (this.#pending && this.#pending.projectId !== selection?.projectId) this.#pending = null;
     if (connection.kind === "connected" && view.kind === "dashboard" && selection && !sameSelection(selection, this.#loaded) && this.#selectedReachable()) {
-      void this.#loadDashboard(selection, this.#pendingView ?? undefined);
+      void this.#loadDashboard(selection, this.#pending?.view);
     }
-    this.#pendingView = null;
     this.#state.dashboardVisible = connection.kind === "connected" && view.kind === "dashboard" && this.#loaded !== null;
     const history = this.#view.webContents.navigationHistory;
     this.#state.canGoBack = view.kind === "dashboard" && (this.#returnTo !== null || history.canGoBack());
@@ -989,6 +1002,7 @@ export class Desktop {
     if (!client) return;
     const load = ++this.#loads;
     this.#loaded = selection;
+    if (this.#pending) this.#pending.asked = false;
     const replaced = () => client !== this.#client || load !== this.#loads || !sameSelection(selection, this.#loaded);
     if (this.#newLook && view === undefined) {
       view = await this.#look.viewFor(client, selection.projectId, replaced);
@@ -997,6 +1011,7 @@ export class Desktop {
     }
     const nonce = await client.mintNonce();
     if (replaced()) return;
+    if (this.#pending) this.#pending.asked = true;
     try {
       await this.#view.webContents.loadURL(dashboardUrl(client.port, selection, nonce, view));
       const history = this.#view.webContents.navigationHistory;
@@ -1026,6 +1041,16 @@ export class Desktop {
       this.#update();
     };
     wc.on("did-navigate", (_event, url, status) => {
+      if (this.#pending) {
+        // The page that is being left went somewhere: the one that is waited for is still to come.
+        if (this.#loaded === null || !this.#pending.asked) return;
+        // The hub's answer for a project whose server is gone, before its list says so.
+        if (status === 502 || status === 503) {
+          this.#loadFailed();
+          return;
+        }
+        this.#pending = null;
+      }
       if (this.#forgetHistory) {
         this.#forgetHistory = false;
         wc.navigationHistory.clear();
@@ -1043,15 +1068,13 @@ export class Desktop {
       }
     });
     wc.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-      if (isMainFrame) onNavigated(url);
+      if (isMainFrame && !this.#pending) onNavigated(url);
     });
     wc.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
       // -3 is ERR_ABORTED: a navigation replaced by another, not a failure.
       if (!isMainFrame || code === -3) return;
       console.warn(`n-dx desktop: the dashboard failed to load (error ${code})`);
-      this.#loaded = null;
-      this.#leaveApp();
-      this.#schedule(POLL_MS);
+      this.#loadFailed();
     });
     wc.on("render-process-gone", (_event, details) => {
       console.warn(`n-dx desktop: the dashboard renderer exited (${details.reason})`);
@@ -1059,6 +1082,13 @@ export class Desktop {
       this.#appShown = false;
       this.#update();
     });
+  }
+
+  /** The next look at the hub's list loads it again. */
+  #loadFailed(): void {
+    this.#loaded = null;
+    this.#leaveApp();
+    this.#schedule(POLL_MS);
   }
 
   /** The new pages are gone from the view: the shell's own strip and sidebar are needed again. */
@@ -1076,17 +1106,19 @@ export class Desktop {
     const back = this.#returnTo;
     if (back && (back.entryIndex === null || history.getActiveIndex() <= back.entryIndex)) {
       // Back to the monitor view the run was opened from; the renderer keeps its grouping and scroll.
-      this.#returnTo = null;
-      this.#state.view = { kind: "section", section: back.section };
-      this.#update();
+      this.#openSection(back.section);
       return;
     }
-    if (history.canGoBack()) history.goBack();
+    if (!history.canGoBack()) return;
+    this.#pending = null;
+    history.goBack();
   }
 
   #goForward(): void {
     const history = this.#view.webContents.navigationHistory;
-    if (this.#state.view.kind === "dashboard" && history.canGoForward()) history.goForward();
+    if (this.#state.view.kind !== "dashboard" || !history.canGoForward()) return;
+    this.#pending = null;
+    history.goForward();
   }
 
   #toggleSidebar(): void {
