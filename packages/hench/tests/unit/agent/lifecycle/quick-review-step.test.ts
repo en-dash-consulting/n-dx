@@ -12,10 +12,10 @@ import type {
   QuickReviewReply,
   QuickReviewStepDeps,
 } from "../../../../src/agent/lifecycle/quick-review-step.js";
-import { formatRunQuickReviewStatus, heldQuickFix } from "../../../../src/agent/analysis/quick-review.js";
+import { formatHeldQuickFixRefusal, formatRunQuickReviewStatus, heldQuickFix } from "../../../../src/agent/analysis/quick-review.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
 import { chargeQuickReviewToRun } from "../../../../src/agent/lifecycle/cli-loop.js";
-import type { RunRecord } from "../../../../src/schema/index.js";
+import type { RunQuickReviewRecord, RunRecord } from "../../../../src/schema/index.js";
 
 const SCOPE: QuickReviewDiff = {
   diff: "diff --git a/src/a.ts b/src/a.ts\n+export const a = 1;\n",
@@ -644,12 +644,33 @@ describe("runQuickReviewStep: testing the fix", () => {
         savePatch: async () => { throw new Error("ENOSPC"); },
       }),
     }));
-    await standing!.hold("was left in the tree");
+    await standing!.hold("was left as it is");
     expect(undo).not.toHaveBeenCalled();
     expect(unstage).toHaveBeenCalledTimes(1);
-    expect(record.fix?.held).toEqual({ reason: "was left in the tree", files: ["src/a.ts"] });
+    expect(record.fix?.held).toEqual({ reason: "was left as it is", files: ["src/a.ts"] });
     expect(record.fix?.undonePatch).toBeUndefined();
-    expect(record.findings[0]).toMatchObject({ outcome: "deferred", reason: "the fix was left in the tree" });
+    expect(record.findings[0]).toMatchObject({ outcome: "deferred", reason: "the fix was left as it is" });
+  });
+
+  it.each([
+    ["could not be undone (EACCES): validation failed", undefined],
+    ["was left as it is, because the run was stopped", undefined],
+    ["was undone, but git shows a.log", "validation failed"],
+  ])("says where to look for a held fix only when it was not undone: it %s", (reason, undone) => {
+    const files = undone ? [] : ["a.ts"];
+    const record = {
+      model: "m", reviews: 1, usable: 1, findings: [],
+      fix: { vendor: "codex", model: "m", findings: [], changedFiles: files, held: { reason, files }, undone },
+    } as unknown as RunQuickReviewRecord;
+    const summary = formatRunQuickReviewStatus(record).join("\n");
+    const refusal = formatHeldQuickFixRefusal(heldQuickFix({ quickReview: record })!);
+    for (const text of [summary, refusal]) {
+      expect(text).toContain(reason);
+      expect(text.includes("Look for the fix in the last commit, the index and the working tree.")).toBe(!undone);
+      expect(text).not.toMatch(/fix failed|not committed|in the tree/i);
+    }
+    expect(summary).toContain("the task is not completed");
+    expect(refusal.includes("Put the ignore rules back")).toBe(Boolean(undone));
   });
 
   it("holds the fix without an undo when which files its repair changed cannot be told", async () => {

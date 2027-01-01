@@ -4012,7 +4012,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   };
   await noteUnignored();
 
-  // A quick review fix that failed and is still in the tree. Same machinery as
+  // A held quick review fix (`heldQuickFix`). Same machinery as
   // the review refusals below: withdraw the claim, keep the tree. Asked before
   // the gates, whose result could not be used, and again when the failed test
   // gate could not undo the fix or the run was stopped before the gate passed.
@@ -4337,7 +4337,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
 
     // `passed` is also true for a gate with nothing to test.
     if (quickFix && stoppedWithQuickFix() && !run.testGate?.passed) {
-      await quickFix.hold("was left in the tree, because the run was stopped before the full test gate passed with it");
+      await quickFix.hold("was left as it is, because the run was stopped before the full test gate passed with it");
       await refuseHeldQuickFix();
       testGateFailed = true;
     }

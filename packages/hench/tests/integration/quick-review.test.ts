@@ -476,7 +476,7 @@ describe("cliLoop — quick review", () => {
       expect(run.error).toMatch(/^The quick review fix could not be undone \(nested\/ is a repository of its own/);
       expect(run.error).toMatch(reason);
       for (const named of [...fix.held!.files, fix.undonePatch!, "run the task again"]) expect(run.error).toContain(named);
-      expect(run.diagnosis?.summary).toMatch(/^A failed quick review fix is still in the tree: /);
+      expect(run.diagnosis?.summary).toMatch(/^The run stopped before it completed the task, and its quick review fix was not undone: /);
       expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${fixed}`);
 
       const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
@@ -1013,7 +1013,7 @@ describe("cliLoop — quick review", () => {
           const fix = run.quickReview!.fix!;
           expect(run.status).toBe("failed");
           expect(run.error).toMatch(first);
-          expect(run.error).toMatch(/\nThe quick review fix was left in the tree, because the run was stopped before the full test gate passed with it\nFiles: feature\.ts\n/);
+          expect(run.error).toMatch(/\nThe quick review fix was left as it is, because the run was stopped before the full test gate passed with it\nFiles: feature\.ts\n/);
           expect(run.error).toContain(fix.undonePatch!);
           expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${FIXED}`);
           expect(fix.held!.files).toEqual(["feature.ts"]);
@@ -1609,6 +1609,12 @@ describe("cliLoop — quick review", () => {
         expect(run.status).toBe("failed");
         expect(fix.held!.reason).toMatch(/which does not follow it/);
         expect(git("show", "HEAD:feature.ts")).toBe("BROKEN\n");
+        const { formatRunQuickReviewStatus } = await import("../../src/agent/analysis/quick-review.js");
+        const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+        for (const text of [printed, formatRunQuickReviewStatus(run.quickReview, run.id).join("\n"), run.error!]) {
+          expect(text).toContain("Look for the fix in the last commit, the index and the working tree.");
+          expect(text).not.toMatch(/not committed|in the tree/);
+        }
       }
     });
 

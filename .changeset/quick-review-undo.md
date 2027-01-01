@@ -8,7 +8,7 @@ A failure is sent once to the fix session, resumed with the same tools, with the
 
 When the full test gate fails with a fix in the tree, the fix is undone the same way and the gate runs once more: if it passes, the task completes. A fix whose files a later review pass changed is left in place.
 
-If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed. None of the fix's files are committed or left staged, the task goes back to pending, and the error names the reason, the files and any saved patch. No review pass or test gate runs after that, and a loop stops instead of committing the files, even with fail-forward on.
+If the fix cannot be undone, or its changes cannot be saved first, the run ends as failed. Hench commits none of the fix's files, the task goes back to pending, and the error names the reason, the files and any saved patch. A commit the Codex fix session made stays, so the error says to look in the last commit, the index and the working tree. No review pass or test gate runs after that, and a loop stops instead of committing the files, even with fail-forward on.
 
 A file git ignored before the fix is never undone or committed as part of it; a fix that makes one visible to git gets its one repair to put the ignore rule back. No fix session starts when git cannot report the whole working tree, and a fix is left in place, and the run ends as failed, when the checkout moved to another branch or its files cannot be told.
 

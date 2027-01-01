@@ -2121,7 +2121,7 @@ async function runOne(
 
 /** What a run left in the tree that fail-forward must not commit. */
 interface RunLeftovers {
-  /** A failed quick review fix (`heldQuickFix`). */
+  /** A held quick review fix (`heldQuickFix`). */
   fixHeld?: boolean;
   /** `RunRecord.unignored`. */
   unignored?: RunUnignored;
@@ -2878,7 +2878,7 @@ export async function cmdRun(
  * Attended runs are left alone: a user who declined the commit prompt made
  * that choice deliberately and is watching.
  *
- * @param fixHeld The last run left a failed quick review fix in the tree
+ * @param fixHeld The last run held its quick review fix
  *   (`heldQuickFix`), which fail-forward must not commit.
  * @param unignored What the last run left visible that git ignored before it.
  *   Fail-forward commits nothing then, and the loop stops: to the next run

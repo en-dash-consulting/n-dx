@@ -334,7 +334,14 @@ items:
     lastModified: "2026-12-31T01:35:25.921Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f8761c5f-28f0-4c2d-b3c6-450f369d3b59":
-    lastModified: "2027-01-01T02:18:15.356Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:35:22.403Z"
+    completedAt: "2027-01-01T02:46:08.932Z"
+    endedAt: "2027-01-01T02:46:08.932Z"
+    activeIntervals: [{"end":"2027-01-01T02:46:08.932Z","start":"2027-01-01T02:35:22.403Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A held fix that was not undone now says to look in the last commit, the index and the working tree, in the terminal, verdict and live page. An undone fix held over ignored files has its own line."
+    lastModified: "2027-01-01T02:46:08.932Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"

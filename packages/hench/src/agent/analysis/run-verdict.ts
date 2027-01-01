@@ -21,7 +21,7 @@ import type { RunEvent } from "../../store/run-events.js";
 import { classifyVendorError, isAuthError } from "../../prd/llm-gateway.js";
 import { classifyUnresolved, type ReviewReport } from "./adversarial-review.js";
 import { withoutUnignored } from "./ignored-before-run.js";
-import { heldQuickFix } from "./quick-review.js";
+import { HELD_QUICK_FIX_PLACES, heldQuickFix } from "./quick-review.js";
 
 /** How many attempts a task gets before the verdict stops recommending a re-run. */
 export const MAX_VERDICT_ATTEMPTS = 2;
@@ -219,7 +219,7 @@ const uncommittedRefusal: Rule = ({ run }) => {
   };
 };
 
-/** A failed quick review fix, or what it left, needs a person. Its reason quotes other output, which no later rule may read. */
+/** A quick review fix that was not undone, or what an undone one left, needs a person. Its reason quotes other output, which no later rule may read. */
 const quickFixHeld: Rule = ({ run }) => {
   const fix = heldQuickFix(run);
   if (!fix) return null;
@@ -227,12 +227,12 @@ const quickFixHeld: Rule = ({ run }) => {
     class: "completion-held",
     summary: fix.undone
       ? "A failed quick review fix was undone, but git still shows files it ignored before the fix."
-      : `A failed quick review fix is still in the tree: ${list(fix.held.files) || "files not known"}.`,
+      : `The run stopped before it completed the task, and its quick review fix was not undone: ${list(fix.held.files) || "files not known"}.`,
     evidence: [`quickReview.fix.held: ${fix.held.reason.split("\n")[0]}`],
     actions: [
       {
         kind: "clean-tree",
-        label: fix.undone ? "Put the ignore rules back, then commit the task's work" : "Put the files back or keep them, then commit",
+        label: fix.undone ? "Put the ignore rules back, then commit the task's work" : `${HELD_QUICK_FIX_PLACES}; put the files back or keep them, then commit`,
       },
       { kind: "re-run", label: "Re-run the task" },
     ],

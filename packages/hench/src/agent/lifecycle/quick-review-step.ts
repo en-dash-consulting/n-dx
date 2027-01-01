@@ -196,7 +196,7 @@ export interface StandingQuickFix {
   contents: () => Promise<string>;
   /** Undo it as the step would, recording `why`. Resolves to false when it is held. */
   undo: (why: string) => Promise<boolean>;
-  /** Leave it in the tree for a person, its changes saved when that works. `reason` completes "the fix …". */
+  /** Leave it as it is for a person, its changes saved when that works. `reason` completes "the fix …". */
   hold: (reason: string) => Promise<void>;
 }
 

@@ -48,7 +48,7 @@ export interface QuickFix {
   undone: string | null;
   undonePatch: string | null;
   undoneValidation: string | null;
-  /** Set when the failed fix is still in the working tree and the run commits none of it. */
+  /** Set when the run stopped without undoing the fix or, beside `undone`, when git shows files it ignored before. */
   held: { reason: string | null; files: string[] } | null;
 }
 
@@ -346,9 +346,13 @@ function resultOf(quick: QuickReview): QuickResult {
   if (fix.notStarted) return { line: "No fix session ran.", reason: fix.notStarted, warn: true };
   if (fix.held) {
     return {
-      line: "The fix failed and was left in the working tree. The run did not commit it.",
+      line: fix.undone
+        ? "The fix was undone, but git shows files it ignored before, so the task was not completed. " +
+          "Put the ignore rules back, then commit the task's work without those files."
+        : "The run stopped before it completed the task, and the fix was not undone. " +
+          "Look for it in the last commit, the index and the working tree.",
       // Hench words the reason to follow "The quick review fix".
-      reason: fix.held.reason ? `It ${fix.held.reason}` : "The run recorded no reason.",
+      reason: fix.held.reason ? `The fix ${fix.held.reason}` : "The run recorded no reason.",
       warn: true,
     };
   }
@@ -380,9 +384,10 @@ export function quickNotes({ failures, omittedFiles, preRunFiles, fix }: QuickRe
   if (preRunFiles.length > 0) {
     notes.push(`Left out of the reviewers' diff, because they may hold changes from before the run: ${preRunFiles.join(", ")}`);
   }
-  if (fix?.held) notes.push(`Files the fix changed: ${fix.held.files.join(", ") || "not known"}`);
+  const notUndone = fix?.undone ? null : fix?.held;
+  if (notUndone) notes.push(`Files the fix changed: ${notUndone.files.join(", ") || "not known"}`);
   if (fix?.undoneValidation) notes.push(`Validation failed after the undo: ${fix.undoneValidation}`);
-  if (fix?.undonePatch) notes.push(`${fix.held ? "The fix's changes are" : "What the undo took out is"} saved at ${fix.undonePatch}`);
+  if (fix?.undonePatch) notes.push(`${notUndone ? "The fix's changes are" : "What the undo took out is"} saved at ${fix.undonePatch}`);
   return notes;
 }
 
