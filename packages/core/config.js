@@ -910,7 +910,7 @@ const STRING_SETTINGS = new Set(["llm.local.host", "llm.local.verifier.host", "h
  * rule then refuses; the one command the error message points at could never
  * repair the file. A number setting is read as a number regardless.
  */
-const NUMBER_SETTINGS = new Set(["llm.local.port", "llm.local.verifier.port"]);
+const NUMBER_SETTINGS = new Set(["llm.local.port", "llm.local.verifier.port", "hench.quickReview.reviews"]);
 
 /**
  * Settings that are booleans whatever the file holds today. `coerceValue`
@@ -929,6 +929,7 @@ export const BOOLEAN_SETTINGS = new Set([
   "hench.guard.memoryThrottle.enabled",
   "hench.promptAgentToMarkInProgress",
   "hench.promptCache",
+  "hench.quickReview.enabled",
   "hench.rollbackOnFailure",
   "hench.selfHeal",
   "hench.skipFullTestGate",
@@ -1491,6 +1492,10 @@ const MAX_REVIEW_ROUNDS = 3;
 /** Mirrors hench's `DEFAULT_REVIEW_ROUNDS`. */
 const DEFAULT_REVIEW_ROUNDS = 2;
 
+/** Mirrors hench's `MIN_QUICK_REVIEWS` / `MAX_QUICK_REVIEWS`. */
+const MIN_QUICK_REVIEWS = 1;
+const MAX_QUICK_REVIEWS = 5;
+
 /**
  * Settings `ndx pair-programming` reviews with, read from `hench.review.*`
  * (`.hench/config.json`) and `llm.*` (`.n-dx.json`). A value that is unset
@@ -1564,6 +1569,18 @@ const HENCH_VALIDATORS = {
     if (!Number.isInteger(value) || value < MIN_REVIEW_ROUNDS || value > MAX_REVIEW_ROUNDS) {
       throw new Error(
         `Invalid review rounds "${value}". Expected a whole number from ${MIN_REVIEW_ROUNDS} to ${MAX_REVIEW_ROUNDS}.`,
+      );
+    }
+  },
+  "quickReview.enabled": (value) => {
+    if (typeof value !== "boolean") {
+      throw new Error(`Invalid quickReview.enabled "${value}". Expected true or false.`);
+    }
+  },
+  "quickReview.reviews": (value) => {
+    if (!Number.isInteger(value) || value < MIN_QUICK_REVIEWS || value > MAX_QUICK_REVIEWS) {
+      throw new Error(
+        `Invalid quickReview.reviews "${value}". Expected a whole number from ${MIN_QUICK_REVIEWS} to ${MAX_QUICK_REVIEWS}.`,
       );
     }
   },
@@ -2699,6 +2716,14 @@ Hench review settings (the review pass after a task validates):
                                      1-3 (default: 2)
                                      The reviewer's model stays llm.<vendor>.reviewModel, then
                                      llm.reviewModel, then the vendor default.
+  hench.quickReview.enabled boolean  Experimental: run the quick review step after a task
+                                     validates and before any review pass: fresh reviewers read
+                                     the diff (default: false). For now their findings are
+                                     only reported, not fixed. --quick-review /
+                                     --no-quick-review win for one run. Needs hench.provider
+                                     "cli"; on the API provider it is skipped with a warning.
+  hench.quickReview.reviews number   Reviewers a quick review starts at once, 1-5 (default: 3).
+                                     They use the review model above.
 
 Hench escalation settings (a failing task gets a stronger model before it is skipped):
   hench.escalation.enabled boolean   Escalate a task that keeps failing before skipping it as

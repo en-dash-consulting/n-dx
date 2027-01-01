@@ -145,12 +145,13 @@ export interface QueueSkip {
  * queue: any other (blocked, claimed elsewhere, an error reading the PRD) is
  * passing, and the item waits, so the queue is never lost to a bad moment.
  * Items in `skip` (stuck) are passed over and kept. The accepted item is taken
- * off too, unless `dryRun`.
+ * off too, unless `dryRun`. An error `stop` accepts refuses the whole run, not
+ * the item: it is rethrown, and the queue is left as it was.
  */
 export async function takeFromRunQueue<T>(
   henchDir: string,
   tryItem: (taskId: string) => Promise<T>,
-  options: { dryRun?: boolean; final?: (taskId: string, err: unknown) => boolean; skip?: ReadonlySet<string>; lockWaitMs?: number } = {},
+  options: { dryRun?: boolean; final?: (taskId: string, err: unknown) => boolean; stop?: (err: unknown) => boolean; skip?: ReadonlySet<string>; lockWaitMs?: number } = {},
 ): Promise<{ picked: { taskId: string; value: T } | null; skipped: QueueSkip[]; removalError?: string }> {
   const items = await readRunQueue(henchDir);
   const skipped: QueueSkip[] = [];
@@ -164,6 +165,7 @@ export async function takeFromRunQueue<T>(
       picked = { taskId, value: await tryItem(taskId) };
       break;
     } catch (err) {
+      if (options.stop?.(err)) throw err;
       const dropped = options.final?.(taskId, err) ?? false;
       skipped.push({ taskId, reason: err instanceof Error ? err.message : String(err), dropped });
     }

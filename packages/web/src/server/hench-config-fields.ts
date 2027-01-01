@@ -153,6 +153,8 @@ export const CONFIG_FIELD_META: ConfigFieldInfo[] = [
   { path: "review.mode", label: "Review Mode", description: "Review pass after a task validates: off, self (the executor re-reads its own work) or pair (a different vendor reviews the diff and reports findings; it edits no files)", type: "enum", enumValues: ["off", "self", "pair"], category: "review" },
   { path: "review.vendor", label: "Pair Reviewer", description: "Vendor that reviews in pair mode. Unset means the other one of claude and codex", type: "enum", enumValues: ["claude", "codex"], category: "review" },
   { path: "review.rounds", label: "Pair Fix Rounds", description: "How many times the executor may fix must-fix findings in pair mode (1-3, default 2)", type: "number", integer: true, min: 1, max: 3, category: "review" },
+  { path: "quickReview.enabled", label: "Quick Review (experimental)", description: "Experimental: after a task validates, fresh reviewers read the diff. For now their findings are only reported, not fixed (default false)", type: "boolean", category: "review" },
+  { path: "quickReview.reviews", label: "Quick Reviewers", description: "How many fresh reviewers read the diff at once in a quick review (1-5, default 3)", type: "number", integer: true, min: 1, max: 5, category: "review" },
 
   // ── Git safety ──
   { path: "rollbackOnFailure", label: "Rollback on Failure", description: "Revert uncommitted changes when a run fails", type: "boolean", category: "git" },

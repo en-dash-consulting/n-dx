@@ -34,7 +34,7 @@ import type {
 } from "./types.js";
 import { ClaudeClientError } from "./types.js";
 import { resolveCliPath } from "./config.js";
-import { parseCliTokenUsage, parseStreamTokenUsage } from "./token-usage.js";
+import { addTokenUsage, parseCliTokenUsage, parseStreamTokenUsage } from "./token-usage.js";
 import { LLM_VENDOR, type LLMProvider, type ProviderInfo } from "./provider-interface.js";
 import { diagnoseCliInvocation, diagnoseCliNotFound, spawnCli } from "./exec.js";
 import { classifyAuthError, extractJsonErrorMessage } from "./llm-error-classifier.js";
@@ -42,6 +42,7 @@ import { resolveClaudeCliEffort } from "./claude-effort.js";
 import { printRateLimitRetryLine } from "./progress-reporter.js";
 import { CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS } from "./rate-limit.js";
 import { resolveVendorCliEnv } from "./child-env.js";
+import { closeSoonAfterExit } from "./process-tree.js";
 import { isLlmDebugEnabled } from "./output.js";
 
 /** Regex patterns for stderr content indicating an auth error. */
@@ -96,7 +97,8 @@ function debugLog(message: string): void {
 }
 
 /**
- * Spawn the Claude CLI once and collect the result.
+ * Spawn the Claude CLI once and collect the result. Whatever ends a started
+ * call, its error carries the tokens that call's output reported, if any.
  */
 function spawnOnce(
   cliBinary: string,
@@ -105,6 +107,10 @@ function spawnOnce(
   cwd?: string,
 ): Promise<CompletionResult> {
   return new Promise((resolve, reject) => {
+    if (request.signal?.aborted) {
+      reject(new ClaudeClientError("claude call aborted before it started", "unknown", false));
+      return;
+    }
     const format = request.outputFormat ?? "json";
     // `--effort` only when an `llm.effort` rule matched and the model accepts
     // one. Omitted otherwise so Claude Code applies its own per-model default
@@ -124,16 +130,24 @@ function spawnOnce(
     // with a self-quoted verbatim command line instead of shell:true+args.
     const proc = spawnCli(cliBinary, args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env,
-      cwd,
+      env: request.env ?? env,
+      cwd: request.cwd ?? cwd,
       searchPathOnly: true,
     });
+    // The call settles on `close`, which a process claude left behind can hold back.
+    closeSoonAfterExit(proc);
     proc.stdin!.on("error", () => {/* handled by proc error/close */});
     proc.stdin!.write(request.prompt);
     proc.stdin!.end();
 
     let stdout = "";
     let stderr = "";
+    const parseOutput = format === "json" ? parseJsonOutput : parseStreamOutput;
+    const fail = (error: ClaudeClientError) => {
+      const { tokenUsage } = parseOutput(stdout);
+      if (tokenUsage) error.tokenUsage = tokenUsage;
+      reject(error);
+    };
 
     // Per-call timeout — caps any single claude invocation so a genuinely
     // stuck process surfaces as a clear, actionable error instead of hanging
@@ -147,19 +161,37 @@ function spawnOnce(
     // calls mid-generation. 300s lets them complete; the graceful-degradation
     // fallback in zone enrichment still keeps algorithmic names if one does
     // exceed the cap.
+    // A caller's own limit (`request.timeoutMs`) replaces the default and is
+    // final: the call is not retried past it.
     const envTimeout = Number(process.env.NDX_CLAUDE_PER_CALL_TIMEOUT_MS);
-    const PER_CALL_TIMEOUT_MS =
-      Number.isFinite(envTimeout) && envTimeout >= 10_000 ? envTimeout : 300_000;
+    const callerTimeout = request.timeoutMs !== undefined && request.timeoutMs > 0 ? request.timeoutMs : undefined;
+    const PER_CALL_TIMEOUT_MS = callerTimeout ??
+      (Number.isFinite(envTimeout) && envTimeout >= 10_000 ? envTimeout : 300_000);
+    // Set when the caller's limit or signal ended the call, so close reports it.
+    let stopped: ClaudeClientError | undefined;
+    const kill = () => {
+      proc.kill("SIGTERM");
+      setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
+    };
     const killTimer = setTimeout(() => {
+      if (callerTimeout !== undefined) {
+        stopped = new ClaudeClientError(`claude call timed out after ${callerTimeout}ms`, "timeout", false);
+        kill();
+        return;
+      }
       // Always log — a hung CLI being force-killed is an exceptional event,
       // not per-call noise.
       process.stderr.write(
         `[ndx:llm:claude] claude hung past ${PER_CALL_TIMEOUT_MS / 1000}s — killing (stdout=${stdout.length}B, stderr=${stderr.length}B)\n`,
       );
-      proc.kill("SIGTERM");
-      setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
+      kill();
     }, PER_CALL_TIMEOUT_MS);
     killTimer.unref();
+    const onAbort = () => {
+      stopped ??= new ClaudeClientError("claude call aborted", "unknown", false);
+      kill();
+    };
+    request.signal?.addEventListener("abort", onAbort, { once: true });
 
     proc.stdout!.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
@@ -170,25 +202,28 @@ function spawnOnce(
 
     proc.on("close", () => {
       clearTimeout(killTimer);
+      request.signal?.removeEventListener("abort", onAbort);
       debugLog(`claude exited in ${Date.now() - spawnStart}ms (stdout=${stdout.length}B, stderr=${stderr.length}B)`);
     });
 
     proc.on("error", (err) => {
+      clearTimeout(killTimer);
+      request.signal?.removeEventListener("abort", onAbort);
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
         const diagnosis = diagnoseCliInvocation(cliBinary, "llm.claude.cli_path");
-        reject(new ClaudeClientError(diagnosis.message, "not-found", false));
+        fail(new ClaudeClientError(diagnosis.message, "not-found", false));
       } else {
-        reject(new ClaudeClientError(err.message, "unknown", isTransientError(err.message)));
+        fail(new ClaudeClientError(err.message, "unknown", isTransientError(err.message)));
       }
     });
 
     proc.on("close", (code) => {
+      if (stopped) {
+        fail(stopped);
+        return;
+      }
       if (code === 0) {
-        if (format === "json") {
-          resolve(parseJsonOutput(stdout));
-        } else {
-          resolve(parseStreamOutput(stdout));
-        }
+        resolve(parseOutput(stdout));
         return;
       }
 
@@ -206,16 +241,16 @@ function spawnOnce(
       // printed isn't misclassified, and preserves the raw stderr detail.
       const notFoundMessage = diagnoseCliNotFound(detail, cliBinary, "llm.claude.cli_path");
       if (notFoundMessage) {
-        reject(new ClaudeClientError(notFoundMessage, "not-found", false));
+        fail(new ClaudeClientError(notFoundMessage, "not-found", false));
         return;
       }
 
       const classified = classifyStderr(detail);
       if (classified.reason === "auth") {
         const authErr = classifyAuthError(new Error(detail), LLM_VENDOR.CLAUDE);
-        if (authErr) { reject(authErr); return; }
+        if (authErr) { fail(authErr); return; }
       }
-      reject(new ClaudeClientError(detail, classified.reason, classified.retryable));
+      fail(new ClaudeClientError(detail, classified.reason, classified.retryable));
     });
   });
 }
@@ -393,13 +428,22 @@ export function createCliClient(options: CliProviderOptions): ClaudeClient & LLM
 
     async complete(request: CompletionRequest): Promise<CompletionResult> {
       let lastError: Error | undefined;
+      // The attempts are added up here and nowhere else: the result or error
+      // that leaves this method carries the tokens of all of them, so a caller
+      // counts it once and adds nothing for retries.
+      let spent: TokenUsage | undefined;
+      const withSpent = <T extends CompletionResult | ClaudeClientError>(outcome: T): T => {
+        if (outcome.tokenUsage) spent = addTokenUsage(spent ?? { input: 0, output: 0 }, outcome.tokenUsage);
+        if (spent) outcome.tokenUsage = spent;
+        return outcome;
+      };
       const env = resolveVendorCliEnv({ vendor: LLM_VENDOR.CLAUDE, claude: options.claudeConfig });
 
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          return await spawnOnce(cliBinary, request, env, options.cwd);
+          return withSpent(await spawnOnce(cliBinary, request, env, options.cwd));
         } catch (err) {
-          lastError = err as Error;
+          lastError = withSpent(err as ClaudeClientError);
 
           // Don't retry non-retryable errors
           if (err instanceof ClaudeClientError && !err.retryable) {
@@ -424,12 +468,14 @@ export function createCliClient(options: CliProviderOptions): ClaudeClient & LLM
       // When all retries are exhausted due to rate limiting, throw an
       // actionable error rather than re-surfacing the raw provider message.
       if (lastError instanceof ClaudeClientError && lastError.reason === "rate-limit") {
-        throw new ClaudeClientError(
+        const exhausted = new ClaudeClientError(
           `Claude rate limit exceeded — all ${maxRetries + 1} attempts failed. ` +
           "Wait a few minutes and try again, or reduce request frequency.",
           "rate-limit",
           false,
         );
+        if (spent) exhausted.tokenUsage = spent;
+        throw exhausted;
       }
 
       throw lastError;

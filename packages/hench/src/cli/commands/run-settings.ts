@@ -20,6 +20,7 @@ import { validateRunSettings } from "../../prd/rex-gateway.js";
 import type { PRDItem, RunSettings } from "../../prd/rex-gateway.js";
 import type { HenchConfig, PermissionMode, ReviewMode, ReviewerVendor } from "../../schema/index.js";
 import {
+  DEFAULT_QUICK_REVIEWS,
   DEFAULT_REVIEW_MODE,
   DEFAULT_REVIEW_ROUNDS,
   PERMISSION_MODES,
@@ -272,6 +273,37 @@ export function parseTestGateFlags(flags: Record<string, string>): {
     );
   }
   return { skip, noSkip };
+}
+
+/**
+ * `--quick-review` and `--no-quick-review`: the quick review step for one run,
+ * over `hench.quickReview.enabled`. Undefined means "leave it to config".
+ *
+ * @throws {CLIError} When both are passed.
+ */
+export function parseQuickReviewFlag(flags: Record<string, string>): boolean | undefined {
+  const on = flags["quick-review"] === "true";
+  const off = flags["no-quick-review"] === "true";
+  if (on && off) {
+    throw new CLIError(
+      "--quick-review and --no-quick-review were both passed.",
+      "Keep whichever one you meant: --quick-review runs the quick review step, --no-quick-review skips it.",
+    );
+  }
+  return on ? true : off ? false : undefined;
+}
+
+/**
+ * The quick review step spawns fresh vendor CLI sessions, so it exists only on
+ * the CLI provider. Refused rather than ignored, like `--review`.
+ */
+export function quickReviewProviderError(vendor: LLMVendor, provider: HenchProvider): CLIError | undefined {
+  if (provider !== "api") return undefined;
+  return new CLIError(
+    `--quick-review requires the CLI provider, but this run resolved to provider="api"` +
+      `${vendor === LLM_VENDOR.GOOGLE || vendor === LLM_VENDOR.LOCAL ? ` (vendor="${vendor}" has no CLI binary)` : ""}.`,
+    "Switch with 'ndx config hench.provider cli' on a vendor that has a CLI (claude, codex), or drop --quick-review.",
+  );
 }
 
 /** Which input supplied the effective permission mode. */
@@ -607,6 +639,8 @@ export type SettingWarningCode =
   | "saved-review-mode-skipped"
   /** `reviewVendor` is the executor's own vendor, or the executor has no CLI to pair with. */
   | "saved-review-vendor-skipped"
+  /** `hench.quickReview.enabled: true` cannot run on the provider this task resolved to. */
+  | "configured-quick-review-unsupported"
   /** `hench.escalation.model` names a model the escalation vendor cannot run. */
   | "escalation-model-incompatible";
 
@@ -660,6 +694,16 @@ export interface TaskRunSettings {
   /** Always the reviewer a review would use; `review.value` says whether one runs. */
   reviewModel: Resolved<string> & { vendorDefault: string };
   reviewOptional: Resolved<boolean>;
+  /**
+   * The experimental quick review step: `--quick-review` / `--no-quick-review`,
+   * then `hench.quickReview.enabled`, else off. A configured `true` the
+   * provider cannot honour resolves to off with a warning.
+   */
+  quickReview: Resolved<boolean>;
+  /** `hench.quickReview.reviews`: reviewers a quick review starts at once. */
+  quickReviews: Resolved<number>;
+  /** Set when `--quick-review` was passed on a provider that cannot run it; a run refuses on it. */
+  quickReviewError?: CLIError;
   skipTestGate: Resolved<boolean>;
   maxTurns: Resolved<number>;
   tokenBudget: Resolved<number>;
@@ -747,6 +791,7 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
   const warnings: SettingWarning[] = [];
 
   const reviewOpts = parseReviewOptions(flags);
+  const quickReviewFlag = parseQuickReviewFlag(flags);
   const permissionModeFlag = parsePermissionModeFlag(flags);
   const budgets = parseBudgetFlags(flags);
   const testGate = parseTestGateFlags(flags);
@@ -1183,6 +1228,35 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
     if (review.value) widenWarning("reviewOptional", true, { value: false, source: reviewMode.source });
   }
 
+  // -- Quick review ----------------------------------------------------------
+  // Flag > hench.quickReview.enabled > off. Like `--review`, the flag states a
+  // precondition and refuses on the API provider; the project setting is an
+  // addition the provider cannot make, so it is skipped with a warning.
+  let quickReview: Resolved<boolean> =
+    quickReviewFlag !== undefined
+      ? { value: quickReviewFlag, source: "cli-flag" }
+      : config.quickReview?.enabled !== undefined
+        ? { value: config.quickReview.enabled, source: "hench.quickReview.enabled" }
+        : { value: false, source: "built-in" };
+  const quickReviewUnsupported = quickReviewProviderError(vendor, resolvedProvider.provider);
+  let quickReviewError: CLIError | undefined;
+  if (quickReview.value && quickReviewUnsupported) {
+    if (quickReview.source === "cli-flag") quickReviewError = quickReviewUnsupported;
+    else {
+      warnings.push({
+        code: "configured-quick-review-unsupported",
+        message:
+          `The quick review set by hench.quickReview.enabled needs the CLI provider, but this task ` +
+          `resolved to provider="${resolvedProvider.provider}" — running it without a quick review.`,
+      });
+      quickReview = { value: false, source: "vendor-unsupported" };
+    }
+  }
+  const quickReviews: Resolved<number> =
+    config.quickReview?.reviews !== undefined
+      ? { value: config.quickReview.reviews, source: "hench.quickReview.reviews" }
+      : { value: DEFAULT_QUICK_REVIEWS, source: "built-in" };
+
   return {
     model,
     provider: {
@@ -1215,6 +1289,9 @@ export function resolveTaskRunSettings(input: TaskRunSettingsInput): TaskRunSett
     // `--no-review` carries the saved companion settings with it: there is no
     // reviewer left for them to relax.
     reviewOptional,
+    quickReview,
+    quickReviews,
+    ...(quickReviewError ? { quickReviewError } : {}),
     // Resolved above: the operator's value, tightened by the saved block when
     // the saved block is tighter. Either flag outranks it; an absent flag says
     // nothing, which is why the gate pair exists rather than one flag with

@@ -13,6 +13,7 @@ vi.mock("../../src/exec.js", async (importOriginal) => {
 });
 
 import { spawnCli } from "../../src/exec.js";
+import { assertCodexScratchEnvironment } from "../../src/codex-scratch-env.js";
 import { createCodexCliClient } from "../../src/codex-cli-provider.js";
 import { ClaudeClientError } from "../../src/types.js";
 
@@ -60,5 +61,24 @@ describe("codex-cli-provider stdin guard (EPIPE)", () => {
     // Let the process finish so complete() settles.
     child.emit("close", 1);
     await expect(completion).rejects.toBeInstanceOf(ClaudeClientError);
+  });
+});
+
+describe("codex-cli-provider abort during setup", () => {
+  it("starts no codex process when the signal fires while the call is being set up", async () => {
+    const controller = new AbortController();
+    // The writable-sandbox preflight (default policy) is the last await before the spawn.
+    vi.mocked(assertCodexScratchEnvironment).mockImplementationOnce(async () => { controller.abort(); });
+
+    const client = createCodexCliClient({ codexConfig: { cli_path: "codex" }, maxRetries: 0 });
+    const completion = client.complete({
+      prompt: "hello",
+      model: "test-model",
+      signal: controller.signal,
+    });
+
+    await expect(completion).rejects.toThrow(/aborted/);
+    expect(assertCodexScratchEnvironment).toHaveBeenCalled();
+    expect(spawnCli).not.toHaveBeenCalled();
   });
 });

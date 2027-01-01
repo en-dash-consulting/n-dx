@@ -361,6 +361,27 @@ export interface ReviewConfig {
   rounds?: number;
 }
 
+/** Bounds and default of {@link QuickReviewConfig.reviews}. */
+export const MIN_QUICK_REVIEWS = 1;
+export const MAX_QUICK_REVIEWS = 5;
+export const DEFAULT_QUICK_REVIEWS = 3;
+
+/**
+ * `hench.quickReview.*` — the experimental quick review step: several fresh
+ * reviewers read a validated diff. For now their findings are only reported;
+ * the fix and its check come later. One rung below `--quick-review` /
+ * `--no-quick-review`. No zod defaults, like `review`: the run-settings
+ * resolver applies them so `--resolve` can tell a set value from an absent one.
+ * The reviewers use the review model (`llm.<vendor>.reviewModel`, then
+ * `llm.reviewModel`, then the vendor default).
+ */
+export interface QuickReviewConfig {
+  /** Off (default) runs no quick review. */
+  enabled?: boolean;
+  /** Reviewers started at once, 1-5. Default 3. */
+  reviews?: number;
+}
+
 /** Default {@link EscalationConfig.after}. */
 export const DEFAULT_ESCALATION_AFTER = 2;
 /** Default {@link EscalationConfig.maxAttempts}. */
@@ -670,6 +691,8 @@ export interface HenchConfig {
   testGate?: TestGateConfig;
   /** The project's review pass. See {@link ReviewConfig}. */
   review?: ReviewConfig;
+  /** The experimental quick review step. See {@link QuickReviewConfig}. */
+  quickReview?: QuickReviewConfig;
   /** Escalating a failing task before it is skipped as stuck. See {@link EscalationConfig}. */
   escalation?: EscalationConfig;
   /**
@@ -1685,6 +1708,75 @@ export interface RunReviewRound {
   reportPath?: string;
 }
 
+/** What happened to a quick review finding. */
+export type QuickReviewOutcome = "deferred" | "dropped";
+
+/** One quick reviewer's finding, as hench settled it. See {@link RunQuickReviewRecord}. */
+export interface RunQuickReviewFinding {
+  /**
+   * `q1`, `q2`, … in record order: the id `hench review pending` lists it
+   * under, apart from the review pass's `f` ids.
+   */
+  id: string;
+  /** 1-based reviewer that reported it. */
+  reviewer: number;
+  title: string;
+  location?: string;
+  severity: string;
+  verdict: string;
+  scenario: string;
+  expected?: string;
+  /** Set by hench: the reviewer's reply carries no action. */
+  outcome: QuickReviewOutcome;
+  reason: string;
+}
+
+/**
+ * The quick review step (`hench.quickReview`). See {@link RunRecord.quickReview}.
+ * Findings are only reported for now: must-fix and should-fix ones are
+ * deferred, the rest dropped.
+ */
+export interface RunQuickReviewRecord {
+  /** Model the reviewers ran on. */
+  model: string;
+  /** Reviewers asked for. */
+  reviews: number;
+  /** Reviewers whose reply was a usable report. */
+  usable: number;
+  /** Why each failed reviewer gave no usable report, `reviewer N: detail`. */
+  failures?: string[];
+  /** Changed files left out of the reviewers' diff because it was too long. */
+  omittedFiles?: string[];
+  /**
+   * Changed files whose contents the reviewers were not shown, because they
+   * hold, or may hold, changes from before the run, or git ignored them then
+   * (a folder once; past ten such entries the last item counts the rest).
+   */
+  preRunFiles?: string[];
+  /** Set when no quick review ran at all: no reviewer started, or none reported. */
+  notRun?: string;
+  findings: RunQuickReviewFinding[];
+  /**
+   * Distinct reviewers that reported a finding in each file (the location
+   * before any `:`), and with each title (trimmed, lower case). A count above
+   * one is reviewers agreeing.
+   */
+  reviewersByFile?: Record<string, number>;
+  reviewersByTitle?: Record<string, number>;
+  /** Wall-clock time of the step, from its start to its record. */
+  durationMs?: number;
+  /**
+   * The reviewers' tokens, one turn per call that returned. Already charged
+   * to the run's `tokenUsage` and `turnTokenUsage`; kept apart so the step's
+   * share can be shown and the spend gate can price it at the review model.
+   */
+  spend?: RunReviewSpend;
+  /** {@link spend} priced at {@link model}, in USD. */
+  costUsd?: number;
+  /** `.hench/reviews/<run-id>-quick.json`: every finding in full. Absent when no finding was written. */
+  reportPath?: string;
+}
+
 /** Reviewer spend. See {@link RunRecord.reviewSpend}. */
 export interface RunReviewSpend {
   turns: number;
@@ -2028,6 +2120,13 @@ export interface RunRecord {
    * run's own token usage; the re-reviews to {@link reviewSpend}.
    */
   reviewRounds?: RunReviewRound[];
+  /**
+   * The quick review step, when it was on. Absent when it was off. A step
+   * that started no reviewer, or got no usable report, carries `notRun`.
+   *
+   * v1 additive field — records without it load normally.
+   */
+  quickReview?: RunQuickReviewRecord;
   /**
    * What the reviewer spent, accumulated as its spawns finish. Already
    * included in {@link tokenUsage}; kept apart so the review's share can be

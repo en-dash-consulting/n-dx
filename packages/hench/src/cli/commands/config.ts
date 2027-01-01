@@ -497,6 +497,27 @@ export const CONFIG_FIELDS: ConfigFieldMeta[] = [
     category: "review",
     impact: (v) => `The executor may fix must-fix findings up to ${v} time${Number(v) === 1 ? "" : "s"}`,
   },
+  {
+    path: "quickReview.enabled",
+    label: "Quick Review (experimental)",
+    description:
+      "Experimental: after a task validates, fresh reviewers read the diff. For now their " +
+      "findings are only reported, not fixed (true or false, default false)",
+    type: "boolean",
+    category: "review",
+    impact: (v) =>
+      v
+        ? "Each task gets a quick review before any adversarial review, unless --no-quick-review"
+        : "Tasks run without a quick review unless --quick-review",
+  },
+  {
+    path: "quickReview.reviews",
+    label: "Quick Reviewers",
+    description: "How many fresh reviewers read the diff at once in a quick review (1-5, default 3)",
+    type: "number",
+    category: "review",
+    impact: (v) => `A quick review starts ${v} reviewer${Number(v) === 1 ? "" : "s"} at once`,
+  },
 
   // ── Git safety ──
   {

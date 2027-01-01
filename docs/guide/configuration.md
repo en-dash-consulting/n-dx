@@ -418,6 +418,19 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 **Per task.** A task can save its own `reviewMode` and `reviewVendor` in its `run` block, so one task is pair-reviewed by a chosen vendor whatever the project default is. A saved value that cannot be honoured is skipped with a warning and never stops a loop: a `reviewVendor` equal to the executor's vendor falls back to `hench.review.vendor`, then the executor's other vendor; a `reviewMode` of `pair` on an executor with no CLI counterpart, or on the API provider, falls back to the task's `run.review`, then the project. A reviewer or mode typed on the command line is refused instead.
 
+### Quick review (experimental)
+
+Quick review is experimental until its pilot ends; its settings and flags may change. When it is on, after a task validates and before any review pass, several fresh reviewers read the task brief and the diff at the same time. Each is one model call with no tools, run in an empty folder; new files the run has not committed are shown with their contents, a new symlink as its own text and never its target, changed test files by name only, and a diff too long for the reviewers is cut between files, naming the ones left out. A tracked file that already held changes before the run (`--allow-dirty`) is named and never shown, even if the task changed it too. If a file with work from before the run is gone afterwards, the task may have moved it, so every file the task added is named and not shown. A file or folder git ignored before the run is named and never shown either, even if the task takes the ignore rule out or commits the file. When git cannot report the working tree before the run or the change after it, a new file cannot be read, or the run ends on another branch, no reviewer starts and the run summary says why.
+
+**For now the findings are only reported, not fixed.** Must-fix and should-fix findings are recorded on the run as deferred, the rest as dropped, and the run summary prints the count. A later release adds the step that fixes them and checks the fix. A reviewer that fails, replies with no usable report or reports a malformed finding is skipped; when none reports, the task still completes and the summary says the quick review did not run.
+
+```sh
+ndx config hench.quickReview.enabled true .   # true or false (default false)
+ndx config hench.quickReview.reviews 3 .      # reviewers at once, 1-5 (default 3)
+```
+
+`--quick-review` and `--no-quick-review` turn it on or off for one run, over the project setting; passing both is refused. The reviewers use the review model: `llm.<vendor>.reviewModel`, then `llm.reviewModel`, then the vendor default. Quick review needs the CLI provider: on the API provider `--quick-review` is refused, and `hench.quickReview.enabled` is skipped with a warning. `ndx work --task=<id> --resolve .` reports both settings under `quickReview`, with the key that supplied each.
+
 ### Agent prompt file
 
 Instructions every n-dx agent should follow go in one Markdown file: `.ndx/agent-prompt.md` (on the legacy layout, `.n-dx-agent-prompt.md` at the project root). Its text is appended, under a `## Project instructions from <path>` heading, to the system prompt of every `ndx work` run (CLI and API providers), the run's reviewer, and the dashboard Sidecar. An absent or empty file changes nothing.
