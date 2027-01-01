@@ -279,4 +279,100 @@ describe("terminal codes in the output of a failed test command", () => {
     const reason = await reasonFor({ stdout: `START${"\x1b[31mx\x1b[0m".repeat(3000)}` });
     expect(reason).toContain(`\nstdout:\nSTART${"x".repeat(3000)}`);
   });
+
+  const CODES: [string, string][] = [
+    ["colour", "\x1b[32m"],
+    ["erase", "\x1b[2K"],
+    ["cursor move", "\x1b[1;5H"],
+    ["link end", "\x1b]8;;\x1b\\"],
+    ["bell", "\x07"],
+    ["NUL", "\x00"],
+  ];
+  const BODY = "Qz7".repeat(12);
+  const SECRETS: [string, string][] = [
+    ["sk- key", `sk-${BODY}`],
+    ["Bearer", `Bearer ${BODY}`],
+    ["Basic", `Basic ${BODY}`],
+    ["-u", `-u user:${BODY}`],
+    ["Authorization: Token", `Authorization: Token ${BODY}`],
+    ["--token", `--token ${BODY}`],
+  ];
+  const pairs = (codes: [string, string][]): [string, string, string, string][] =>
+    codes.flatMap(([code, chars]) =>
+      SECRETS.map(([name, secret]): [string, string, string, string] => [name, code, secret, chars]),
+    );
+
+  async function expectMasked(line: string): Promise<void> {
+    const reason = await reasonFor({ stdout: `before\n${line}\nafter` });
+    for (const text of [reason, await savedError(reason)]) {
+      expect(text).toMatch(/before\n[^]*\[redacted:[^]*\nafter/);
+      expect(text).not.toMatch(/Qz|z7|7Q/);
+    }
+  }
+
+  it.each(pairs([["carriage return", "\r"], ...CODES]))(
+    "do not join a secret to the text before it: %s after a %s",
+    async (_name, _code, secret, chars) => {
+      await expectMasked(`Uploading 100${chars}${secret}`);
+    },
+  );
+
+  // No carriage return here: it ends the line, so it ends the secret too.
+  it.each(pairs(CODES))("do not uncover a secret they split: %s by a %s", async (_name, _code, secret, chars) => {
+    for (const at of [secret.length - BODY.length + 2, secret.length - 3]) {
+      await expectMasked(`${secret.slice(0, at)}${chars}${secret.slice(at)}`);
+    }
+  });
+
+  it.each(CODES)("do not uncover a password by splitting its key and colon: %s", async (_name, chars) => {
+    await expectMasked(`"password"${chars}: "${BODY}"`);
+  });
+
+  it("remove no other line when a link code is unfinished", async () => {
+    const reason = await reasonFor({
+      stdout: "\x1b]8;;https://example.test\nFAIL src/a.test.ts\nexpected 1 to be 2\ndone\x07",
+    });
+    expect(reason).toContain("\nFAIL src/a.test.ts\nexpected 1 to be 2\ndone");
+  });
+
+  // Separates linear from quadratic. Measured at this size: clean under 10 ms;
+  // a space for each code instead of each run 6 s; a link payload that may hold
+  // another link's opening 28 s.
+  const LINEAR_MS = 2_000;
+  it.each(["\x1b]", "\x9d"])("take linear time when unfinished: %j", async (code) => {
+    const stdout = `password=x${code.repeat(100_000)}y`;
+    const started = performance.now();
+    await reasonFor({ stdout });
+    expect(performance.now() - started).toBeLessThan(LINEAR_MS);
+  });
+
+  it("leave line breaks and tabs, a carriage return being a line break", async () => {
+    const reason = await reasonFor({ stdout: "10%\r20%\r\nnext\n\n\tend\x1b[0m" });
+    expect(reason).toContain("\nstdout:\n10%\n20%\nnext\n\n\tend");
+  });
+
+  it("leave no space behind on a line without a secret", async () => {
+    expect(await reasonFor({ stdout: "a\x1b[1mb\x1b[0mc" })).toContain("\nstdout:\nabc");
+  });
+
+  it.each([
+    ["coloured", "BEGIN RSA PRIVATE KEY", "END RSA PRIVATE KEY"],
+    ["a code inside a word of its first line", "BEGIN RSA PRI\x1b[1mVATE KEY", "END RSA PRIVATE KEY"],
+    ["a code for a space in its first line", "BEGIN RSA\x1b[1CPRIVATE KEY", "END RSA PRIVATE KEY"],
+    ["a code inside a word of its last line", "BEGIN RSA PRIVATE KEY", "END RSA PRI\x1b[1mVATE KEY"],
+  ])("leave a private key masked as one block, and the lines beside it: %s", async (_name, begin, end) => {
+    const key = [`-----${begin}-----`, "Proc-Type: 4,ENCRYPTED", "", BODY, BODY, `-----${end}-----`]
+      .map((line) => `\x1b[33m${line}\x1b[0m`)
+      .join("\n");
+    const joined = `Uploading 100\x1b[0m--token ${BODY}`;
+    const reason = await reasonFor({ stdout: `${joined}\n${key}\n${joined}\nafter` });
+    const masked = "Uploading 100 --token [redacted:value]";
+    expect(reason.split("\nstdout:\n")[1].split("\n").map((line) => line.trim())).toEqual([
+      masked,
+      "[redacted:private-key]",
+      masked,
+      "after",
+    ]);
+    expect(await savedError(reason)).toBe(reason);
+  });
 });

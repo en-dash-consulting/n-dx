@@ -1,4 +1,3 @@
-import { stripVTControlCharacters } from "node:util";
 import { exec } from "../process/exec.js";
 import { execRepoShellCmd } from "../guard/sandbox.js";
 import { redactSecrets, repoCommandEnv } from "../prd/llm-gateway.js";
@@ -112,22 +111,60 @@ function nameCommand(command: string): string {
   return `\`${redactSecrets(name)}${at < text.length ? " …" : ""}\``;
 }
 
-/** Hyperlinks and titles (OSC), then colours and cursor moves (CSI), as ECMA-48 defines them. */
-const TERMINAL_SEQUENCES = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d\n]*(?:\x07|\x1b\\|\x9c)|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
+/**
+ * Terminal codes, as ECMA-48 defines them: hyperlinks and titles (OSC), colours
+ * and cursor moves (CSI), other escapes, then any control character left except
+ * newline and tab. An unfinished code loses only its opening, never the text
+ * after it, and no part can rescan what another start already read.
+ */
+const TERMINAL_CODES = new RegExp(
+  [
+    /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d\n]*(?:\x07|\x1b\\|\x9c)/,
+    /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/,
+    /\x1b[ -/]*[0-~]/,
+    /[^\P{Cc}\n\t]/u,
+  ].map((part) => part.source).join("|"),
+  "gu",
+);
+/** The private key blocks {@link redactSecrets} masks: its only rule that removes lines. */
+const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[^]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g;
+const KEY_MARK = "[redacted:private-key]";
 
 /**
- * Printed text without terminal codes, which can split a secret so that no
- * redaction rule matches it. `stripVTControlCharacters` alone leaves parts of
- * colon-separated colours and of some hyperlinks, so it only takes what is left.
+ * Printed text without terminal codes and with its secrets masked.
+ *
+ * A code can split a secret, or be all that parts it from the text before it.
+ * So the text is redacted twice, with the codes removed and with a space for
+ * them, and each line comes from the copy that masked more of it. A key block
+ * is first masked line by line, which keeps the lines of both copies in step.
+ *
+ * Known limit: when one line holds both a split secret and one a code parts
+ * from text, the end of the split one can still show.
  */
-function stripTerminalCodes(output: string): string {
-  return stripVTControlCharacters(output.replace(TERMINAL_SEQUENCES, "")).replace(/[^\P{Cc}\n\t]/gu, "");
+function stripAndRedact(output: string): string {
+  const text = output.replace(/\r\n?/g, "\n");
+  const removed = text.replace(TERMINAL_CODES, "");
+  if (removed === text) return redactSecrets(text);
+
+  // One space for a run of codes: a long run of spaces is slow to redact.
+  const spaced = text.replace(TERMINAL_CODES, "\0").replace(/\0+/g, " ");
+  const redactLines = (copy: string): string[] =>
+    redactSecrets(copy.replace(KEY_BLOCK, (key) => key.replace(/^.*$/gm, KEY_MARK))).split("\n");
+  // A key block outranks any number of other marks, so a masked block never comes back.
+  const masked = (line: string): number =>
+    line.split("[redacted:").length + (line.includes(KEY_MARK) ? output.length : 0);
+
+  const spacedLines = redactLines(spaced);
+  return redactLines(removed)
+    .map((line, i) => (masked(spacedLines[i]) > masked(line) ? spacedLines[i] : line))
+    .join("\n")
+    .replace(/(\[redacted:private-key\])(?:\n\1)+/g, "$1");
 }
 
 /** One labelled stream, cut to its end; empty when nothing was printed. */
 function streamSection(label: string, output: string): string[] {
   // Redacted before the cut, which could leave half a secret no pattern matches.
-  const text = redactSecrets(stripTerminalCodes(output)).trim();
+  const text = stripAndRedact(output).trim();
   if (!text) return [];
   if (text.length <= MAX_STREAM_CHARS) return [`${label}:`, text];
   // A cut inside a surrogate pair leaves its second half at the start.
