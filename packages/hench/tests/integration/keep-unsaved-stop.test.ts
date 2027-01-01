@@ -228,3 +228,68 @@ describe.skipIf(process.platform === "win32")("while n-dx commits", () => {
     expect(p.staged()).toEqual(["keep.txt"]);
   });
 });
+
+describe.skipIf(process.platform === "win32")("while n-dx takes out of its own commit what a hook put in", () => {
+  const THEIRS = /keep|other|notes|secret/;
+  const TURN = ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"];
+  const ADDING = ["git add keep.txt other.txt notes.txt", "git add -f secret.env"];
+  beforeEach(leaveFiles);
+
+  const held = (head: string): string[] => p.committedSince(head).filter((path) => THEIRS.test(path));
+
+  it.each([
+    ["the build's work", 1], ["the build's work", 2], ["the plan before the build", 1], ["the plan before the build", 2],
+  ] as const)("a signal that ends the git doing it, for %s, does not leave them in (%i Ctrl-C)", async (what, presses) => {
+    if (what === "the plan before the build") leavePlanFile();
+    const head = p.head();
+    p.hook("pre-commit", ...ADDING, announce("ready"));
+    pauseGitAt(p, "--amend", 1, true);
+    const run = startRealRun(p, { turn: TURN });
+    for (const name of ["git", "git2"].slice(0, presses)) {
+      await pidOf(p, name, run);
+      run.kill("SIGINT");
+    }
+    await run.ended;
+
+    expect(p.git("log", "--format=%s", `${head}..HEAD`).trim(), run.output()).not.toBe("");
+    expect(held(head)).toEqual([]);
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect(run.output()).not.toMatch(/did not commit them|were committed while/);
+  });
+
+  /** Both kinds of stop leave it running: it ignores every signal that can be ignored. */
+  const DEAF = [...ADDING, "trap '' INT TERM HUP", announce("ready"), ...Array.from({ length: 30 }, () => "sleep 1")];
+
+  it("a hook that ignores every signal does not use up the time for it", async () => {
+    const head = p.head();
+    p.hook("post-commit", ...DEAF);
+    // The hook is in the commit already when it starts to wait.
+    p.hook("pre-commit", ...ADDING);
+    const run = startRealRun(p, { turn: TURN });
+    const hook = await pidOf(p, "ready", run);
+
+    run.kill("SIGINT");
+    setTimeout(() => run.kill("SIGINT"), 150);
+    await run.ended;
+
+    expect(isAlive(hook)).toBe(false);
+    expect(held(head), run.output()).toEqual([]);
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect(run.output()).not.toMatch(NOT_CLEANED_UP);
+  });
+
+  it("when n-dx is ended before that, it says that its last commit can hold files of theirs", async () => {
+    const head = p.head();
+    p.hook("pre-commit", ...ADDING);
+    p.hook("post-commit", ...DEAF);
+    const run = startRealRun(p, { turn: TURN });
+    await pidOf(p, "ready", run);
+
+    for (const after of [0, 150, 300]) setTimeout(() => run.kill("SIGINT"), after);
+    await run.ended;
+
+    expect(held(head)).not.toEqual([]);
+    expect(run.output()).toMatch(NOT_CLEANED_UP);
+    expect(run.output()).toMatch(/last commit can hold files of yours[^]*before you share it/);
+  });
+});

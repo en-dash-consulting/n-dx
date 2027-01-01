@@ -7,6 +7,7 @@
  * @module hench/process/unsaved-messages
  */
 
+import { getCurrentHead } from "./exec.js";
 import { lostFromCopy } from "./unsaved-copy.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
 
@@ -126,9 +127,12 @@ export function formatNotCommittedInto(why: string): string {
  * nothing else says that there is a copy when no run's record was written.
  */
 export function formatNotCleanedUp(projectDir: string): string {
+  const start = keepUnsavedStart(projectDir);
+  const isUnsettled = start?.settling && getCurrentHead(projectDir) !== start.settling.before;
   const line = "\n⚠ n-dx ended before it could clean up: what the build staged may still be staged. " +
-    "Look at what is staged before you commit.";
-  if (!keepUnsavedStart(projectDir)?.copied.length) return line;
+    "Look at what is staged before you commit." +
+    (isUnsettled ? "\nIts last commit can hold files of yours that a commit hook put in. Look at that commit before you share it." : "");
+  if (!start?.copied.length) return line;
   return `${line}\nn-dx has a copy of your unsaved files as they were before the build, on this computer.\n` +
     "To see what is in it: ndx hench unsaved list";
 }

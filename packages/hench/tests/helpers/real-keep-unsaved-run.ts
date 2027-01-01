@@ -102,14 +102,16 @@ export function slowGit(p: KeepUnsavedProject): () => void {
 /**
  * Once the agent or a hook has said its id as "ready", the `nth` git command
  * with `word` among its arguments says its own as "git" and waits a second.
+ * With `lasting` so do the ones after it, as "git2" and so on.
  */
-export function pauseGitAt(p: KeepUnsavedProject, word: string, nth = 1): void {
+export function pauseGitAt(p: KeepUnsavedProject, word: string, nth = 1, lasting = false): void {
   const [ready, paused, seen] = ["ready", "git", "seen"].map((name) => announced(p, name));
   script(
     p, "git",
     `if [ -e '${ready}' ]; then case " $* " in *' ${word} '*)`,
     `  echo "$*" >> '${seen}'`,
-    `  if [ "$(wc -l < '${seen}')" -eq ${nth} ]; then echo $$ > '${paused}'; sleep 1; fi;;`,
+    `  n=$(($(wc -l < '${seen}') - ${nth} + 1))`,
+    `  if [ $n -eq 1 ]; then echo $$ > '${paused}'; sleep 1; elif [ $n -gt 1 ] && ${lasting}; then echo $$ > '${paused}'$n; sleep 1; fi;;`,
     "esac; fi",
     `exec '${realGit()}' "$@"`,
   );

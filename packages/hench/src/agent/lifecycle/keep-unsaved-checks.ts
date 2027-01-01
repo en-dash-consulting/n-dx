@@ -225,7 +225,10 @@ export class KeepUnsavedChecks {
     const { run, projectDir } = this.opts;
     const found = (await this.read(() => committedIgnoredFiles(projectDir, this.before, run.unsavedBefore ?? []))) ?? [];
     const untold = found.filter((name) => !this.toldIgnored.has(name));
-    for (const name of untold) this.toldIgnored.add(name);
+    for (const name of untold) {
+      this.toldIgnored.add(name);
+      keepUnsavedStart(projectDir)?.told.add(name);
+    }
     return untold;
   }
 

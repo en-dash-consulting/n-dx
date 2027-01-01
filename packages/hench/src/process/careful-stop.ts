@@ -8,8 +8,9 @@
  * 1. The first signal asks the AI to stop. A commit that is being made is
  *    stopped and waited for, because its hooks go on without n-dx otherwise,
  *    and no other one starts. The invocation then ends the way it always does.
- * 2. The second one kills the AI. The invocation goes no further than its next
- *    git command; the clean-up runs instead, for five seconds at most.
+ * 2. The second one kills the AI, and a second later what a stopped commit's
+ *    hooks left running. The invocation goes no further than its next git
+ *    command; the clean-up runs instead, for five seconds at most.
  * 3. The third one ends n-dx.
  *
  * A closed terminal sends SIGHUP more than once, and `ndx` then sends SIGTERM,
@@ -22,6 +23,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants } from "node:os";
 import { info } from "../types/output.js";
+import { isPidAlive } from "./run-liveness.js";
 import {
   killVendorProcesses, RunInterruptedError, setInterruptOwner,
   type InstallRunInterruptOptions, type InterruptOwner, type RunInterrupt, type StopSignal,
@@ -29,6 +31,8 @@ import {
 
 const SIGNALS: readonly StopSignal[] = ["SIGINT", "SIGTERM", "SIGHUP"];
 const CLEAN_UP_MS = 5_000;
+/** How long hooks that were asked to end may go on while the clean-up waits for them. */
+const HOOKS_MS = 1_000;
 /** How long the ordinary end may take when no one is there to press again. */
 const ALONE_MS = 30_000;
 
@@ -40,10 +44,15 @@ const ALONE_MS = 30_000;
  */
 export type GitKind = "hooks" | "once" | "repeatable";
 
+interface Child {
+  pid: number;
+  group: boolean;
+}
+
 /** What a git command needs to know to be stopped. */
 export interface GitCall {
   signal?: AbortSignal;
-  onSpawn: (child: { pid: number; group: boolean }) => void;
+  onSpawn: (child: Child) => void;
 }
 
 export interface CarefulStopOptions {
@@ -53,6 +62,8 @@ export interface CarefulStopOptions {
   isLeft: () => boolean;
   /** Says what is left, as the process ends. Must be synchronous. */
   sayLeft: () => void;
+  /** Whether a git is writing the index. Killing it then would leave its lock. */
+  isIndexLocked?: () => boolean;
   target?: Pick<NodeJS.Process, "on" | "removeListener">;
   exit?: (code: number) => void;
   cleanUpMs?: number;
@@ -106,9 +117,9 @@ export class CarefulStop implements InterruptOwner {
   /** The invocation goes no further than its next git command. */
   private isHeld = false;
   private readonly runs = new Set<InstallRunInterruptOptions>();
-  private readonly commits = new Set<AbortController>();
+  private readonly commits = new Set<{ stop: AbortController; child?: Child }>();
   /** Git processes that run, for the end of this one. */
-  private readonly children = new Set<{ pid: number; group: boolean }>();
+  private readonly children = new Set<Child>();
   private readonly open = new Set<Promise<unknown>>();
   private steps = 0;
   /** A step of the start threw, so the invocation ends by itself and says why. */
@@ -161,7 +172,7 @@ export class CarefulStop implements InterruptOwner {
   private onFirst(name: StopSignal): void {
     this.received = name;
     this.aborted.abort(new RunInterruptedError(name));
-    for (const commit of this.commits) commit.abort();
+    for (const { stop } of this.commits) stop.abort();
     if (this.runs.size === 0) info(`\nReceived ${name} — stopping…`);
     for (const run of this.runs) run.onStop?.(name);
     if (this.runs.size + this.steps === 0 && !this.isUnwinding) this.abandon?.();
@@ -176,8 +187,9 @@ export class CarefulStop implements InterruptOwner {
     if (this.isEnding) return;
     this.isEnding = true;
     this.isHeld = true;
-    for (const commit of this.commits) commit.abort();
+    for (const { stop } of this.commits) stop.abort();
     const limit = setTimeout(() => this.exit(), this.opts.cleanUpMs ?? CLEAN_UP_MS);
+    const hooks = setInterval(() => this.endHooks(), HOOKS_MS);
     try {
       await killVendorProcesses();
       await Promise.allSettled(this.open);
@@ -185,9 +197,28 @@ export class CarefulStop implements InterruptOwner {
     } catch {
       // What is left is said as the process ends.
     }
+    clearInterval(hooks);
     if (this.isUnwinding) return;
     clearTimeout(limit);
     this.exit();
+  }
+
+  /**
+   * End for good what hooks of a stopped commit left: one that ignores signals
+   * would take the clean-up's time. Git itself ends at the first one, and lets
+   * go of its locks; while it has not, or another git holds the index, nothing
+   * is done.
+   */
+  private endHooks(): void {
+    if (this.opts.isIndexLocked?.()) return;
+    for (const { child } of this.commits) {
+      if (!child?.group || isPidAlive(child.pid)) continue;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Gone already.
+      }
+    }
   }
 
   private onExit(): void {
@@ -265,22 +296,21 @@ export class CarefulStop implements InterruptOwner {
     const hooks = kind === "hooks";
     const { signals } = this;
     if (hooks && this.received) throw new RunInterruptedError(this.received);
-    const commit = new AbortController();
+    const commit: { stop: AbortController; child?: Child } = { stop: new AbortController() };
     if (hooks) this.commits.add(commit);
-    let child: { pid: number; group: boolean } | undefined;
     const onSpawn: GitCall["onSpawn"] = (spawned) => {
-      child = spawned;
+      commit.child = spawned;
       this.children.add(spawned);
     };
     try {
-      return await this.tracked(run({ onSpawn, ...(hooks ? { signal: commit.signal } : {}) }));
+      return await this.tracked(run({ onSpawn, ...(hooks ? { signal: commit.stop.signal } : {}) }));
     } catch (err) {
-      if (commit.signal.aborted) throw new RunInterruptedError(this.received!);
+      if (commit.stop.signal.aborted) throw new RunInterruptedError(this.received!);
       const isKilled = (err as { signal?: unknown } | undefined)?.signal !== undefined;
       if (kind !== "repeatable" || !isKilled || this.signals === signals) throw err;
     } finally {
       this.commits.delete(commit);
-      if (child) this.children.delete(child);
+      if (commit.child) this.children.delete(commit.child);
     }
     return this.git(kind, run);
   }

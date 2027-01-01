@@ -30,7 +30,7 @@ export interface KeepUnsavedStart {
   history: HistoryAt;
   /** Commits of the stash entries, newest first. */
   stash: string[];
-  /** Copied files already named as not as they were, so the end names only the others. */
+  /** Copied files already named as not as they were, and ignored ones in a commit, so the end names only the others. */
   told: Set<string>;
   /** Commits on other branches that were named, so the next run of a loop does not fail for them again. */
   toldElsewhere: Set<string>;
@@ -40,6 +40,8 @@ export interface KeepUnsavedStart {
   isPlanFile: (path: string) => boolean;
   /** Index entries n-dx staged a newer version over, by path, for when no commit follows. */
   stagedOver: Map<string, string>;
+  /** Where HEAD was before a commit of n-dx's own, until what its hooks did to it is put right. */
+  settling?: { before: string | undefined };
 }
 
 const DEFAULT_COMMIT_TIMEOUT = 30_000;

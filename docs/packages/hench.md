@@ -316,11 +316,13 @@ passwords.
 
 Ctrl-C ends such a run without a question, and nothing is reverted. The first
 one stops the AI and git, waits for both, and then unstages the run's work and
-checks the files. The second one ends the AI at once and leaves that clean-up
-five seconds. The third one ends n-dx immediately. `SIGTERM` and a terminal that
-closes count as the first one, and the second follows by itself after 30
-seconds. When it ends without the clean-up, it says that what the build staged
-may still be staged. `ndx work` says so too when something else killed the run.
+checks the files. The second one ends the AI at once, and a second later what a
+commit hook left running, and leaves that clean-up five seconds. The third one
+ends n-dx immediately. `SIGTERM` and a terminal that closes count as the first
+one, and the second follows by itself after 30 seconds. When it ends without the
+clean-up, it says that what the build staged may still be staged, and that its
+last commit can hold files of yours when it had not taken them out yet.
+`ndx work` says so too when something else killed the run.
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
 import { busyIndex, isConflict, sayIndexLeftAlone } from "./busy-index.js";
-import { toItsEnd } from "./careful-stop.js";
+import { carefulStop, toItsEnd } from "./careful-stop.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
@@ -118,15 +118,39 @@ export async function commitAndSettle(
     if (!await isHeadOwn(projectDir, before, { amends: opts.amends ?? false, isStopped })) return;
     await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made });
   };
-  await toItsEnd(async () => {
-    try {
-      await commit();
-    } catch (err) {
-      if (wasStopped(err)) await settle(true);
-      throw err;
-    }
-    await settle(false);
-  });
+  const start = keepUnsavedStart(projectDir);
+  if (start) start.settling = { before };
+  try {
+    await toItsEnd(async () => {
+      try {
+        await commit();
+      } catch (err) {
+        if (wasStopped(err)) await settle(true);
+        throw err;
+      }
+      await settle(false);
+    });
+  } finally {
+    delete start?.settling;
+  }
+}
+
+/**
+ * Make the commit HEAD is at again, from the index `env` names. A signal can
+ * have ended that git before or after it did so: HEAD says which.
+ */
+async function amendOwnCommit(projectDir: string, made: string | undefined, env: NodeJS.ProcessEnv, noHooks: string): Promise<boolean> {
+  if (getCurrentHead(projectDir) !== made) return false;
+  const signals = carefulStop()?.signals;
+  try {
+    const args = ["commit", "-q", "--amend", "--allow-empty", "--no-edit", "--cleanup=verbatim"];
+    await execGitMutation(projectDir, args, GIT_TIMEOUT, env, { hooksPath: noHooks });
+  } catch (err) {
+    const head = getCurrentHead(projectDir);
+    if (carefulStop()?.signals === signals || head === undefined) throw err;
+    if (head === made) return amendOwnCommit(projectDir, made, env, noHooks);
+  }
+  return true;
 }
 
 /**
@@ -167,14 +191,7 @@ async function settleOwnCommit(
     if (swept.length > 0) {
       await execGitMutation(projectDir, ["read-tree", "HEAD"], GIT_TIMEOUT, env, { hooksPath: noHooks });
       await resetEntries(projectDir, swept, scratch, { tree, env });
-      if (getCurrentHead(projectDir) !== opts.made) return;
-      await execGitMutation(
-        projectDir,
-        ["commit", "-q", "--amend", "--allow-empty", "--no-edit", "--cleanup=verbatim"],
-        GIT_TIMEOUT,
-        env,
-        { hooksPath: noHooks },
-      );
+      if (!await amendOwnCommit(projectDir, opts.made, env, noHooks)) return;
       const theirs = named.filter(isTheirs).length;
       const what = [
         ...(theirs > 0 ? [`${theirs} file(s) that were unsaved before the build`] : []),
