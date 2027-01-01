@@ -24,7 +24,14 @@ items:
     lastModified: "2026-12-31T00:25:57.569Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "186d6cf8-3e90-40c3-bbba-c0c007f70193":
-    lastModified: "2027-01-01T00:12:31.797Z"
+    status: "completed"
+    startedAt: "2027-01-01T00:23:56.778Z"
+    completedAt: "2027-01-01T00:34:27.222Z"
+    endedAt: "2027-01-01T00:34:27.222Z"
+    activeIntervals: [{"end":"2027-01-01T00:34:27.222Z","start":"2027-01-01T00:23:56.778Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The first task a run would take is selected with the run's own selector and checked before --reset-deferred or the planning commit writes."
+    lastModified: "2027-01-01T00:34:27.222Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "27960e29-e0c2-47ba-8033-a7b3d76d123d":
     status: "completed"
