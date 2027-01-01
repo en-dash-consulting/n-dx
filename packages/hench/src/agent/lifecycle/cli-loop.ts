@@ -4412,7 +4412,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     reviewOptional: opts.reviewOptional,
     configBackstop: opts.configBackstop,
     abortSignal: opts.abortSignal,
-    undoQuickFix: standingQuickFix.fix?.undo,
+    standingQuickFix: standingQuickFix.fix,
   });
 
   // Retry overhead, recorded whatever the outcome: a task that took four

@@ -632,6 +632,25 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(stuck.standing).toBeUndefined();
   });
 
+  it("holds a standing fix on request even when its changes cannot be saved", async () => {
+    const undo = vi.fn(async () => [] as string[]);
+    const unstage = vi.fn(async () => {});
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo, unstage,
+        contents: async () => "hash",
+        savePatch: async () => { throw new Error("ENOSPC"); },
+      }),
+    }));
+    await standing!.hold("was left in the tree");
+    expect(undo).not.toHaveBeenCalled();
+    expect(unstage).toHaveBeenCalledTimes(1);
+    expect(record.fix?.held).toEqual({ reason: "was left in the tree", files: ["src/a.ts"] });
+    expect(record.fix?.undonePatch).toBeUndefined();
+    expect(record.findings[0]).toMatchObject({ outcome: "deferred", reason: "the fix was left in the tree" });
+  });
+
   it("holds the fix without an undo when which files its repair changed cannot be told", async () => {
     const undo = vi.fn(async () => [] as string[]);
     const { record, standing } = await runQuickReviewStep(deps({

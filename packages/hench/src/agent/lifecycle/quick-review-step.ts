@@ -15,7 +15,8 @@
  * reviewers, two fix sessions and two checks. A fix that stands can still be
  * undone later, when the full test gate fails with it ({@link StandingQuickFix}).
  * A fix that cannot be undone, or whose files cannot be told, is held
- * (`fix.held`). So is an undone one that leaves git showing files it ignored.
+ * (`fix.held`). So is an undone one that leaves git showing files it ignored,
+ * and one a stopped run leaves before the full test gate passed.
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -189,12 +190,14 @@ export interface QuickReviewStepResult {
   standing?: StandingQuickFix;
 }
 
-/** A fix the step left in the tree, which a later failure can still undo. */
+/** A fix the step left in the tree, which a later failure can still undo or hold. */
 export interface StandingQuickFix {
   /** A hash of its files' contents, to tell whether a later step changed one. */
   contents: () => Promise<string>;
   /** Undo it as the step would, recording `why`. Resolves to false when it is held. */
   undo: (why: string) => Promise<boolean>;
+  /** Leave it in the tree for a person, its changes saved when that works. `reason` completes "the fix …". */
+  hold: (reason: string) => Promise<void>;
 }
 
 /**
@@ -458,6 +461,16 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
       await undoFix({ ...step, enter: async () => {} }, fix, result, why);
       await writeFindings(deps, record);
       return fix.held === undefined;
+    },
+    hold: async (reason) => {
+      try {
+        const saved = await result.savePatch?.();
+        if (saved) fix.undonePatch = saved;
+      } catch (err) {
+        warn(`Could not save the quick review fix's changes: ${(err as Error).message}`);
+      }
+      await holdInPlace(step, fix, result, reason);
+      await writeFindings(deps, record);
     },
   };
 }
@@ -766,7 +779,11 @@ async function holdFix(fix: RunQuickFixRecord, session: QuickFixSessionResult, r
 
 /** Hold a fix whose files cannot be told from anybody else's: nothing is attributed to it or put back. */
 async function holdUnknownFix(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, why: string): Promise<void> {
-  const reason = `was left as it is, because which files it changed cannot be told (${why})`;
+  await holdInPlace(step, fix, session, `was left as it is, because which files it changed cannot be told (${why})`);
+}
+
+/** Hold a fix without trying to undo it, and defer what it had fixed. */
+async function holdInPlace(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, reason: string): Promise<void> {
   await holdFix(fix, session, reason);
   for (const f of step.record.findings) {
     if (f.outcome !== "fixed") continue;

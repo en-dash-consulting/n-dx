@@ -59,6 +59,7 @@ export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
+import type { StandingQuickFix } from "./quick-review-step.js";
 import {
   formatMissingReviewRefusal,
   formatUnresolvedMustFixRefusal,
@@ -1546,12 +1547,11 @@ export interface FinalizeRunOptions {
    */
   abortSignal?: AbortSignal;
   /**
-   * Undo the quick review's fix, recording why; resolves to whether it is
-   * undone. Set only while that fix is in the tree and no later step changed
-   * its files. A failed test gate then undoes it and runs once more, on the
-   * task's own work.
+   * The quick review's fix. Set only while it is in the tree and no later step
+   * changed its files. A failed test gate undoes it and runs once more, on the
+   * task's own work; a run stopped before the gate passed holds it instead.
    */
-  undoQuickFix?: (why: string) => Promise<boolean>;
+  standingQuickFix?: Pick<StandingQuickFix, "undo" | "hold">;
 }
 
 // ---------------------------------------------------------------------------
@@ -3978,7 +3978,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // A quick review fix that failed and is still in the tree. Same machinery as
   // the review refusals below: withdraw the claim, keep the tree. Asked before
   // the gates, whose result could not be used, and again when the failed test
-  // gate could not undo the fix.
+  // gate could not undo the fix or the run was stopped before the gate passed.
   const refuseHeldQuickFix = async (): Promise<void> => {
     const fix = heldQuickFix(run);
     if (!fix) return;
@@ -4064,7 +4064,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // Rerun loop: gate can fail and be retried multiple times
     let testGateAttempt = 0;
     let gateComplete = false;
-    let undoQuickFix = opts.undoQuickFix;
+    let quickFix = opts.standingQuickFix;
+    /** Stopped with the fix in the tree: unless the gate passed, it is held after the loop. */
+    const stoppedWithQuickFix = (): boolean => quickFix !== undefined && opts.abortSignal?.aborted === true;
 
     while (!gateComplete && testGateAttempt < 5 && run.status === "completed") {
       testGateAttempt++;
@@ -4188,10 +4190,11 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
 
           // The gate can be wider than validation, so the quick review's fix
           // can pass one and fail the other. Take it out and run once more; a
-          // second failure is the task's own and is handled below.
-          if (undoQuickFix && !opts.abortSignal?.aborted) {
-            const undo = undoQuickFix;
-            undoQuickFix = undefined;
+          // second failure is the task's own and is handled below. A stopped
+          // run should end quickly, so it does neither.
+          if (quickFix && !stoppedWithQuickFix()) {
+            const { undo } = quickFix;
+            quickFix = undefined;
             const failed = testGate.error ?? (failedPackages.join(", ") || "no per-package results were parsed");
             if (await undo(`the full test gate failed with the fix: ${failed}`)) {
               await refreshChangedFiles();
@@ -4210,8 +4213,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
             break;
           }
 
-          // Prompt for action
-          const action = await promptTestGateFailure(testGate, yes, autonomous);
+          // Prompt for action, unless the fix is about to be held: no answer
+          // could complete the task then.
+          const action = stoppedWithQuickFix() ? "abort" : await promptTestGateFailure(testGate, yes, autonomous);
 
           if (action === "rerun") {
             // Loop will retry
@@ -4254,7 +4258,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       } else if (testGate.skipReason) {
         detail(`Skipped: ${testGate.skipReason}`);
         gateComplete = true;
-      } else if (validationSlot?.signal?.aborted) {
+      } else if (validationSlot?.signal?.aborted || stoppedWithQuickFix()) {
         // Interrupted while queued for the validation slot (or while running):
         // the operator stopped the run, so this is not a launch problem to
         // continue past. Nothing was tested, and nothing is committed.
@@ -4291,6 +4295,13 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       info("\nTest gate max attempts reached");
       run.status = "failed";
       run.error = "Test gate max retry attempts exceeded";
+      testGateFailed = true;
+    }
+
+    // `passed` is also true for a gate with nothing to test.
+    if (quickFix && stoppedWithQuickFix() && !run.testGate?.passed) {
+      await quickFix.hold("was left in the tree, because the run was stopped before the full test gate passed with it");
+      await refuseHeldQuickFix();
       testGateFailed = true;
     }
   }

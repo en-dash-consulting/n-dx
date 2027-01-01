@@ -161,7 +161,14 @@ items:
     lastModified: "2026-12-31T01:03:22.911Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d9395c09-6581-410a-927d-427b96cedb91":
-    lastModified: "2027-01-01T00:43:35.666Z"
+    status: "completed"
+    startedAt: "2027-01-01T01:01:43.692Z"
+    completedAt: "2027-01-01T01:19:44.767Z"
+    endedAt: "2027-01-01T01:19:44.767Z"
+    activeIntervals: [{"end":"2027-01-01T01:19:44.767Z","start":"2027-01-01T01:01:43.692Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "finalizeRun holds a standing quick review fix when the run was stopped before the full test gate passed; StandingQuickFix gained hold()."
+    lastModified: "2027-01-01T01:19:44.767Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "dcf5ab79-9869-4608-97d9-a8ec85c5592f":
     status: "completed"

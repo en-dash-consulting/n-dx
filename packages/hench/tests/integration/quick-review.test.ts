@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
@@ -925,11 +925,12 @@ describe("cliLoop — quick review", () => {
       const goodFix = fixSession([{ n: 1, action: "fixed", reason: "a number now" }], { "feature.ts": "export const feature = 1;\n" });
       const checked = reviewerSays('{"findings":[],"summary":"checked"}');
       /** A gate that notes each run and fails while feature.ts matches `rejects`. */
-      const gateRejects = async (rejects: string): Promise<void> => {
+      const gateRejects = async (rejects: string, waitMs = 0): Promise<void> => {
         writeFileSync(
           join(projectDir, "gate.js"),
           'const fs = require("node:fs");\n' +
             'fs.appendFileSync(".git/gate-runs", "x");\n' +
+            `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${waitMs});\n` +
             `if (fs.readFileSync("feature.ts", "utf-8").includes(${JSON.stringify(rejects)})) { console.error("wider test failed"); process.exit(1); }\n`,
           "utf-8",
         );
@@ -967,6 +968,100 @@ describe("cliLoop — quick review", () => {
         expect(gateRuns()).toBe(1);
         expect(run.testGate).toMatchObject({ ran: true, passed: false });
         await expectHeld(run, "export const feature = 1;\n", /the full test gate failed with the fix/);
+      });
+
+      describe.each([true, false])("when the run is stopped (autoCommit %s)", (autoCommit) => {
+        const FIXED = "export const feature = 1;\n";
+        let stop: AbortController;
+        beforeEach(() => { stop = new AbortController(); });
+
+        const runStopped = async (check: ScriptedTurn = checked) => {
+          if (autoCommit) await setAutoCommit();
+          cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, check);
+          return (await runLoop({ quickReview: { reviews: 1 }, abortSignal: stop.signal })).run;
+        };
+        /** Stop the run once it prints a matching line. */
+        const stopAt = (line: RegExp): void => {
+          vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+            if (line.test(args.join(" "))) stop.abort(new Error("interrupted"));
+          });
+        };
+        const gitOut = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+
+        const expectLeftInTree = async (run: Awaited<ReturnType<typeof runStopped>>, first: RegExp): Promise<void> => {
+          expect(stop.signal.aborted).toBe(true);
+          const fix = run.quickReview!.fix!;
+          expect(run.status).toBe("failed");
+          expect(run.error).toMatch(first);
+          expect(run.error).toMatch(/\nThe quick review fix was left in the tree, because the run was stopped before the full test gate passed with it\nFiles: feature\.ts\n/);
+          expect(run.error).toContain(fix.undonePatch!);
+          expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${FIXED}`);
+          expect(fix.held!.files).toEqual(["feature.ts"]);
+          expect([fix.undone, fix.commit]).toEqual([undefined, undefined]);
+          expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred", reason: expect.stringMatching(/the run was stopped/) });
+          expect(JSON.parse(readFileSync(run.quickReview!.reportPath!, "utf-8")).findings[0].outcome).toBe("deferred");
+
+          expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(FIXED);
+          expect(gitOut("diff", "--cached")).not.toContain(FIXED.trim());
+          expect(gitOut("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(FIXED.trim());
+          const { createStore } = await import("@n-dx/rex/dist/store/index.js");
+          expect((await createStore("file", rexDir).getItem("task-1"))!.status).toBe("pending");
+        };
+
+        it("holds a fix the gate rejects after a stop in the check", async () => {
+          await gateRejects("= 1;");
+          const run = await runStopped((call) => {
+            stop.abort(new Error("interrupted"));
+            return checked(call);
+          });
+          expect(gateRuns()).toBe(1);
+          await expectLeftInTree(run, /^Test gate failed/);
+        });
+
+        it("holds a fix the gate rejects after a stop while it ran", async () => {
+          await gateRejects("= 1;", 1_000);
+          const poll = setInterval(() => {
+            if (existsSync(join(projectDir, ".git", "gate-runs"))) stop.abort(new Error("interrupted"));
+          }, 20);
+          try {
+            await expectLeftInTree(await runStopped(), /^Test gate failed/);
+          } finally {
+            clearInterval(poll);
+          }
+          expect(gateRuns()).toBe(1);
+        });
+
+        it("holds the fix when the gate was still waiting for the validation slot", async () => {
+          // Without a task validation, only the gate asks for the slot.
+          const rexConfigPath = join(rexDir, "config.json");
+          const { test: _test, ...rexConfig } = JSON.parse(readFileSync(rexConfigPath, "utf-8")) as Record<string, unknown>;
+          writeFileSync(rexConfigPath, JSON.stringify(rexConfig), "utf-8");
+          const config = await loadConfig(henchDir);
+          await saveConfig(henchDir, { ...config, testGate: { ...config.testGate, hostSlot: true } });
+          await gateRejects("= 1;");
+          const slotDir = join(projectDir, ".git", "validation-slot");
+          vi.stubEnv("NDX_VALIDATION_SLOT_DIR", slotDir);
+          const { acquireValidationSlot } = await import("../../src/process/validation-slot.js");
+          const lease = await acquireValidationSlot({ slotDir, projectDir: "/elsewhere", env: {} });
+          stopAt(/Waiting for the validation slot/);
+          try {
+            await expectLeftInTree(await runStopped(), /^Test gate did not run: /);
+          } finally {
+            await lease.release();
+            vi.unstubAllEnvs();
+          }
+          expect(existsSync(join(projectDir, ".git", "gate-runs"))).toBe(false);
+        });
+
+        it("commits the fix when the stop comes after the gate passed", async () => {
+          await gateRejects("nothing in the file");
+          stopAt(/Test gate: passed/);
+          const run = await runStopped();
+          expect(stop.signal.aborted).toBe(true);
+          expect([run.status, run.error]).toEqual(["completed", undefined]);
+          expect(run.quickReview!.fix!.held).toBeUndefined();
+          expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+        });
       });
 
       it("fails the task when the gate fails again without the fix", async () => {
