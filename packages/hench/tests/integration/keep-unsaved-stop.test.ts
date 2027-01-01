@@ -100,12 +100,17 @@ describe.skipIf(process.platform === "win32")("a second Ctrl-C that ends the cle
     await run.ended;
   };
   const NOT_PUT_BACK = /could not be (put back|checked)/;
+  /**
+   * In place of the shell, so that the signal finds it: a program that is only
+   * just being started outlives its shell, and n-dx waits for its output.
+   */
+  const WAITING = "exec sleep 30";
 
   it("what the build staged is unstaged all the same", async () => {
     leaveFiles();
     pauseGitAt(p, "reset");
 
-    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "git add app.txt", announce("ready"), "sleep 30"] });
+    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "git add app.txt", announce("ready"), WAITING] });
     await twice(run);
 
     expect(p.staged()).toEqual(["keep.txt"]);
@@ -122,7 +127,7 @@ describe.skipIf(process.platform === "win32")("a second Ctrl-C that ends the cle
     // The last time n-dx asks, after the run: nothing looks again.
     pauseGitAt(p, "MERGE_HEAD", 3);
 
-    const run = startRealRun(p, { turn: ["git merge -q --no-ff --no-commit feature", announce("ready"), "sleep 30"] });
+    const run = startRealRun(p, { turn: ["git merge -q --no-ff --no-commit feature", announce("ready"), WAITING] });
     await twice(run);
 
     expect(p.staged()).toEqual(["feature.txt"]);
