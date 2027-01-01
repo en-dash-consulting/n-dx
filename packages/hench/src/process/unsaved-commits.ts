@@ -212,6 +212,9 @@ export async function commitStagedWork(
 ): Promise<void> {
   const args = ["commit", "-F", messageFile];
   const timeout = commitTimeout(projectDir);
+  // Without the option a commit ends it, as `git commit` does for anybody.
+  const operation = recorded?.length || keepUnsavedStart(projectDir) ? await operationName(projectDir) : null;
+  if (operation) throw new Error(`git is in the middle of a ${operation}, and a commit now would become part of it`);
   if (!recorded?.length) {
     return commitAndSettle(projectDir, async () => {
       await execGitMutation(projectDir, args, timeout);
@@ -221,11 +224,6 @@ export async function commitStagedWork(
 
   const paths = await stagedPathsExcept(projectDir, recorded);
   if (paths.length === 0) throw new Error("nothing is staged besides the files that were unsaved before the run");
-  // A commit now would conclude the operation without the recorded paths' side of it.
-  const operation = await operationName(projectDir);
-  if (operation) {
-    throw new Error(`git is in the middle of a ${operation}, and a commit now would leave out the files that were unsaved before the run`);
-  }
   await commitAndSettle(projectDir, async () => {
     await withScratchIndex(projectDir, async (scratch) => {
       await copyFile(scratch.realIndex, scratch.index);

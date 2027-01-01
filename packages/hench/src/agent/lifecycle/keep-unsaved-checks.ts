@@ -8,6 +8,7 @@
 
 import { join } from "node:path";
 import type { RunRecord, UnsavedFile } from "../../schema/index.js";
+import { busyIndex } from "../../process/busy-index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../../process/unsaved-files.js";
 import {
@@ -15,7 +16,8 @@ import {
 } from "../../process/unsaved-history.js";
 import { objectOf, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
 import {
-  formatCommittedElsewhere, formatDraftCopies, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatUnsavedFilesTouched,
+  formatCommittedElsewhere, formatDraftCopies, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatNotCommittedInto,
+  formatUnsavedFilesTouched,
   sameAs, withPutBackHint,
 } from "../../process/unsaved-messages.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
@@ -204,6 +206,18 @@ export class KeepUnsavedChecks {
     }
     this.nameCopies(copies);
     await this.refuseElsewhere();
+  }
+
+  /**
+   * Before anything is staged: a commit while somebody is in the middle of a
+   * merge, a pick or a conflict would become part of it, or end it with the
+   * conflicts as they are. So n-dx makes none, and the run fails.
+   */
+  async refuseOperation(): Promise<void> {
+    const { run, projectDir } = this.opts;
+    if (!keepUnsavedStart(projectDir) || run.status !== "completed") return;
+    const why = await this.read(() => busyIndex(projectDir, run.unsavedBefore ?? []));
+    if (why) await this.fail(formatNotCommittedInto(why));
   }
 
   /** {@link committedIgnoredFiles} of this run, each told once. */

@@ -117,4 +117,70 @@ describe("the index of an operation somebody started while the build ran", () =>
   });
 });
 
+describe("a build that is done while such an operation is open", () => {
+  /** Stages nothing of its own, so a merge is not refused for it. */
+  const builds = (during: () => void): ScriptedTurn => () => {
+    p.put("app.txt", "the run's change\n");
+    p.put("new.txt", "the run's new file\n");
+    during();
+    p.put(".hench-commit-msg.txt", "feat: the app\n");
+    return p.idle(undefined as never);
+  };
+
+  it.each<[string, string, () => void, () => void]>([
+    ["a merge with a conflict", "Git is in the middle of a merge in this folder", () => { branch(); p.remove("notes.txt"); }, git("merge", "feature")],
+    ["a merge with a conflict, beside unsaved files", "Git is in the middle of a merge in this folder", branch, git("merge", "feature")],
+    ["a cherry-pick with a conflict", "Git is in the middle of a cherry-pick in this folder", branch, git("cherry-pick", "feature")],
+    ["a stash put back with a conflict", "Files in this folder have conflicts that are not resolved", stashed, git("stash", "pop")],
+  ])("does not commit into %s, and fails", async (_name, words, before, start) => {
+    before();
+    const head = p.head();
+    let then = "";
+    p.cli.script(builds(() => { start(); then = index(); }));
+
+    const { runs } = await p.cmd();
+
+    expect(runs.map((run) => run.status)).toEqual(["failed"]);
+    expect(runs[0]!.error).toContain(`⚠ ${words}, so n-dx did not commit the build's work. It is still in the folder.`);
+    expect(p.git("ls-files", "-u")).not.toBe("");
+    expect([index(), p.head()]).toEqual([then, head]);
+    expect(p.read("new.txt")).toBe("the run's new file\n");
+  });
+
+  it("does not join the task's completion to it either, when the agent commits for itself", async () => {
+    await p.setAutoCommit(true);
+    p.git("commit", "-qam", "test: autoCommit", "--no-verify");
+    branch();
+    let then = "";
+    p.cli.script(p.agent(() => {
+      p.git("commit", "-q", "--no-verify", "-m", "feat: the app", "-m", "N-DX-Item: task-1", "--", "app.txt");
+      git("merge", "feature")();
+      then = index();
+    }, null));
+
+    const { runs } = await p.cmd();
+
+    expect(runs.map((run) => run.status)).toEqual(["failed"]);
+    expect(index()).toBe(then);
+  });
+});
+
+describe("a commit of the build's work that comes before the end", () => {
+  it.each([true, false])("does not end a merge (unsaved files: %s)", async (withUnsaved) => {
+    branch();
+    if (!withUnsaved) p.remove("notes.txt");
+    const unsavedBefore = await p.start();
+    git("merge", "feature")();
+    p.put("other.txt", "resolved\n");
+    p.git("add", "other.txt");
+    p.put(".hench-commit-msg.txt", "feat: the app\n");
+    const { commitStagedWork } = await import("../../src/process/unsaved-commits.js");
+
+    await expect(commitStagedWork(p.projectDir, ".hench-commit-msg.txt", unsavedBefore)).rejects.toThrow(/in the middle of a merge/);
+
+    await p.end();
+    expect(existsSync(join(p.projectDir, ".git/MERGE_HEAD"))).toBe(true);
+  });
+});
+
 vi.setConfig({ testTimeout: 60_000 });

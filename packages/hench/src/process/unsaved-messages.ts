@@ -115,6 +115,11 @@ export function formatIndexLeftAlone(why: string, theirs: readonly string[]): st
   return `${line}\nThese are staged now, and they were unsaved before the build or ignored by git:\n${list(theirs)}`;
 }
 
+/** A build that is done while somebody is in the middle of a merge, a pick or a conflict in the folder. */
+export function formatNotCommittedInto(why: string): string {
+  return `⚠ ${why}, so n-dx did not commit the build's work. It is still in the folder.`;
+}
+
 /**
  * n-dx ends without its clean-up. The command is in it also outside a terminal:
  * nothing else says that there is a copy when no run's record was written.

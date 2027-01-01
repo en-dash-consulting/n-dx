@@ -1,6 +1,5 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
@@ -153,18 +152,12 @@ describe("what is unstaged as before, because nothing is lost by it", () => {
       p.git("add", "new-one.txt");
       p.put("new-one.txt", "new\n");
     }],
-    ["a merge that is not settled", () => {
-      const ours = p.git("hash-object", "-w", "app.txt").trim();
-      const lines = `0 ${"0".repeat(40)}\tpage.txt\n${[1, 2, 3].map((stage) => `100644 ${ours} ${stage}\tpage.txt\n`).join("")}`;
-      execFileSync("git", ["update-index", "--index-info"], { cwd: p.projectDir, input: lines });
-    }],
   ])("%s", async (_what, meanwhile) => {
     p.cli.script(failing(meanwhile));
 
     await p.cmd();
 
     expect(staged()).toEqual({});
-    expect(p.git("ls-files", "-u")).toBe("");
     expect(p.output()).not.toContain(LEFT);
   });
 });

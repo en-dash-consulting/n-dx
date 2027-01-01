@@ -4492,6 +4492,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // --keep-unsaved: not what git ignored before the build, which can hold a password.
   await unsaved.putModesBack();
   await unsaved.refuseIgnored();
+  await unsaved.refuseOperation();
   if (run.status === "completed" && opts.autoCommit !== true) {
     const staged = await stageRunWork(projectDir, opts.baselineDirty, run.unsavedBefore);
     if (staged.error) {
