@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "462e0355-194d-4630-b2e4-c32a29391f9b":
+    status: "completed"
+    startedAt: "2026-12-31T21:14:19.845Z"
+    completedAt: "2026-12-31T21:17:03.385Z"
+    endedAt: "2026-12-31T21:17:03.385Z"
+    activeIntervals: [{"end":"2026-12-31T21:17:03.385Z","start":"2026-12-31T21:14:19.845Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The case asserts the server's exit through its child handle (exit event raced against 5 s) instead of isPidAlive."
+    appliedAt: "2026-12-31T21:17:03.385Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T21:13:19.807Z"
+    lastModified: "2026-12-31T21:17:03.385Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
