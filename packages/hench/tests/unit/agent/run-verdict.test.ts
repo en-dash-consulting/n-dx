@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { classifyRun, countAttempts } from "../../../src/agent/analysis/run-verdict.js";
 import {
+  formatAppliedCompletionKept,
   formatReviewRepairsUncommittedRefusal,
   formatUncommittedWorkRefusal,
 } from "../../../src/agent/lifecycle/uncommitted-work-gate.js";
@@ -237,10 +238,14 @@ describe("classifyRun — one fixture per class", () => {
   });
 
   it("completion-held: both uncommitted-work refusals the completion gate writes are recognised", () => {
-    for (const error of [
+    const refusals = [
       formatUncommittedWorkRefusal(["src/a.ts"]),
       formatReviewRepairsUncommittedRefusal(["src/a.ts"], "commit failed", "task-1"),
-    ]) {
+    ];
+    // As recorded when the change was already applied: one line first, then the refusal.
+    const kept = refusals.map((cause) =>
+      formatAppliedCompletionKept({ cause, changeId: "change-1", taskId: "task-1", paths: ["src/a.ts"] }));
+    for (const error of [...refusals, ...kept]) {
       const d = classify(run({ error, uncommittedPaths: ["src/a.ts"] }));
       expect(d.class).toBe("completion-held");
       expect(d.evidence).toContain("Uncommitted: src/a.ts");

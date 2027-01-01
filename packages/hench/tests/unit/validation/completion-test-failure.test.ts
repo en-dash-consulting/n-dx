@@ -1,4 +1,8 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 /** What `validateCompletion` reports when the configured test command fails. */
 
@@ -13,6 +17,7 @@ import { exec, execStdout } from "../../../src/process/exec.js";
 import { execRepoShellCmd } from "../../../src/guard/sandbox.js";
 import { classifyRun } from "../../../src/agent/analysis/run-verdict.js";
 import type { RunRecord } from "../../../src/schema/index.js";
+import { saveRun } from "../../../src/store/runs.js";
 import { validateCompletion } from "../../../src/validation/completion.js";
 
 /** Stands in for the sandbox argv that exec's own error message embeds. */
@@ -41,6 +46,38 @@ async function reasonFor(
 }
 
 const firstLine = (text: string): string => text.split("\n")[0];
+
+/** Has the shape of a GitHub token, and is not one. */
+const TOKEN = `ghp_${"a1".repeat(18)}`;
+
+function failedRun(error: string): RunRecord {
+  return {
+    id: "run-1",
+    taskId: "task-1",
+    taskTitle: "A task",
+    startedAt: "2027-01-01T10:00:00.000Z",
+    finishedAt: "2027-01-01T10:10:00.000Z",
+    status: "failed",
+    turns: 4,
+    tokenUsage: { input: 10, output: 10 },
+    toolCalls: [{ turn: 1, tool: "read_file", input: {}, output: "", durationMs: 1 }],
+    model: "sonnet",
+    commits: [{ sha: "a".repeat(40), subject: "feat: work" }],
+    error,
+  };
+}
+
+/** `run.error` as the run file on disk holds it. */
+async function savedError(reason: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "hench-failed-test-"));
+  try {
+    await saveRun(dir, failedRun(reason));
+    const saved = JSON.parse(await readFile(join(dir, "runs", "run-1.json"), "utf-8")) as RunRecord;
+    return saved.error!;
+  } finally {
+    await removeTempDir(dir);
+  }
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -122,15 +159,124 @@ describe("failed test command reason", () => {
     // The command itself matches the vendor sign-in pattern.
     [{ stdout: "expected 200" }, "vitest run tests/login"],
   ])("is not a vendor failure to the run verdict: %o, %s", async (output, command) => {
-    const run = {
-      id: "run-1",
-      taskId: "task-1",
-      status: "failed",
-      turns: 4,
-      toolCalls: [{ turn: 1, tool: "read_file", input: {}, output: "", durationMs: 1 }],
-      commits: [{ sha: "a".repeat(40), subject: "feat: work" }],
-      error: await reasonFor(output, { code: 1 }, command),
-    } as unknown as RunRecord;
+    const run = failedRun(await reasonFor(output, { code: 1 }, command));
     expect(classifyRun({ run, attempt: 1, rexDir: ".rex" }).class).not.toBe("vendor-transient");
+  });
+
+  it.each([
+    ["Expected: Brief too large for configured context window", "budget-timeout"],
+    ["Expected: Refusing to mark this task completed: work is uncommitted", "completion-held"],
+    // At the start of a printed line, exactly as hench words them.
+    ["Brief too large for configured context window", "budget-timeout"],
+    ["⚠ Refusing to mark this task completed: work is uncommitted", "completion-held"],
+    ["⚠ Completion kept: x\n  ⚠ Refusing to mark this task completed: work is uncommitted", "completion-held"],
+  ])("printed text does not steer the run verdict: %s", async (stdout, wrong) => {
+    const run = failedRun(await reasonFor({ stdout }));
+    expect(classifyRun({ run, attempt: 1, rexDir: ".rex" }).class).not.toBe(wrong);
+  });
+});
+
+describe("failed test command name", () => {
+  const named = async (command: string): Promise<string> =>
+    firstLine(await reasonFor({}, { code: 1 }, command))
+      .replace(/^Tests failed: /, "")
+      .replace(/ exited with code 1\.$/, "");
+
+  it.each([
+    ["sh fixture.sh --auth-token dummy_token_1234", "`sh fixture.sh …`"],
+    ['sh fixture.sh --password "test only phrase"', "`sh fixture.sh …`"],
+    ["sh fixture.sh -k dummy_token_1234", "`sh fixture.sh …`"],
+    ["sh -c 'sh fixture.sh --auth-token dummy_token_1234'", "`sh …`"],
+    ["sh fixture.sh user:dummypass77@host", "`sh fixture.sh …`"],
+    ["sh fixture.sh me@example.test:dummypass77@host", "`sh fixture.sh …`"],
+    ["sh fixture.sh https://user:dummy/pass77@host", "`sh fixture.sh …`"],
+  ])("keeps a credential out of the reason and the run file: %s", async (command, name) => {
+    const reason = await reasonFor({ stderr: "boom" }, { code: 1 }, command);
+    expect(firstLine(reason)).toBe(`Tests failed: ${name} exited with code 1.`);
+    for (const text of [reason, await savedError(reason)]) {
+      expect(text).toContain("boom");
+      expect(text).not.toMatch(/dummy|1234|test only|only|phrase/);
+    }
+  });
+
+  it.each([
+    "npm test",
+    "npm run lint && npm test",
+    "npm run lint || npm test",
+    "npm run lint; npm test | tee out.log",
+    "npm run test:unit",
+    "npm test @scope/name",
+  ])("names plain commands in full: %s", async (command) => {
+    expect(await named(command)).toBe(`\`${command}\``);
+  });
+
+  it.each([
+    "API_TOKEN=$CI_TOKEN npm test",
+    'API_TOKEN="two words" npm test',
+    "API_TOKEN='two words' npm test",
+    String.raw`API_TOKEN=two\ words npm test`,
+    "API_TOKEN=${CI_TOKEN} CI=1 npm test",
+  ])("leaves leading assignments out: %s", async (command) => {
+    expect(await named(command)).toBe("`npm test`");
+  });
+
+  it("leaves out an assignment that opens a later command", async () => {
+    expect(await named('npm run lint && API_TOKEN="two words" npm test')).toBe("`npm run lint && npm test`");
+  });
+
+  it.each([
+    ["npm test > out.log", "`npm test …`"],
+    ["npm test 2>&1", "`npm test …`"],
+    ["npm test & secret", "`npm test …`"],
+    ["npm run lint && 'secret' word", "`npm run lint …`"],
+    ["make TOKEN=secret word", "`make …`"],
+    ['sh pre"se cret" word', "`sh …`"],
+    ["npm test -- secret", "`npm test …`"],
+  ])("stops for good at the first word that is not plain: %s", async (command, name) => {
+    expect(await named(command)).toBe(name);
+  });
+
+  it.each([
+    "'my runner' secret",
+    "$RUNNER secret",
+    "(npm test)",
+    // Values whose end cannot be told without a shell parser.
+    "API_TOKEN=$(printf two words) npm test",
+    "API_TOKEN=`printf two words` npm test",
+    "API_TOKEN=${X:-one two words} npm test",
+    'API_TOKEN="${X:-"one two words"}" npm test',
+    String.raw`API_TOKEN=$'a\' two words' npm test`,
+  ])("says the configured test command when nothing plain opens it: %s", async (command) => {
+    expect(await named(command)).toBe("the configured test command");
+  });
+
+  it("still redacts a token with a known shape in a plain word", async () => {
+    expect(await named(`sh fixture.sh ${TOKEN}`)).toBe("`sh fixture.sh [redacted:token]`");
+  });
+});
+
+describe("terminal codes in the output of a failed test command", () => {
+  const split = (code: string): string => `${TOKEN.slice(0, 20)}${code}${TOKEN.slice(20)}`;
+
+  it.each([
+    ["colour between a password key and its colon", '"password"\x1b[0m: "dummy phrase"', /dummy|phrase/],
+    ["colour inside a token", split("\x1b[31m"), /a1a1/],
+    ["colon-separated colour inside a token", split("\x1b[38:2::1:2:3m"), /a1a1/],
+    ["cursor move inside a token", split("\x1b[1;5H"), /a1a1/],
+    ["hyperlink inside a token", split("\x1b]8;;https://example.test/a+b,c!\x1b\\"), /a1a1/],
+    ["control characters inside a token", split("\x00\x08"), /a1a1/],
+  ])("do not hide a secret: %s", async (_name, secret, leak) => {
+    for (const stream of ["stdout", "stderr"]) {
+      const reason = await reasonFor({ [stream]: `before\n${secret}\n\tafter` });
+      for (const text of [reason, await savedError(reason)]) {
+        expect(text).toMatch(/before\n.*\n\tafter/);
+        expect(text).not.toMatch(leak);
+      }
+    }
+  });
+
+  it("do not use up the limit", async () => {
+    const reason = await reasonFor({ stdout: `START${"\x1b[31mx\x1b[0m".repeat(3000)}` });
+    expect(reason).toContain(`\nstdout:\nSTART${"x".repeat(3000)}`);
   });
 });

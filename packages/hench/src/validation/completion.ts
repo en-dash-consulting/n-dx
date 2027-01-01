@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { exec } from "../process/exec.js";
 import { execRepoShellCmd } from "../guard/sandbox.js";
 import { redactSecrets, repoCommandEnv } from "../prd/llm-gateway.js";
@@ -59,10 +60,74 @@ function describeEnding(error: Error, timeoutMs: number): string {
   return typeof code === "number" ? `exited with code ${code}` : "ended abnormally";
 }
 
+/**
+ * A leading `NAME=value`, quoted values with spaces included. A value whose end
+ * takes a shell parser to find (`$(…)`, backticks, `${X:-…}`, `$'…'`) does not
+ * match, so {@link nameCommand} stops there.
+ */
+const ASSIGNMENT =
+  /\w+=(?:"(?:[^"\\`$]|\\.|\$\{\w+\}|\$(?![({]))*"|'[^']*'|\\.|\$\{\w+\}|\$(?![({'"])|[^\s"'\\`$;&|<>(){}])*(?=\s|$)/sy;
+/**
+ * A word with no quote, flag or other shell syntax, and not `user:password@host`,
+ * which {@link redactSecrets} masks only behind some `scheme://` forms.
+ */
+const PLAIN_WORD = /(?!-|[\w@%+:,./-]*:[\w@%+:,./-]+@)[\w@%+:,./-]+(?=\s|;|&&|\||$)/y;
+const OPERATOR = /&&|\|\||;|\|/y;
+
+/**
+ * The failed command as the reason names it: the plain words that open it, and
+ * "…" for the rest. An allowlist, because a credential can sit behind any flag,
+ * inside quotes or in an assignment, where no redaction rule can find them all.
+ */
+function nameCommand(command: string): string {
+  const text = command.trim();
+  let at = 0;
+  const take = (pattern: RegExp): string | undefined => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(text)?.[0];
+    if (match !== undefined) at += match.length;
+    return match;
+  };
+
+  let name = "";
+  let operator = "";
+  // True until the command being read has its first word: assignments may still come.
+  let opening = true;
+  while (at < text.length) {
+    if (take(/\s+/y) || (opening && take(ASSIGNMENT))) continue;
+    const word = take(PLAIN_WORD);
+    if (word) {
+      name += operator + (name ? " " : "") + word;
+      operator = "";
+      opening = false;
+      continue;
+    }
+    const next = opening ? undefined : take(OPERATOR);
+    if (!next) break;
+    operator = next === ";" ? next : ` ${next}`;
+    opening = true;
+  }
+  if (!name) return "the configured test command";
+  // A token with a known shape can still be a plain word.
+  return `\`${redactSecrets(name)}${at < text.length ? " …" : ""}\``;
+}
+
+/** Hyperlinks and titles (OSC), then colours and cursor moves (CSI), as ECMA-48 defines them. */
+const TERMINAL_SEQUENCES = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d\n]*(?:\x07|\x1b\\|\x9c)|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
+
+/**
+ * Printed text without terminal codes, which can split a secret so that no
+ * redaction rule matches it. `stripVTControlCharacters` alone leaves parts of
+ * colon-separated colours and of some hyperlinks, so it only takes what is left.
+ */
+function stripTerminalCodes(output: string): string {
+  return stripVTControlCharacters(output.replace(TERMINAL_SEQUENCES, "")).replace(/[^\P{Cc}\n\t]/gu, "");
+}
+
 /** One labelled stream, cut to its end; empty when nothing was printed. */
 function streamSection(label: string, output: string): string[] {
   // Redacted before the cut, which could leave half a secret no pattern matches.
-  const text = redactSecrets(output).trim();
+  const text = redactSecrets(stripTerminalCodes(output)).trim();
   if (!text) return [];
   if (text.length <= MAX_STREAM_CHARS) return [`${label}:`, text];
   // A cut inside a surrogate pair leaves its second half at the start.
@@ -82,9 +147,8 @@ function describeTestFailure(
   timeoutMs: number,
   result: { error: Error; stdout: string; stderr: string },
 ): string {
-  const name = redactSecrets(command).trim().replace(/\s+/g, " ");
   return [
-    `Tests failed: \`${name}\` ${describeEnding(result.error, timeoutMs)}.`,
+    `Tests failed: ${nameCommand(command)} ${describeEnding(result.error, timeoutMs)}.`,
     ...streamSection("stdout", result.stdout),
     ...streamSection("stderr", result.stderr),
   ].join("\n");

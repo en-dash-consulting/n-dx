@@ -61,13 +61,15 @@ export function countAttempts(run: RunRecord, runs: readonly RunRecord[]): numbe
 /**
  * The completion gate's uncommitted-work refusal, as written to `run.error`
  * by `formatUncommittedWorkRefusal` and `formatReviewRepairsUncommittedRefusal`
- * (agent/lifecycle/uncommitted-work-gate.ts). A test feeds both formatters
- * through the classifier so the wording cannot drift from this pattern.
+ * (agent/lifecycle/uncommitted-work-gate.ts), alone or indented under the one
+ * line `formatAppliedCompletionKept` puts first. A test feeds all three
+ * formatters through the classifier so the wording cannot drift from this pattern.
+ * Anchored, like the next one: later text may be a test's own output.
  */
-const DIRTY_TREE_REFUSAL = /Refusing to mark this task completed: .*uncommitted/;
+const DIRTY_TREE_REFUSAL = /^(?:⚠ Completion kept: .*\n {2})?⚠ Refusing to mark this task completed: .*uncommitted/;
 
 /** The local loop's brief-too-large refusal (agent/lifecycle/loop.ts). */
-const OVERSIZED = /Brief too large for configured context window/;
+const OVERSIZED = /^Brief too large for configured context window/;
 
 /**
  * A failed test command, as `validateCompletion` (validation/completion.ts)
