@@ -1,6 +1,6 @@
 import { Icon } from "./icon.js";
 import { Go } from "./kit.js";
-import { pathOf, type Shop } from "./model.js";
+import { canBuild, pathOf, type Shop } from "./model.js";
 import { session } from "./session.js";
 
 /*
@@ -31,7 +31,7 @@ export function nextFor(shop: Shop, path: string): Next {
   }
   if (path.startsWith("/ask/")) return { at: 0, said: "Say what is still missing. Nothing is built until you say so." };
   if (path === "/ask") return { at: 0, said: "Check what was understood. Nothing is built until you say so." };
-  const pick = shop.pending.some((r) => r.rank);
+  const pick = shop.pending.some(canBuild);
   const ask = shop.can("read") ? "Say what you want, in your own words." : "Nothing is ready to build yet.";
   const said = pick ? "Pick an idea to build." : ask;
   return at(pick ? 1 : 0, "/", "Go to Home", said, said);

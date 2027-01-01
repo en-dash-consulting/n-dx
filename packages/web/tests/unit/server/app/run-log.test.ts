@@ -71,6 +71,20 @@ describe("readLog", () => {
     expect(readLog([...started, event(3, "gate", "Commit gate passed", { ok: true, counts: { commits: 1 } })], ROOT).stage).toBe("saving");
   });
 
+  it.each([
+    ["the tests did not run", event(1, "tests_run", "Post-task tests did not run", { ok: false, detail: "spawn failed" }), "The tests were not run", false],
+    ["every check was skipped", event(1, "gate", "PHP guards skipped", { ok: true, counts: { checks: 0, failed: 0, skipped: 2 } }), "Some checks were skipped", false],
+    ["an older record had no check to run", event(1, "gate", "PHP guards passed", { ok: true, counts: { checks: 0, failed: 0 } }), "Some checks were skipped", false],
+    ["one check was skipped", event(1, "gate", "PHP guards passed — 1 check(s) skipped", { ok: true, counts: { checks: 1, failed: 0, skipped: 1 } }), "Some checks were skipped", true],
+    ["one was skipped and one failed", event(1, "gate", "PHP guards failed — 1 check(s)", { ok: false, counts: { checks: 1, failed: 1, skipped: 1 } }), "The tests did not pass", true],
+    ["an older record has no counts", event(1, "gate", "PHP guards passed", { ok: true }), "The tests passed", true],
+    ["they ran and failed", event(1, "tests_run", "Post-task tests failed (full suite)", { ok: false }), "The tests did not pass", true],
+  ] as const)("tells tests that ran from those that did not: %s", (_, its, said, tested) => {
+    const { lines, stages } = readLog([event(0, "brief_loaded"), its], ROOT);
+    expect(lines.at(-1)).toBe(`09:38:01 testing: ${said}`);
+    expect(stages.has("testing")).toBe(tested);
+  });
+
   it("says what became of the work, and never that work was lost when a build changed nothing", () => {
     const gate = (ok: boolean, commits: number) => event(9, "gate", "Commit gate: 1 path(s) left uncommitted", { ok, counts: { commits, uncommitted: ok ? 0 : 1 } });
     const end = (...events: Record<string, unknown>[]) => {

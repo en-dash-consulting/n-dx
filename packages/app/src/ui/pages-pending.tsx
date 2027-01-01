@@ -41,7 +41,8 @@ const matches = (find: string) => {
 /** "52 are ready to build, 16 wait for another and 4 are taken": why the others can't be built yet. */
 export function standingLine(pending: Req[]): string {
   const kinds: [Standing, string, string][] = [
-    ["ready", "is ready to build", "are ready to build"], ["question", "needs an answer", "need an answer"],
+    ["ready", "is ready to build", "are ready to build"], ["parked", "won't start on its own", "won't start on their own"],
+    ["question", "needs an answer", "need an answer"],
     ["waiting", "waits for another", "wait for another"], ["held", "is taken", "are taken"],
     ["shape", "needs a finish line", "need a finish line"], ["sort", "needs sorting first", "need sorting first"],
   ];

@@ -41,7 +41,7 @@ export const MACOS_TESTS = {
       "cli-orphan-cleanup", "cli-start", "cli-start-auth-token", "cli-start-hub", "cli-start-hub-auth-mode",
       "cli-start-stale-hub", "cli-start-two-projects", "cli-web", "hermetic-harness", "mcp-json-tracked",
       "mcp-registration", "mcp-transport", "mcp-transport-hub", "pair-programming-timeout-tree-kill", "run-liveness-parity",
-      "stop-orphan-children", "validation-slot-parity",
+      "stop-orphan-children", "validation-slot-parity", "work-interrupt",
     ]),
     ...js("tests/integration", [
       "claude-config-validation", "exec-interrupt-forwarding", "hermetic-worker-dirs", "late-arrival-child-cleanup",
@@ -90,8 +90,8 @@ export const MACOS_TESTS = {
     "tests/unit/hub/",
     "tests/integration/hub-*",
     ...ts("tests/integration", [
-      "codex-hub-candidate", "live-analyze-route", "live-route", "run-liveness-worktrees", "run-reconcile-worktrees",
-      "seam-register-scheduler", "server-teardown-children",
+      "app-read-call", "codex-hub-candidate", "live-analyze-route", "live-route", "run-liveness-worktrees",
+      "run-reconcile-worktrees", "seam-register-scheduler", "server-teardown-children",
     ]),
     "tests/integration/helpers/stand-in-liveness.test.ts",
     "tests/integration/server/routes-hench-memory.test.ts",

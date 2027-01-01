@@ -28,3 +28,8 @@ export class ActRefused extends Error {
     this.reply = { ok: false, ...more, said, ways };
   }
 }
+
+/** Somebody settled it another way since the page was read. Theirs stays, and what was typed is still on the page. */
+export function changedSince(said: string, way: WayOn): ActRefused {
+  return new ActRefused(409, said, [way], { needs: "changed-since" });
+}

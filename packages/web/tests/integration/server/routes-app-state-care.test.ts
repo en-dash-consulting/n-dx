@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppState } from "../../../src/shared/index.js";
@@ -207,9 +207,43 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     expect(nodes(read, "code")).toHaveLength(1);
     expect(said(read, "computer")).toEqual([]);
 
-    // Caught half written, it keeps what was read before.
+    // Damaged, it keeps what was read before and says so until it is whole again.
     useAnalysis('{"zones":[');
-    expect(nodes(await answer(), "code")).toEqual(nodes(read, "code"));
+    const damaged = await answer();
+    expect(nodes(damaged, "code")).toEqual(nodes(read, "code"));
+    expect(damaged.version).not.toBe(read.version);
+    for (const state of [damaged, await answer()]) {
+      expect(said(state, "code")).toContain("What is known about the code could not be read again, so this is from before.");
+    }
+    useAnalysis();
+    expect(said(await answer(), "code")).toEqual(said(read, "code"));
+  });
+
+  it.each(["{", "null", "[]", "{}"])("tells an analysis that is damaged, %s, from none", async (text) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(said(await answer(), "code")).toEqual(["This project's code has not been analyzed yet."]);
+    useAnalysis(text);
+    expect(said(await answer(), "code")).toEqual(["What is known about the code could not be read."]);
+  });
+
+  it.each([
+    ['{"name":42}', true], ['{"name":"  "}', false], ['["shop"]', true], ["{", true],
+    ['{"name":"shop","description":["x"]}', true], ['{"name":"shop"}', false],
+  ])("answers with %s for a package.json, and says when it is damaged", async (text, damaged) => {
+    writeFileSync(join(dir, "package.json"), text);
+    const gap = "The file that names this project could not be read, so its name or summary may be missing.";
+    for (const state of [await answer(), await answer()]) expect(said(state, "code").includes(gap)).toBe(damaged);
+  });
+
+  it("sees within a minute that an older session of Codex goes on", async () => {
+    const resets = Math.floor(Date.now() / 1000) * 1000 + 3_600_000;
+    for (const name of ["a", "b", "c", "d", "e"]) useCodex(resets, 5, name);
+    utimesSync(join(home, "codex", "sessions", "2026", "12", "31", "rollout-a.jsonl"), new Date(0), new Date(0));
+    expect(nodes(await answer(), "assistant")[1]!.used).toBe(0.05);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    useCodex(resets, 60, "a");
+    await vi.waitFor(async () => expect(nodes(await answer(), "assistant")[1]!.used).toBe(0.6), { timeout: 10_000, interval: 50 });
   });
 
   const git = (...args: string[]): string => execFileSync(
@@ -232,7 +266,7 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     const state = await answer();
     expect(JSON.stringify(nodes(state, "leftover"))).not.toContain(home);
     expect(said(state, "computer")).toEqual([]);
-    rmSync(join(home, "one"), { recursive: true });
+    rmSync(join(home, "one"), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }, 30_000);
 
   it("asks git again a minute after a copy was made and then every ten, and sees a build in one within a minute", async () => {
@@ -283,7 +317,7 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const from = Date.now();
     await copiesAre([["your call", ["one"]], ["left alone", ["two"]]]);
-    rmSync(join(home, "one"), { recursive: true });
+    rmSync(join(home, "one"), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     vi.setSystemTime(from + 61_000);
     await copiesAre([["left alone", ["two"]]]);
   }, 30_000);

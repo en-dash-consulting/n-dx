@@ -158,8 +158,8 @@ describe("an answer made by a project's own server", () => {
       ability: ["label", "order", "state"],
       rule: ["label"],
       request: [
-        "done", "elsewhere", "holder", "keptOn", "label", "lines", "order", "plain", "priority", "question", "said", "size", "stage",
-        "stuck", "trouble", "troubleWhy", "where",
+        "done", "elsewhere", "held", "holder", "keptOn", "label", "lines", "order", "plain", "priority", "question", "said", "size",
+        "stage", "stuck", "trouble", "troubleWhy", "turn", "where",
       ],
       step: ["label", "log", "note", "order", "seconds", "stage", "stages", "startedAt", "state", "undone"],
       run: ["failed", "label", "seconds", "startedAt", "state", "took"],

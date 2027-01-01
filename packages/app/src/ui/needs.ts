@@ -53,7 +53,7 @@ export function needs(shop: Shop): Need[] {
     ...ais.filter(({ held }) => held.length).map(({ ai, held }) => needOfAi(shop, ai, held)),
     ...shop.trying.map(toTry),
     ...shop.pending.filter((r) => r.standing === "question").map(toAnswer),
-    // A request whose build failed is back in line, where nothing else would say that somebody has to look at it.
+    // A request whose build failed is pending work again, where nothing else would say that somebody has to look at it.
     ...[...shop.inFlight, ...shop.pending].filter((r) => isWrong(r) && r.standing !== "question").map(stuck),
     ...last,
   ];
