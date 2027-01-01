@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "613d301e-7512-4481-a57e-3c5f93eba22b":
+    status: "completed"
+    startedAt: "2026-12-28T16:33:08.652Z"
+    completedAt: "2026-12-28T16:35:58.255Z"
+    endedAt: "2026-12-28T16:35:58.255Z"
+    activeIntervals: [{"end":"2026-12-28T16:35:58.255Z","start":"2026-12-28T16:33:08.652Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Runner retry covers macos-full.yml (workflow_dispatch): workflows list, job if:, COVERED_WORKFLOWS; newer-run message reworded; tests and CONTRIBUTING updated."
+    appliedAt: "2026-12-28T16:35:58.255Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-28T16:24:32.081Z"
+    lastModified: "2026-12-28T16:35:58.255Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

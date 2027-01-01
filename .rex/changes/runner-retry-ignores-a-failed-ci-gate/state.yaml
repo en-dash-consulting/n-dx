@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "0223e2bb-d865-4183-b289-215072bea5df":
+    status: "completed"
+    startedAt: "2026-12-29T17:51:17.467Z"
+    completedAt: "2026-12-29T17:53:52.568Z"
+    endedAt: "2026-12-29T17:53:52.568Z"
+    activeIntervals: [{"end":"2026-12-29T17:53:52.568Z","start":"2026-12-29T17:51:17.467Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "CI_GATE_NAME constant; decideFromJobs leaves a failed CI Gate out of blocking; tests for decide, script and ci.yml check name; CONTRIBUTING sentence."
+    appliedAt: "2026-12-29T17:53:52.568Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-29T17:50:43.107Z"
+    lastModified: "2026-12-29T17:53:52.568Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
