@@ -518,16 +518,21 @@ describe("cliLoop — pair review", () => {
       return { lines };
     };
 
+    interface FirstSessions { work: Counts; review: Parameters<typeof codexSession>; fix: Counts }
+
     /** Executor, review, fix, second review: as many of them as the caps let start. */
-    async function runCapped(caps: Partial<HenchConfig>) {
+    async function runCapped(
+      caps: Partial<HenchConfig>,
+      { work, review, fix }: FirstSessions = { work: WORK, review: [50_021, 40_009, 503], fix: FIX },
+    ) {
       writeFileSync(join(projectDir, ".n-dx.json"), JSON.stringify({
         llm: { vendor: "claude", claude: { model: EXECUTOR }, codex: { reviewModel: REVIEWER } },
       }));
       await saveConfig(henchDir, { ...(await loadConfig(henchDir)), ...caps });
       cli.script(
-        turn(workCommits, claudeSession(WORK_SESSION, 3, WORK)),
-        turn(reviewerReports([MUST_FIX]), codexSession(50_021, 40_009, 503)),
-        turn(commitsFix, claudeSession("sess-fix-pair", 5, FIX)),
+        turn(workCommits, claudeSession(WORK_SESSION, 3, work)),
+        turn(reviewerReports([MUST_FIX]), codexSession(...review)),
+        turn(commitsFix, claudeSession("sess-fix-pair", 5, fix)),
         turn(reviewerReports([]), codexSession(70_001, 60_013, 701)),
       );
       const { run } = await runLoop({ model: EXECUTOR });
@@ -604,6 +609,33 @@ describe("cliLoop — pair review", () => {
 
         expect(sessions).toBe(expected);
         expect(run.status).toBe(expected === 4 ? "completed" : "failed");
+      },
+    );
+
+    it.each(["maxCostUsdPerRun", "maxCostUsdPerDay"] as const)(
+      "does not start the second review when the three sessions cost exactly %s",
+      async (cap) => {
+        const CAP_USD = 0.5;
+        // $0.06, $0.21 and $0.23.
+        const exact: FirstSessions = {
+          work: [14_000, 200, 0, 0],
+          review: [38_400, 0, 600],
+          fix: [56_500, 200, 0, 0],
+        };
+        // Added as the loop adds them: the charged sessions first, then the executor's attempts.
+        const charged = price(REVIEWER, { input: 38_400, output: 600 }) + price(EXECUTOR, claudeUsage(exact.fix));
+        const spent = price(EXECUTOR, claudeUsage(exact.work)) + charged;
+        expect(spent, "prices changed: pick counts whose sum falls just below the cap").toBeLessThan(CAP_USD);
+        expect(spent, "prices changed: pick counts that cost exactly the cap").toBeCloseTo(CAP_USD, 12);
+
+        const { run, sessions } = await runCapped({ [cap]: CAP_USD }, exact);
+
+        expect(sessions).toBe(3);
+        expect(run.status).toBe("failed");
+        expect(run.review).toMatchObject({
+          failed: "spawn-failed",
+          detail: expect.stringContaining(`hench.${cap}`),
+        });
       },
     );
   });
