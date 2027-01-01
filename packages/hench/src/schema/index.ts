@@ -73,6 +73,7 @@ export type {
   QuickReviewStage,
   RunQuickCheckRecord,
   RunQuickFixRecord,
+  RunUnignored,
   RunQuickReviewFinding,
   RunQuickReviewRecord,
   RunGuardAudit,

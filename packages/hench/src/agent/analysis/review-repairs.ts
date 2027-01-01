@@ -21,7 +21,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { lstat, readFile, readlink } from "node:fs/promises";
+import { lstat, readFile, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { exec, execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
@@ -70,12 +70,20 @@ export async function readHead(projectDir: string): Promise<string | undefined> 
  *
  * `git status`, not `git ls-files -o -i --directory`: that also lists a folder
  * that is empty or holds only ignored files, and a new file there is not ignored.
+ * An empty ignored folder is left out: it hides nothing, and what is in it later is new.
  */
 export async function readIgnored(projectDir: string): Promise<(path: string) => boolean> {
   const raw = await readGit(projectDir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
+  const root = (await readGit(projectDir, ["rev-parse", "--show-toplevel"])).trim();
   const ignored = raw.split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3));
   const exact = new Set(ignored);
-  const folders = ignored.filter((path) => path.endsWith("/"));
+  const folders: string[] = [];
+  for (const path of ignored.filter((entry) => entry.endsWith("/"))) {
+    // A folder that cannot be read may hold anything, so it counts as ignored.
+    const empty = await readdir(join(root, path)).then((names) => names.length === 0, () => false);
+    if (empty) exact.delete(path);
+    else folders.push(path);
+  }
   return (path) => exact.has(path) || folders.some((folder) => path.startsWith(folder));
 }
 

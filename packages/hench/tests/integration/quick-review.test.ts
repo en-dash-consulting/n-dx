@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanupProjectDir } from "../helpers/index.js";
 import {
@@ -31,6 +31,8 @@ describe("cliLoop — quick review", () => {
   let cli: ScriptedClaudeCli;
   /** How many of the next working-tree snapshots git fails. */
   let failSnapshots: number;
+  /** Which git calls fail. */
+  let gitFails: (args: readonly string[]) => boolean;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -41,11 +43,17 @@ describe("cliLoop — quick review", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
     cli = createScriptedClaudeCli(actual.spawn);
-    const spawn: ScriptedClaudeCli["spawn"] = (command, args = [], opts) => {
-      const snapshot = args[0] === "status" && args.includes("--no-renames") && !args.includes("--ignored=matching");
-      return cli.spawn(command, snapshot && failSnapshots-- > 0 ? ["status", "--no-such-flag"] : args, opts);
-    };
-    vi.doMock("node:child_process", () => ({ ...actual, spawn }));
+    gitFails = () => false;
+    const isSnapshot = (args: string[]): boolean =>
+      args[0] === "status" && args.includes("--no-renames") && !args.includes("--ignored=matching");
+    const fate = (command: string, args: string[] = []): string[] =>
+      command === "git" && (gitFails(args) || (isSnapshot(args) && failSnapshots-- > 0)) ? ["--no-such-option"] : args;
+    vi.doMock("node:child_process", () => ({
+      ...actual,
+      spawn: (command: string, args?: string[], opts?: unknown) => cli.spawn(command, fate(command, args), opts),
+      execFile: (command: string, args: string[], ...rest: unknown[]) =>
+        (actual.execFile as (...all: unknown[]) => unknown)(command, fate(command, args), ...rest),
+    }));
   });
 
   afterEach(async () => {
@@ -53,6 +61,8 @@ describe("cliLoop — quick review", () => {
     vi.restoreAllMocks();
     await cleanupProjectDir(projectDir);
   });
+
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
 
   /**
    * The work session adds a file and its test and commits them, as the
@@ -143,7 +153,6 @@ describe("cliLoop — quick review", () => {
   });
 
   it("names the operator's files from before the run, both names of a rename, without their contents", async () => {
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
     writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
     writeFileSync(join(projectDir, "old.ts"), "export const kept = 1;\nexport const moved = 2;\n", "utf-8");
     git("add", "mine.ts", "old.ts");
@@ -176,6 +185,106 @@ describe("cliLoop — quick review", () => {
     expect(cli.invocations).toHaveLength(1);
     expect(run.quickReview!.preRunFiles).toEqual(["feature.ts", "moved.ts", "tests/feature.test.ts"]);
     expect(run.quickReview!.notRun).toMatch(/^every changed file may hold changes from before the run/);
+  });
+
+  /** The run takes the ignore rule out; the operator's private files were under it. */
+  const workDropsIgnoreRule = (after: () => void = () => {}): ScriptedTurn => (...args) => {
+    writeFileSync(join(projectDir, ".gitignore"), "# nothing\n", "utf-8");
+    after();
+    return workWritesNewFile(...args);
+  };
+
+  const ignoreBeforeRun = (rule: string): void => {
+    writeFileSync(join(projectDir, ".gitignore"), rule, "utf-8");
+    git("add", ".gitignore");
+    git("commit", "-m", "chore: ignore");
+  };
+
+  it.each([["left untracked", false], ["staged and committed by the run", true]])(
+    "names a file git ignored before the run without its contents, %s", async (_label, committed) => {
+      ignoreBeforeRun("*.log\n");
+      writeFileSync(join(projectDir, "local.log"), "PRIVATE LOG\n", "utf-8");
+      cli.script(workDropsIgnoreRule(() => {
+        if (committed) git("add", ".gitignore", "local.log");
+      }), reviewerSays('{"findings":[]}'));
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      const message = cli.invocations[1]!.stdin;
+      expect(message).not.toContain("PRIVATE LOG");
+      expect(message).toMatch(/Entries git ignored before the run and shows now[^\n]*\n- local\.log\n/);
+      expect(message).toContain("+export const feature = 'quick';");
+      expect(run.quickReview!.preRunFiles).toEqual(["local.log"]);
+    });
+
+  it("names a folder git ignored before the run once, and shows the run's new file beside it", async () => {
+    ignoreBeforeRun("private/\n");
+    mkdirSync(join(projectDir, "private"));
+    for (const name of ["a.txt", "b.txt"]) writeFileSync(join(projectDir, "private", name), "PRIVATE FILE\n", "utf-8");
+    cli.script(workDropsIgnoreRule(), reviewerSays('{"findings":[]}'));
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    const message = cli.invocations[1]!.stdin;
+    expect(message).not.toMatch(/PRIVATE FILE|a\.txt/);
+    expect(message).toContain("+export const feature = 'quick';");
+    expect(run.quickReview!.preRunFiles).toEqual(["private/"]);
+  });
+
+  it.each([
+    ["status", (args: readonly string[]) => args.includes("status")],
+    ["listing of ignored files", (args: readonly string[]) => args.includes("--ignored=matching")],
+  ])("starts no reviewer when git's %s fails before the run", async (_label, fails) => {
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
+    git("add", "mine.ts");
+    git("commit", "-m", "chore: operator file");
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    gitFails = fails;
+    cli.script((...args) => {
+      gitFails = () => false;
+      // Left uncommitted, the edit would stop the completion at the uncommitted-work gate.
+      git("commit", "-am", "chore: sweep up the operator's edit");
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.notRun).toMatch(/^could not read the working tree before the run: git status .*no-such-option/s);
+    expect(run.status).toBe("completed");
+  });
+
+  it.each([
+    ["which files the task added", "--others"],
+    ["where the project is in its repository", "--show-prefix"],
+  ])("starts no reviewer when git cannot say %s after the run", async (_label, flag) => {
+    // Every other git call works, so the committed change alone could be shown. Nothing is
+    // left untracked: the uncommitted-work gate would refuse the completion.
+    cli.script((...args) => {
+      gitFails = (gitArgs) => gitArgs.includes(flag);
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.status).toBe("completed");
+    expect(run.quickReview!.notRun).toMatch(/^could not collect the diff: git .*no-such-option/s);
+    const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(printed).toMatch(/Quick review did not run: could not collect the diff: git .*no-such-option/s);
+  });
+
+  it("starts no reviewer when the run left its branch", async () => {
+    cli.script((...args) => {
+      const turn = workWritesNewFile(...args);
+      git("checkout", "-b", "elsewhere");
+      return turn;
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.notRun).toMatch(/^the diff would be another checkout's: .*HEAD is now on "elsewhere"/);
   });
 
   it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {
@@ -473,13 +582,85 @@ describe("cliLoop — quick review", () => {
           writeFileSync(join(projectDir, "logs", "new.ts"), "new\n", "utf-8");
           return fixSession(fixed, { "feature.ts": GOOD, ".gitignore": "# nothing\n" })(call);
         };
-        const expectUntouched = (): void => {
+        const expectNotCommitted = (): void => {
           for (const path of ["local.log", "logs/old.log", "kept/data.txt"]) {
             expect(read(path)).toBe("mine\n");
             expect(git("log", "--all", "--format=%H", "--", path)).toBe("");
           }
+          expect(git("ls-tree", "-r", "--name-only", "HEAD")).not.toContain("local.log");
+        };
+        const expectUntouched = (): void => {
+          expectNotCommitted();
           expect(read(".gitignore")).toBe(rules);
         };
+        /** Validation runs `first`, then writes .gitignore without its rules while `when` holds. */
+        const validationUnignores = (when: string, first = ""): void => {
+          writeFileSync(join(projectDir, "validate.js"),
+            'const fs = require("node:fs");\n' +
+              'const source = fs.readFileSync("feature.ts", "utf-8");\n' +
+              `${first}\nif (${when}) fs.writeFileSync(".gitignore", "# nothing\\n");\n`, "utf-8");
+          git("commit", "-qam", "test: validation writes .gitignore");
+        };
+
+        describe.each([true, false])("and it is validation that does, after the fix (autoCommit %s)", (autoCommit) => {
+          beforeEach(async () => {
+            if (autoCommit) await setAutoCommit();
+          });
+          const work: ScriptedTurn = (call) => (autoCommit ? workCommitsIt : workLeavesItUncommitted)(call);
+
+          it("keeps a fix whose repair puts the rule back", async () => {
+            validationUnignores('source.includes("= 1;")');
+            const repaired = "export const feature = 2;\n";
+            cli.script(work, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD }),
+              (call) => fixSession(fixed, { "feature.ts": repaired, ".gitignore": rules })(call), checked);
+
+            const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+            expect(cli.invocations[3]!.stdin).toContain("3 file(s): kept/data.txt, local.log, logs/old.log");
+            expect([run.status, run.error]).toEqual(["completed", undefined]);
+            expect(run.quickReview!.fix!.undone).toBeUndefined();
+            expect(git("show", "HEAD:feature.ts")).toBe(repaired);
+            expectUntouched();
+          });
+
+          it("undoes a fix whose repair does not", async () => {
+            validationUnignores('source.includes("= 1;")');
+            cli.script(work, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD }), fixSession(fixed));
+
+            const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+            expect([run.status, run.error]).toEqual(["completed", undefined]);
+            expect(run.quickReview!.fix!.undone).toMatch(/git ignored these files before the fix/);
+            expect(run.quickReview!.fix!.held).toBeUndefined();
+            expect(git("show", "HEAD:feature.ts")).toBe(WORK);
+            expectUntouched();
+          });
+
+          it.each(["validation", "the full test gate"])("fails the run when it does so again after an undo for %s", async (by) => {
+            const drop = 'fs.writeFileSync(".git/drop", "");';
+            validationUnignores('fs.existsSync(".git/drop")', by === "validation" ? `if (source.includes("= 1;")) ${drop}` : "");
+            if (by !== "validation") {
+              writeFileSync(join(projectDir, ".git", "gate.cjs"), `const fs = require("node:fs");\n${drop}\nprocess.exit(1);\n`, "utf-8");
+              await saveConfig(henchDir, { ...(await loadConfig(henchDir)), fullTestCommand: "node .git/gate.cjs" });
+              git("update-index", "--assume-unchanged", ".hench/config.json");
+            }
+            cli.script(work, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD }),
+              by === "validation" ? fixSession(fixed) : checked);
+
+            const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+            expect(run.status).toBe("failed");
+            expect(run.error).toMatch(/^The quick review fix was undone, but .*git ignored these files before the fix/);
+            expect(run.error).toContain("local.log");
+            expect(run.error).toContain("run the task again");
+            expect(run.diagnosis?.summary).toMatch(/was undone, but git still shows files it ignored before the fix/);
+            expect(run.quickReview!.fix!.undone).toBeDefined();
+            expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+            expect(read("feature.ts")).toBe(WORK);
+            expect(git("log", "-1", "--format=%s")).toBe(autoCommit ? "feat: the feature\n" : "test: validation writes .gitignore\n");
+            expectNotCommitted();
+          });
+        });
 
         it.each([true, false])("keeps a fix whose repair puts it back, without the files it had shown (autoCommit %s)", async (autoCommit) => {
           if (autoCommit) await setAutoCommit();
@@ -546,6 +727,26 @@ describe("cliLoop — quick review", () => {
         expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
         expect(read("feature.ts")).toBe(GOOD);
         expect(git("log", "--all", "--format=%H", "--", "feature.ts")).toBe("");
+      });
+
+      it("starts no fix session when the checkout moves to another branch while the reviewer works", async () => {
+        await setAutoCommit();
+        const { heads } = otherBranch();
+        let before: string[] = [];
+        cli.script(workCommitsIt, (call) => {
+          git("checkout", "-q", "other");
+          before = heads();
+          return reviewerSays(FINDINGS)(call);
+        }, fixSession(fixed, { "theirs.ts": "overwritten\n" }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(cli.invocations).toHaveLength(2);
+        expect(run.quickReview!.fix!.notStarted).toMatch(/but HEAD is now on "other"/);
+        expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+        expect([read("theirs.ts"), read("extra.ts")]).toEqual(["theirs\n", "their extra\n"]);
+        expect(git("status", "--porcelain", "--untracked-files=no", "--", ".", ":!.rex", ":!.hench")).toBe("");
+        expect(heads()).toEqual(before);
       });
 
       it("holds the fix and restores nothing when the checkout moves to another branch while it runs", async () => {
@@ -619,6 +820,31 @@ describe("cliLoop — quick review", () => {
         expect(run.review!.failed).toBeUndefined();
         expect(run.review!.repairedFiles).toBeUndefined();
       });
+    });
+
+    it("charges the step and the run once for a check that times out after reporting usage", async () => {
+      const call = "../../src/agent/lifecycle/quick-reviewer-call.js";
+      const timedOut = Object.assign(new Error("codex exec timed out after 5ms"), { tokenUsage: { input: 7, output: 4 } });
+      vi.doMock(call, async (importOriginal) => ({
+        ...(await importOriginal<typeof import("../../src/agent/lifecycle/quick-reviewer-call.js")>()),
+        // Only the check has instructions of its own.
+        createQuickReviewer: (opts: { systemPrompt?: string }) => async () => {
+          if (opts.systemPrompt) throw timedOut;
+          return { text: FINDINGS };
+        },
+      }));
+      try {
+        cli.script(workLeavesItUncommitted, fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "export const feature = 1;\n" }));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(run.quickReview!.fix!.checks).toEqual([{ findings: [], notRun: timedOut.message }]);
+        expect(run.quickReview!.spend).toMatchObject({ turns: 1, input: 7, output: 4 });
+        expect(run.turnTokenUsage!.filter((t) => t.input === 7 && t.output === 4)).toHaveLength(1);
+      } finally {
+        vi.doUnmock(call);
+      }
     });
 
     it("builds a tracked file again from the restored source after an undo", async () => {
@@ -719,11 +945,12 @@ describe("cliLoop — quick review", () => {
       const goodFix = fixSession([{ n: 1, action: "fixed", reason: "a number now" }], { "feature.ts": "export const feature = 1;\n" });
       const checked = reviewerSays('{"findings":[],"summary":"checked"}');
       /** A gate that notes each run and fails while feature.ts matches `rejects`. */
-      const gateRejects = async (rejects: string): Promise<void> => {
+      const gateRejects = async (rejects: string, waitMs = 0): Promise<void> => {
         writeFileSync(
           join(projectDir, "gate.js"),
           'const fs = require("node:fs");\n' +
             'fs.appendFileSync(".git/gate-runs", "x");\n' +
+            `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${waitMs});\n` +
             `if (fs.readFileSync("feature.ts", "utf-8").includes(${JSON.stringify(rejects)})) { console.error("wider test failed"); process.exit(1); }\n`,
           "utf-8",
         );
@@ -761,6 +988,100 @@ describe("cliLoop — quick review", () => {
         expect(gateRuns()).toBe(1);
         expect(run.testGate).toMatchObject({ ran: true, passed: false });
         await expectHeld(run, "export const feature = 1;\n", /the full test gate failed with the fix/);
+      });
+
+      describe.each([true, false])("when the run is stopped (autoCommit %s)", (autoCommit) => {
+        const FIXED = "export const feature = 1;\n";
+        let stop: AbortController;
+        beforeEach(() => { stop = new AbortController(); });
+
+        const runStopped = async (check: ScriptedTurn = checked) => {
+          if (autoCommit) await setAutoCommit();
+          cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, check);
+          return (await runLoop({ quickReview: { reviews: 1 }, abortSignal: stop.signal })).run;
+        };
+        /** Stop the run once it prints a matching line. */
+        const stopAt = (line: RegExp): void => {
+          vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+            if (line.test(args.join(" "))) stop.abort(new Error("interrupted"));
+          });
+        };
+        const gitOut = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+
+        const expectLeftInTree = async (run: Awaited<ReturnType<typeof runStopped>>, first: RegExp): Promise<void> => {
+          expect(stop.signal.aborted).toBe(true);
+          const fix = run.quickReview!.fix!;
+          expect(run.status).toBe("failed");
+          expect(run.error).toMatch(first);
+          expect(run.error).toMatch(/\nThe quick review fix was left in the tree, because the run was stopped before the full test gate passed with it\nFiles: feature\.ts\n/);
+          expect(run.error).toContain(fix.undonePatch!);
+          expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${FIXED}`);
+          expect(fix.held!.files).toEqual(["feature.ts"]);
+          expect([fix.undone, fix.commit]).toEqual([undefined, undefined]);
+          expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred", reason: expect.stringMatching(/the run was stopped/) });
+          expect(JSON.parse(readFileSync(run.quickReview!.reportPath!, "utf-8")).findings[0].outcome).toBe("deferred");
+
+          expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(FIXED);
+          expect(gitOut("diff", "--cached")).not.toContain(FIXED.trim());
+          expect(gitOut("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(FIXED.trim());
+          const { createStore } = await import("@n-dx/rex/dist/store/index.js");
+          expect((await createStore("file", rexDir).getItem("task-1"))!.status).toBe("pending");
+        };
+
+        it("holds a fix the gate rejects after a stop in the check", async () => {
+          await gateRejects("= 1;");
+          const run = await runStopped((call) => {
+            stop.abort(new Error("interrupted"));
+            return checked(call);
+          });
+          expect(gateRuns()).toBe(1);
+          await expectLeftInTree(run, /^Test gate failed/);
+        });
+
+        it("holds a fix the gate rejects after a stop while it ran", async () => {
+          await gateRejects("= 1;", 1_000);
+          const poll = setInterval(() => {
+            if (existsSync(join(projectDir, ".git", "gate-runs"))) stop.abort(new Error("interrupted"));
+          }, 20);
+          try {
+            await expectLeftInTree(await runStopped(), /^Test gate failed/);
+          } finally {
+            clearInterval(poll);
+          }
+          expect(gateRuns()).toBe(1);
+        });
+
+        it("holds the fix when the gate was still waiting for the validation slot", async () => {
+          // Without a task validation, only the gate asks for the slot.
+          const rexConfigPath = join(rexDir, "config.json");
+          const { test: _test, ...rexConfig } = JSON.parse(readFileSync(rexConfigPath, "utf-8")) as Record<string, unknown>;
+          writeFileSync(rexConfigPath, JSON.stringify(rexConfig), "utf-8");
+          const config = await loadConfig(henchDir);
+          await saveConfig(henchDir, { ...config, testGate: { ...config.testGate, hostSlot: true } });
+          await gateRejects("= 1;");
+          const slotDir = join(projectDir, ".git", "validation-slot");
+          vi.stubEnv("NDX_VALIDATION_SLOT_DIR", slotDir);
+          const { acquireValidationSlot } = await import("../../src/process/validation-slot.js");
+          const lease = await acquireValidationSlot({ slotDir, projectDir: "/elsewhere", env: {} });
+          stopAt(/Waiting for the validation slot/);
+          try {
+            await expectLeftInTree(await runStopped(), /^Test gate did not run: /);
+          } finally {
+            await lease.release();
+            vi.unstubAllEnvs();
+          }
+          expect(existsSync(join(projectDir, ".git", "gate-runs"))).toBe(false);
+        });
+
+        it("commits the fix when the stop comes after the gate passed", async () => {
+          await gateRejects("nothing in the file");
+          stopAt(/Test gate: passed/);
+          const run = await runStopped();
+          expect(stop.signal.aborted).toBe(true);
+          expect([run.status, run.error]).toEqual(["completed", undefined]);
+          expect(run.quickReview!.fix!.held).toBeUndefined();
+          expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+        });
       });
 
       it("fails the task when the gate fails again without the fix", async () => {

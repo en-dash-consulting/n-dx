@@ -40,8 +40,7 @@ import { section, subsection, stream, info, detail, warn, withHeartbeat } from "
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
 import type { CreateToolSandboxOptions } from "../../guard/index.js";
 import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason, warnIfTreeKillIncomplete } from "../../process/run-interrupt.js";
-import { captureRunGitOrigin, checkRunGitOrigin } from "../../process/git-origin.js";
-import type { RunGitOrigin } from "../../process/git-origin.js";
+import { checkRunGitOrigin } from "../../process/git-origin.js";
 import { startHostIdentityLookup, validationSlotFromConfig, withSessionValidationSlotDir, type ValidationSlotRunOptions } from "../../process/validation-run.js";
 import type { HostIdentityCache } from "../../process/validation-slot-dir.js";
 import { createSpendGate, priceRunUsd } from "./spend-cap.js";
@@ -84,11 +83,12 @@ import {
   collectQuickReviewDiff,
   formatExposedFiles,
   heldQuickFix,
-  pathsOnDisk,
+  readQuickReviewBaseline,
   writeQuickReviewReply,
   writeQuickReviewReport,
   writeQuickUndonePatch,
 } from "../analysis/quick-review.js";
+import type { QuickReviewBaseline } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -96,7 +96,8 @@ import type {
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
 import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead, readIgnored } from "../analysis/review-repairs.js";
-import { changedIndexPaths, copyDirtyFiles, hashFiles, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
+import { ignoredEntries, ignoredEntry, readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { changedIndexPaths, copyDirtyFiles, hashFiles, pathsInCommit, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
 import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
@@ -147,10 +148,10 @@ import { UsageMessageFilter } from "../../prd/llm-gateway.js";
 import { LLM_VENDOR, resolveCodexCliEffort, resolveVendorModel, resolveTaskModel, resolveReviewModel, VENDOR_CONTEXT_CHAR_LIMITS, spawnCli, terminateProcessTree, diagnoseCliInvocation, diagnoseCliNotFound, classifyLLMError, isAuthError, relativeToRoot, resolveLayout, agentPromptSection } from "../../prd/llm-gateway.js";
 import { appendAgentPrompt } from "../planning/prompt.js";
 import { prdLayout } from "../../prd/rex-gateway.js";
-import { reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
+import { PRD_COMMIT_PATHS, reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
 import { resolveAgentCliEffort } from "./agent-effort.js";
 import { BOOKKEEPING_PATHS } from "../../store/paths.js";
-import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
+import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import {
   createCodexScratch,
   assertCodexScratchEnvironment,
@@ -174,8 +175,6 @@ import {
   captureBaselineDirectories,
   type DirectoryBaseline,
   captureBaselineDirty,
-  hasPreRunWorkOutsidePrd,
-  captureBaselineRenameSources,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -2083,11 +2082,12 @@ export interface QuickFixSessionContext {
   /** Why the token budget allows no further session, or undefined. Asked before each one. */
   budgetReached?: () => string | undefined;
   /**
-   * True when the tree held changes outside the PRD before the run
-   * (`--allow-dirty`). No fix session starts then: the fix would meet the
-   * operator's changes, and nothing could tell the two apart.
+   * The tree and its checkout before the run. Every step of the fix is held to
+   * that checkout, and no session starts once it moved. Nor does one start
+   * when the tree held changes outside the PRD then (`--allow-dirty`): the fix
+   * would meet the operator's changes, and nothing could tell the two apart.
    */
-  preRunWork: boolean;
+  treeBefore: QuickReviewBaseline;
   pidHolder?: Pick<LiveSpawnProgress, "vendorPid">;
   spawnBounds?: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate">;
   configBackstop?: ConfigBackstop;
@@ -2110,8 +2110,8 @@ export interface QuickFixSessionContext {
  * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
  * The index is read around each session too, because Codex can stage from its
  * shell. A Claude session cannot, so what is staged during one is somebody
- * else's and is left alone. So is a file git ignored before the session, even
- * when the fix made it visible ({@link QuickFixSessionResult.exposed}), and
+ * else's and is left alone. So is a file git ignored before the run or the
+ * session, even when it is visible now ({@link QuickFixSessionResult.exposed}), and
  * everything once the checkout moved ({@link checkoutMoved}). A file git tracks
  * that validation then builds from the fix joins it
  * ({@link QuickFixSessionResult.rebuilt}).
@@ -2128,25 +2128,33 @@ async function runQuickFixSession(
   const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
-  if (ctx.preRunWork) {
-    return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
-  }
+  const repoPrefix = await repoRelativePrefix(ctx.projectDir);
+  const preRunWork = ctx.treeBefore.baselineDirty.some((path) =>
+    !isHenchRuntimeArtifact(path, repoPrefix) && !matchesProjectPath(path, PRD_COMMIT_PATHS, repoPrefix));
+  if (preRunWork) return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
 
   const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
-  const origin = captureRunGitOrigin(ctx.projectDir);
-  if (!origin.worktreeRoot) return { ...base, notStarted: "git could not say which checkout this is" };
   let copies: FileCopies;
+  const ignoredBeforeRun = (path: string): boolean => ignoredEntry(path, ctx.treeBefore.wasIgnored) !== undefined;
   let wasIgnored: QuickFixStart["wasIgnored"];
   let index: IndexEntries = new Map();
   try {
     copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
-    wasIgnored = await readIgnored(ctx.projectDir);
+    const ignoredNow = await readIgnored(ctx.projectDir);
+    wasIgnored = (path) => ignoredBeforeRun(path) || ignoredNow(path);
     if (canStage) index = await readIndex(copies.root);
   } catch (err) {
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
   }
 
-  const start: QuickFixStart = { origin, head: copies.head, wasIgnored };
+  // The session's edits to such a file could not be told from the run's, nor left out of what it reads.
+  const shownNow = ignoredEntries(
+    [...copies.files.keys()].filter((path) => !isHenchRuntimeArtifact(path, repoPrefix)), ctx.treeBefore.wasIgnored);
+  if (shownNow.length > 0) {
+    return { ...base, notStarted: `git ignored these files before the run and shows them now: ${formatExposedFiles(shownNow)}` };
+  }
+
+  const start: QuickFixStart = { head: copies.head, wasIgnored };
   const refuseIfMoved = async (): Promise<void> => {
     const moved = await checkoutMoved(ctx, start);
     if (moved) throw new Error(moved);
@@ -2183,7 +2191,7 @@ async function runQuickFixSession(
       const { paths } = await changedSince(ctx, start, since);
       if (paths.length === 0) return [];
       const tracked = await readIndex(copies.root);
-      return paths.filter((path) => tracked.has(path));
+      return paths.filter((path) => tracked.has(path) && !wasIgnored(path));
     };
     // Once more after a failure, as after the session.
     const paths = await read().catch(read);
@@ -2195,12 +2203,18 @@ async function runQuickFixSession(
     const head = await readHead(ctx.projectDir);
     const committed = copies.head && head && head !== copies.head ? await committedPaths(ctx.projectDir, copies.head, head) : [];
     const visible = [...(await snapshotDirtyState(ctx.projectDir)).keys(), ...committed];
-    return [...new Set(visible)].filter(wasIgnored).sort();
+    // Asked last: what another checkout shows says nothing about this one.
+    await refuseIfMoved();
+    return [...new Set(visible)].filter((path) => wasIgnored(path) && !isHenchRuntimeArtifact(path, repoPrefix)).sort();
   };
   const undo = async (): Promise<string[]> => {
     const paths = [...touched];
     await refuseIfMoved();
-    await restoreFiles(copies, paths);
+    // A file git ignored before the run, committed since and changed by the fix, goes back to that commit.
+    const head = copies.head;
+    const changedPrivate = head ? (await exposed()).filter((path) => !path.endsWith("/") && !copies.files.has(path)) : [];
+    const committedPrivate = head && changedPrivate.length > 0 ? await pathsInCommit(copies.root, head, changedPrivate) : [];
+    await restoreFiles(copies, [...paths, ...committedPrivate]);
     await restoreIndex(copies, index, [...staged]);
     // A commit of the session's, or a rule outside the repository, still shows them.
     const shown = await exposed();
@@ -2221,8 +2235,6 @@ async function runQuickFixSession(
     ? async (repairMessage: string): Promise<QuickFixSessionResult> => {
         if (resumed) throw new Error("the fix session was already resumed once");
         resumed = true;
-        const moved = await checkoutMoved(ctx, start);
-        if (moved) return { ...base, unknown: moved };
         stream("Fix", "Resuming the fix session for its one repair...");
         emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
         const repair = await spawnAndNoteStaged(repairMessage, canStage ? await readIndex(copies.root) : index, sessionId);
@@ -2240,8 +2252,6 @@ async function runQuickFixSession(
 
 /** What was there before the fix session, to tell its changes from anything else's. */
 interface QuickFixStart {
-  /** The checkout it started in. */
-  origin: RunGitOrigin;
   /** HEAD then; undefined in a repository with no commit yet. */
   head?: string;
   /** Whether git ignored a repository-relative path then. */
@@ -2250,12 +2260,12 @@ interface QuickFixStart {
 
 /**
  * Why the tree can no longer be compared with the one the fix started from, or
- * undefined when it can: another worktree or branch, or a HEAD the session
- * cannot have moved. Only Codex has a shell to commit from, and a commit of
- * its own follows the HEAD it started at.
+ * undefined when it can: another worktree or branch than before the run, or a
+ * HEAD the session cannot have moved. Only Codex has a shell to commit from,
+ * and a commit of its own follows the HEAD it started at.
  */
 async function checkoutMoved(ctx: QuickFixSessionContext, start: QuickFixStart): Promise<string | undefined> {
-  const drift = checkRunGitOrigin(ctx.projectDir, start.origin);
+  const drift = checkRunGitOrigin(ctx.projectDir, ctx.treeBefore.origin);
   if (drift) return drift;
   const head = await readHead(ctx.projectDir);
   if (head === start.head) return undefined;
@@ -2323,6 +2333,9 @@ async function spawnQuickFix(
   let before: TreeState;
   try {
     before = await readTree(ctx.projectDir);
+    // Last before the spawn: the session edits whatever is checked out.
+    const moved = await checkoutMoved(ctx, start);
+    if (moved) return { result: { ...base, ...(resumeSessionId ? { unknown: moved } : { notStarted: moved }) } };
   } catch (err) {
     return { result: { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` } };
   }
@@ -2888,6 +2901,8 @@ interface SuccessContext {
   /** Untracked files present before the run, for scoped rollback (#303). */
   baselineUntracked?: string[];
   baselineDirectories?: DirectoryBaseline;
+  /** What git ignored before the run: a rollback keeps it. */
+  ignoredBefore?: IgnoredBeforeRun;
   /** Per-attempt EventAccumulator (event pipeline path). */
   attemptAccumulator?: EventAccumulator;
   /** Cross-retry EventAccumulator (event pipeline path). */
@@ -3022,6 +3037,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         autonomous: ctx.autonomous,
         baselineUntracked: ctx.baselineUntracked,
         baselineDirectories: ctx.baselineDirectories,
+        ignoredBefore: ctx.ignoredBefore,
       });
       if (reviewGate.rejected) {
         run.summary = result.summary;
@@ -3520,6 +3536,8 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // Snapshot everything already dirty, so the run's own work can be told
   // apart from the operator's at commit time (see stageRunWork).
   const baselineDirty = await captureBaselineDirty(projectDir);
+  // Read now: once the run takes a rule away, nothing tells these files from new ones.
+  const ignoredBefore = await readIgnoredBeforeRun(projectDir);
 
   // Quick review: fresh reviewers of the executor's own vendor, on the review
   // model, each one model call with no tools. Bounded like every other
@@ -3528,17 +3546,10 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const quickReviewOpts = opts.quickReview;
   // Its fix, while the test gate may still undo it.
   const standingQuickFix: { fix?: StandingQuickFix } = {};
-  // Taken before the executor runs: changes already in the tree keep the fix
-  // session from starting (see QuickFixSessionContext.preRunWork).
-  const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
-  const quickReviewBaseline = quickReviewOpts
-    ? {
-        baselineUntracked,
-        baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)],
-        baselineOnDisk: await pathsOnDisk(projectDir, [...new Set([...baselineUntracked, ...baselineDirty])]),
-      }
-    : undefined;
-  const quickReview = quickReviewOpts
+  // Its own record of the tree, taken before the agent starts: the baselines
+  // above read a failed git as a clean tree, and would show the operator's work.
+  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir, ignoredBefore) : undefined;
+  const quickReview = quickReviewOpts && treeBefore
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
         const reviewerOptions = {
@@ -3556,7 +3567,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           const check = checkTokenBudget(run.tokenUsage, config.tokenBudget);
           return check.exceeded ? formatBudgetExceeded(check) : undefined;
         };
-        const fixContext: QuickFixSessionContext = {
+        const fixContext: Omit<QuickFixSessionContext, "treeBefore"> = {
           adapter, vendor, cliBinary, cliEnv, policy,
           model: eventModel,
           spawnModel: opts.spawnModel,
@@ -3565,28 +3576,41 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           henchDir,
           maxTurns,
           budgetReached,
-          preRunWork,
           pidHolder: liveProgress,
           spawnBounds,
           configBackstop: opts.configBackstop,
         };
+        // From the checked record: `startingHead` is undefined when git failed, and a
+        // diff against HEAD would then miss what the run committed.
+        const base = "unavailable" in treeBefore ? undefined : treeBefore.baseline.origin.startHead;
         return async (run: RunRecord, validate: () => Promise<{ valid: boolean; reason?: string }>) => {
           const { standing } = await runQuickReviewStep({
             validate,
             run, reviews: quickReviewOpts.reviews, model,
-            taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base: startingHead,
+            taskTitle: brief.task.title, taskBrief: pairTaskBrief(brief.task), base,
             preflight: async () => {
               if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
+              if ("unavailable" in treeBefore) return `could not read the working tree before the run: ${treeBefore.unavailable}`;
+              const moved = checkRunGitOrigin(projectDir, treeBefore.baseline.origin);
+              if (moved) return `the diff would be another checkout's: ${moved}`;
               return budgetReached() ?? (await spendGate?.())?.message;
             },
-            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...quickReviewBaseline }),
+            collect: async () => {
+              // Refused above; never collect without the record.
+              if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
+              return collectQuickReviewDiff(projectDir, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...treeBefore.baseline });
+            },
             review: (prompt) => reviewer!(prompt),
             ...(checker ? { check: checker } : {}),
             save: () => saveRun(henchDir, run),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
             price: (spend, priceModel) => priceRunUsd({ tokenUsage: spend, model: priceModel }),
-            fix: (message, findings) => runQuickFixSession(fixContext, run, message, findings.length),
+            fix: async (message, findings) => {
+              // As in collect.
+              if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
+              return runQuickFixSession({ ...fixContext, treeBefore: treeBefore.baseline }, run, message, findings.length);
+            },
             writeReport: (findings) =>
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
             saveReply: (source, text) => writeQuickReviewReply(henchDir, run.id, source, text),
@@ -3637,6 +3661,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         baselineUntracked,
         baselineDirectories,
         baselineDirty,
+        ignoredBefore,
         reviewOptional: opts.reviewOptional,
         // Stops a retried gate still queued for the validation slot.
         abortSignal: opts.abortSignal,
@@ -3698,7 +3723,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // run's pre-run commit gate offers the leftovers as a checkpoint. Set a
   // positive timeout to restore the timer, knowing it commits unverified.
   const commitWatcher: CommitMsgWatcher = startCommitMsgWatcher(
-    commitMsgWatcherOptions(run, taskId, config, projectDir),
+    { ...commitMsgWatcherOptions(run, taskId, config, projectDir), ...(ignoredBefore ? { ignoredBefore } : {}) },
   );
 
   // Prompt section diagnostics — captured on first attempt, stored on run record.
@@ -4297,6 +4322,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           autonomous,
           baselineUntracked,
           baselineDirectories,
+          ignoredBefore,
           attemptAccumulator,
           runAccumulator,
           readOnlyRetryAvailable: lastSpawnForked && !readOnlyRetryUsed,
@@ -4408,11 +4434,12 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     baselineUntracked,
     baselineDirectories,
     baselineDirty,
+    ignoredBefore,
     startingHead,
     reviewOptional: opts.reviewOptional,
     configBackstop: opts.configBackstop,
     abortSignal: opts.abortSignal,
-    undoQuickFix: standingQuickFix.fix?.undo,
+    standingQuickFix: standingQuickFix.fix,
   });
 
   // Retry overhead, recorded whatever the outcome: a task that took four

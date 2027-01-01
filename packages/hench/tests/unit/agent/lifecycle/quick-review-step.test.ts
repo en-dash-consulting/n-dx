@@ -14,6 +14,7 @@ import type {
 } from "../../../../src/agent/lifecycle/quick-review-step.js";
 import { formatRunQuickReviewStatus, heldQuickFix } from "../../../../src/agent/analysis/quick-review.js";
 import type { QuickReviewDiff } from "../../../../src/agent/analysis/quick-review.js";
+import { chargeQuickReviewToRun } from "../../../../src/agent/lifecycle/cli-loop.js";
 import type { RunRecord } from "../../../../src/schema/index.js";
 
 const SCOPE: QuickReviewDiff = {
@@ -303,7 +304,60 @@ describe("runQuickReviewStep — what it records", () => {
     expect(record.durationMs).toBe(500);
   });
 
-  it("writes the findings in full and records where", async () => {
+  it("charges a failed call's tokens once, as it fails, beside those of one that succeeds", async () => {
+    const run = { ...newRun(), tokenUsage: { input: 0, output: 0 } } as RunRecord;
+    const charged: object[] = [];
+    let release!: () => void;
+    const failureCharged = new Promise<void>((resolve) => { release = resolve; });
+    const { record, usage } = await runQuickReviewStep(deps({
+      run,
+      reviews: 2,
+      review: async (_prompt, reviewer) => {
+        if (reviewer === 1) {
+          throw Object.assign(new Error("call timed out after 300ms"), {
+            tokenUsage: { input: 70, output: 5, cacheReadInput: 30 },
+          });
+        }
+        // Hangs unless the failure is charged while this call still runs.
+        await failureCharged;
+        return reply([]);
+      },
+      charge: (tokens) => {
+        charged.push(tokens);
+        chargeQuickReviewToRun(run, tokens, "claude-opus-5", "claude");
+        release();
+      },
+    }));
+    expect(charged).toEqual([{ input: 70, output: 5, cacheReadInput: 30 }, { input: 100, output: 10 }]);
+    expect(usage).toEqual(charged);
+    expect(record.spend).toEqual({ turns: 2, input: 170, output: 15, cacheCreationInput: 0, cacheReadInput: 30 });
+    expect(run.tokenUsage).toMatchObject({ input: 170, output: 15, cacheReadInput: 30 });
+    expect(run.turnTokenUsage).toHaveLength(2);
+    expect(record.usable).toBe(1);
+    expect(record.failures).toEqual(["reviewer 1: call timed out after 300ms"]);
+  });
+
+  it.each([
+    ["no usage", {}],
+    ["undefined usage", { tokenUsage: undefined }],
+    ["a counter that is not a number", { tokenUsage: { input: "70", output: 5 } }],
+    ["a missing counter", { tokenUsage: { input: 70 } }],
+    ["a NaN counter", { tokenUsage: { input: NaN, output: 5 } }],
+    ["a negative cache counter", { tokenUsage: { input: 70, output: 5, cacheReadInput: -1 } }],
+  ])("charges nothing for a failed call whose error has %s", async (_label, carried) => {
+    const charge = vi.fn();
+    const { record, usage } = await runQuickReviewStep(deps({
+      reviews: 1,
+      charge,
+      review: async () => { throw Object.assign(new Error("down"), carried); },
+    }));
+    expect(charge).not.toHaveBeenCalled();
+    expect(usage).toEqual([]);
+    expect(record.spend).toBeUndefined();
+    expect(record.failures).toEqual(["reviewer 1: down"]);
+  });
+
+  it("writes the findings in full and records where",async () => {
     const written: unknown[] = [];
     const { record } = await runQuickReviewStep(deps({
       reviews: 1,
@@ -579,6 +633,25 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(stuck.standing).toBeUndefined();
   });
 
+  it("holds a standing fix on request even when its changes cannot be saved", async () => {
+    const undo = vi.fn(async () => [] as string[]);
+    const unstage = vi.fn(async () => {});
+    const { record, standing } = await runQuickReviewStep(deps({
+      ...one,
+      fix: async () => ({
+        vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo, unstage,
+        contents: async () => "hash",
+        savePatch: async () => { throw new Error("ENOSPC"); },
+      }),
+    }));
+    await standing!.hold("was left in the tree");
+    expect(undo).not.toHaveBeenCalled();
+    expect(unstage).toHaveBeenCalledTimes(1);
+    expect(record.fix?.held).toEqual({ reason: "was left in the tree", files: ["src/a.ts"] });
+    expect(record.fix?.undonePatch).toBeUndefined();
+    expect(record.findings[0]).toMatchObject({ outcome: "deferred", reason: "the fix was left in the tree" });
+  });
+
   it("holds the fix without an undo when which files its repair changed cannot be told", async () => {
     const undo = vi.fn(async () => [] as string[]);
     const { record, standing } = await runQuickReviewStep(deps({
@@ -611,6 +684,25 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(record.fix?.undone).toContain("12 file(s): 0.log, 1.log, 2.log, 3.log, 4.log, 5.log, 6.log, 7.log, 8.log, 9.log and 2 more");
     // Only the run after the undo.
     expect(validate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["with the output of a failed validation", false, [[], ["a.log"]], /Tests failed[\s\S]*1 file\(s\): a\.log/],
+    ["when they show after the last check", true, [[], [], ["a.log"]], /1 file\(s\): a\.log/],
+  ])("asks the one repair to hide ignored files again, %s", async (_label, valid, shown, asked) => {
+    const resume = vi.fn(async (_message: string): Promise<QuickFixSessionResult> => ({
+      vendor: "claude", model: "m", changedFiles: [".gitignore"], answer,
+    }));
+    const exposed = vi.fn(async () => shown.shift() ?? []);
+    const { record } = await runQuickReviewStep(deps({
+      ...one,
+      validate: vi.fn(async () => ({ valid: true })).mockResolvedValueOnce(valid ? { valid } : failed("Tests failed") as never),
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo: async () => [], exposed, resume }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(resume.mock.calls[0]![0]).toMatch(asked);
+    expect(record.fix?.undone).toBeUndefined();
+    expect(record.fix?.repair?.after).toBe("validation");
   });
 
   it("settles the findings again from a repair's answer, and keeps what it leaves out or cannot say", async () => {
