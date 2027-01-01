@@ -28,6 +28,8 @@ describe("cliLoop — quick review", () => {
   let henchDir: string;
   let rexDir: string;
   let cli: ScriptedClaudeCli;
+  /** Which git calls fail. */
+  let gitFails: (args: readonly string[]) => boolean;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -37,7 +39,15 @@ describe("cliLoop — quick review", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
     cli = createScriptedClaudeCli(actual.spawn);
-    vi.doMock("node:child_process", () => ({ ...actual, spawn: cli.spawn }));
+    gitFails = () => false;
+    const fate = (command: string, args: string[] = []): string[] =>
+      command === "git" && gitFails(args) ? ["--no-such-option"] : args;
+    vi.doMock("node:child_process", () => ({
+      ...actual,
+      spawn: (command: string, args?: string[], opts?: unknown) => cli.spawn(command, fate(command, args), opts),
+      execFile: (command: string, args: string[], ...rest: unknown[]) =>
+        (actual.execFile as (...all: unknown[]) => unknown)(command, fate(command, args), ...rest),
+    }));
   });
 
   afterEach(async () => {
@@ -45,6 +55,8 @@ describe("cliLoop — quick review", () => {
     vi.restoreAllMocks();
     await cleanupProjectDir(projectDir);
   });
+
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
 
   /**
    * The work session adds a file and its test and commits them, as the
@@ -118,7 +130,6 @@ describe("cliLoop — quick review", () => {
   });
 
   it("names the operator's files from before the run, both names of a rename, without their contents", async () => {
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, stdio: "ignore" });
     writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
     writeFileSync(join(projectDir, "old.ts"), "export const kept = 1;\nexport const moved = 2;\n", "utf-8");
     git("add", "mine.ts", "old.ts");
@@ -151,6 +162,86 @@ describe("cliLoop — quick review", () => {
     expect(cli.invocations).toHaveLength(1);
     expect(run.quickReview!.preRunFiles).toEqual(["feature.ts", "moved.ts", "tests/feature.test.ts"]);
     expect(run.quickReview!.notRun).toMatch(/^every changed file may hold changes from before the run/);
+  });
+
+  /** The run takes the ignore rule out; the operator's private files were under it. */
+  const workDropsIgnoreRule = (after: () => void = () => {}): ScriptedTurn => (...args) => {
+    writeFileSync(join(projectDir, ".gitignore"), "# nothing\n", "utf-8");
+    after();
+    return workWritesNewFile(...args);
+  };
+
+  const ignoreBeforeRun = (rule: string): void => {
+    writeFileSync(join(projectDir, ".gitignore"), rule, "utf-8");
+    git("add", ".gitignore");
+    git("commit", "-m", "chore: ignore");
+  };
+
+  it.each([["left untracked", false], ["staged and committed by the run", true]])(
+    "names a file git ignored before the run without its contents, %s", async (_label, committed) => {
+      ignoreBeforeRun("*.log\n");
+      writeFileSync(join(projectDir, "local.log"), "PRIVATE LOG\n", "utf-8");
+      cli.script(workDropsIgnoreRule(() => {
+        if (committed) git("add", ".gitignore", "local.log");
+      }), reviewerSays('{"findings":[]}'));
+
+      const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+      const message = cli.invocations[1]!.stdin;
+      expect(message).not.toContain("PRIVATE LOG");
+      expect(message).toMatch(/Entries git ignored before the run and shows now[^\n]*\n- local\.log\n/);
+      expect(message).toContain("+export const feature = 'quick';");
+      expect(run.quickReview!.preRunFiles).toEqual(["local.log"]);
+    });
+
+  it("names a folder git ignored before the run once, and shows the run's new file beside it", async () => {
+    ignoreBeforeRun("private/\n");
+    mkdirSync(join(projectDir, "private"));
+    for (const name of ["a.txt", "b.txt"]) writeFileSync(join(projectDir, "private", name), "PRIVATE FILE\n", "utf-8");
+    cli.script(workDropsIgnoreRule(), reviewerSays('{"findings":[]}'));
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    const message = cli.invocations[1]!.stdin;
+    expect(message).not.toMatch(/PRIVATE FILE|a\.txt/);
+    expect(message).toContain("+export const feature = 'quick';");
+    expect(run.quickReview!.preRunFiles).toEqual(["private/"]);
+  });
+
+  it.each([
+    ["status", (args: readonly string[]) => args.includes("status")],
+    ["listing of ignored files", (args: readonly string[]) => args.includes("--ignored=matching")],
+  ])("starts no reviewer when git's %s fails before the run", async (_label, fails) => {
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 1;\n", "utf-8");
+    git("add", "mine.ts");
+    git("commit", "-m", "chore: operator file");
+    writeFileSync(join(projectDir, "mine.ts"), "export const mine = 'OPERATOR EDIT';\n", "utf-8");
+    gitFails = fails;
+    cli.script((...args) => {
+      gitFails = () => false;
+      // Left uncommitted, the edit would stop the completion at the uncommitted-work gate.
+      git("commit", "-am", "chore: sweep up the operator's edit");
+      return workWritesNewFile(...args);
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.notRun).toMatch(/^could not read the working tree before the run: git status .*no-such-option/s);
+    expect(run.status).toBe("completed");
+  });
+
+  it("starts no reviewer when the run left its branch", async () => {
+    cli.script((...args) => {
+      const turn = workWritesNewFile(...args);
+      git("checkout", "-b", "elsewhere");
+      return turn;
+    });
+
+    const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect(cli.invocations).toHaveLength(1);
+    expect(run.quickReview!.notRun).toMatch(/^the diff would be another checkout's: .*HEAD is now on "elsewhere"/);
   });
 
   it("writes the findings beside the review reports and charges the reviewers to the run at the review model", async () => {

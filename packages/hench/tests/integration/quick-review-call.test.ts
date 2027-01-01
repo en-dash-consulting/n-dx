@@ -15,15 +15,10 @@ import {
   QUICK_REVIEW_PROMPT,
   buildQuickReviewMessage,
   collectQuickReviewDiff,
-  pathsOnDisk,
+  readQuickReviewBaseline,
   untrackedFileDiff,
   writeQuickReviewReply,
 } from "../../src/agent/analysis/quick-review.js";
-import {
-  captureBaselineDirty,
-  captureBaselineRenameSources,
-  captureBaselineUntracked,
-} from "../../src/agent/lifecycle/shared.js";
 import { createQuickReviewer, QUICK_REVIEW_CLAUDE_FLAGS } from "../../src/agent/lifecycle/quick-reviewer-call.js";
 import { BOOKKEEPING_PATHS } from "../../src/store/paths.js";
 
@@ -198,13 +193,9 @@ describe("what the reviewers must not see", () => {
 
   /** Snapshot what is dirty now, as cli-loop does before the agent starts. */
   const snapshot = async () => {
-    const baselineUntracked = await captureBaselineUntracked(repo);
-    const dirty = await captureBaselineDirty(repo);
-    return {
-      baselineUntracked,
-      baselineDirty: [...dirty, ...await captureBaselineRenameSources(repo)],
-      baselineOnDisk: await pathsOnDisk(repo, [...new Set([...baselineUntracked, ...dirty])]),
-    };
+    const read = await readQuickReviewBaseline(repo);
+    if ("unavailable" in read) throw new Error(read.unavailable);
+    return read.baseline;
   };
 
   async function collect(baseline: Partial<Awaited<ReturnType<typeof snapshot>>> = {}) {
@@ -368,6 +359,49 @@ describe("what the reviewers must not see", () => {
     expect(scope.files).toEqual(["added.ts"]);
     expect(message).toContain("+export const added = 'shown';");
     expect(message).not.toContain(PRIVATE);
+  });
+});
+
+describe("what git ignored before the run", () => {
+  let repo: string;
+
+  beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "hench-quick-ignored-"));
+    git(repo, "init", "-q");
+    git(repo, "config", "user.email", "t@example.com");
+    git(repo, "config", "user.name", "T");
+    git(repo, "config", "commit.gpgsign", "false");
+  });
+
+  afterEach(() => rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+
+  it("names at most ten entries and counts the rest, a folder and a nested repository once", async () => {
+    writeFileSync(join(repo, ".gitignore"), "*.log\nprivate/\nnested/\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "base");
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    for (let i = 10; i < 20; i++) writeFileSync(join(repo, `${i}.log`), "PRIVATE");
+    mkdirSync(join(repo, "private", "deep"), { recursive: true });
+    for (const name of ["a.txt", "deep/b.txt"]) writeFileSync(join(repo, "private", name), "PRIVATE");
+    mkdirSync(join(repo, "nested"));
+    git(join(repo, "nested"), "init", "-q");
+    writeFileSync(join(repo, "nested", "c.txt"), "PRIVATE");
+    const read = await readQuickReviewBaseline(repo);
+    if ("unavailable" in read) throw new Error(read.unavailable);
+
+    writeFileSync(join(repo, ".gitignore"), "");
+    writeFileSync(join(repo, "new.ts"), "export const fresh = 1;\n");
+    const scope = await collectQuickReviewDiff(repo, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...read.baseline });
+
+    expect(scope.unignored).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `${i + 10}.log`), "and 2 more that git ignored before the run",
+    ]);
+    expect(scope.files).toEqual([".gitignore", "new.ts"]);
+    expect(scope.diff).not.toContain("PRIVATE");
+  });
+
+  it("gives a reason instead of an empty record when git cannot name the checkout", async () => {
+    expect(await readQuickReviewBaseline(repo)).toEqual({ unavailable: "git could not say which commit is checked out" });
   });
 });
 

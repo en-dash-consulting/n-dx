@@ -149,7 +149,7 @@ export async function runQuickReviewStep(deps: QuickReviewStepDeps): Promise<Qui
     return done();
   }
   if (scope.omittedFiles.length > 0) record.omittedFiles = scope.omittedFiles;
-  const preRun = scope.preRunFiles ?? [];
+  const preRun = [...(scope.preRunFiles ?? []), ...(scope.unignored ?? [])];
   if (preRun.length > 0) record.preRunFiles = preRun;
   const unread = scope.unreadFiles ?? [];
   const failures: string[] = [];

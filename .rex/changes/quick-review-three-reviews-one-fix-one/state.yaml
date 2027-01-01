@@ -1,7 +1,14 @@
 schema: "rex/v2"
 items:
   "089ac496-fa14-4c5c-9568-5c36c73a8b56":
-    lastModified: "2027-01-01T00:12:33.486Z"
+    status: "completed"
+    startedAt: "2027-01-01T00:12:56.052Z"
+    completedAt: "2027-01-01T00:20:58.480Z"
+    endedAt: "2027-01-01T00:20:58.480Z"
+    activeIntervals: [{"end":"2027-01-01T00:20:58.480Z","start":"2027-01-01T00:12:56.052Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "readQuickReviewBaseline takes one checked record before the executor starts; what git ignored then is named and never shown; no reviewer starts without the record or after the checkout moved."
+    lastModified: "2027-01-01T00:20:58.480Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "0cc2269c-1040-4184-b669-601aff34778c":
     status: "completed"

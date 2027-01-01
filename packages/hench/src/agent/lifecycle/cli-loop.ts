@@ -71,7 +71,7 @@ import type { ReviewFinding } from "../analysis/adversarial-review.js";
 import { runPairReviewRounds } from "./pair-review-rounds.js";
 import { runQuickReviewStep } from "./quick-review-step.js";
 import { createQuickReviewer, quickReviewSupported } from "./quick-reviewer-call.js";
-import { collectQuickReviewDiff, pathsOnDisk, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
+import { collectQuickReviewDiff, readQuickReviewBaseline, writeQuickReviewReply, writeQuickReviewReport } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -132,6 +132,7 @@ import { reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
 import { resolveAgentCliEffort } from "./agent-effort.js";
 import { BOOKKEEPING_PATHS } from "../../store/paths.js";
 import { matchesProjectPath } from "../../store/artifacts.js";
+import { checkRunGitOrigin } from "../../process/git-origin.js";
 import {
   createCodexScratch,
   assertCodexScratchEnvironment,
@@ -155,7 +156,6 @@ import {
   captureBaselineDirectories,
   type DirectoryBaseline,
   captureBaselineDirty,
-  captureBaselineRenameSources,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -3034,14 +3034,10 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // session of the run: its interrupt and time limit reach each call, and the
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
-  const quickReviewBaseline = quickReviewOpts
-    ? {
-        baselineUntracked,
-        baselineDirty: [...baselineDirty, ...await captureBaselineRenameSources(projectDir)],
-        baselineOnDisk: await pathsOnDisk(projectDir, [...new Set([...baselineUntracked, ...baselineDirty])]),
-      }
-    : undefined;
-  const quickReview = quickReviewOpts
+  // Its own record of the tree, taken before the agent starts: the baselines
+  // above read a failed git as a clean tree, and would show the operator's work.
+  const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir) : undefined;
+  const quickReview = quickReviewOpts && treeBefore
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
         const reviewer = quickReviewSupported(vendor)
@@ -3059,9 +3055,16 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             preflight: async () => {
               if (!reviewer) return `the ${vendor} vendor has no CLI to run quick reviewers on`;
               if (opts.abortSignal?.aborted) return describeAbortReason(opts.abortSignal.reason);
+              if ("unavailable" in treeBefore) return `could not read the working tree before the run: ${treeBefore.unavailable}`;
+              const moved = checkRunGitOrigin(projectDir, treeBefore.baseline.origin);
+              if (moved) return `the diff would be another checkout's: ${moved}`;
               return (await spendGate?.())?.message;
             },
-            collect: () => collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...quickReviewBaseline }),
+            collect: async () => {
+              // Refused above; never collect without the record.
+              if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
+              return collectQuickReviewDiff(projectDir, startingHead, { bookkeepingPaths: BOOKKEEPING_PATHS, ...treeBefore.baseline });
+            },
             review: (prompt) => reviewer!(prompt),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
             price: (spend) => priceRunUsd({ tokenUsage: spend, model }),

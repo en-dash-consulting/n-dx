@@ -7,7 +7,8 @@
  * added to the diff with their contents, because a reviewer with no tools
  * cannot open them. A symlink is shown as its own text, never its target.
  * Changed test files are named, not shown, as in the trials; so are files that
- * hold, or may hold, changes from before the run, which are not the run's to show.
+ * hold, or may hold, changes from before the run, which are not the run's to show,
+ * and what git ignored before the run.
  * An over-long diff is cut between files, and the files left out are named.
  *
  * The sequencing (starting the reviewers together, settling what they found)
@@ -21,12 +22,14 @@ import type { Stats } from "node:fs";
 import { lstat, mkdir, open, readFile, readlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { exec } from "../../process/exec.js";
+import { captureRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
 import type { RunQuickReviewFinding, RunQuickReviewRecord } from "../../schema/index.js";
 import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js";
 import type { ReviewFinding } from "./adversarial-review.js";
 import { listUntrackedPaths } from "./review.js";
+import { GIT_MAX_BUFFER, readGit, readIgnored } from "./review-repairs.js";
 
 /**
  * The reviewer prompt used in the trials (2026-12-29 to 2026-12-30). The
@@ -55,8 +58,8 @@ Answer with one JSON object and nothing else:
 export const QUICK_REVIEW_DIFF_CHAR_LIMIT = 200_000;
 
 const GIT_TIMEOUT_MS = 30_000;
-/** Enough for any diff worth reviewing; a longer one fails rather than arriving cut mid-file. */
-const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+/** Entries git used to ignore that are named; the rest are counted. */
+const UNIGNORED_NAMES_SHOWN = 10;
 
 // ── The diff ─────────────────────────────────────────────────────────────
 
@@ -88,6 +91,11 @@ export interface QuickReviewDiff {
   unreadFiles?: string[];
   /** Files that hold, or may hold, changes from before the run, named and left out. */
   preRunFiles?: string[];
+  /**
+   * Entries git ignored before the run and lists now, named and left out: a
+   * folder once, and past {@link UNIGNORED_NAMES_SHOWN} a count of the rest.
+   */
+  unignored?: string[];
 }
 
 /**
@@ -238,27 +246,87 @@ function newLinkDiff(path: string, target: string): string {
   ].join("\n");
 }
 
-export interface CollectQuickReviewDiffOptions {
-  /** hench's and rex's own records: never the change under review. */
-  bookkeepingPaths: readonly string[];
+/** The tree as it was before the run, from {@link readQuickReviewBaseline}. */
+export interface QuickReviewBaseline {
   /** Untracked files from before the run: the operator's, not the change. */
-  baselineUntracked?: readonly string[];
+  baselineUntracked: readonly string[];
   /**
    * Every path that held changes before the run, both names of a rename.
    * Their contents are left out even when the run changed them too: the two
    * cannot be told apart.
    */
-  baselineDirty?: readonly string[];
+  baselineDirty: readonly string[];
   /** Those of both lists that were on disk when the run started, from {@link pathsOnDisk}. */
-  baselineOnDisk?: readonly string[];
+  baselineOnDisk: readonly string[];
+  /** Whether git ignored a repository-relative path, or a folder it is in. */
+  wasIgnored: (path: string) => boolean;
+  /** The checkout the run started in: after a move the diff is another branch's. */
+  origin: RunGitOrigin;
+}
+
+export interface CollectQuickReviewDiffOptions extends Partial<QuickReviewBaseline> {
+  /** hench's and rex's own records: never the change under review. */
+  bookkeepingPaths: readonly string[];
   limit?: number;
 }
 
-/** The repository-relative `paths` that are on disk now; a link counts, whatever it points to. */
+/**
+ * Read all quick review needs to know about the tree before the run. Every
+ * read is checked: a list that failed to arrive looks like a clean tree, and
+ * the operator's own files would then be shown as the run's.
+ *
+ * @returns `unavailable`, with the reason, when any part could not be read.
+ */
+export async function readQuickReviewBaseline(
+  projectDir: string,
+): Promise<{ baseline: QuickReviewBaseline } | { unavailable: string }> {
+  try {
+    const origin = captureRunGitOrigin(projectDir);
+    if (!origin.worktreeRoot || !origin.startHead) throw new Error("git could not say which commit is checked out");
+    // Without rename detection a rename is a deletion and a new file, so both of its names are listed.
+    const status = await readGit(projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]);
+    const entries = status.split("\0").filter(Boolean);
+    const baselineDirty = entries.map((entry) => entry.slice(3));
+    return {
+      baseline: {
+        baselineDirty,
+        baselineUntracked: entries.filter((entry) => entry.startsWith("?? ")).map((entry) => entry.slice(3)),
+        baselineOnDisk: await pathsOnDisk(projectDir, baselineDirty),
+        wasIgnored: await readIgnored(projectDir),
+        origin,
+      },
+    };
+  } catch (err) {
+    return { unavailable: (err as Error).message };
+  }
+}
+
+/**
+ * The entry git listed when it ignored `path`: the outermost ignored folder
+ * it is in, else the path itself. Undefined when git did not ignore it.
+ */
+function ignoredEntry(path: string, wasIgnored: (path: string) => boolean): string | undefined {
+  for (let slash = path.indexOf("/"); slash !== -1; slash = path.indexOf("/", slash + 1)) {
+    const folder = path.slice(0, slash + 1);
+    if (wasIgnored(folder)) return folder;
+  }
+  if (wasIgnored(path)) return path;
+  // A nested repository is `dir/` while ignored and `dir` once added.
+  return wasIgnored(`${path}/`) ? `${path}/` : undefined;
+}
+
+/** The first names, then a count of the rest. */
+function shortenUnignored(entries: readonly string[]): string[] {
+  const rest = entries.length - UNIGNORED_NAMES_SHOWN;
+  return rest > 0
+    ? [...entries.slice(0, UNIGNORED_NAMES_SHOWN), `and ${rest} more that git ignored before the run`]
+    : [...entries];
+}
+
+/** The repository-relative `paths` that are on disk now; a link counts, whatever it points to. Throws when git fails. */
 export async function pathsOnDisk(projectDir: string, paths: readonly string[]): Promise<string[]> {
   if (paths.length === 0) return [];
-  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout: GIT_TIMEOUT_MS });
-  const root = top.stdout.trim();
+  const root = (await readGit(projectDir, ["rev-parse", "--show-toplevel"])).trim();
   const found = await Promise.all(paths.map((path) => isOnDisk(join(root, path))));
   return paths.filter((_, index) => found[index]);
 }
@@ -283,6 +351,11 @@ async function isOnDisk(abs: string): Promise<boolean> {
  * When one of them was on disk at the start and is gone now, any file the run
  * added may be that one moved, so all of those are named and none is shown.
  * A file the task copies is not covered: its source stays where it was.
+ *
+ * A path git ignored before the run, or in a folder it ignored, is named and
+ * never shown, committed by the run or not. That goes by path: an ignored file
+ * moved to another name is not recognised, since builds remove ignored files
+ * all the time.
  *
  * @throws when git fails, so the caller can name why the reviewers saw nothing.
  */
@@ -326,6 +399,14 @@ export async function collectQuickReviewDiff(
   const foldedAtStart = new Set(onDiskAtStart.map(fold));
   const mayBeMoved = (path: string): boolean => someGone || foldedAtStart.has(fold(path));
 
+  const unignored = new Set<string>();
+  /** True for a path git ignored before the run; notes the entry it belongs to. */
+  const wasIgnored = (path: string): boolean => {
+    const entry = opts.wasIgnored && ignoredEntry(path, opts.wasIgnored);
+    if (entry !== undefined) unignored.add(entry);
+    return entry !== undefined;
+  };
+
   const changed = parseNameStatus(nameStatus);
   const entries = pairDiffWithNames(splitGitDiff(diff), changed.map((file) => file.path)).map((entry, index) => {
     // A file the run moved carries its earlier edits to the new name.
@@ -333,10 +414,10 @@ export async function collectQuickReviewDiff(
     return preRun.has(path) || (from !== undefined && preRun.has(from)) || (added && mayBeMoved(path))
       ? { path, test: entry.test, preRun: true }
       : entry;
-  });
+  }).filter((entry) => !wasIgnored(entry.path));
   const listed = new Set(changed.map((file) => file.path));
   for (const path of untracked) {
-    if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix)) continue;
+    if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix) || wasIgnored(path)) continue;
     if (preRun.has(bare(path))) {
       // Tracked before the run, untracked now (`git rm --cached`).
       if (!listed.has(path)) entries.push({ path, test: isTestFilePath(path), preRun: true });
@@ -352,7 +433,10 @@ export async function collectQuickReviewDiff(
     }
     entries.push({ path, test: false, text: await untrackedFileDiff(join(root, path), path, limit) });
   }
-  return assembleQuickReviewDiff(entries, limit);
+  return {
+    ...assembleQuickReviewDiff(entries, limit),
+    ...(unignored.size > 0 ? { unignored: shortenUnignored([...unignored].sort()) } : {}),
+  };
 }
 
 /**
@@ -444,6 +528,13 @@ export function buildQuickReviewMessage(input: QuickReviewMessageInput): string 
       "",
       "Changed files that may hold changes from before the run, so their contents are left out (you cannot see them; do not guess at their contents):",
       ...scope.preRunFiles.map((p) => `- ${p}`),
+    );
+  }
+  if (scope.unignored?.length) {
+    parts.push(
+      "",
+      "Entries git ignored before the run and shows now, contents left out (you cannot see them; do not guess at their contents). Taking the ignore rule out may itself be a mistake:",
+      ...scope.unignored.map((p) => `- ${p}`),
     );
   }
   parts.push("", scope.diff.trim() || "(no changes to show)");
@@ -637,7 +728,7 @@ function countOutcomes(record: RunQuickReviewRecord): { deferred: number; droppe
 }
 
 function formatPreRunFiles(files: readonly string[]): string {
-  return `${files.length} file(s) left out of the diff, which may hold changes from before the run: ${files.join(", ")}`;
+  return `Left out of the diff, may hold changes from before the run: ${files.join(", ")}`;
 }
 
 /**
