@@ -53,6 +53,9 @@ items:
     resolutionDetail: "Codex timeout and abort use terminateProcessTree (2 s grace); closeSoonAfterExit bounds held pipes for both CLI providers; timeout tests start the limit once the child is ready."
     lastModified: "2026-12-31T21:41:08.523Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3f2f3d08-66cd-47a1-b50e-9e3b2ceae54d":
+    lastModified: "2027-01-01T07:15:33.934Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "4071bb97-bd8e-4adc-8a1a-abeef153a7ba":
     status: "completed"
     startedAt: "2027-01-01T03:55:37.528Z"
@@ -153,7 +156,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T04:07:03.824Z"
+    lastModified: "2027-01-01T07:15:53.698Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a809912a-4349-4968-8cb3-fe760a0c4de8":
     status: "completed"
@@ -164,6 +167,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "collectQuickReviewDiff reads the diff, the name list and the new files with :(top); bookkeeping excludes stay project-relative."
     lastModified: "2027-01-01T02:49:10.546Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a8fb1031-75cc-4f42-9b6c-4908bd0efc01":
+    lastModified: "2027-01-01T07:15:53.698Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
