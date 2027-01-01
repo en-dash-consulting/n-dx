@@ -159,7 +159,7 @@ describe("build-now", () => {
     const { id } = await p.ask("Gift cards");
     p.repo.put(`.hench/locks/${process.pid}.lock`, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
     expect(no(await p.act("build-now", { id }))).toEqual({
-      ok: false, said: "n-dx could not keep a copy of this folder first, so it did not start.",
+      ok: false, needs: "busy", said: "n-dx is still busy in this folder, so this did not start. Try again in a moment.",
       ways: [{ label: "Try again", act: "build-now", args: { id } }],
     });
     expect(p.started()).toEqual([]);

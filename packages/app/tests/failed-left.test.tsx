@@ -10,11 +10,14 @@ import { pressKey, tabTo } from "./keyboard.js";
 /* A build that failed by itself and left its work in the folder: that is set aside before it can be built again. */
 
 const TROUBLE = "Some tests do not pass.", ONCE = "It can be built again once what it had done is set aside.";
-const failed = buildOf({
-  request: { stage: "ready", trouble: TROUBLE, troubleWhy: "They fail in files the build changed." },
+/** What the plan says of such a one: it has its turn again, or it was put off because it failed. */
+const PLAN = [["with a turn", { turn: 1 }], ["that was put off", { held: "failed" }]] as const;
+const inAPart = (state: AppState): AppState =>
+  ({ ...state, edges: [...state.edges, { kind: "about", from: "tides", to: state.nodes.find((n) => n.kind === "part")!.id }] });
+const failedWith = (plan: object) => inAPart(buildOf({
+  request: { stage: "ready", trouble: TROUBLE, troubleWhy: "They fail in files the build changed.", ...plan },
   steps: [{ stage: "testing", stages: ["building", "testing"] }], runs: [{ failed: true }],
-});
-const left = changed("tides", { stillInFolder: true }, failed);
+}));
 /** Each page, what its buttons say, and whether it has room for the line about building again. */
 const PAGES = [
   { path: "/building/tides", aside: "Set it aside", build: "Build it again", line: true },
@@ -31,7 +34,9 @@ const alert = () => main().querySelector('[role="alert"]');
 const buttons = () => [...main().querySelectorAll("button")].map(named);
 const posts = () => drawn.server.asked.filter((a) => a.method === "POST").map((a) => ({ act: a.path.split("/").at(-1), args: a.body }));
 
-describe("“Set it aside” on a build that failed", () => {
+describe.each(PLAN)("“Set it aside” on a build that failed, %s", (_, plan) => {
+  const failed = failedWith(plan), left = changed("tides", { stillInFolder: true }, failed);
+
   it.each(PAGES)("is in the place of building it, which comes back after: $path", async ({ path, aside, build, line }) => {
     await open(left, path);
     expect(buttons()).not.toContain(build);
