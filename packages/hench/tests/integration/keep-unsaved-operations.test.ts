@@ -96,9 +96,10 @@ describe("the index of an operation somebody started while the build ran", () =>
 
     await p.cmd();
 
-    expect(p.output()).toMatch(
-      /staged now, and they were unsaved before the build or ignored by git:\n {2}copied\.txt \(it holds the same as secret\.env\)\n {2}notes\.txt\n {2}secret\.env\n/,
-    );
+    expect(p.output()).toContain([
+      "staged now, and they were unsaved before the build or ignored by git:",
+      "  copied.txt (it holds the same as secret.env)", "  notes.txt", "  secret.env", "",
+    ].join("\n"));
   });
 
   it("is not taken for one when the conflict was there at the start", async () => {
@@ -128,7 +129,10 @@ describe("a build that is done while such an operation is open", () => {
   };
 
   it.each<[string, string, () => void, () => void]>([
-    ["a merge with a conflict", "Git is in the middle of a merge in this folder", () => { branch(); p.remove("notes.txt"); }, git("merge", "feature")],
+    [
+      "a merge with a conflict", "Git is in the middle of a merge in this folder",
+      () => { branch(); p.remove("notes.txt"); }, git("merge", "feature"),
+    ],
     ["a merge with a conflict, beside unsaved files", "Git is in the middle of a merge in this folder", branch, git("merge", "feature")],
     ["a cherry-pick with a conflict", "Git is in the middle of a cherry-pick in this folder", branch, git("cherry-pick", "feature")],
     ["a stash put back with a conflict", "Files in this folder have conflicts that are not resolved", stashed, git("stash", "pop")],
