@@ -1,0 +1,32 @@
+schema: "rex/v2"
+items:
+  "539b83b4-bb39-4240-bb37-7fba683cd698":
+    status: "completed"
+    startedAt: "2026-12-14T19:34:50.316Z"
+    completedAt: "2026-12-14T19:44:48.302Z"
+    endedAt: "2026-12-14T19:44:48.302Z"
+    activeIntervals: [{"end":"2026-12-14T19:44:48.302Z","start":"2026-12-14T19:34:50.316Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "readWorkSet keeps every assigned unit not completed/cancelled/deleted in ids; readers report blocked with \"it is blocked\"."
+    lastModified: "2026-12-14T19:44:48.302Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8cd81635-5d21-4f5f-b3f3-ec71a2cd0a66":
+    status: "completed"
+    startedAt: "2026-12-14T19:45:04.497Z"
+    completedAt: "2026-12-14T19:46:58.318Z"
+    endedAt: "2026-12-14T19:46:58.318Z"
+    activeIntervals: [{"end":"2026-12-14T19:46:31.934Z","start":"2026-12-14T19:45:04.497Z"},{"end":"2026-12-14T19:46:58.318Z","start":"2026-12-14T19:46:58.318Z"}]
+    failureReason: "The completion was refused: the run left work uncommitted."
+    lastModified: "2026-12-14T19:46:58.318Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cd3c07fd-6193-4936-8721-e22736d851c5":
+    status: "completed"
+    startedAt: "2026-12-14T19:46:58.318Z"
+    completedAt: "2026-12-14T19:46:58.318Z"
+    endedAt: "2026-12-14T19:46:58.318Z"
+    activeIntervals: [{"end":"2026-12-14T19:46:58.318Z","start":"2026-12-14T19:46:58.318Z"}]
+    appliedAt: "2026-12-14T19:46:58.318Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-14T19:28:29.515Z"
+    lastModified: "2026-12-14T19:46:58.318Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

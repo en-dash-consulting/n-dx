@@ -20,6 +20,7 @@
 import type { PRDItem, ItemLevel } from "../schema/index.js";
 import { findItem, removeFromTree, walkTree } from "./tree.js";
 import { changeLayerType } from "./layer-projection.js";
+import { changeWorkShape, isFinishedStatus } from "./change-selection.js";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -67,6 +68,11 @@ export interface MergeResult {
   reparentedChildIds: string[];
   /** Count of blockedBy references rewritten across the tree. */
   rewrittenDependencyCount: number;
+  /**
+   * v2: branches absorbed task-less changes were on that the target could not
+   * take, because it is on another ({@link carryDelivery}). Absent when none.
+   */
+  droppedDeliveries?: Array<{ id: string; branch: string }>;
 }
 
 // ── Validation ──────────────────────────────────────────────────────
@@ -198,6 +204,62 @@ function carryAliases(items: PRDItem[], sourceIds: string[], targetId: string): 
   if (aliases.size > 0) target.aliases = [...aliases];
 }
 
+type DeliveryValue = { branch: string; [key: string]: unknown };
+
+function deliveryOf(item: PRDItem): DeliveryValue | undefined {
+  const d = item.delivery as { branch?: unknown } | undefined;
+  return d && typeof d.branch === "string" ? (d as DeliveryValue) : undefined;
+}
+
+/** The unfinished units under `change` that take its `delivery`: tasks, and task-less changes, with none of their own, through nested changes. */
+function inheritingUnits(change: PRDItem): PRDItem[] {
+  return (change.children ?? []).flatMap((child) => {
+    if (child.status === "deleted" || deliveryOf(child)) return [];
+    const type = changeLayerType(child);
+    if (type === "task") return isFinishedStatus(child.status) ? [] : [child];
+    if (type !== "change") return [];
+    if (changeWorkShape(child) === "unit") return isFinishedStatus(child.status) ? [] : [child];
+    return inheritingUnits(child);
+  });
+}
+
+/** The branch `id` is on: its own `delivery`, else its nearest enclosing change's. */
+function effectiveBranch(items: PRDItem[], id: string): string | undefined {
+  const entry = findItem(items, id)!;
+  for (const node of [entry.item, ...[...entry.parents].reverse()]) {
+    if (node !== entry.item && changeLayerType(node) !== "change") return undefined;
+    const own = deliveryOf(node);
+    if (own) return own.branch;
+  }
+  return undefined;
+}
+
+/**
+ * Keep every unit's branch through the merge (v2; `core/work-set.ts`). Each
+ * unfinished unit that inherits an absorbed change's `delivery` gets it as its
+ * own, since the change that gave it goes. An absorbed change that is itself
+ * an unfinished unit (no live tasks) passes its `delivery` to the target when
+ * the target is on no branch; when the target is on another, the target keeps
+ * its own and the absorbed branch is returned as dropped. Call before
+ * {@link mergeItems}.
+ */
+function carryDelivery(items: PRDItem[], sourceIds: string[], targetId: string): Array<{ id: string; branch: string }> {
+  const target = findItem(items, targetId)!.item;
+  const dropped: Array<{ id: string; branch: string }> = [];
+  for (const id of sourceIds) {
+    if (id === targetId) continue;
+    const absorbed = findItem(items, id)?.item;
+    const delivery = absorbed && deliveryOf(absorbed);
+    if (!absorbed || !delivery) continue;
+    for (const unit of inheritingUnits(absorbed)) unit.delivery = structuredClone(delivery);
+    if (changeWorkShape(absorbed) !== "unit" || isFinishedStatus(absorbed.status)) continue;
+    const current = effectiveBranch(items, targetId);
+    if (current === undefined) target.delivery = structuredClone(delivery);
+    else if (current !== delivery.branch) dropped.push({ id, branch: delivery.branch });
+  }
+  return dropped;
+}
+
 /** A v2 merge's checks: {@link validateChangeLayerMerge}, then {@link validateMerge}. */
 export function validateChangesMerge(
   items: PRDItem[],
@@ -216,8 +278,9 @@ export type ChangesMergeOutcome =
  * The merge on a v2 change layer, and the only one its callers should use:
  * validate ({@link validateChangesMerge}), carry the absorbed changes'
  * touches, placement and ids onto the target ({@link carryTouches},
- * {@link carryPlacement}, {@link carryAliases}), then {@link mergeItems}. Writes nothing when the
- * merge is refused. Modifies `items` in place.
+ * {@link carryPlacement}, {@link carryAliases}) and their branches onto the
+ * units that inherited them ({@link carryDelivery}), then {@link mergeItems}.
+ * Writes nothing when the merge is refused. Modifies `items` in place.
  */
 export function mergeChanges(
   items: PRDItem[],
@@ -230,7 +293,9 @@ export function mergeChanges(
   carryTouches(items, sourceIds, targetId);
   carryPlacement(items, sourceIds, targetId);
   carryAliases(items, sourceIds, targetId);
-  return { valid: true, result: mergeItems(items, sourceIds, targetId, options) };
+  const dropped = carryDelivery(items, sourceIds, targetId);
+  const result = mergeItems(items, sourceIds, targetId, options);
+  return { valid: true, result: dropped.length > 0 ? { ...result, droppedDeliveries: dropped } : result };
 }
 
 // ── Combined fields (shared by preview and apply) ───────────────────

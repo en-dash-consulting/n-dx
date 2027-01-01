@@ -338,6 +338,25 @@ describe("merging two changes on a v2 tree keeps what the absorbed change carrie
   });
 });
 
+describe("reparenting a task on a v2 tree keeps its branch", () => {
+  it("rex reshape --accept keeps a reparented task's own delivery", async () => {
+    const TASK = "c0000000-0000-4000-8000-000000000002";
+    const OTHER = "c0000000-0000-4000-8000-0000000000a4";
+    await writeAbsorbableChange(OTHER, "Gift card checkout", "gift-card-checkout");
+    await writeFile(join(rexDir, "changes", "gift-card-checkout", "state.yaml"), `schema: "rex/v2"\nitems:\n  "${OTHER}":\n    delivery: {"branch":"feat/gift"}\n`);
+    const state = join(rexDir, "changes", "add-apple-pay", "state.yaml");
+    await writeFile(state, `${await readFile(state, "utf-8")}  "${TASK}":\n    delivery: {"branch":"feat/pay"}\n`);
+    proposeOnChanges([{ id: "r1", action: { action: "reparent", itemId: TASK, newParentId: OTHER, reason: "belongs with gift cards" } }]);
+
+    await cmdReshape(tmp, { accept: "true" });
+
+    const { tree } = await loadPrdModel(rexDir);
+    const other = tree.changes.find((c) => c.id === OTHER);
+    const moved = other?.children?.find((c) => c.id === TASK);
+    expect(moved?.delivery).toEqual({ branch: "feat/pay" });
+  });
+});
+
 describe("rex reorganize on a v2 tree", () => {
   it("reports the product layer and never writes under product/", async () => {
     const before = await productFiles();

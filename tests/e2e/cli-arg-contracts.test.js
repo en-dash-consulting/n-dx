@@ -105,6 +105,7 @@ const REX_COMMANDS = [
   "report",
   "verify",
   "ready",
+  "branch",
   "recommend",
   "analyze",
   "import",
