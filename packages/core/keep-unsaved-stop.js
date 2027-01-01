@@ -65,6 +65,8 @@ export function waitForKeepUnsaved(child, {
 }) {
   let received;
   let asked = 0;
+  /** The terminal is closed, or the signal came from a program: nobody can press again. */
+  let isAlone = false;
   let timer;
 
   const killAfter = (ms) => {
@@ -75,7 +77,8 @@ export function waitForKeepUnsaved(child, {
   const onSignal = (name) => {
     if (name !== "SIGHUP") asked++;
     const isFirst = received === undefined;
-    if (!isFirst && (name === "SIGHUP" || asked < 2)) return;
+    if (!isFirst && (name === "SIGHUP" ? isAlone : asked < 2)) return;
+    isAlone ||= name !== "SIGINT";
     if (isFirst) {
       received = name;
       write(STOPPING);
@@ -85,7 +88,7 @@ export function waitForKeepUnsaved(child, {
     else if (name !== "SIGINT") return void kill();
     if (asked > 2) killAfter(limitsMs.third);
     else if (asked === 2) killAfter(limitsMs.second);
-    else if (name !== "SIGINT") killAfter(limitsMs.alone);
+    else if (isAlone) killAfter(limitsMs.alone);
   };
 
   const listeners = SIGNALS.map((name) => [name, () => onSignal(name)]);

@@ -1,5 +1,5 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
@@ -10,9 +10,25 @@ import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/kee
  */
 
 let p: KeepUnsavedProject;
+/** What somebody does while n-dx takes files out of its own commit again, just before it amends. */
+let beforeAmend: (() => void) | undefined;
+
+vi.mock("../../src/process/scratch-index.js", async (original) => {
+  const real = await original<typeof import("../../src/process/scratch-index.js")>();
+  const resetEntries: typeof real.resetEntries = async (projectDir, paths, scratch, opts) => {
+    await real.resetEntries(projectDir, paths, scratch, opts);
+    if (!opts?.tree) return;
+    beforeAmend?.();
+    beforeAmend = undefined;
+  };
+  return { ...real, resetEntries };
+});
 
 beforeEach(async () => { p = await setupKeepUnsavedProject("hench-during-commit-"); });
-afterEach(async () => { await p.dispose(); });
+afterEach(async () => {
+  beforeAmend = undefined;
+  await p.dispose();
+});
 
 /** Lines of a hook that stand for the person in another terminal: git's own variables are not set there. */
 const person = (...lines: string[]): string[] =>
@@ -93,6 +109,25 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
       expect(inCommit("HEAD~1")).toContain(path);
       expect(run.error).toContain(`  ${path}`);
     }
+  });
+
+  it("keeps n-dx from it also when it came just before n-dx takes them out", async () => {
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", "git add -A");
+    beforeAmend = () => {
+      p.put("mine.txt", "mine\n");
+      p.git("add", "mine.txt");
+      p.git("commit", "-q", "--no-verify", "-m", "my own work", "--", "mine.txt");
+      p.put(".git/persons", p.head());
+    };
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([p.head(), headSubject()]).toEqual([personsCommit(), "my own work"]);
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("  notes.txt");
+    expect(p.output()).not.toContain("out of it.");
   });
 
   it("stays as it is when it came first and git refuses n-dx's", async () => {

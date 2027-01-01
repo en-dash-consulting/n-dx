@@ -114,8 +114,9 @@ export async function commitAndSettle(
   const settle = async (isStopped: boolean): Promise<void> => {
     if (getCurrentHead(projectDir) === before) return;
     // Theirs is never written again. What a hook put into n-dx's is found by the checks after it.
+    const made = getCurrentHead(projectDir);
     if (!await isHeadOwn(projectDir, before, { amends: opts.amends ?? false, isStopped })) return;
-    await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged });
+    await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made });
   };
   await toItsEnd(async () => {
     try {
@@ -143,12 +144,13 @@ export async function commitAndSettle(
  * @param opts.own Repository paths n-dx meant to commit. A copy of an unsaved file
  *   among them is the build's work and stays; `KeepUnsavedChecks` names it.
  * @param opts.staged What was staged before the commit.
+ * @param opts.made The commit n-dx made.
  */
 async function settleOwnCommit(
   projectDir: string,
   before: string | undefined,
   recorded: Recorded,
-  opts: { own: readonly string[]; staged: ReadonlyMap<string, DirtyEntry> },
+  opts: { own: readonly string[]; staged: ReadonlyMap<string, DirtyEntry>; made: string | undefined },
 ): Promise<void> {
   const ignored = keepUnsavedStart(projectDir)?.ignored;
   const isTheirs = recordedPaths(recorded);
@@ -165,6 +167,7 @@ async function settleOwnCommit(
     if (swept.length > 0) {
       await execGitMutation(projectDir, ["read-tree", "HEAD"], GIT_TIMEOUT, env, { hooksPath: noHooks });
       await resetEntries(projectDir, swept, scratch, { tree, env });
+      if (getCurrentHead(projectDir) !== opts.made) return;
       await execGitMutation(
         projectDir,
         ["commit", "-q", "--amend", "--allow-empty", "--no-edit", "--cleanup=verbatim"],

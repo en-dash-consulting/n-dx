@@ -125,6 +125,7 @@ export class CarefulStop implements InterruptOwner {
 
   private onSignal(name: StopSignal): void {
     if (name !== "SIGHUP") this.asked++;
+    if (name !== "SIGINT") this.alone ??= setTimeout(() => void this.cleanUpAndExit(), this.opts.aloneMs ?? ALONE_MS);
     if (!this.received) return this.onFirst(name);
     if (name === "SIGHUP" || this.asked < 2) return;
     if (this.asked > 2) return this.exit();
@@ -140,8 +141,6 @@ export class CarefulStop implements InterruptOwner {
     if (this.runs.size === 0) info(`\nReceived ${name} — stopping…`);
     for (const run of this.runs) run.onStop?.(name);
     if (this.runs.size + this.steps === 0 && !this.isUnwinding) this.abandon?.();
-    if (name === "SIGINT") return;
-    this.alone = setTimeout(() => void this.cleanUpAndExit(), this.opts.aloneMs ?? ALONE_MS);
   }
 
   private exit(): void {

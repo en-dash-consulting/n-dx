@@ -75,6 +75,19 @@ describe("ndx while hench runs with --keep-unsaved", () => {
     expect(kill).toHaveBeenCalledOnce();
   });
 
+  it("passes it on that the terminal closed after a Ctrl-C, once, and has a limit from then on", async () => {
+    start();
+    for (const name of ["SIGINT", "SIGHUP", "SIGHUP"]) processRef.emit(name);
+    await vi.advanceTimersByTimeAsync(40_000);
+
+    expect(passedOn()).toEqual(["SIGINT", "SIGHUP"]);
+    expect(kill).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(kill).toHaveBeenCalledOnce();
+    expect(wait.exitCode()).toBe(130);
+  });
+
   it("goes on when it writes to a terminal that is closed", () => {
     start();
     processRef.emit("SIGHUP");

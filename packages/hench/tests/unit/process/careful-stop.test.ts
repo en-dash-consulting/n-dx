@@ -120,6 +120,21 @@ describe("the signals of a run that keeps the person's unsaved files", () => {
     expect(exit).toHaveBeenCalledOnce();
   });
 
+  it("so it does when the terminal closes after a Ctrl-C", async () => {
+    install();
+    installRunInterrupt();
+
+    target.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(20_000);
+    target.emit("SIGHUP");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(cleanUp).not.toHaveBeenCalled();
+    target.emit("SIGHUP");
+    await vi.advanceTimersByTimeAsync(11_000);
+
+    expect(cleanUp).toHaveBeenCalledOnce();
+  });
+
   it("a process that runs out of work with the clean-up undone does it first", async () => {
     install();
 
