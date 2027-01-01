@@ -32,10 +32,10 @@ const BUILD = "Build it: Print a year of walks";
 const ON_A_PRESS: [string | undefined, string][] = [
   ["failed", "It won't start on its own again."],
   ["put off", "It was put off, so it won't start on its own."],
+  ["blocked", "It is marked as blocked, so it won't start on its own."],
 ];
 /** A build of these would be refused, whoever asks for it. */
 const NOT_AT_ALL: [string | undefined, string][] = [
-  ["blocked", "It is marked as blocked, so it can't be built yet."],
   ["waits", "It waits for something that isn't finished yet."],
   ["no part", "It isn't in a part of the project yet, so it can't be built yet."],
   [undefined, "It has no place in line."],
@@ -67,8 +67,8 @@ describe("the numbers on pending work", () => {
     expect(cards).toEqual(["Share a route by link", "Print a year of walks", "Search the logbook"]);
   });
 
-  it("go to nothing that was given up on after failing again and again, though the plan has a turn for it", async () => {
-    await open(changed("export", { stuck: true, trouble: "The tests failed." }));
+  it("go to nothing that was given up on after failing again and again", async () => {
+    await open(held("failed", { stuck: true, trouble: "The tests failed." }));
     expect(number("export")).toBe("");
     expect(row("export").textContent).toContain("It won't start on its own again.");
     expect(drawn!.buttons()).toContain(BUILD);
@@ -84,7 +84,7 @@ describe("the numbers on pending work", () => {
     expect(line()).toBe("1 is ready to build.");
     await open(changed("search", { stage: "out" }, held("put off")), "/");
     expect(line()).toBe("None will start on its own.");
-    await open(changed("search", { stage: "out" }, held("blocked")), "/");
+    await open(changed("search", { stage: "out" }, held("waits")), "/");
     expect(line()).toBe("None is ready to build yet.");
   });
 
@@ -130,11 +130,12 @@ describe("a request without a number", () => {
     const waiting = (why: string) => ({ ...held(why), edges: [...fixture.edges, { kind: "after", from: "export", to: "search" }] });
     await open(waiting("waits"));
     expect(row("export").textContent).toContain("Starts once Search the logbook is kept.");
-    for (const why of ["blocked", "no part"]) {
-      await open(waiting(why));
-      expect(row("export").textContent).toContain("so it can't be built yet. It also waits for Search the logbook.");
-      expect(row("export").textContent).not.toContain("once");
-    }
+    await open(waiting("no part"));
+    expect(row("export").textContent).toContain("so it can't be built yet. It also waits for Search the logbook.");
+    expect(row("export").textContent).not.toContain("once");
+    await open(waiting("blocked"));
+    expect(row("export").textContent).toContain("so it won't start on its own. It can be built once Search the logbook is kept.");
+    expect(drawn!.buttons()).not.toContain(BUILD);
     await open(changed("export", { stuck: true, trouble: "The tests failed." }, waiting("waits")));
     expect(row("export").textContent).toContain("It won't start on its own again. It can be built once Search the logbook is kept.");
     await open(waiting("put off"));
@@ -150,6 +151,37 @@ describe("a request without a number", () => {
     const titles = async (state: AppState) => needs(await shopOf(state)).map((n) => n.title);
     expect(await titles(used(idle(fixture)))).toContain("This week's Claude plan is used up");
     expect(await titles(used(idle(held("put off"))))).not.toContain("This week's Claude plan is used up");
+  });
+});
+
+describe("a request that is marked as blocked", () => {
+  const ASKED = "This is marked as blocked. Somebody may have done that on purpose.";
+  const sent = () => drawn!.server.asked.filter((a) => a.method === "POST").map((a) => a.body);
+
+  it.each([["/pending", BUILD], ["/requests/export", "Build it"]])("is asked about once more before it is built, on %s", async (path, name) => {
+    await open(held("blocked"), path);
+    await drawn!.press(name);
+    expect(main().textContent).toContain(ASKED);
+    expect(sent()).toEqual([{ id: "export" }]);
+    await drawn!.press("Build it anyway");
+    expect(sent().at(-1)).toEqual({ id: "export", without: ["blocked"] });
+    expect(main().textContent).not.toContain(ASKED);
+  });
+
+  it("is asked about as well on a page that was opened before it was marked", async () => {
+    await open(fixture, "/requests/export");
+    drawn!.server.change({ nodes: held("blocked").nodes });
+    await drawn!.press("Build it");
+    expect(main().textContent).toContain(ASKED);
+  });
+
+  it("has no button while nobody has said how to tell when it is finished", async () => {
+    for (const trouble of [undefined, "The tests failed."]) {
+      for (const path of ["/pending", "/requests/export", "/building/export"]) {
+        await open(held("blocked", { stage: "idea", done: undefined, trouble }), path);
+        expect(drawn!.buttons().filter((b) => b === BUILD || b === "Build it"), path).toEqual([]);
+      }
+    }
   });
 });
 

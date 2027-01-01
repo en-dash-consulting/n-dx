@@ -158,8 +158,7 @@ function standingOf(rec: Rec, run: Rec | undefined, ai: Rec | undefined, out: Li
   if (out(rec.id, "after").some((r) => r.stage !== "kept")) return "waiting";
   if (rec.holder) return "held";
   if (rec.held === "no part" && sorted) return "sort";
-  // The plan still has a turn for one that failed too often, but it isn't started again.
-  return rec.turn && !rec.stuck ? "ready" : "parked";
+  return rec.turn ? "ready" : "parked";
 }
 
 /** The whole plan is used, by a figure that is about the week `now` is in. */

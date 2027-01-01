@@ -103,7 +103,8 @@ describe("what waits for the person", () => {
 
   it.each([
     ["has no turn", { turn: undefined, held: "put off" }],
-    ["failed too often, though it has a turn", { stuck: true, trouble: "The build stopped." }],
+    ["is marked as blocked", { turn: undefined, held: "blocked" }],
+    ["failed too often", { turn: undefined, held: "failed", stuck: true, trouble: "The build stopped." }],
   ])("starts nothing that %s, on either side", async (_why, fields) => {
     const idle = { photos: { stage: "kept" }, claude: { used: 1 }, export: { stage: "kept" } };
     // In line it would be started, so there the used-up plan matters.
@@ -116,7 +117,7 @@ describe("what waits for the person", () => {
   });
 
   it("says of a build that failed what the pages say of it", async () => {
-    const failed = changed({ search: { trouble: "The build ran out of time", stuck: true } });
+    const failed = changed({ search: { turn: undefined, held: "failed", trouble: "The build ran out of time", stuck: true } });
     const { title, body, to } = needs(read(await storeOf(failed), { ...failed, heardAt: 0 })).find((n) => n.id === "stuck-search");
     const { known } = takeAnswer(null, parseAppAnswer(fixture)), { notices } = takeAnswer(known, parseAppAnswer(failed));
     expect(notices.map((n) => [n.title, n.body, n.page])).toEqual([[title, body, to]]);

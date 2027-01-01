@@ -271,7 +271,9 @@ export class BuildProject {
     return await res.json() as ActReply;
   }
 
+  /** What the pages read. A build writes the plan too, and the watcher that tells the server so isn't started here. */
   async state(headers = this.headers): Promise<AppState> {
+    await refreshPRDCache(this.ctx.rexDir);
     return await (await fetch(`${this.url}/api/app/state`, { headers })).json() as AppState;
   }
   request = async (id: string): Promise<AppNode> => (await this.state()).nodes.find((n) => n.id === id)!;

@@ -45,7 +45,8 @@ const tree = {
     }),
     node("change", "scale", { title: "Weigh the flour", acceptanceCriteria: ["It weighs"] }),
     node("change", "crust", { title: "Brush the crust", acceptanceCriteria: ["It shines"] }),
-    ...["glaze", "sugar", "salt"].map((id) => node("change", id, { acceptanceCriteria: ["It is on"] })),
+    // "seeds" is the one that only waits for its turn.
+    ...["glaze", "sugar", "salt", "seeds"].map((id) => node("change", id, { acceptanceCriteria: ["It is on"] })),
     node("change", "door", { status: "completed", completedAt: "2026-03-02T10:00:00.000Z", acceptanceCriteria: ["It shuts"] }),
     node("change", "smoke", { status: "cancelled", endedAt: "2026-03-03T10:00:00.000Z" }),
   ],

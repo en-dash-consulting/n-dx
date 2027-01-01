@@ -147,7 +147,7 @@ const buildNow = defineMutation("build-now", {
   subject: onRequest,
   writes: ["stage", "trouble", "troubleWhy"],
   sets: { stage: "building" },
-  input: oneRequest.extend({ without: z.array(z.enum(["unsaved-work", "no-tests"])).optional() }),
+  input: oneRequest.extend({ without: z.array(z.enum(["unsaved-work", "no-tests", "blocked"])).optional() }),
   describe: (args, graph) => `Build ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
     mustBe(ctx, id, ["idea", "ready"], "Only something that is waiting can be built.");

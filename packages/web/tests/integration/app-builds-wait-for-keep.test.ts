@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActReply, AppState } from "../../src/shared/index.js";
+import { REQUEST } from "../../../hench/tests/helpers/request-repo.js";
 import { parseAppAnswer, takeAnswer, type Known } from "../../../desktop/src/shared/waiting.js";
 import { buildOf } from "../../src/server/app/build-store.js";
 import { addChangeNode, findActionableWork } from "../../src/server/rex-gateway.js";
@@ -89,6 +90,8 @@ describe("a request whose last step is built", () => {
 
   it("is not in the way of the next one, which is first in line while it is built", async () => {
     const one = await p.ask("Gift cards"), two = await p.ask("Vouchers");
+    // The project comes with a request of its own, which would be first.
+    await set(REQUEST, { status: "deferred" });
     p.says({ steps: { [one.steps[0]!]: { then: "waits" } } });
     await p.act("build-now", { id: one.id });
     const building = await p.until(one.id, (r) => r.stage === "building");
@@ -155,7 +158,7 @@ describe("a request that is marked as blocked", () => {
   });
 
   it("goes no further when it was marked while one step was built", async () => {
-    const { id, steps } = await p.ask("Gift cards", ["One", "Two", "Three"]);
+    const { id, steps } = await p.ask("Gift cards", ["First", "Second", "Third"]);
     p.says({ steps: { [steps[0]!]: { waitsFor: "marked", then: "done" } } });
     await p.act("build-now", { id });
     await p.haveStarted(1);

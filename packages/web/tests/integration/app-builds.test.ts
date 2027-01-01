@@ -230,7 +230,12 @@ describe("stop-build and carry-on", () => {
   it("leaves the person's unsaved files the same after a stop and after carrying on", async () => {
     const { id, steps } = await p.ask("Gift cards", ["Only"]);
     leaveUnsavedWork(p.repo);
-    const before = asSeen(p.repo.snapshot());
+    // The plan says by now that it was started, which is n-dx's own to save. All else is theirs, and so is everything staged.
+    const plan = ":!.rex/changes/gift-cards/state.yaml";
+    const unsaved = (): { all: string; staged: string } => ({
+      all: p.repo.git("status", "--porcelain=v2", "-z", "--untracked-files=all", "--", ".", plan), staged: p.repo.snapshot().index,
+    });
+    const before = unsaved();
     p.says({ steps: { [steps[0]!]: { writes: { "app.txt": "half\n" }, then: "waits" } } });
     const theirs = (): string[] => ["keep.txt", "notes.txt", "other.txt"].map((f) => p.repo.read(f));
     const own = theirs();
@@ -238,7 +243,7 @@ describe("stop-build and carry-on", () => {
     await isRunning(id);
     expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
     expect(theirs()).toEqual(own);
-    expect(asSeen(p.repo.snapshot()).status).toBe(before.status);
+    expect(unsaved()).toEqual(before);
     expect(await p.act("build-now", { id, without: ["unsaved-work"] })).toEqual({ ok: true, id });
     expect(theirs()).toEqual(own);
   });

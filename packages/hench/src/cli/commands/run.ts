@@ -4,7 +4,7 @@ import { installRunInterrupt } from "../../process/run-interrupt.js";
 import { createInterface } from "node:readline";
 import { readFileSync, existsSync } from "node:fs";
 import { resolveStore, findNextTask, findActionableTasks as findActionable, findItem, collectCompletedIds, isRootLevel, isWorkItem, checkTreeConformance, takeSaveFileReport, matchesAssignee, PRD_TREE_DIRNAME, SCHEMA_VERSION, SELF_HEAL_TAG, resolveActor, traversalBlock, prdLayout } from "../../prd/rex-gateway.js";
-import type { PRDItem, PRDStore, TraversalBlock } from "../../prd/rex-gateway.js";
+import type { PRDItem, PRDStore, TaskClaim, TraversalBlock, V2Tree } from "../../prd/rex-gateway.js";
 import { collectEpicTaskIds as collectEpicTasks, selectTaskEntry, TaskNotActionableError } from "../../agent/planning/brief.js";
 import type { EscalationConfig, PermissionMode, RunEscalation, RunLoopPosition, RunRecord, ToolCallRecord, UnsavedFile } from "../../schema/index.js";
 import { classifyChangedFiles } from "../../store/file-classifier.js";
@@ -40,7 +40,7 @@ import {
 } from "../../process/claude-mcp-registration.js";
 import { resolveLauncherCli } from "../../process/agent-mcp-config.js";
 import { getActionableTasks, collectEpicTaskIds } from "../../agent/planning/brief.js";
-import { actionableV2Entries, findV2Entry, loadV2Tree, nextV2Entry, TaskNotFoundError, v2RefPriority, V2_HAS_NO_EPICS } from "../../agent/planning/work-selection.js";
+import { actionableV2Entries, findV2Entry, loadV2Tree, nextV2Entry, readTreeAsReset, TaskNotFoundError, v2RefPriority, V2_HAS_NO_EPICS } from "../../agent/planning/work-selection.js";
 import { getStuckTaskIds } from "../../agent/analysis/stuck.js";
 import { decideEscalation, isEscalationPending } from "../../agent/analysis/escalation.js";
 import { formatRunReviewStatus } from "../../agent/analysis/adversarial-review.js";
@@ -748,17 +748,31 @@ export interface ResetDeferredOptions {
    * shown must narrow what you act on.
    */
   assignee?: string;
+  /** `--task`: reset only that task and what it is part of. */
+  task?: string;
+  /** Claims other worktrees hold: a change named by `task` runs none of those. */
+  foreign?: ReadonlyMap<string, TaskClaim>;
   /** `--keep-unsaved`: the files unsaved before the reset; its commit holds none of them. */
   unsavedBefore?: readonly UnsavedFile[];
+}
+
+/** The item `--task` names. `tree` on a v2 PRD; `foreign` are the claims other worktrees hold. */
+export interface NamedTask {
+  ref: string;
+  tree?: V2Tree;
+  foreign?: ReadonlyMap<string, TaskClaim>;
 }
 
 /**
  * The deferred and failing items `--reset-deferred` returns to pending,
  * scoped to `assignee` (by the item's own field or an ancestor's) when given.
+ * With `named`, only the task that runs and what it is part of: whatever else
+ * was put off was put off on its own.
  */
 export function collectResettableTasks(
   items: PRDItem[],
   assignee?: string,
+  named?: NamedTask,
 ): Array<{ id: string; title: string }> {
   const found: Array<{ id: string; title: string }> = [];
   const walk = (level: PRDItem[], parents: PRDItem[]) => {
@@ -773,7 +787,23 @@ export function collectResettableTasks(
     }
   };
   walk(items, []);
-  return found;
+  if (!named) return found;
+  // A change that is named runs one of its tasks, which can be a deferred one.
+  const { ref, tree, foreign } = named;
+  const entry = tree
+    ? findV2Entry(readTreeAsReset(tree, new Set(found.map((t) => t.id))), items, ref, foreign)
+    : findItem(items, ref);
+  const runs = new Set(entry ? [entry.item, ...entry.parents].map((i) => i.id) : []);
+  return found.filter((t) => runs.has(t.id));
+}
+
+/** What `--reset-deferred` with these options returns to pending, from the PRD as it is now. */
+async function resettableIn(
+  store: PRDStore,
+  { assignee, task, foreign }: ResetDeferredOptions,
+): Promise<Array<{ id: string; title: string }>> {
+  const { items } = await store.loadDocument();
+  return collectResettableTasks(items, assignee, task ? { ref: task, tree: await loadV2Tree(store), foreign } : undefined);
 }
 
 /**
@@ -782,13 +812,14 @@ export function collectResettableTasks(
  * Used by --reset-deferred to let the user restart a run where all tasks
  * failed (e.g. after fixing LM Studio context window size). Returns the
  * number of tasks that were reset (or, on a dry run, would be reset).
- * Scoped to {@link ResetDeferredOptions.assignee} when one is given.
+ * Scoped to {@link ResetDeferredOptions.assignee} and
+ * {@link ResetDeferredOptions.task} when given.
  */
 export async function resetDeferredTasks(
   store: PRDStore,
   opts: ResetDeferredOptions = {},
 ): Promise<number> {
-  const toReset = collectResettableTasks((await store.loadDocument()).items, opts.assignee);
+  const toReset = await resettableIn(store, opts);
 
   if (!opts.dryRun) {
     for (const t of toReset) {
@@ -2375,7 +2406,8 @@ async function runInvocation(
   // With --mine the reset is scoped to the resolved identity, for the same
   // reason the interactive offer is: the run that follows will only work this
   // operator's items, so resetting everyone else's — and committing that under
-  // this operator's name — is never what the pair of flags asked for.
+  // this operator's name — is never what the pair of flags asked for. With
+  // --task it is scoped to that task and what it is part of.
   //
   // A dry run writes nothing, so its brief reads the tasks the reset would
   // have returned to pending as pending — the brief a real run would build.
@@ -2410,11 +2442,17 @@ async function runInvocation(
   const unsaved = keepUnsaved && !dryRun ? await beginKeepUnsaved(dir) : undefined;
   if (flags["reset-deferred"] === "true") {
     const store = await resolveStore(rexDir);
+    const scope: ResetDeferredOptions = {
+      ...(assignee ? { assignee } : {}),
+      ...(flags.task ? { task: flags.task, foreign: await TaskClaims.forProject(dir, { readOnly: true }).foreignClaims() } : {}),
+    };
+    // Before the reset: on a dry run it is what the brief reads as pending.
+    if (dryRun) wouldResetIds = new Set((await resettableIn(store, scope)).map((t) => t.id));
     await startStep(async () => {
       try {
         await resetDeferredAndCommit(store, dir, {
           dryRun,
-          ...(assignee ? { assignee } : {}),
+          ...scope,
           ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
         });
       } catch (err) {
@@ -2425,9 +2463,6 @@ async function runInvocation(
       // So can a hook of one that went through, and the invocation may end before the next check.
       await unsaved?.checkAfterReset();
     });
-    if (dryRun) {
-      wouldResetIds = new Set(collectResettableTasks((await store.loadDocument()).items, assignee).map((t) => t.id));
-    }
   }
 
   // Fail fast if CLI provider selected but vendor CLI binary not available.

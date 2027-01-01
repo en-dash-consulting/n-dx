@@ -106,8 +106,12 @@ export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", 
 const hasFailed = (r: Req) => howOf(r) === "failed" || howOf(r) === "stuck";
 /** Whether what its build had done can be set aside now, which comes before it can carry on or be built again. */
 export const setsAside = (r: Req) => (isLeft(r) || hasFailed(r)) && !!r.stillInFolder && !r.elsewhere;
-/** Only a request nothing else holds up can be built, whatever its last build came to. */
-const canStart = (r: Req) => canBuild(r) || ((r.standing === "shape" || r.standing === "sort") && isStartable(r));
+/**
+ * Only a request nothing else holds up can be built, whatever its last build came to. A blocked one that nobody has agreed
+ * on yet would be refused.
+ */
+const canStart = (r: Req) =>
+  canBuild(r) || ((r.standing === "shape" || r.standing === "sort") && r.held !== "blocked" && isStartable(r));
 
 /** The acts that fit how it stands. Whether the server can do them is `shop.can`. */
 export function actsFor(r: Req): Offer["act"][] {

@@ -56,7 +56,8 @@ describe("on a full computer", () => {
     makeRoom();
     await phaseIs(id, "running");
     await vi.waitFor(() => expect(p.repo.read("app.txt")).toBe("half\n"), { timeout: 20_000 });
-    expect(buildOf(p.ctx, id)!.before!.files).toEqual(["keep.txt"]);
+    // The plan says by now that it was started, which is n-dx's own to save.
+    expect(buildOf(p.ctx, id)!.before!.files).toEqual([".rex/changes/gift-cards/state.yaml", "keep.txt"]);
 
     expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
     expect(p.repo.read("app.txt")).toBe(lines("app", { 5: "R1", 6: "R2" }));

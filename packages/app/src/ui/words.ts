@@ -162,7 +162,7 @@ export const whereItIs = ({ where }: Req) =>
 const NOT_IN_LINE: Record<NonNullable<Req["held"]>, string> = {
   failed: "It won't start on its own again.",
   "put off": "It was put off, so it won't start on its own.",
-  blocked: "It is marked as blocked, so it can't be built yet.",
+  blocked: "It is marked as blocked, so it won't start on its own.",
   waits: "It waits for something that isn't finished yet.",
   "no part": "It isn't in a part of the project yet, so it can't be built yet.",
 };
@@ -172,7 +172,7 @@ export function whyNotInLine({ standing, held, stuck }: Pick<Req, "standing" | "
   const waitsAlone = standing === "waiting" && !stuck && (!held || held === "waits"), loose = standing === "sort" && held === "no part";
   if (waitsAlone || !(standing === "parked" || standing === "waiting" || loose)) return "";
   if (!stuck) return held ? NOT_IN_LINE[held] : "It has no place in line.";
-  // One that failed too often can still have a turn in the plan. What keeps a person from building it is said too.
+  // What keeps a person from building it is said too.
   if (held && (isBarred({ held }) || (held === "waits" && standing === "parked"))) return `${NOT_IN_LINE.failed} ${NOT_IN_LINE[held]}`;
   return NOT_IN_LINE.failed;
 }

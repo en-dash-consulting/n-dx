@@ -270,7 +270,7 @@ const RUN_OPTIONS: readonly RunOption[] = [
   { key: "allowDirty", flag: "allow-dirty", type: "boolean", scope: "launch", description: "Start even though the working tree has uncommitted changes." },
   { key: "keepUnsaved", flag: "keep-unsaved", type: "boolean", scope: "launch", description: "Start over unsaved files and leave them alone: the run commits none of them, keeps a copy of them on this computer, and fails if one changed." },
   { key: "requireUnblocked", flag: "require-unblocked", type: "boolean", scope: "launch", description: "With --task: refuse to start the task while any of its blockers is not completed." },
-  { key: "resetDeferred", flag: "reset-deferred", type: "boolean", scope: "launch", description: "Reset deferred and failing tasks to pending before the run." },
+  { key: "resetDeferred", flag: "reset-deferred", type: "boolean", scope: "launch", description: "Reset the task and what it is part of to pending before the run, when they are deferred or failing." },
 ];
 
 /** Print the resolution as the only thing on stdout. */
@@ -337,18 +337,19 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     );
   }
   // `--reset-deferred` returns deferred and failing tasks to pending before a
-  // run selects (the operator's own under `--mine`), so a change's tasks are
-  // read as reset, as a dry run reads them: the preview names the task the
-  // run would pick. The named item's own status is checked by wouldBeReset.
-  if (v2Tree && prdItems && flags["reset-deferred"] === "true") {
-    const assignee = flags.mine === "true" ? await resolveActor(dir) : undefined;
-    const resetIds = new Set(collectResettableTasks(prdItems, assignee).map((t) => t.id));
-    if (resetIds.size > 0) v2Tree = readTreeAsReset(v2Tree, resetIds);
-  }
+  // run selects (the operator's own under `--mine`): the one that runs and what
+  // it is part of. Those are read as reset, as a dry run reads them: the
+  // preview names the task the run would pick. The named item's own status is
+  // checked by wouldBeReset.
   const claims = TaskClaims.forProject(dir, { readOnly: true });
   // A change with open tasks reports the task a run would pick, passing over
   // the ones other worktrees hold, as the run does.
   const foreign = v2Tree ? await claims.foreignClaims() : undefined;
+  if (v2Tree && prdItems && flags["reset-deferred"] === "true") {
+    const assignee = flags.mine === "true" ? await resolveActor(dir) : undefined;
+    const reset = collectResettableTasks(prdItems, assignee, { ref: taskId, tree: v2Tree, foreign });
+    if (reset.length > 0) v2Tree = readTreeAsReset(v2Tree, new Set(reset.map((t) => t.id)));
+  }
   const entry = !prdItems ? null : v2Tree ? findV2Entry(v2Tree, prdItems, taskId, foreign) : findItem(prdItems, taskId);
   const unavailable = !entry && v2Tree ? changeTasksRefusal(v2Tree, taskId, foreign) : undefined;
   let task: RunResolution["task"] = null;

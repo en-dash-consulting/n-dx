@@ -161,14 +161,15 @@ function standingOf(r: Rec, { part, after, run, ai, sorted }: Around): Standing 
   if (r["holder"]) return "held";
   // The plan starts none that is in no part, and a person can put it in one. A project without parts has none to choose.
   if (r["held"] === "no part" && sorted) return "sort";
-  // The plan still has a turn for one that failed too often, but it isn't started again.
-  return r["turn"] && !r["stuck"] ? "ready" : "parked";
+  return r["turn"] ? "ready" : "parked";
 }
 
-/** Whether it would be started when a person asks for it. One that is blocked, waits or is in no part would only be refused. */
-export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || held === "failed" || held === "put off";
+/** What keeps a request from starting on its own, though not when a person asks for it. Of a blocked one they are asked once more. */
+const ON_A_PRESS = new Set<Req["held"]>(["failed", "put off", "blocked"]);
+/** Whether a person can have it started. One that waits or is in no part would only be refused. */
+export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || ON_A_PRESS.has(held);
 /** Whether something keeps it from being built that doesn't end when what it waits for is kept. */
-export const isBarred = ({ held }: Pick<Req, "held">) => held === "blocked" || held === "no part";
+export const isBarred = ({ held }: Pick<Req, "held">) => held === "no part";
 /** Whether there is a "Build it" for a request that was agreed on. */
 export const canBuild = (r: Req) => (r.standing === "ready" || r.standing === "parked") && isStartable(r);
 

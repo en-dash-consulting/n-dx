@@ -32,6 +32,7 @@ const DOC = {
       children: [
         { id: "t-deferred", title: "Deferred task", level: "task" as const, status: "deferred" as const },
         { id: "t-blocked", title: "Blocked task", level: "task" as const, status: "blocked" as const },
+        { id: "t-other", title: "Other task", level: "task" as const, status: "pending" as const },
       ],
     },
   ],
@@ -113,6 +114,19 @@ describe("dry run with --reset-deferred over a deferred task", () => {
 
   it("still refuses the deferred task without --reset-deferred", async () => {
     await expect(dryRun({ task: "t-deferred", auto: "true" })).rejects.toThrow(/cannot be worked on/);
+  });
+
+  it("names only the task and what it is part of as what would be reset", async () => {
+    const store = await resolveStore(rexDir);
+    await store.updateItem("epic-1", { status: "deferred" });
+    await store.updateItem("t-other", { status: "failing" });
+    commitGitFixtureBaseline(projectDir);
+
+    const scoped = await dryRun({ task: "t-deferred", "reset-deferred": "true", auto: "true" });
+    expect(scoped).toContain("Would reset 2 task(s) to pending");
+    expect(scoped).not.toContain("○ t-other");
+    // Without a task it is every one, as before.
+    expect(await dryRun({ "reset-deferred": "true", auto: "true" })).toContain("Would reset 3 task(s) to pending");
   });
 
   it("does not lift the refusal for a task the reset leaves alone", async () => {
