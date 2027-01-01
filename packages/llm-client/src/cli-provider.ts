@@ -42,6 +42,7 @@ import { resolveClaudeCliEffort } from "./claude-effort.js";
 import { printRateLimitRetryLine } from "./progress-reporter.js";
 import { CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS } from "./rate-limit.js";
 import { resolveVendorCliEnv } from "./child-env.js";
+import { terminateProcessTree } from "./process-tree.js";
 import { isLlmDebugEnabled } from "./output.js";
 
 /** Regex patterns for stderr content indicating an auth error. */
@@ -159,13 +160,13 @@ function spawnOnce(
       (Number.isFinite(envTimeout) && envTimeout >= 10_000 ? envTimeout : 300_000);
     // Set when the caller's limit or signal ended the call, so close reports it.
     let stopped: ClaudeClientError | undefined;
-    const kill = () => {
-      proc.kill("SIGTERM");
-      setTimeout(() => proc.kill("SIGKILL"), 2000).unref();
-    };
+    // Its whole tree at once: a launcher that is signalled alone can end before
+    // what it started is found, and that would go on. It stays in our process
+    // group, so Ctrl-C in a terminal reaches it too.
+    const kill = () => void terminateProcessTree(proc, { forceKillTimeoutMs: 2000 });
     const killTimer = setTimeout(() => {
       if (callerTimeout !== undefined) {
-        stopped = new ClaudeClientError(`claude call timed out after ${callerTimeout}ms`, "timeout", false);
+        stopped ??= new ClaudeClientError(`claude call timed out after ${callerTimeout}ms`, "timeout", false);
         kill();
         return;
       }

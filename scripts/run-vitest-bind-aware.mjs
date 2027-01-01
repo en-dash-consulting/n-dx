@@ -30,7 +30,7 @@ function listeningFixtures(pkg, testsDir) {
   const dir = resolve(ROOT_DIR, "packages", pkg, testsDir);
   return readdirSync(dir, { recursive: true })
     .filter(file => file.endsWith(".test.ts") &&
-      /(?:\.listen|\b(?:startRouteTestServer|startFakeOAuthMcpServer))\s*\(/.test(readFileSync(resolve(dir, file), "utf8")))
+      /(?:\.listen|\b(?:startRouteTestServer|startFakeOAuthMcpServer|startLivenessProbe))\s*\(/.test(readFileSync(resolve(dir, file), "utf8")))
     .map(file => testsDir + "/" + file.split(sep).join("/"))
     .sort();
 }

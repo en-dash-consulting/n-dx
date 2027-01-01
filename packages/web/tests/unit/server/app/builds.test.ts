@@ -193,16 +193,13 @@ describe("a finished build", () => {
     expect(stage("completed")).toBe("trying");
   });
 
-  it("marks a line as tested only when a passing test recorded with it maps to it", () => {
-    const tests = (passed: boolean, more = {}) => run("r1", {
-      structuredSummary: { postRunTests: { ran: true, passed, targetedFiles: ["src/discount-code.test.ts"] } }, ...more,
+  it("leaves every line to the person: no run records which line a test checks", () => {
+    const tested = run("r1", {
+      structuredSummary: { postRunTests: { ran: true, passed: true, targetedFiles: ["src/catalog-users.test.ts"] } },
+      testGate: { ran: true, passed: true, packages: [] },
     });
-    const by = (r: JudgedRun) => (compose([r], { acceptanceCriteria: ["An old discount code is refused"] }).request.lines as Array<{ by: string }>)[0]!.by;
-    expect(by(tests(true))).toBe("test");
-    expect(by(tests(false))).toBe("you");
-    // That tests started is not that they passed.
-    expect(by(run("r1", {}, undefined, [{ kind: "gate_started", summary: "Running the full test suite", detail: "vitest run src/discount-code.test.ts" }]))).toBe("you");
-    expect(by(tests(true, { testGate: { ran: true, passed: false, packages: [] } }))).toBe("you");
+    const { request } = compose([tested], { acceptanceCriteria: ["Users can log out", "The users catalog opens"] });
+    expect(request.lines).toEqual([{ said: "Users can log out", by: "you" }, { said: "The users catalog opens", by: "you" }]);
   });
 });
 
@@ -354,6 +351,29 @@ it("sends a commit once, with the build that made it, when builds of two request
   const { nodes, edges } = composeRequests(plan, { runs: [later, run("r1")], today: "2026-12-31", stuckAfter: 3, whereIs: () => "here" });
   expect(nodes.filter((n) => n.kind === "save")).toHaveLength(1);
   expect(edges.filter((e) => e.kind === "saved-by").map((e) => e.to)).toEqual(["r1"]);
+});
+
+describe("why a request that would not be started is held", () => {
+  const failed = (record: Record<string, unknown> = {}) => run("r1", { status: "failed", commits: [], ...record });
+  const heldBy = (runs: JudgedRun[], fields: Record<string, unknown> = { children: [task("t1", "deferred")] }) => compose(runs, fields).request.held;
+
+  it("is failed when the build of what was put off failed last, and put off otherwise", () => {
+    expect(heldBy([failed()])).toBe("failed");
+    expect(heldBy([failed({ status: "timeout" })])).toBe("failed");
+    expect(heldBy([failed({ taskId: "c1" })], { status: "deferred", children: [] })).toBe("failed");
+    expect(heldBy([])).toBe("put off");
+    expect(heldBy([failed(), run("r2", { startedAt: "2026-12-30T10:00:00.000Z" })])).toBe("put off");
+    // Hench leaves the request in line after these, so a person put it off.
+    for (const status of ["error_transient", "budget_exceeded", "cancelled"]) expect(heldBy([failed({ status })])).toBe("put off");
+    // The build of another step failed.
+    expect(heldBy([failed({ taskId: "t2" })], { children: [task("t1", "deferred"), task("t2", "completed")] })).toBe("put off");
+  });
+
+  it("says nothing of it for one that is still in line", () => {
+    const { request } = compose([failed()], { children: [task("t1", "pending")] });
+    expect(request).toMatchObject({ turn: 1 });
+    expect(request).not.toHaveProperty("held");
+  });
 });
 
 it("leaves out a run whose task is not in the plan", () => {

@@ -5,13 +5,13 @@ import { useDrops } from "./held.js";
 import { useTab } from "./kept.js";
 import { againLine, setsAside, stoppedLine } from "./build.js";
 import { Button, Chip, Go } from "./kit.js";
-import { isLeft, pathOf, type Req, type Shop } from "./model.js";
+import { canBuild, isBarred, isLeft, pathOf, type Req, type Shop } from "./model.js";
 import { building, LISTED, useSending } from "./on-its-way.js";
 import { lackOf } from "./settle.js";
 import { StopButton, useToldOf } from "./stopped.js";
 import { PutBack } from "./undo.js";
 import { settled, settling, useUnsent } from "./unsaved.js";
-import { brief, figure, sentence, standingOf } from "./words.js";
+import { brief, figure, sentence, standingOf, whyNotInLine } from "./words.js";
 
 /*
  * ONE REQUEST THAT ISN'T BUILT YET: its name, one line about it, and why it
@@ -75,8 +75,13 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   const again = againLine(shop, r);
   if (r.standing === "out" || r.standing === "ready") return again ? <p>{again}</p> : null;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
-  if (!first) return null;
-  return <p>Starts once <Link to={pathOf(first)}>{brief(first.label, 100)}</Link> {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
+  const why = [whyNotInLine(r), again].filter(Boolean).join(" ");
+  if (!first) return why ? <p>{why}</p> : null;
+  const link = <Link to={pathOf(first)}>{brief(first.label, 100)}</Link>;
+  // Such a one still can't be built once the others are kept.
+  if (isBarred(r)) return <p>{why} It also waits for {link}{more ? ` and ${figure(more)} more` : ""}.</p>;
+  const lead = why ? `${why} It can be built once` : "Starts once";
+  return <p>{lead} {link} {more ? `and ${figure(more)} more are` : "is"} kept.</p>;
 }
 
 function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
@@ -87,7 +92,7 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
     const way = lackOf(shop, r)?.way;
     return way ? <Go small to={way.to}>{way.action}</Go> : null;
   }
-  return r.standing === "ready" ? <BuildIt shop={shop} r={r} onHold={onHold} /> : null;
+  return canBuild(r) ? <BuildIt shop={shop} r={r} onHold={onHold} /> : null;
 }
 
 /** Builds one from a list. What its last build left in the folder is set aside first, with the button that does that in its place. */

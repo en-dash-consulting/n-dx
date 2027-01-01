@@ -18,6 +18,7 @@ import { useSession } from "./session.js";
 import { StepView, Still } from "./step-view.js";
 import { StopButton, useToldOf } from "./stopped.js";
 import { Story, storyOf } from "./story.js";
+import { StopApp } from "./try-it.js";
 import { Unread } from "./unread.js";
 import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
@@ -44,6 +45,7 @@ export function Builds({ context }: { context: Ctx }) {
       trail={[{ label: "Builds" }]} title="Builds" sub={sub}
       actions={<>{moving ? <Still /> : null}<Go to="/pending">See pending work</Go></>}
     >
+      <StopApp shop={shop} />
       <Unread shop={shop} about={["runs"]} />
       {shop.inFlight.length ? (
         <section>

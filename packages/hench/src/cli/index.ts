@@ -19,6 +19,7 @@
  * @module hench/cli
  */
 
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { usage } from "./commands/constants.js";
 import { showCommandHelp } from "./help.js";
@@ -162,18 +163,15 @@ async function main(): Promise<void> {
     const unsavedDir = command === "unsaved"
       ? (await import("./commands/unsaved.js")).parseUnsavedArgs(positional).dir
       : process.cwd();
-    const savePointsDir = command === "save-points"
-      ? (await import("./commands/save-points.js")).parseSavePointsArgs(positional).dir
-      : process.cwd();
 
-    // Ensure .hench/ exists for all known commands except init and trust
-    if (command !== "init" && command !== "trust") {
+    // Ensure .hench/ exists for all known commands except init and trust, and
+    // save-points, which looks for itself: its refusals are answers, in JSON when asked.
+    if (command !== "init" && command !== "trust" && command !== "save-points") {
       const dirFor: Record<string, () => string> = {
         usage: usageDir,
         review: reviewDir,
         runs: reviewDir,
         unsaved: () => unsavedDir,
-        "save-points": () => savePointsDir,
         cache: cacheDir,
         config: configDir,
       };
@@ -254,7 +252,7 @@ async function main(): Promise<void> {
       }
       case "save-points": {
         const { cmdSavePoints } = await import("./commands/save-points.js");
-        await cmdSavePoints(positional, flags);
+        await cmdSavePoints(positional, flags, (dir) => existsSync(resolveHenchPaths(dir).henchDir));
         break;
       }
       case "config": {

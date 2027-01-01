@@ -26,6 +26,10 @@ const pending = { label: "See pending work", open: "/pending" };
 const NOT_STARTED = "n-dx could not start this, and nothing was changed.";
 const OLD = "This project's plan was saved by another version of n-dx. It has to be brought up to date before anything is built.";
 
+const BUSY = {
+  ok: false, needs: "busy", said: "n-dx is still busy in this folder, so this did not start. Try again in a moment.", ways: [again],
+};
+
 const refused = (refusal: ActRefused | null | undefined): Extract<ActReply, { ok: false }> => {
   if (!refusal) throw new Error("Nothing was refused.");
   expect(JSON.stringify(refusal.reply)).not.toMatch(/\/Users|ndx |stash|0f8f2c1e|hench|worktree|PRD|—/);
@@ -112,6 +116,8 @@ describe("what hench's check finds", () => {
     ["unsaved-unreadable", [], "n-dx could not keep a copy of your unsaved files, so it did not start. Nothing was changed.", undefined, [again]],
     ["unsaved-no-room", [], "This computer has no room for a copy of your unsaved files, so the build did not start. Nothing was changed. "
       + "Make some room, then try again.", undefined, [again]],
+    ["unsaved-no-git", [], "This project is not kept in git, and without that n-dx can't keep your files as they are. So it did not start.",
+      undefined, [again]],
     ["unsaved-repository", ["lib"], "lib is a project of its own inside this one, and has work that is not saved. "
       + "n-dx can't be sure to keep all of it, so it did not start.", undefined, [again]],
     ["something-new", [], NOT_STARTED, undefined, [again]],
@@ -174,11 +180,22 @@ describe("a run that ended before it did anything", () => {
   ])("%s", (code, said) => {
     expect(refused(fromRunEnd(asked, `[${code}] ${DIRT}`)).said).toMatch(said);
   });
+  it.each([
+    "n-dx is already working on the files of this folder or on copies of them. Wait until that has ended, then try again.",
+    "A build is running in this folder. Wait until it has ended, then try again.",
+  ])("knows that n-dx is at work in the folder: %s", (said) => {
+    expect(refused(fromRunEnd(asked, `a line before\nError: [NDX_CLI_GENERIC] ${said}\n`))).toEqual(BUSY);
+    // Somebody's own words about it are no refusal.
+    expect(fromRunEnd(asked, `It says: ${said}`)).toBeUndefined();
+  });
   it("says nothing of an end nobody knows", () => { expect(fromRunEnd(asked, DIRT)).toBeUndefined(); });
 });
 
 describe("no save point before a step", () => {
-  it.each(["build-running", "git-busy", "no-repository", "not-saved", "changed-meanwhile", "no-answer", "failed", "one-to-come"])("%s", (code) => {
+  it("says so when n-dx is at work in the folder", () => {
+    expect(refused(noSavePoint(asked, { code: "build-running", files: [] }))).toEqual(BUSY);
+  });
+  it.each(["git-busy", "no-repository", "not-saved", "changed-meanwhile", "no-answer", "failed", "one-to-come"])("%s", (code) => {
     expect(refused(noSavePoint(asked, { code, files: ["a"] }))).toEqual({
       ok: false, said: "n-dx could not keep a copy of this folder first, so it did not start.", ways: [again],
     });

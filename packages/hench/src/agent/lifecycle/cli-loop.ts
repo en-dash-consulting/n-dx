@@ -2097,7 +2097,8 @@ export interface QuickFixSessionContext {
   budgetReached?: () => string | undefined;
   /**
    * True when the tree held changes outside the PRD before the run
-   * (`--allow-dirty`). No fix session starts then: the fix would meet the
+   * (`--allow-dirty`), or files are recorded as unsaved (`--keep-unsaved`).
+   * No fix session starts then: the fix would meet the
    * operator's changes, and nothing could tell the two apart.
    */
   preRunWork: boolean;
@@ -3423,7 +3424,10 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const standingQuickFix: { fix?: StandingQuickFix } = {};
   // Taken before the executor runs: changes already in the tree keep the fix
   // session from starting (see QuickFixSessionContext.preRunWork).
-  const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
+  // `git status` does not list a file git was told not to look at; the record does.
+  const preRunWork = quickReviewOpts && !dryRun
+    ? Boolean(opts.unsavedBefore?.length) || await hasPreRunWorkOutsidePrd(projectDir)
+    : false;
   const quickReview = quickReviewOpts
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);

@@ -112,12 +112,16 @@ export const request = defineNode("request", {
     size: z.number().int().min(0).optional(),
     plan: z.array(z.string()).optional(),
     order,
+    /** Its turn among the requests that would be started now, from 1. */
+    turn: z.number().int().min(1).optional(),
+    /** What keeps it from being started when it has no turn. "failed" is one that was put off because its build failed. */
+    held: z.enum(["failed", "put off", "blocked", "waits", "no part"]).optional(),
     /** Who has it, when that is not the person at this computer. */
     holder: z.string().optional(),
     keptOn: isoDate.optional(),
     /** Where the kept change is, as the contract's WhereItIs says it. */
     where: z.enum(["here", "pushed", "unknown"]).optional(),
-    /** What went wrong when it was last built. A request whose build failed is back in line, with this on it. */
+    /** What went wrong when it was last built. A request whose build failed is pending work again, with this on it. */
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
     /**

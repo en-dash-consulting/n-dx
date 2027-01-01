@@ -5,6 +5,8 @@
  * @see src/server/app/build-acts.ts, build-start.ts and build-stop.ts
  */
 
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActReply } from "../../src/shared/index.js";
 import { asSeen, leaveUnsavedWork, lines } from "../../../hench/tests/helpers/request-repo.js";
@@ -312,6 +314,27 @@ describe("stop-build and carry-on", () => {
     expect(await p.act("files-fine", { id })).toEqual({ ok: true, id });
     expect(p.repo.read("notes.txt")).toBe("better\n");
     expect((await p.request(id)).filesKept).toBeUndefined();
+  });
+
+  it("says so when n-dx is at work on the files of the folder already, and does it once that has ended", async () => {
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.repo.put("notes.txt", "mine\n");
+    p.says({ steps: { [steps[0]!]: { writes: { "notes.txt": "better\n" }, then: "fails" } } });
+    await p.act("build-now", { id, without: ["unsaved-work"] });
+    await p.until(id, (r) => r.filesKept !== undefined);
+
+    // What another command of hench's holds while it puts files back or sets a step aside.
+    const points = join(p.repo.dir, ".git/ndx/save-points"), lock = join(points, ".lock-main");
+    mkdirSync(points, { recursive: true });
+    writeFileSync(lock, String(process.pid));
+    for (const act of ["files-back", "files-fine"]) {
+      expect(no(await p.act(act, { id }))).toMatchObject({ needs: "busy", said: "n-dx is still busy in this folder. Try again in a moment." });
+    }
+    expect(p.repo.read("notes.txt")).toBe("better\n");
+    expect((await p.request(id)).filesKept).toEqual(["notes.txt"]);
+    rmSync(lock);
+    expect(await p.act("files-back", { id })).toEqual({ ok: true, id });
+    expect(p.repo.read("notes.txt")).toBe("mine\n");
   });
 
   it("refuses to touch the person's files while something is built", async () => {

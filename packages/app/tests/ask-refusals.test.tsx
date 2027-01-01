@@ -143,11 +143,17 @@ describe("agree is refused", () => {
   const NONE = "This request has no question waiting for an answer.";
   const CLOSED = "This request is already finished or was called off, so it can't be changed.";
   const own = [
-    NONE, CLOSED, "This request is not in the plan anymore.", "The answer is empty.", "That is too long. Say it in fewer words.",
+    CLOSED, "This request is not in the plan anymore.", "The answer is empty.", "That is too long. Say it in fewer words.",
   ];
   const args = { id: "sharing", question: "Should a link stop working after a while?", answer: "After a month" };
+  const since = [
+    refusal("The question changed while you were answering, so nothing was saved.", { label: "See the question", open: "/ask/sharing" }),
+    ...[NONE, "Somebody already said how to tell when this is finished, so nothing was changed."]
+      .map((said) => refusal(said, { label: "See the request", open: "/requests/sharing" })),
+  ].map((r) => ({ ...r, needs: "changed-since" as const }));
+  const all = [...anyAct("agree", args), ...own.map((s) => refusal(s, PENDING)), ...since];
 
-  it.each([...anyAct("agree", args), ...own.map((s) => refusal(s, PENDING))].map((r) => [r.said, r] as const))("%s", (_said, reply) =>
+  it.each(all.map((r) => [r.said, r] as const))("%s", (_said, reply) =>
     waysWork(reply, async (refused) => {
       const server = fakeServer(state);
       server.replies.agree = refused;
@@ -164,6 +170,8 @@ describe("sort-into is refused", () => {
   const all = [
     ...anyAct("sort-into", args),
     refusal("That part is not in this project anymore.", OTHER),
+    ...["Somebody already put this in “Logbook”, so nothing was changed.",
+      "Somebody already sorted this another way, so nothing was changed."].map((said) => ({ ...refusal(said, { label: "See the request", open: "/requests/loose" }), needs: "changed-since" as const })),
     ...["This request already says what it adds, so it is not a fix.",
       "This request already says exactly what it changes, so it can't be put in another part.",
       "This request is not in the plan anymore.",
@@ -175,7 +183,7 @@ describe("sort-into is refused", () => {
     refusal(
       "What does this fix? Choose what does not work as it should.",
       { label: "See a route on a map", ...sort({ fixes: "see-route" }) }, { label: LONG, ...sort({ fixes: "private-walks" }) },
-      OTHER, { label: "It's something new", ...sort({ fix: false }) },
+      { label: "See all 9", ...sort({ all: true }) }, OTHER, { label: "It's something new", ...sort({ fix: false }) },
     ),
     refusal("There is nothing in that part yet that this could fix.", OTHER, { label: "It's something new", ...sort({ fix: false }) }),
   ];

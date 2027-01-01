@@ -25,6 +25,7 @@ import {
   dropRun, resetRunCommandJobs, runStatusOf, runStoppingIn, shutdownRunCommands, startRun, stopRun, stopsAskedIn,
 } from "../../../src/server/run-slot.js";
 import { noteReader } from "../../../src/server/run-notes.js";
+import { Trying } from "../../../src/server/app/try-acts.js";
 import { refreshPRDCache } from "../../../src/server/start.js";
 import type { ServerContext } from "../../../src/server/types.js";
 import { assertFreshServerBuild } from "../../helpers/built-server-guard.js";
@@ -115,6 +116,34 @@ describe("starting", () => {
   }, 60_000);
 });
 
+describe("a start that goes wrong before the command is reached", () => {
+  /** The same slot, whatever folder the command is started in. */
+  const shop = (): ServerContext => ({ ...ctx, workspace: "shop" });
+  const saysWhyAndStartsAgain = async () => {
+    writeApp("app");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "shop", scripts: { start: "node app.cjs" } }));
+    expect(runStatusOf(shop())).toMatchObject({
+      running: false, kind: "run", exitCode: null, stopped: false, error: expect.stringMatching(/^Could not start app\.cjs: ./),
+    });
+    expect(new Trying().get(shop(), Date.now()).tryIt).toEqual({ state: "failed", said: "It could not be started." });
+    expect(startRun(shop(), command("app.cjs"))).toMatchObject({ running: true, error: null });
+    await probe.waitForRegistered(["app"], WITHIN.timeout);
+    expect(await stopRun(shop())).toBe(true);
+  };
+
+  // No program can be given a NUL, so Node throws before it starts one.
+  it("gives the slot back with the reason when it throws", async () => {
+    startRun(shop(), { ...command("app.cjs"), args: ["\0"] });
+    await saysWhyAndStartsAgain();
+  }, 60_000);
+
+  it("gives it back also when that is told a moment later", async () => {
+    startRun({ ...shop(), projectDir: join(dir, "gone") }, command("app.cjs"));
+    await vi.waitFor(() => expect(runStatusOf(shop()).running).toBe(false), WITHIN);
+    await saysWhyAndStartsAgain();
+  }, 60_000);
+});
+
 describe("what a command is given", () => {
   /** Ends when its input does. An input that is closed has shown within the half second before the app below says its address. */
   const WATCHES_INPUT = "process.stdin.resume().on('end', () => process.exit(4));";
@@ -202,9 +231,14 @@ describe.skipIf(process.platform === "win32")("when the keeper is killed", () =>
   const IGNORES = "process.on('SIGTERM', () => {}); process.on('SIGINT', () => {});";
   const SAYS_KEEPER = `require("node:fs").writeFileSync("keeper", String(process.ppid)); process.stdout.on("error", () => {});`;
   const killKeeper = () => process.kill(Number(readFileSync(join(dir, "keeper"), "utf8")), "SIGKILL");
+  /** The keeper says the app's number before anything the app wrote. Killed before that, it leaves nothing that leads to the app. */
+  const startKnown = async () => {
+    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    await vi.waitFor(() => expect(runStatusOf(ctx).url).not.toBeNull(), WITHIN);
+  };
 
   it("ends an app that ignores the polite signal, and holds the slot until then", async () => {
-    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    await startKnown();
     killKeeper();
     await vi.waitFor(() => {
       // Never over while the app is there.
@@ -215,7 +249,7 @@ describe.skipIf(process.platform === "win32")("when the keeper is killed", () =>
   }, 60_000);
 
   it("answers a stop that was under way once the app is gone", async () => {
-    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    await startKnown();
     const stopped = stopRun(ctx);
     killKeeper();
     expect(await stopped).toBe(true);
@@ -224,7 +258,7 @@ describe.skipIf(process.platform === "win32")("when the keeper is killed", () =>
   }, 60_000);
 
   it("says that something is left, holds the slot, and tries again at the next stop", async () => {
-    await start(writeApp("app", SAYS_KEEPER + IGNORES));
+    await startKnown();
     held.out = true;
     const stopped = stopRun(ctx);
     killKeeper();

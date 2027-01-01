@@ -68,6 +68,26 @@ describe("a tweak", () => {
     expect(text()).toContain(said);
   });
 
+  it("stays in place, with the keyboard in it, when the app starts and stops and when a tweak is built", async () => {
+    await typed();
+    const was = box()!;
+    was.focus();
+    const same = async (button: string | undefined) => {
+      await drawn.look();
+      expect(box()).toBe(was);
+      expect(document.activeElement).toBe(was);
+      expect(drawn.buttons().filter((b) => b === "Stop it" || b === "Start it")).toEqual(button ? [button] : []);
+    };
+    const UP = { state: "running", url: "http://localhost:4000/" } as const;
+    drawn.server.app(UP);
+    await same("Stop it");
+    drawn.server.change({ nodes: changed("distance", { stage: "building" }).nodes });
+    drawn.server.app(UP);
+    await same("Stop it");
+    drawn.server.app({ state: "stopped" });
+    await same(undefined);
+  });
+
   it("stays when the request is gone, also after coming back to it", async () => {
     await typed();
     const its = (id: string) => id.startsWith("distance");

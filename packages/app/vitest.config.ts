@@ -14,6 +14,8 @@ export default defineConfig({
     coverage: coverageConfig({ thresholds: COVERAGE_FLOORS }),
     maxWorkers: testMaxWorkers(),
     environment: "node",
+    // The pages count the person's own days. tests/days.test.tsx sets other time zones than this one.
+    env: { TZ: "UTC" },
     include: ["tests/**/*.test.{ts,tsx}"],
     // The hermetic harness, as every package suite (TESTING.md#hermetic-harness).
     // Run id for the per-worker temp dirs, and their removal at the end. See tests/setup-hermetic-run.js.

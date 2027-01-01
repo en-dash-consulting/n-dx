@@ -130,6 +130,16 @@ function unsavedWork(asked: Asked, files: readonly string[]): ActRefused {
   );
 }
 
+/**
+ * What hench prints when a build runs in this folder, and when it is at work on
+ * the person's files or on copies of them already.
+ */
+export const isAtWork = (printed: string): boolean =>
+  /^(?:Error: )?(?:\[\w+\] )?(?:A build is running in this folder|n-dx is already working on the files of this folder)\b/m.test(printed);
+
+const stillAtWork = (asked: Asked): ActRefused =>
+  refuse("n-dx is still busy in this folder, so this did not start. Try again in a moment.", [again(asked)], "busy");
+
 const noCopyOf = (asked: Asked, what: string): ActRefused =>
   refuse(`n-dx could not keep a copy of ${what}, so it did not start. Nothing was changed.`, [again(asked)]);
 const noRoom = (asked: Asked): ActRefused => refuse(
@@ -140,6 +150,7 @@ const noRoom = (asked: Asked): ActRefused => refuse(
 /** No save point could be made before the step. */
 export function noSavePoint(asked: Asked, { code, files }: Pick<NotDone, "code" | "files">): ActRefused {
   if (code === "unreadable" && files.length > 0) return noCopyOf(asked, listed(files));
+  if (code === "build-running") return stillAtWork(asked);
   return refuse("n-dx could not keep a copy of this folder first, so it did not start.", [again(asked)]);
 }
 
@@ -209,6 +220,10 @@ function oneChecked(asked: Asked, { code, message, files }: Checked, ai: string)
       return noCopyOf(asked, files.length > 0 ? listed(files) : "your unsaved files");
     case "unsaved-no-room":
       return noRoom(asked);
+    case "unsaved-no-git":
+      return refuse(
+        "This project is not kept in git, and without that n-dx can't keep your files as they are. So it did not start.", [again(asked)],
+      );
     case "unsaved-repository": {
       const one = files.length < 2;
       return refuse(
@@ -308,6 +323,7 @@ export function fromRunEnd(asked: Asked, output: string): ActRefused | undefined
     return refuse("This project is already building as much as it is set to.", [again(asked)]);
   }
   if (has(CLI_ERROR_CODES.UNSAVED_NO_ROOM)) return noRoom(asked);
+  if (isAtWork(output)) return stillAtWork(asked);
   if (configChangedFromRunOutput(output)) return settingsChanged();
   if (isSandboxGateOutput(output)) return sandboxed();
   return undefined;

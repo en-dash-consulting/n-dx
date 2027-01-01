@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { carefulStop, startStep } from "../../process/careful-stop.js";
 import { installRunInterrupt } from "../../process/run-interrupt.js";
 import { createInterface } from "node:readline";
 import { readFileSync, existsSync } from "node:fs";
@@ -17,7 +18,8 @@ import { commitResetDeferredChanges } from "../../agent/lifecycle/shared.js";
 import { performPreRunCommitGateIfNeeded } from "../../agent/lifecycle/pre-run-commit-gate.js";
 import { commitFailForward } from "../../agent/lifecycle/fail-forward.js";
 import { gitOperationRefusal } from "../../process/git-operation.js";
-import { beginKeepUnsaved, endKeepUnsaved, KeepUnsavedRefusal } from "../../agent/lifecycle/keep-unsaved-start.js";
+import { beginKeepUnsaved, endKeepUnsaved } from "../../agent/lifecycle/keep-unsaved-start.js";
+import { runKeepingUnsaved } from "./keep-unsaved-invocation.js";
 import { wasIgnored } from "../../process/unsaved-ignored.js";
 import { formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { keepUnsavedStart } from "../../process/unsaved-start.js";
@@ -85,6 +87,7 @@ import { formatQueueStatus } from "../../queue/format.js";
 import { resolveSchedulingPriority } from "../../queue/priority-scheduler.js";
 import type { TaskPriority } from "../../queue/execution-queue.js";
 import { ProcessLimiter } from "../../process/limiter.js";
+import { noteProject } from "../../process/checkout-builds.js";
 import { savePointWorkRefusal } from "../../process/save-points.js";
 import { MemoryThrottle } from "../../process/memory-throttle.js";
 import { checkQuotaRemaining, formatQuotaLog } from "../../quota/index.js";
@@ -1206,6 +1209,8 @@ function logQueueStatus(queue: ExecutionQueue): void {
 
 function promptUser(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  // Ctrl-C at a prompt reaches readline alone. --keep-unsaved has a copy to settle first.
+  if (carefulStop()) rl.on("SIGINT", () => { rl.close(); process.kill(process.pid, "SIGINT"); });
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
       rl.close();
@@ -2132,24 +2137,26 @@ export async function cmdRun(
   dir: string,
   flags: Record<string, string>,
 ): Promise<void> {
+  const held: HeldLock = {};
+  const invocation = (): Promise<void> => runInvocation(dir, flags, held);
+  const release = (): Promise<void> | undefined => held.lock?.release();
+  if (flags["keep-unsaved"] === "true" && flags["dry-run"] !== "true") return runKeepingUnsaved(dir, invocation, release);
   try {
-    await runInvocation(dir, flags);
-  } catch (err) {
-    // --keep-unsaved: n-dx could not be sure of the person's files.
-    // Its code is how the dashboard tells a full disk from the rest.
-    if (err instanceof KeepUnsavedRefusal) {
-      throw new CLIError(err.message, undefined, err.code === "unsaved-no-room" ? CLI_ERROR_CODES.UNSAVED_NO_ROOM : undefined);
-    }
-    throw err;
+    await invocation();
   } finally {
-    // Nothing without the option.
-    await endKeepUnsaved(dir);
+    await release();
   }
+}
+
+/** The process lock of an invocation, for `cmdRun` to give back whatever way it ends. */
+interface HeldLock {
+  lock?: ProcessLimiter;
 }
 
 async function runInvocation(
   dir: string,
   flags: Record<string, string>,
+  held: HeldLock,
 ): Promise<void> {
   // `--resolve` never reaches here: the CLI dispatches it to cmdResolve
   // (run-resolve.ts), which reports this function's decisions without acting.
@@ -2375,23 +2382,49 @@ async function runInvocation(
   let wouldResetIds: ReadonlySet<string> | undefined;
   //
   // --keep-unsaved: the person's files are recorded and copied before that
-  // commit, which is the first; its hooks can change files too.
+  // commit, which is the first; its hooks can change files too. The lock comes
+  // before the copy: without it `hench unsaved done` could delete the copy
+  // while this run is still starting.
+  const limiter = new ProcessLimiter(henchDir, config.guard.maxConcurrentProcesses);
+  held.lock = limiter;
+  const takeLock = async (): Promise<void> => {
+    await limiter.acquire(flags.task);
+    // Before the look below: who has that lock reads here in which folders a build can run.
+    try {
+      await noteProject(dir);
+    } catch (err) {
+      const reason = (err as Error).message;
+      if (keepUnsaved) {
+        throw new CLIError(
+          "The build did not start, because n-dx could not make sure that nothing else of its own changes your unsaved files "
+            + `meanwhile: ${reason}\nNothing was changed.`,
+        );
+      }
+      detail(`Could not note in git's folder that a build runs here: ${reason}`);
+    }
+    // Setting a step aside or putting files back changes files. It looks for the lock just taken once it has its own.
+    const inUse = await savePointWorkRefusal(dir);
+    if (inUse) throw new CLIError(inUse);
+  };
+  if (keepUnsaved && !dryRun) await takeLock();
   const unsaved = keepUnsaved && !dryRun ? await beginKeepUnsaved(dir) : undefined;
   if (flags["reset-deferred"] === "true") {
     const store = await resolveStore(rexDir);
-    try {
-      await resetDeferredAndCommit(store, dir, {
-        dryRun,
-        ...(assignee ? { assignee } : {}),
-        ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
-      });
-    } catch (err) {
-      // A hook of the failed commit can have changed one, which is said first.
-      await unsaved?.checkBeforeRun(false);
-      throw err;
-    }
-    // So can a hook of one that went through, and the invocation may end before the next check.
-    await unsaved?.checkAfterReset();
+    await startStep(async () => {
+      try {
+        await resetDeferredAndCommit(store, dir, {
+          dryRun,
+          ...(assignee ? { assignee } : {}),
+          ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
+        });
+      } catch (err) {
+        // A hook of the failed commit can have changed one, which is said first.
+        await unsaved?.checkBeforeRun(false);
+        throw err;
+      }
+      // So can a hook of one that went through, and the invocation may end before the next check.
+      await unsaved?.checkAfterReset();
+    });
     if (dryRun) {
       wouldResetIds = new Set(collectResettableTasks((await store.loadDocument()).items, assignee).map((t) => t.id));
     }
@@ -2549,14 +2582,10 @@ async function runInvocation(
 
   // Enforce cross-process concurrency limit.
   // Prevents multiple `hench run` invocations from exhausting memory.
-  const limiter = new ProcessLimiter(henchDir, config.guard.maxConcurrentProcesses);
-  await limiter.acquire(flags.task);
+  // A --keep-unsaved run has held its lock since before its copy was made.
+  if (!limiter.acquired) await takeLock();
 
   try {
-    // Setting a step aside changes files. It looks for the lock just taken once it has its own.
-    const inUse = await savePointWorkRefusal(dir);
-    if (inUse) throw new CLIError(inUse);
-
     // Create execution queue for in-process concurrency control.
     // The queue limits concurrent task runs within this process
     // (loop mode, epic-by-epic).
@@ -2681,25 +2710,28 @@ async function runInvocation(
     // commit any pre-existing uncommitted changes so the user's in-progress
     // edits are not folded into hench's own commits. Runs once per invocation
     // (not per iteration) and only prompts in an attended TTY session.
-    const gate = await performPreRunCommitGateIfNeeded({
-      projectDir: dir,
-      henchDir,
-      model,
-      yes,
-      autonomous,
-      allowDirty,
-      keepUnsaved,
-      ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
-      dryRun,
-      origin: invocationGitOrigin,
-      ...(planningItemId ? { itemId: planningItemId } : {}),
-      // Size-aware escalation config (hench.git.*); --allow-dirty above
-      // takes precedence over both settings.
-      checkpointThreshold: config.git?.checkpointThreshold,
-      requireCleanTree: config.git?.requireCleanTree,
-      commitMessageSource: config.git?.commitMessage,
+    const gate = await startStep(async () => {
+      const result = await performPreRunCommitGateIfNeeded({
+        projectDir: dir,
+        henchDir,
+        model,
+        yes,
+        autonomous,
+        allowDirty,
+        keepUnsaved,
+        ...(unsaved ? { unsavedBefore: unsaved.unsavedBefore } : {}),
+        dryRun,
+        origin: invocationGitOrigin,
+        ...(planningItemId ? { itemId: planningItemId } : {}),
+        // Size-aware escalation config (hench.git.*); --allow-dirty above
+        // takes precedence over both settings.
+        checkpointThreshold: config.git?.checkpointThreshold,
+        requireCleanTree: config.git?.requireCleanTree,
+        commitMessageSource: config.git?.commitMessage,
+      });
+      await unsaved?.checkBeforeRun(result === "proceed");
+      return result;
     });
-    await unsaved?.checkBeforeRun(gate === "proceed");
     if (gate === "stop") {
       info("Stopped before running. Commit or discard your changes, then re-run.");
       // A refusal to start is not success — without this the process exits 0
@@ -2760,6 +2792,7 @@ async function runInvocation(
       await runIterations(dir, henchDir, rexDir, gateTree, provider, taskId, dryRun, model, spawnModel, maxTurns, tokenBudget, iterations, config.maxFailedAttempts, reviewOpts, epicId, tagsFilter, rollbackOnFailure, yes, extraContext, autonomous, effectivePermissionMode, skipTestGate, assignee, wouldResetIds, settingsCtx, allowDirty, unsavedBefore);
     }
   } finally {
+    await endKeepUnsaved(dir);
     await limiter.release();
   }
 }
@@ -2803,7 +2836,8 @@ export async function shouldStopForUncommittedWork(
   /** `--keep-unsaved`: files that were unsaved when the invocation started. */
   unsavedBefore?: readonly UnsavedFile[],
 ): Promise<boolean> {
-  if (!autonomous) return false;
+  // --keep-unsaved: the next task would commit a file that was left staged for the person.
+  if (!autonomous && !keepUnsavedStart(projectDir)?.leftStaged.size) return false;
   const leftover = await findUncommittedWork({
     projectDir,
     discountPaths: PRD_COMMIT_PATHS,
@@ -2822,7 +2856,9 @@ export async function shouldStopForUncommittedWork(
       info(`\n${colorWarn(withPutBackHint(projectDir, note))}`);
     }
     for (const path of touched) keepUnsavedStart(projectDir)?.told.add(path);
-    leftover.paths = leftover.paths.filter((path) => !touched.includes(path));
+    // Nor one that was left staged: `git add` would drop that version.
+    const leftStaged = keepUnsavedStart(projectDir)?.leftStaged;
+    leftover.paths = leftover.paths.filter((path) => !touched.includes(path) && !leftStaged?.has(path));
     if (leftover.paths.length === 0) {
       info(colorWarn("Stopping before the next task."));
       process.exitCode = 1;

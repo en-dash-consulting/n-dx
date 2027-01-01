@@ -8,8 +8,7 @@
  * @module web/server/app/codex-week
  */
 
-import { readdirSync } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "../../shared/index.js";
@@ -28,34 +27,45 @@ export function codexSessionsDir(env: NodeJS.ProcessEnv = process.env): string {
 
 /** The newest figure recorded, also when its week has ended. Null when there is none. */
 export async function readCodexWeek(sessionsDir: string, files: ReadFiles): Promise<PlanFigure | null> {
-  const rows = (await Promise.all(newestSessions(sessionsDir, files).map(endOf))).flatMap((text) => text.split("\n").flatMap(figureIn));
+  const newest = await newestSessions(sessionsDir, files);
+  for (const path of newest) files.watch(path);
+  const rows = (await Promise.all(newest.map(endOf))).flatMap((text) => text.split("\n").flatMap(figureIn));
   return rows.sort((a, b) => b.usedAt.localeCompare(a.usedAt))[0] ?? null;
 }
 
-/** Folders are named for the year, the month and the day, and files for their moment, so the last name is the newest. */
-function newestSessions(sessionsDir: string, files: ReadFiles): string[] {
-  const found: string[] = [];
-  const look = (dir: string, depth: number): void => {
-    // A new entry changes its folder's stamp.
-    files.watch(dir);
-    for (const name of namesIn(dir, depth)) {
-      if (found.length === NEWEST_FILES) return;
-      if (depth < 3) look(join(dir, name), depth + 1);
-      else found.push(join(dir, name));
-    }
-  };
-  look(sessionsDir, 0);
-  for (const path of found) files.watch(path);
-  return found;
+/**
+ * The sessions written to last. Folders are named for the day a session began
+ * and files for the moment, but one can go on for days, so each is asked when
+ * it was written. No file is opened for that.
+ *
+ * Only the newest folders are watched, for a new session. The caller looks
+ * again now and then for one in an older folder that is written to again.
+ */
+async function newestSessions(sessionsDir: string, files: ReadFiles): Promise<string[]> {
+  let found = [sessionsDir];
+  for (let depth = 0; depth <= 3; depth++) {
+    // Newest first. A new entry changes its folder's stamp.
+    if (found[0] !== undefined) files.watch(found[0]);
+    found = (await Promise.all(found.map((dir) => entriesOf(dir, depth)))).flat();
+  }
+  const written = await Promise.all(found.map(async (path) => ({ path, at: (await unlessGone(stat(path)))?.mtimeMs ?? 0 })));
+  // Sorting keeps the newest name first among equals.
+  return written.filter((f) => f.at > 0).sort((a, b) => b.at - a.at).slice(0, NEWEST_FILES).map((f) => f.path);
 }
 
-function namesIn(dir: string, depth: number): string[] {
+/** Newest name first. */
+async function entriesOf(dir: string, depth: number): Promise<string[]> {
+  return ((await unlessGone(readdir(dir, { withFileTypes: true }))) ?? [])
+    .filter((e) => (depth < 3 ? e.isDirectory() && /^\d+$/.test(e.name) : e.isFile() && /^rollout-.*\.jsonl$/.test(e.name)))
+    .map((e) => e.name).sort().reverse().map((name) => join(dir, name));
+}
+
+/** Null when it is not there, also when it was removed since it was listed. */
+async function unlessGone<T>(asked: Promise<T>): Promise<T | null> {
   try {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((e) => (depth < 3 ? e.isDirectory() && /^\d+$/.test(e.name) : e.isFile() && /^rollout-.*\.jsonl$/.test(e.name)))
-      .map((e) => e.name).sort().reverse();
+    return await asked;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
   }
 }

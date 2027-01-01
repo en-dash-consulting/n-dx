@@ -3,7 +3,7 @@
  *
  * A run with the option starts over a person's uncommitted files and must
  * leave them alone. Before the agent starts, each is recorded by what it holds:
- * a hash of the file, its mode or link target, and its index entry. That is
+ * a hash of the file or link target, its mode, and its index entry. That is
  * how the rest of the run tells a file nobody touched from one the run changed,
  * which `git status` alone cannot: both read ` M`. Only paths and hashes are
  * kept here, never content; the copy of the files is unsaved-copy.ts.
@@ -209,6 +209,31 @@ async function listHiddenEntries(projectDir: string, root: string, marked: Reado
   });
 }
 
+/** What is unsaved when somebody asked already, hidden files included, and the environment that names the index it was asked by. */
+interface AskedEntries {
+  listed: readonly DirtyEntry[];
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Every `wanted` entry `git status` lists and the hidden ones, and the marks of
+ * those git was told not to look at. Git is not asked again for what is `asked`.
+ */
+export async function listAllEntries(
+  projectDir: string, root: string, wanted: (path: string) => boolean = () => true, asked?: AskedEntries,
+): Promise<{ entries: DirtyEntry[]; marked: ReadonlyMap<string, IndexEntry> }> {
+  const entries = (asked?.listed ?? await listDirtyEntries(projectDir)).filter((entry) => wanted(entry.path));
+  const marked = new Map([...await readIndexEntries(root, asked?.env)].filter(([path, entry]) => entry.flag && wanted(path)));
+  const listed = new Map(entries.map((entry) => [entry.path, entry]));
+  for (const hidden of asked ? [] : await listHiddenEntries(projectDir, root, marked)) {
+    // One that is staged is listed, without a word of its edits in the folder.
+    const entry = listed.get(hidden.path);
+    if (entry) entry.unstaged = true;
+    else entries.push(hidden);
+  }
+  return { entries, marked };
+}
+
 const isMissing = (err: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "");
 
 /**
@@ -299,8 +324,14 @@ export async function isBehindLink(root: string, path: string): Promise<boolean>
   return false;
 }
 
-/** {@link hashUnsaved} of a file with a record: one recorded as missing still is when only something else answers to its name. */
-export async function hashRecorded(root: string, { path, file }: Pick<UnsavedFile, "path" | "file">, trackMode: boolean): Promise<string> {
+/**
+ * {@link hashUnsaved} of a file with a record: one recorded as missing still is when only something else answers to
+ * its name. One that was ignored is not looked at.
+ */
+export async function hashRecorded(
+  root: string, { path, file, ignored }: Pick<UnsavedFile, "path" | "file" | "ignored">, trackMode: boolean,
+): Promise<string> {
+  if (ignored) return ABSENT;
   const now = await hashUnsaved(join(root, path), trackMode);
   return file === ABSENT && now !== ABSENT && (await isBehindLink(root, path) || await goesByOtherCase(root, path)) ? ABSENT : now;
 }
@@ -345,8 +376,11 @@ export interface RecordedEntry extends UnsavedFile {
   unstaged: boolean;
 }
 
+/** An entry as it goes onto the run's record. */
+export const asUnsavedFile = ({ staged: _staged, unstaged: _unstaged, ...file }: RecordedEntry): UnsavedFile => file;
+
 /** Throw when `projectDir` is in a repository git refuses to read, which is not the same as none. */
-function refuseUnansweredRepository(projectDir: string): void {
+export function refuseUnansweredRepository(projectDir: string): void {
   for (let at = resolve(projectDir), up = dirname(at); ; at = up, up = dirname(at)) {
     if (existsSync(join(at, ".git"))) throw new UnsavedFilesUncheckedError(new Error(`git could not read the repository at ${at}`));
     if (up === at) return;
@@ -355,29 +389,19 @@ function refuseUnansweredRepository(projectDir: string): void {
 
 /**
  * {@link recordUnsavedFiles}, with what git said of each. A path `wanted`
- * refuses is not read. `listed` is what is unsaved when somebody asked already,
- * files git was told not to look at included, and `env` names the index it was asked by.
+ * refuses is not read.
  */
 export async function recordUnsavedEntries(
   projectDir: string,
   wanted: (path: string) => boolean = () => true,
-  asked?: { listed: readonly DirtyEntry[]; env?: NodeJS.ProcessEnv },
+  asked?: AskedEntries,
 ): Promise<RecordedEntry[]> {
   const { root, trackMode, inRepository } = await readTreeFacts(projectDir, GIT_TIMEOUT);
   if (!inRepository) {
     refuseUnansweredRepository(projectDir);
     return [];
   }
-  const entries = (asked?.listed ?? await listDirtyEntries(projectDir)).filter((entry) => wanted(entry.path));
-  const marked = new Map([...await readIndexEntries(root, asked?.env)].filter(([path, entry]) => entry.flag && wanted(path)));
-  const listed = new Map(entries.map((entry) => [entry.path, entry]));
-  for (const hidden of asked ? [] : await listHiddenEntries(projectDir, root, marked)) {
-    // One that is staged is listed, without a word of its edits in the folder.
-    const entry = listed.get(hidden.path);
-    if (entry) entry.unstaged = true;
-    else entries.push(hidden);
-  }
-
+  const { entries, marked } = await listAllEntries(projectDir, root, wanted, asked);
   const named = new Map<string, number>();
   for (const { path } of entries) named.set(fold(path), (named.get(fold(path)) ?? 0) + 1);
   const recorded: RecordedEntry[] = [];
@@ -388,7 +412,10 @@ export async function recordUnsavedEntries(
     try {
       const isGone = await isBehindLink(root, path) || (named.get(fold(path))! > 1 && await goesByOtherCase(root, path));
       const file = isGone ? ABSENT : await hashUnsaved(join(root, path), trackMode);
-      recorded.push({ path, file, index, ...(flag ? { flag } : {}), staged, unstaged });
+      const entry = isGone ? undefined : await lstat(join(root, path)).catch(() => undefined);
+      recorded.push({
+        path, file, index, ...(flag ? { flag } : {}), ...(entry?.isFile() ? { mode: entry.mode & 0o7777 } : {}), staged, unstaged,
+      });
     } catch (err) {
       if (!(err instanceof UnsavedFilesUnreadableError)) throw err;
       unreadable.push(path);
@@ -405,8 +432,7 @@ export async function recordUnsavedEntries(
  * Throws when a file or the folder cannot be read.
  */
 export async function recordUnsavedFiles(projectDir: string): Promise<UnsavedFile[]> {
-  return (await recordUnsavedEntries(projectDir))
-    .map(({ path, file, index, flag }) => ({ path, file, index, ...(flag ? { flag } : {}) }));
+  return (await recordUnsavedEntries(projectDir)).map(asUnsavedFile);
 }
 
 /**
@@ -425,11 +451,12 @@ export async function changedUnsavedFiles(
   // Git says nothing of a file it was told not to look at, so its entry is read.
   const marked = recorded.some((file) => file.flag) ? await readIndexEntries(root) : undefined;
   const changed: string[] = [];
-  for (const { path, file, index, flag } of recorded) {
+  for (const record of recorded) {
+    const { path, file, index, flag } = record;
     const entry = flag ? marked?.get(path) : now.get(path);
     const sameEntry = entry !== undefined && entry.index === index && entry.flag === flag;
     // One that can no longer be read is not known to be the same.
-    if (!sameEntry || (await hashRecorded(root, { path, file }, trackMode).catch(() => "")) !== file) changed.push(path);
+    if (!sameEntry || (await hashRecorded(root, record, trackMode).catch(() => "")) !== file) changed.push(path);
   }
   return changed;
 }

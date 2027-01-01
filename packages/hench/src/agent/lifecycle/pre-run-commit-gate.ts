@@ -19,7 +19,7 @@ import { measureChangeMagnitude } from "../analysis/change-magnitude.js";
 import type { ChangeMagnitude } from "../analysis/change-magnitude.js";
 import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
 import { execStdout, getCurrentHead } from "../../process/exec.js";
-import { settleOwnCommit } from "../../process/unsaved-commits.js";
+import { commitAndSettle } from "../../process/unsaved-commits.js";
 import { recordUnsavedFiles } from "../../process/unsaved-files.js";
 import { commitTimeout } from "../../process/unsaved-start.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
@@ -263,9 +263,9 @@ async function commitPlanningChanges(projectDir: string, paths: string[], itemId
 }
 
 /**
- * The planning commit beside a person's other unsaved files (`--keep-unsaved`):
- * none of those stays in it, whatever a commit hook adds. One a hook changes on
- * disk is found right after (`checkBeforeRun`, keep-unsaved-start.ts), and the
+ * The planning commit of a `--keep-unsaved` run: none of the person's other
+ * unsaved files, and none git ignores, stays in it, whatever a commit hook
+ * adds. One a hook changes on disk is found right after (`checkBeforeRun`, keep-unsaved-start.ts), and the
  * run does not start.
  */
 async function commitPlanningBesideUnsaved(
@@ -277,9 +277,7 @@ async function commitPlanningBesideUnsaved(
 ): Promise<void> {
   const planning = new Set(paths);
   const others = unsavedBefore ?? (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
-  const before = getCurrentHead(projectDir);
-  await commitPlanning(projectDir, paths, itemId);
-  await settleOwnCommit(projectDir, before, others);
+  await commitAndSettle(projectDir, () => commitPlanning(projectDir, paths, itemId), others, { own: paths });
 }
 
 /**
@@ -504,9 +502,8 @@ export async function performPreRunCommitGateIfNeeded(
         projectDir,
         split.planning,
         opts,
-        split.other.length === 0
-          ? commitPlanning
-          : (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning, opts.unsavedBefore),
+        // Also with nothing else unsaved: a hook can add a file git ignores.
+        (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning, opts.unsavedBefore),
         checkOrigin,
       );
       if (result === "stop") return "stop";

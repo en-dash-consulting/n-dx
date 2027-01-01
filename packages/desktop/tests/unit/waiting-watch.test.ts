@@ -158,6 +158,35 @@ describe("WaitingWatch", () => {
     expect(raised).toEqual(["one signed-out claude", "two signed-out claude"]);
   });
 
+  it("says a sign-out though another project was signed out when the app first looked", async () => {
+    const { watch, hub, raised, next, settle } = setup();
+    hub.answers.set("one", OK(ai("signed out")));
+    hub.answers.set("two", OK(ai("connected")));
+    watch.follow(hub, [project("one"), project("two")], null);
+    await settle();
+    hub.answers.set("two", OK(ai("signed out")));
+    await next();
+    expect(raised).toEqual(["two signed-out claude"]);
+  });
+
+  it("lets a sign-out that another project goes on telling of count for an hour, and no longer", async () => {
+    const { watch, hub, raised, next, settle } = setup();
+    const ids = ["one", "two", "three"];
+    for (const id of ids) hub.answers.set(id, OK(ai("connected")));
+    watch.follow(hub, ids.map((id) => project(id)), null);
+    await settle();
+    hub.answers.set("one", OK(ai("signed out")));
+    await next();
+    await vi.advanceTimersByTimeAsync(58 * 60_000);
+    hub.answers.set("two", OK(ai("signed out")));
+    await next();
+    expect(raised).toEqual(["one signed-out claude"]);
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    hub.answers.set("three", OK(ai("signed out")));
+    await next();
+    expect(raised).toEqual(["one signed-out claude", "three signed-out claude"]);
+  });
+
   it("reads a copy that is opened during a round right after it, not a round later", async () => {
     const { watch, hub, counts, settle } = setup();
     let send = (_: HubResponse) => {};

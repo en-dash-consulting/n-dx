@@ -4,7 +4,7 @@
  * go of the copy, and what a step left beside them.
  *
  * What hench prints when it refuses goes to the server's log: only its lists
- * of files are used.
+ * of files are used, and that it is at work in the folder already.
  *
  * @module web/server/app/own-files
  */
@@ -13,6 +13,7 @@ import { exec } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
 import { hasEnded } from "./build-processes.js";
+import { isAtWork } from "./build-refusals.js";
 import type { KeptFiles } from "./build-store.js";
 
 /** Reading and copying very many files takes minutes. */
@@ -27,8 +28,11 @@ interface Copy extends KeptFiles {
   same: boolean;
 }
 
+/** Nothing was done, because n-dx is at work on the files of this folder already. */
+type Busy = "busy";
+
 /** hench's answer, or null when it gave none. `putBack` exits with an error when a file failed, and still answers. */
-async function hench(projectDir: string, args: string[]): Promise<Record<string, unknown> | null> {
+async function hench(projectDir: string, args: string[]): Promise<Record<string, unknown> | Busy | null> {
   const cli = resolveOwnPackageCli("@n-dx/hench", "hench", "hench");
   const result = await exec(cli.bin, [...cli.args, "unsaved", ...args, "--format=json", projectDir], {
     cwd: projectDir, timeout: TIMEOUT_MS, maxBuffer: MOST_OUTPUT,
@@ -40,7 +44,7 @@ async function hench(projectDir: string, args: string[]): Promise<Record<string,
     // Not an answer: said below, with what hench said instead.
   }
   console.warn(`[app-build] hench unsaved ${args[0]} gave no answer: ${(result.stderr || result.error?.message || "").trim()}`);
-  return null;
+  return isAtWork(result.stderr) ? "busy" : null;
 }
 
 const records = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter(isRecord) : []);
@@ -52,7 +56,7 @@ export const isTheirs = (path: string): boolean => !OURS.test(path);
 
 async function copiesOf(projectDir: string): Promise<Copy[] | null> {
   const answer = await hench(projectDir, ["list"]);
-  if (!answer) return null;
+  if (!isRecord(answer)) return null;
   return records(answer.copies).flatMap((copy): Copy[] => {
     if (typeof copy.run !== "string") return [];
     const files = records(copy.files).filter((f) => typeof f.path === "string" && isTheirs(f.path));
@@ -84,7 +88,7 @@ export async function readKept(
     if (!before && !(since !== undefined && createdAt >= since)) continue;
     const theirs = before?.saved ?? all.filter((path) => saved.includes(path));
     const isNeeded = !same || theirs.length > 0 || copy.replaced;
-    if (!isNeeded && await hasEnded(projectDir, copy.run) && await letGo(projectDir, copy.run)) continue;
+    if (!isNeeded && await hasEnded(projectDir, copy.run) && await letGo(projectDir, copy.run) === true) continue;
     // Once its files were all put back, what differs from it is what the person did since.
     const isSettled = before !== undefined && before.replaced && before.files.length === 0;
     kept.push({
@@ -95,13 +99,15 @@ export async function readKept(
 }
 
 /** Delete a copy for good. */
-export async function letGo(projectDir: string, run: string): Promise<boolean> {
-  return (await hench(projectDir, ["done", run, "--yes"]))?.deleted === true;
+export async function letGo(projectDir: string, run: string): Promise<boolean | Busy> {
+  const answer = await hench(projectDir, ["done", run, "--yes"]);
+  return answer === "busy" ? answer : answer?.deleted === true;
 }
 
 /** Put every file of a copy back as it was. What stood there is kept in the same copy. */
-export async function putFilesBack(projectDir: string, run: string): Promise<{ failed: string[]; newer: string[] } | null> {
+export async function putFilesBack(projectDir: string, run: string): Promise<{ failed: string[]; newer: string[] } | Busy | null> {
   const answer = await hench(projectDir, ["put-back", run]);
+  if (answer === "busy") return answer;
   if (!answer || !Array.isArray(answer.putBack)) return null;
   return { failed: records(answer.failed).flatMap((f) => names([f.path])), newer: names(answer.newer) };
 }

@@ -5,6 +5,7 @@
  * @module web/server/app/request-stage
  */
 
+import { dayHere } from "./day-here.js";
 import type { RunFacts } from "./run-facts.js";
 
 export type RequestStage = "idea" | "ready" | "building" | "trying" | "kept" | "out";
@@ -47,7 +48,7 @@ export function stageOf(request: RequestFacts, today: string): RequestStage {
 
 function isTrying({ last, workLeft }: RequestFacts, today: string): boolean {
   if (!last?.completed || !last.committed || !last.finishedAt || workLeft) return false;
-  const days = (Date.parse(today) - Date.parse(last.finishedAt.slice(0, 10))) / 86_400_000;
+  const days = (Date.parse(today) - Date.parse(dayHere(last.finishedAt))) / 86_400_000;
   return days <= TRYING_DAYS;
 }
 

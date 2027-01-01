@@ -177,7 +177,7 @@ describe("something new or a fix", () => {
 
   it("does not ask of a request that already says what it adds, and does not let it be a fix", () => {
     const added = { target: "new", delta: "added", type: "capability", under: "checkout", title: "Gift cards", proposed: "A card pays." };
-    const adds = plan(change("a", { amends: [added] }));
+    const adds = plan(change("a", { amends: [added], needsPlacement: true }));
     expect(partOf(sortInto(adds, { id: "a", part: "account" }, NOW).tree, "a")).toBe("account");
     expect(refusal(() => sortInto(adds, { id: "a", part: "account", fix: true }, NOW)).status).toBe(409);
   });
@@ -196,10 +196,11 @@ describe("sorting a fix", () => {
     const { status, reply } = refusal(() => sort({ fix: true }, wrong({ title: "Orders and the language look odd" })));
     expect(status).toBe(409);
     expect(reply.said).toBe("What does this fix? Choose what does not work as it should.");
-    const offered = reply.ways.slice(0, -2);
+    const offered = reply.ways.slice(0, -3);
     expect(offered).toHaveLength(6);
     expect(offered.slice(0, 2).map((way) => way.label)).toEqual(["See past orders", "Pick a language"]);
-    expect(reply.ways.slice(-2)).toEqual([
+    expect(reply.ways.slice(-3)).toEqual([
+      { label: "See all 7", act: "sort-into", args: { id: "a", part: "members", all: true } },
       { label: "Choose another part", open: "/ask/a" },
       { label: "It's something new", act: "sort-into", args: { id: "a", part: "members", fix: false } },
     ]);
@@ -234,7 +235,7 @@ describe("sorting a fix", () => {
       const { tree } = sort({ fix }, wrong({ needsPlacement: undefined, touches: ["m0"] }));
       expect(find(tree, "a")).toMatchObject({ fix, touches: ["m0"] });
     }
-    expect(find(sort({ fixes: "m1" }, wrong({ needsPlacement: undefined, touches: ["m0"] })).tree, "a").touches).toEqual(["m1"]);
+    expect(find(sort({ fixes: "m0" }, wrong({ needsPlacement: undefined, touches: ["m0"] })).tree, "a")).toMatchObject({ fix: true, touches: ["m0"] });
   });
 
   it.each([
@@ -312,7 +313,7 @@ describe("agreeing", () => {
 
   it("keeps the answer beside the question, and closes the question", () => {
     const asked = change("a", { intent: "Gift cards", question: "Which cards?" });
-    const answered = find(agree(plan(asked), { id: "a", answer: "Only ours" }).tree, "a");
+    const answered = find(agree(plan(asked), { id: "a", question: "Which cards?", answer: "Only ours" }).tree, "a");
     expect(answered.intent).toBe("Gift cards\n\nWhich cards?\nOnly ours");
     expect(answered).not.toHaveProperty("question");
   });
@@ -324,17 +325,13 @@ describe("agreeing", () => {
     expect(answered).not.toHaveProperty("question");
   });
 
-  it("refuses an answer sent with a question when none is open anymore", () => {
-    expect(refusal(() => agree(plan(change("a")), { id: "a", question: "Which cards?", answer: "Ours" })).reply.said)
-      .toBe("This request has no question waiting for an answer.");
-  });
-
   it("leaves an open question open when only the finish line is agreed", () => {
     expect(find(agree(plan(change("a", { question: "Which?" })), { id: "a", done: ["x"] }).tree, "a").question).toBe("Which?");
   });
 
   it("refuses an answer nobody asked for, a request that is gone and one that is closed", () => {
-    expect(refusal(() => agree(plan(change("a")), { id: "a", answer: "Yes" })).status).toBe(409);
+    const answer = { id: "a", question: "Which cards?", answer: "Yes" };
+    expect(refusal(() => agree(plan(change("a")), answer)).reply.said).toBe("This request has no question waiting for an answer.");
     expect(refusal(() => agree(plan(), { id: "a", done: ["x"] })).status).toBe(404);
     expect(refusal(() => agree(plan(change("a", { status: "completed" })), { id: "a", done: ["x"] })).status).toBe(409);
     expect(refusal(() => agree(plan(), { id: "checkout", done: ["x"] })).reply.ways.length).toBeGreaterThan(0);
@@ -343,7 +340,8 @@ describe("agreeing", () => {
 
 describe("sorting into a part", () => {
   it("always leaves the request in the part that was chosen", () => {
-    for (const fields of [{ needsPlacement: true }, { touches: ["card"] }]) {
+    // One that waits to be sorted can name a part already, and nobody chose that.
+    for (const fields of [{ needsPlacement: true }, { needsPlacement: true, touches: ["card"] }]) {
       const { tree } = sortInto(plan(change("a", fields)), { id: "a", part: "account", fix: false }, NOW);
       expect(partOf(tree, "a")).toBe("account");
       expect(find(tree, "a").needsPlacement).toBeUndefined();
@@ -352,7 +350,7 @@ describe("sorting into a part", () => {
 
   it("takes what a request adds along, in its own words", () => {
     const added = { target: "new", delta: "added", type: "capability", under: "checkout", title: "Gift cards", proposed: "A card pays." };
-    const { tree } = sortInto(plan(change("a", { amends: [added] })), { id: "a", part: "account" }, NOW);
+    const { tree } = sortInto(plan(change("a", { amends: [added], needsPlacement: true })), { id: "a", part: "account" }, NOW);
     expect(find(tree, "a").amends).toMatchObject([{ delta: "added", under: "account", title: "Gift cards", proposed: "A card pays." }]);
   });
 

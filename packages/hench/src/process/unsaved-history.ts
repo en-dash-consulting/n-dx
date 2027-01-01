@@ -169,13 +169,24 @@ export async function objectsCommittedElsewhere(
 export async function committedUnsavedFiles(
   projectDir: string,
   before: { tips: readonly string[]; time?: number },
-  recorded: ReadonlyArray<Pick<RecordedEntry, "path">>,
+  recorded: ReadonlyArray<Pick<RecordedEntry, "path" | "ignored">>,
   theirs?: ReadonlyMap<string, string>,
 ): Promise<string[]> {
   if (recorded.length === 0) return [];
+  // Of a file git ignored only the removal is recorded. A commit that holds the file is told of with the ignored ones.
+  const removals = new Set(recorded.filter(({ ignored }) => ignored).map(({ path }) => path));
   const committed = new Set((await objectsCommittedSince(projectDir, before))
-    .filter(({ old, object }) => !old || theirs?.has(object)).map(({ path }) => path));
+    .filter(({ old, object, path }) => (!old || theirs?.has(object)) && (object === "" || !removals.has(path)))
+    .map(({ path }) => path));
   return recorded.map(({ path }) => path).filter((path) => committed.has(path));
+}
+
+/** Whether a commit that leads to one of `tips` gave a path this content. */
+export async function wasCommitted(root: string, object: string, tips: readonly string[]): Promise<boolean> {
+  // Without a tip git would start at HEAD.
+  if (tips.length === 0) return false;
+  const args = ["log", "-1", "-m", "--format=%H", `--find-object=${object}`, "--stdin"];
+  return (await readList(root, args, undefined, tips.map((id) => `${id}\n`).join(""))).length > 0;
 }
 
 export type ObjectFormat = "sha1" | "sha256";
@@ -225,6 +236,31 @@ export async function objectsWhenCommitted(root: string, paths: readonly string[
   return objects;
 }
 
+/** What git changes a file by when it commits it, besides the line ends of a text it recognizes. */
+const CONVERSIONS = ["filter", "ident", "working-tree-encoding", "text", "eol"];
+
+/**
+ * {@link objectsWhenCommitted} for files so large that git takes a minute to
+ * read them. The caller knows the objects of their own bytes and of plain line
+ * ends, so git reads only those `.gitattributes` has it change otherwise.
+ */
+export async function objectsOfConverted(root: string, paths: readonly string[], format: ObjectFormat): Promise<Map<string, string>> {
+  const objects = new Map<string, string>();
+  if (paths.length === 0) return objects;
+  const listed = await readList(
+    root, ["check-attr", "-z", "--stdin", ...CONVERSIONS], undefined, paths.map((path) => `${path}\0`).join(""),
+  );
+  const converted = new Set<string>();
+  for (let i = 0; i < listed.length; i += 3) {
+    const [path, name, value] = listed.slice(i, i + 3);
+    if (name === "filter" && value === "lfs") objects.set(objectId(await lfsPointer(join(root, path!)), format), path!);
+    else if (!["unspecified", "unset", "auto"].includes(value!)) converted.add(path!);
+  }
+  for (const path of objects.values()) converted.delete(path);
+  for (const [object, path] of await objectsWhenCommitted(root, [...converted], format)) objects.set(object, path);
+  return objects;
+}
+
 /**
  * The file each git object would hold the content of, if the person's unsaved
  * files were committed: as they are in the folder, and as they are staged.
@@ -246,7 +282,9 @@ export async function objectsOfFiles(projectDir: string, files: readonly Recorde
       if (Number(size) > SHORT) objects.set(object!, staged.get(object!)!);
     }
   }
-  for (const { path } of files) {
+  for (const { path, ignored } of files) {
+    // What git ignores is on a list of its own.
+    if (ignored) continue;
     const absPath = join(root, path);
     const entry = await lstat(absPath).catch(() => undefined);
     if (entry?.isSymbolicLink()) {

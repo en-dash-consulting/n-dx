@@ -17,6 +17,8 @@ import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
 import { filesOf, IN_FOLDER, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
 
+const STILL_BUSY = "n-dx is still busy in this folder. Try again in a moment.";
+
 const AT_WORK: ReadonlySet<BuildPhase> = new Set(["starting", "running", "stopping"]);
 
 /** Refused as busy while anything is built in this folder: it would be changed under the build's hands. */
@@ -38,8 +40,9 @@ export async function filesBack(ctx: ServerContext, through: Through, id: string
   // The oldest copy first, so the newest one decides about a file that is in both.
   for (const { run } of build.kept.filter((k) => k.files.length > 0)) {
     const result = await putFilesBack(ctx.projectDir, run);
-    if (!result) {
+    if (result === null || result === "busy") {
       const ways = [putThemBack(id), leaveThem(id, build.kept)];
+      if (result) throw new ActRefused(409, STILL_BUSY, ways, { needs: "busy" });
       throw new ActRefused(409, "n-dx could not put your files back. The copy of them is still kept.", ways);
     }
     failed.push(...result.failed);
@@ -64,10 +67,16 @@ export async function filesFine(ctx: ServerContext, through: Through, id: string
   const build = await keptBy(ctx, through, id);
   if (!build) return { ok: true, id };
   const left: KeptFiles[] = [];
+  let isBusy = false;
   // A copy with nothing changed was not told of, so it is not what the person decides about.
   const isTold = (copy: KeptFiles): boolean => copy.files.length > 0 || copy.saved !== undefined || copy.replaced;
-  for (const copy of build.kept.filter(isTold)) if (!await letGo(ctx.projectDir, copy.run)) left.push(copy);
+  for (const copy of build.kept.filter(isTold)) {
+    const gone = await letGo(ctx.projectDir, copy.run);
+    if (gone !== true) left.push(copy);
+    isBusy ||= gone === "busy";
+  }
   settle(ctx, build, [...build.kept.filter((copy) => !isTold(copy)), ...left]);
+  if (isBusy) throw new ActRefused(409, STILL_BUSY, [leaveThem(id, left)], { needs: "busy" });
   if (left.length > 0) {
     const files = filesOf(left).length > 0 ? listed(filesOf(left)) : "your files";
     throw new ActRefused(409, `n-dx could not let go of the copy of ${files}. Nothing was lost.`,

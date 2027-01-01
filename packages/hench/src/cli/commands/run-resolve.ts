@@ -80,6 +80,7 @@ export type RunRefusalCode =
   | "git-in-progress"
   | "unsaved-unreadable"
   | "unsaved-repository"
+  | "unsaved-no-git"
   | "unsaved-no-room";
 
 /**

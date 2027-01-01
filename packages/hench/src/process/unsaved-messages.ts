@@ -8,6 +8,7 @@
  */
 
 import { lostFromCopy } from "./unsaved-copy.js";
+import { wasIgnored } from "./unsaved-ignored.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
 
 export const COPY_KEPT = "n-dx kept a copy of them as they were before the build, on this computer.";
@@ -22,6 +23,12 @@ export async function sayCopyKept(projectDir: string, paths: readonly string[]):
   const start = keepUnsavedStart(projectDir);
   if (!start) return COPY_KEPT;
   const copied = paths.filter((path) => start.copied.includes(path));
+  const ignored = paths.filter((path) => !copied.includes(path) && wasIgnored(start.ignored, path));
+  if (ignored.length > 0) {
+    if (ignored.length === paths.length) return "n-dx kept no copy of them, because git ignored them.";
+    const others = await sayCopyKept(projectDir, paths.filter((path) => !ignored.includes(path)));
+    return `${others}\nn-dx kept no copy of these, because git ignored them:\n${list(ignored)}`;
+  }
   const lost = await lostFromCopy(projectDir, start.runId, copied);
   if (lost.length === 0) return COPY_KEPT;
   if (lost.length === copied.length) {
@@ -36,6 +43,9 @@ export function withPutBackHint(projectDir: string, text: string, isTTY = Boolea
   if (!isTTY || !start || start.copied.length === 0) return text;
   return text.replace(COPY_KEPT, `${COPY_KEPT}\nTo get them back: ndx hench unsaved put-back ${start.runId}`);
 }
+
+/** A path and the person's file whose content it holds. */
+export const sameAs = (path: string, original: string): string => `${path} (it holds the same as ${original})`;
 
 export interface UnsavedFilesNote {
   /** Recorded files that are not as they were. */
@@ -91,6 +101,43 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
     );
   }
   return parts.join("\n");
+}
+
+/** New files that hold what a file held that was unsaved before; the run goes on. */
+export function formatDraftCopies(names: readonly string[]): string {
+  return "⚠ These new files hold the same as files that were unsaved before the build:\n" +
+    `${list(names)}\nThey count as the build's work, so its commit takes them along. Look at them before you share it.`;
+}
+
+/** Files that stay staged at the end, because what is staged of them is nowhere else. */
+export function formatLeftStaged(paths: readonly string[]): string {
+  return "⚠ These files were staged while the build was running, and what is staged of them is not what they are now, " +
+    `so n-dx left them staged:\n${list(paths)}`;
+}
+
+/** The index of a merge or a conflict somebody is in the middle of, and which of the person's own files are in it. */
+export function formatIndexLeftAlone(why: string, theirs: readonly string[]): string {
+  const line = `⚠ ${why}, so n-dx left everything that is staged as it is: ` +
+    "look at what is staged before you commit, because changes of the build can be among it.";
+  if (theirs.length === 0) return line;
+  return `${line}\nThese are staged now, and they were unsaved before the build or ignored by git:\n${list(theirs)}`;
+}
+
+/** A build that is done while somebody is in the middle of a merge, a pick or a conflict in the folder. */
+export function formatNotCommittedInto(why: string): string {
+  return `⚠ ${why}, so n-dx did not commit the build's work. It is still in the folder.`;
+}
+
+/**
+ * n-dx ends without its clean-up. The command is in it also outside a terminal:
+ * nothing else says that there is a copy when no run's record was written.
+ */
+export function formatNotCleanedUp(projectDir: string): string {
+  const line = "\n⚠ n-dx ended before it could clean up: what the build staged may still be staged. " +
+    "Look at what is staged before you commit.";
+  if (!keepUnsavedStart(projectDir)?.copied.length) return line;
+  return `${line}\nn-dx has a copy of your unsaved files as they were before the build, on this computer.\n` +
+    "To see what is in it: ndx hench unsaved list";
 }
 
 /** What a commit on another branch or a tag holds that was the person's alone before. */

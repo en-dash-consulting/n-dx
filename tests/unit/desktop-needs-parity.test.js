@@ -10,7 +10,7 @@ import { fixture } from "../../packages/app/src/source/fixture.ts";
 import { storeOf } from "../../packages/app/src/source/store.ts";
 import { read } from "../../packages/app/src/ui/model.ts";
 import { needs } from "../../packages/app/src/ui/needs.ts";
-import { needsOf, parseAppAnswer } from "../../packages/desktop/src/shared/waiting.ts";
+import { needsOf, parseAppAnswer, takeAnswer } from "../../packages/desktop/src/shared/waiting.ts";
 
 const byId = (a, b) => a.id.localeCompare(b.id);
 const onPages = async (state) => needs(read(await storeOf(state), { ...state, heardAt: 0 })).map(({ id, to }) => ({ id, page: to })).sort(byId);
@@ -69,11 +69,13 @@ describe("what waits for the person", () => {
 
   it("counts a request that is in no part as one that can't be built yet, on both sides", async () => {
     const spent = { photos: { stage: "kept" }, claude: { used: 1 } }, whole = changed(spent);
-    const loose = { ...whole, edges: whole.edges.filter((e) => e.kind !== "about") }, listed = await onPages(loose);
+    // The plan has no turn for one that is in no part.
+    const noPart = ({ turn, ...n }) => (turn === undefined ? n : { ...n, held: "no part" });
+    const loose = { ...whole, nodes: whole.nodes.map(noPart), edges: whole.edges.filter((e) => e.kind !== "about") }, listed = await onPages(loose);
     expect(listed.map((n) => n.id)).not.toContain("limit");
     expect(onDock(loose)).toEqual(listed);
     // With no parts at all there is nowhere to put it, so it can be built.
-    const nodes = loose.nodes.filter((n) => n.kind !== "part"), there = new Set(nodes.map((n) => n.id));
+    const nodes = whole.nodes.filter((n) => n.kind !== "part"), there = new Set(nodes.map((n) => n.id));
     const bare = { nodes, edges: loose.edges.filter((e) => there.has(e.from) && there.has(e.to)) };
     const all = await onPages({ ...loose, ...bare });
     expect(all.map((n) => n.id)).toContain("limit");
@@ -97,6 +99,27 @@ describe("what waits for the person", () => {
     const state = changed(done, [], [{ kind: "after", from: "search", to: "distance" }]), listed = await onPages(state);
     expect(listed.map((n) => n.id)).not.toContain("limit");
     expect(onDock(state)).toEqual(listed);
+  });
+
+  it.each([
+    ["has no turn", { turn: undefined, held: "put off" }],
+    ["failed too often, though it has a turn", { stuck: true, trouble: "The build stopped." }],
+  ])("starts nothing that %s, on either side", async (_why, fields) => {
+    const idle = { photos: { stage: "kept" }, claude: { used: 1 }, export: { stage: "kept" } };
+    // In line it would be started, so there the used-up plan matters.
+    const inLine = changed(idle), waits = await onPages(inLine);
+    expect(waits.map((n) => n.id)).toContain("limit");
+    expect(onDock(inLine)).toEqual(waits);
+    const state = changed({ ...idle, search: fields }), listed = await onPages(state);
+    expect(listed.map((n) => n.id)).not.toContain("limit");
+    expect(onDock(state)).toEqual(listed);
+  });
+
+  it("says of a build that failed what the pages say of it", async () => {
+    const failed = changed({ search: { trouble: "The build ran out of time", stuck: true } });
+    const { title, body, to } = needs(read(await storeOf(failed), { ...failed, heardAt: 0 })).find((n) => n.id === "stuck-search");
+    const { known } = takeAnswer(null, parseAppAnswer(fixture)), { notices } = takeAnswer(known, parseAppAnswer(failed));
+    expect(notices.map((n) => [n.title, n.body, n.page])).toEqual([[title, body, to]]);
   });
 
   it("is nothing for a project with no records", async () => {

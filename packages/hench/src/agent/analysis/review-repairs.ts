@@ -25,7 +25,7 @@ import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { hashEntry, readTreeFacts, repairPathspecs } from "../../process/tree-files.js";
-import { settleOwnCommit } from "../../process/unsaved-commits.js";
+import { commitAndSettle } from "../../process/unsaved-commits.js";
 import { commitTimeout } from "../../process/unsaved-start.js";
 import type { UnsavedFile } from "../../schema/index.js";
 
@@ -154,7 +154,7 @@ export async function commitReviewRepairs(
   );
   if (!stagedPaths.stdout.trim()) return undefined;
 
-  await execGitMutation(
+  await commitAndSettle(projectDir, () => execGitMutation(
     projectDir,
     [
       "commit",
@@ -166,8 +166,7 @@ export async function commitReviewRepairs(
       ...specs.commit,
     ],
     opts.timeout ?? commitTimeout(projectDir),
-  );
-  await settleOwnCommit(projectDir, head || undefined, opts.unsavedBefore ?? []);
+  ), opts.unsavedBefore ?? [], { own: paths });
 
   const newHead = (
     await execStdout("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout })

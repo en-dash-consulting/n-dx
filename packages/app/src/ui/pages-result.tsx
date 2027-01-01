@@ -47,6 +47,7 @@ function Opened({ shop, id, now }: { shop: Shop; id: string; now: Req | undefine
       narrow trail={[BUILDS, { label: "Not here" }]} title="This result isn't here"
       sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/about/changes">See what changed</Go>}
     >
+      <TryItPanel shop={shop} r={undefined} />
       {/* Always here: it draws nothing without words, and what was discarded can only be brought back while it stays. */}
       <Tweak gone shop={shop} r={nobody(id)} />
     </Page>
@@ -98,7 +99,7 @@ function Body({ shop, r, view, gone, had }: { shop: Shop; r: Req; view: View; go
   const open = (view === "trying" || view === "kept") && !gone;
   return (
     <>
-      {open ? <TryItPanel shop={shop} r={r} /> : null}
+      <TryItPanel shop={shop} r={open ? r : undefined} />
       <div className="nx-two">
         <div className="nx-stack">
           <Agreed shop={shop} r={r} gone={gone} />

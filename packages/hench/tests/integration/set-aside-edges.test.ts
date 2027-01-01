@@ -136,6 +136,43 @@ describe("git's copy is written as git writes it", () => {
   });
 });
 
+describe("files with a conflict that is not resolved", () => {
+  /** An edit that was stashed and does not go with the commit made since. */
+  function stashAnEdit(): void {
+    r.put("other.txt", lines("other", { 3: "stashed" }));
+    r.git("stash", "--quiet");
+    r.put("other.txt", lines("other", { 3: "committed since" }));
+    r.commit("since", "other.txt");
+  }
+  const popIt = (): void => {
+    expect(() => r.git("stash", "pop")).toThrow();
+    expect(r.git("ls-files", "-u")).not.toBe("");
+  };
+
+  it("go with the step that made it and come back with every version git had", async () => {
+    stashAnEdit();
+    expect(await comesAndGoes(() => {
+      popIt();
+      r.put("made.txt", "the step's\n");
+    })).toEqual(["made.txt", "other.txt"]);
+  });
+
+  it("stay as they are when they were there before the step, or came while it was set aside", async () => {
+    stashAnEdit();
+    const id = await save();
+    r.put("made.txt", "the step's\n");
+    const aside = await setAside(r.dir, id);
+    popIt();
+    const unresolved = folderOf(r.snapshot());
+    expect((await bringBack(r.dir, aside!.id)).kept).toEqual([]);
+    expect(r.read("made.txt")).toBe("the step's\n");
+    expect(r.git("ls-files", "-u")).toBe(r.git("ls-files", "-u", "other.txt"));
+    r.remove("made.txt");
+    expect(folderOf(r.snapshot())).toEqual(unresolved);
+    expect(await comesAndGoes(() => r.put("made.txt", "another step's\n"))).toEqual(["made.txt"]);
+  });
+});
+
 describe("after a setting aside was killed", () => {
   it.each([0, 1, 2, 3, "the index"] as const)("before %s, doing it again finishes it, and so does bringing back", async (at) => {
     const before = r.snapshot();

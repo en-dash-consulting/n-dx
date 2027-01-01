@@ -21,6 +21,7 @@
 
 import { fileURLToPath } from "node:url";
 import { spawnCli } from "@n-dx/llm-client";
+import { errorMessage } from "./response-utils.js";
 import { AddressListener } from "./run-address.js";
 import type { DetectedCommand } from "./run-command-detect.js";
 import { endGroup } from "./run-group.js";
@@ -119,7 +120,10 @@ export function stopsAskedIn(ctx: Where): number {
   return slots.peek(ctx)?.stopsAsked ?? 0;
 }
 
-/** Start `command`, exactly as it was detected. Null, and nothing is started, while something runs. */
+/**
+ * Start `command`, exactly as it was detected. Null, and nothing is started, while something runs.
+ * When the start itself goes wrong, what comes back isn't running and has the reason.
+ */
 export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunCommandStatus> | null {
   const slot = slots.get(ctx);
   if (slot.status.running) return null;
@@ -146,12 +150,20 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
     } else over = note;
   };
 
-  const keeper = spawnCli(process.execPath, [KEEPER, command.kind, command.bin, ...command.args], {
-    cwd: ctx.projectDir,
-    stdio: ["pipe", "pipe", "inherit"],
-    // Out of this server's process group: a signal that kills the whole group must leave it to end the command.
-    treeKill: true,
-  });
+  /** Said when the keeper itself didn't start, which tells nothing about the command. */
+  const neverStarted = (err: unknown): string => `Could not start ${command.label}: ${errorMessage(err)}`;
+  let keeper: ReturnType<typeof spawnCli>;
+  try {
+    keeper = spawnCli(process.execPath, [KEEPER, command.kind, command.bin, ...command.args], {
+      cwd: ctx.projectDir,
+      stdio: ["pipe", "pipe", "inherit"],
+      // Out of this server's process group: a signal that kills the whole group must leave it to end the command.
+      treeKill: true,
+    });
+  } catch (err) {
+    // Nothing runs, so the slot is free for the next start.
+    return Object.assign(status, { running: false, finishedAt: new Date().toISOString(), error: neverStarted(err) });
+  }
   /** The keeper itself was ended, so what the command started is this side's to end. */
   let keeperGone = false, ending = false;
   slot.end = () => {
@@ -179,9 +191,7 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
     status.exitCode = exitCode;
     status.stopped = wasStopped && !status.error;
     if (notStarted !== null) {
-      // Nearly always a missing binary, which is worth saying plainly rather
-      // than leaving as a bare errno.
-      status.error = `Could not run ${command.bin}: ${notStarted}`;
+      status.error = notStarted;
     } else if (!status.error && !wasStopped && exitCode !== 0) {
       // A stop is a normal outcome, not a failure, even though the process
       // was killed and exits non-zero.
@@ -205,9 +215,10 @@ export function startRun(ctx: Where, command: DetectedCommand): Readonly<RunComm
   keeper.stdout?.setEncoding("utf8").on("data", noteReader(hear));
   // It can end while it is being told to: `close` says so.
   keeper.stdin?.on("error", () => {});
-  keeper.on("error", (err: Error) => settle(null, err.message));
+  keeper.on("error", (err: Error) => settle(null, neverStarted(err)));
   keeper.on("close", () => {
-    if (over) return "error" in over ? settle(null, over.error) : settle(over.ended, null);
+    // Nearly always a missing binary, which is worth saying plainly rather than leaving as a bare errno.
+    if (over) return "error" in over ? settle(null, `Could not run ${command.bin}: ${over.error}`) : settle(over.ended, null);
     // Somebody ended the keeper itself. Without the command's number nothing leads to what it left.
     if (pid === undefined) return settle(null, null);
     keeperGone = true;

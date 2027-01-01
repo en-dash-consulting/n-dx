@@ -126,6 +126,8 @@ function buildTemplate(): string {
   const root = mkdtempSync(join(tmpdir(), "request-repo-template-"));
   const repo = new RequestRepo(root);
   repo.git("init", "-qb", "main");
+  // Git tidies up in the background after a commit, and copying the repository meanwhile fails.
+  repo.git("config", "maintenance.auto", "false");
   for (const word of ["app", "other", "keep"]) repo.put(`${word}.txt`, lines(word));
   repo.put("old.txt", "old\n");
   repo.put("run.sh", "#!/bin/sh\n");

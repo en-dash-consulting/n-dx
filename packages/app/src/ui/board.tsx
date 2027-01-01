@@ -3,7 +3,7 @@ import type { MouseEvent, ReactNode, Ref, RefObject } from "react";
 import type { Hold } from "./act-button.js";
 import { useDrops, useHeld, usePlace } from "./held.js";
 import { Bar, Button, Chip, More } from "./kit.js";
-import { isWrong, pathOf, type Req, type Shop } from "./model.js";
+import { canBuild, isWrong, pathOf, type Req, type Shop } from "./model.js";
 import { BuildIt } from "./pending-row.js";
 import { StageIcon, type Stage } from "./stage-icon.js";
 import { ago, count, figure, sentence, STANDING, toneOf, whereOf } from "./words.js";
@@ -60,27 +60,28 @@ export function Board({ shop }: { shop: Shop }) {
 
 /** What to do about an empty Building column: only what this page has a button for. */
 function nextStep(shop: Shop): string {
-  const pick = shop.can("build-now") && shop.pending.some((r) => r.rank) ? "pick an idea" : "";
+  const pick = shop.can("build-now") && shop.pending.some(canBuild) ? "pick an idea" : "";
   const ways = [pick, shop.can("read") ? "ask for something new" : ""].filter(Boolean).join(", or ");
   return ways ? sentence(ways[0]!.toUpperCase() + ways.slice(1)) : "A build shows up here while it runs.";
 }
 
-/** What needs the person first: a question, then a build that failed, then the ones in line, then the ones that can't start yet. */
+/** What needs the person first: a question, then a build that failed, then the ones in line by their turn, then the ones that aren't. */
 function inOrder({ pending }: Shop): Req[] {
-  const place = (r: Req) => (r.standing === "question" ? 0 : !r.rank ? 3 : r.trouble ? 1 : 2);
-  return [...pending].sort((a, b) => place(a) - place(b));
+  const place = (r: Req) => (r.standing === "question" ? 0 : r.trouble && canBuild(r) ? 1 : r.rank ? 2 : 3);
+  return [...pending].sort((a, b) => place(a) - place(b) || (place(a) === 2 ? a.rank! - b.rank! : 0));
 }
 
 function readyLine({ pending }: Shop): string {
   const ready = pending.filter((r) => r.rank).length;
   if (!pending.length) return "What could be built next.";
+  if (!ready && pending.some(canBuild)) return "None will start on its own.";
   return ready ? `${figure(ready)} ${ready === 1 ? "is" : "are"} ready to build.` : "None is ready to build yet.";
 }
 
 function Ideas({ shop }: { shop: Shop }) {
   const [held, hold] = useHeld();
   const first = inOrder(shop).slice(0, 3);
-  const moved = [...held.values()].map((h) => h.r).filter((h) => !first.some((r) => r.id === h.id && r.rank));
+  const moved = [...held.values()].map((h) => h.r).filter((h) => !first.some((r) => r.id === h.id && canBuild(r)));
   /** The heading takes the keyboard from a card that went away with it. Another card's button would build that one on a second press. */
   const { place: heading, dropped } = usePlace<HTMLHeadingElement>();
   return (
@@ -167,8 +168,9 @@ function Idea({ shop, r, hold, dismissible, dropped }: IdeaProps) {
     return <Card ref={card} r={r} said={r.question ?? ""} chip={<Standing r={r} />}><Look>Answer</Look></Card>;
   }
   const said = r.trouble ?? r.done[0] ?? "";
-  if (!r.rank) return <Card ref={card} r={r} said={said} chip={<Standing r={r} />} />;
-  const chip = r.trouble ? <Chip tone="stop">build failed</Chip> : r.size ? <Chip>{count(r.size, "step")}</Chip> : null;
+  if (!canBuild(r)) return <Card ref={card} r={r} said={said} chip={<Standing r={r} />} />;
+  const size = r.size ? <Chip>{count(r.size, "step")}</Chip> : null;
+  const chip = r.trouble ? <Chip tone="stop">build failed</Chip> : r.rank ? size : <Standing r={r} />;
   return (
     <Card ref={card} r={r} said={said} chip={chip}>
       {/* With a note, as with a refusal, the card is taller than the others: what is said there has to be read. */}
