@@ -3,7 +3,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
-import { announce, hasTerminal, isAlive, openTerminal, pidOf, startRealRun, slowGit } from "../helpers/real-keep-unsaved-run.js";
+import {
+  announce, hasTerminal, isAlive, openTerminal, pauseGitAt, pidOf, startRealRun, slowGit, type RealRun,
+} from "../helpers/real-keep-unsaved-run.js";
 
 /**
  * What a signal leaves of a `--keep-unsaved` run: the index and the person's
@@ -86,6 +88,45 @@ describe.skipIf(process.platform === "win32")("while the agent works", () => {
 
     expect(ended.code).toBe(1);
     expect(run.output()).toMatch(NOT_CLEANED_UP);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a second Ctrl-C that ends the clean-up's own git too, as a terminal's does", () => {
+  const twice = async (run: RealRun): Promise<void> => {
+    await pidOf(p, "ready", run);
+    run.kill("SIGINT");
+    await pidOf(p, "git", run);
+    run.kill("SIGINT");
+    await run.ended;
+  };
+  const NOT_PUT_BACK = /could not be (put back|checked)/;
+
+  it("what the build staged is unstaged all the same", async () => {
+    leaveFiles();
+    pauseGitAt(p, "reset");
+
+    const run = startRealRun(p, { turn: ["echo \"the build's\" > app.txt", "git add app.txt", announce("ready"), "sleep 30"] });
+    await twice(run);
+
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect(run.output()).not.toMatch(NOT_PUT_BACK);
+  });
+
+  it("a merge somebody started is not taken for none", async () => {
+    p.git("checkout", "-q", "-b", "feature");
+    p.put("feature.txt", "the other branch's file\n");
+    p.git("add", "feature.txt");
+    p.git("commit", "-qm", "feature");
+    p.git("checkout", "-q", "-");
+    p.put("notes.txt", "the person's notes\n");
+    // The last time n-dx asks, after the run: nothing looks again.
+    pauseGitAt(p, "MERGE_HEAD", 3);
+
+    const run = startRealRun(p, { turn: ["git merge -q --no-ff --no-commit feature", announce("ready"), "sleep 30"] });
+    await twice(run);
+
+    expect(p.staged()).toEqual(["feature.txt"]);
+    expect(run.output()).toContain("Git is in the middle of a merge");
   });
 });
 

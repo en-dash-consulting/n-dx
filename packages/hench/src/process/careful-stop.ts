@@ -32,6 +32,14 @@ const CLEAN_UP_MS = 5_000;
 /** How long the ordinary end may take when no one is there to press again. */
 const ALONE_MS = 30_000;
 
+/**
+ * What a signal does to a git command: `hooks` is a commit that runs the
+ * person's hooks, and is stopped. A terminal sends the signal to git as well,
+ * which ends it. `repeatable` ones then run again; `once` is for a commit
+ * without hooks, which may have been made.
+ */
+export type GitKind = "hooks" | "once" | "repeatable";
+
 /** What a git command needs to know to be stopped. */
 export interface GitCall {
   signal?: AbortSignal;
@@ -77,7 +85,20 @@ export function startStep<T>(work: () => Promise<T>): Promise<T> {
   return current ? current.step(work) : work();
 }
 
+/**
+ * Ask git something whose answer does not say how git ended. When a signal came
+ * meanwhile it is asked again: that can have ended git too, and no answer reads
+ * like "there is no merge".
+ */
+export async function askAgain<T>(ask: () => Promise<T>): Promise<T> {
+  const before = current?.signals;
+  const answer = await ask();
+  return current?.signals === before ? answer : askAgain(ask);
+}
+
 export class CarefulStop implements InterruptOwner {
+  /** How many signals came, also those that change nothing here. */
+  signals = 0;
   private readonly aborted = new AbortController();
   private received: StopSignal | undefined;
   /** Signals that somebody sent on purpose; SIGHUP is none of them. */
@@ -101,7 +122,10 @@ export class CarefulStop implements InterruptOwner {
   constructor(private readonly opts: CarefulStopOptions) {
     this.target = opts.target ?? process;
     this.listeners = [
-      ...SIGNALS.map((name): [string, () => void] => [name, () => this.onSignal(name)]),
+      ...SIGNALS.map((name): [string, () => void] => [name, () => {
+        this.signals++;
+        this.onSignal(name);
+      }]),
       ["beforeExit", () => { if (opts.isLeft()) void this.cleanUpAndExit(); }],
       ["exit", () => this.onExit()],
     ];
@@ -235,9 +259,11 @@ export class CarefulStop implements InterruptOwner {
     return Promise.race([invocation, stopped]);
   }
 
-  /** Run a git command, or not: see the module's text. `hooks` for a commit that runs the person's. */
-  async git<T>(hooks: boolean, run: (call: GitCall) => Promise<T>): Promise<T> {
+  /** Run a git command, or not: see the module's text. */
+  async git<T>(kind: GitKind, run: (call: GitCall) => Promise<T>): Promise<T> {
     if (this.isHeld && !goesOn.getStore()) return new Promise<never>(() => {});
+    const hooks = kind === "hooks";
+    const { signals } = this;
     if (hooks && this.received) throw new RunInterruptedError(this.received);
     const commit = new AbortController();
     if (hooks) this.commits.add(commit);
@@ -249,11 +275,14 @@ export class CarefulStop implements InterruptOwner {
     try {
       return await this.tracked(run({ onSpawn, ...(hooks ? { signal: commit.signal } : {}) }));
     } catch (err) {
-      throw commit.signal.aborted ? new RunInterruptedError(this.received!) : err;
+      if (commit.signal.aborted) throw new RunInterruptedError(this.received!);
+      const isKilled = (err as { signal?: unknown } | undefined)?.signal !== undefined;
+      if (kind !== "repeatable" || !isKilled || this.signals === signals) throw err;
     } finally {
       this.commits.delete(commit);
       if (child) this.children.delete(child);
     }
+    return this.git(kind, run);
   }
 
   /** End the process with the signal it got, as it would have without the clean-up. */

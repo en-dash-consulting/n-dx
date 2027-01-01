@@ -100,6 +100,22 @@ export function slowGit(p: KeepUnsavedProject): () => void {
 }
 
 /**
+ * Once the agent or a hook has said its id as "ready", the `nth` git command
+ * with `word` among its arguments says its own as "git" and waits a second.
+ */
+export function pauseGitAt(p: KeepUnsavedProject, word: string, nth = 1): void {
+  const [ready, paused, seen] = ["ready", "git", "seen"].map((name) => announced(p, name));
+  script(
+    p, "git",
+    `if [ -e '${ready}' ]; then case " $* " in *' ${word} '*)`,
+    `  echo "$*" >> '${seen}'`,
+    `  if [ "$(wc -l < '${seen}')" -eq ${nth} ]; then echo $$ > '${paused}'; sleep 1; fi;;`,
+    "esac; fi",
+    `exec '${realGit()}' "$@"`,
+  );
+}
+
+/**
  * `script` runs a command in a pseudo-terminal; its arguments differ between
  * BSD and Linux. The `cat` gives it a pipe to read from, which the BSD one asks for.
  */

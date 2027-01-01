@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CarefulStop, carefulStop, startStep, toItsEnd, type CarefulStopOptions } from "../../../src/process/careful-stop.js";
+import { askAgain, CarefulStop, carefulStop, startStep, toItsEnd, type CarefulStopOptions } from "../../../src/process/careful-stop.js";
 import { installRunInterrupt, RunInterruptedError, runStopsFor } from "../../../src/process/run-interrupt.js";
 
 /** Nothing here starts a process: the signals, the exit and the clean-up are stand-ins. */
@@ -149,7 +149,7 @@ describe("git after a signal", () => {
   it("a commit that runs hooks is stopped, and no other one starts", async () => {
     install();
     let signal: AbortSignal | undefined;
-    const commit = stop.git(true, (call) => new Promise((_resolve, reject) => {
+    const commit = stop.git("hooks", (call) => new Promise((_resolve, reject) => {
       signal = call.signal;
       call.signal!.addEventListener("abort", () => reject(new Error("killed")));
     }));
@@ -160,7 +160,7 @@ describe("git after a signal", () => {
 
     expect(signal!.aborted).toBe(true);
     const next = vi.fn(async () => {});
-    await expect(stop.git(true, next)).rejects.toBeInstanceOf(RunInterruptedError);
+    await expect(stop.git("hooks", next)).rejects.toBeInstanceOf(RunInterruptedError);
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -169,14 +169,53 @@ describe("git after a signal", () => {
     install();
     installRunInterrupt();
     target.emit("SIGINT");
-    await expect(stop.git(false, async () => "went on")).resolves.toBe("went on");
+    await expect(stop.git("repeatable", async () => "went on")).resolves.toBe("went on");
 
     target.emit("SIGINT");
     const held = vi.fn(async () => {});
-    void stop.git(false, held);
-    await expect(toItsEnd(() => stop.git(false, async () => "checked"))).resolves.toBe("checked");
+    void stop.git("repeatable", held);
+    await expect(toItsEnd(() => stop.git("repeatable", async () => "checked"))).resolves.toBe("checked");
 
     expect(held).not.toHaveBeenCalled();
+  });
+});
+
+describe("a signal that git got as well, as from a terminal", () => {
+  const killed = Object.assign(new Error("Command was killed with SIGINT: git"), { signal: "SIGINT" });
+  const diesOfFirst = () => vi.fn<() => Promise<string>>().mockImplementationOnce(async () => {
+    target.emit("SIGINT");
+    throw killed;
+  }).mockResolvedValue("done");
+
+  it("has the command run again", async () => {
+    install();
+    installRunInterrupt();
+
+    await expect(stop.git("repeatable", diesOfFirst())).resolves.toBe("done");
+  });
+
+  it("but not a commit, which may have been made", async () => {
+    install();
+    installRunInterrupt();
+
+    await expect(stop.git("once", diesOfFirst())).rejects.toBe(killed);
+  });
+
+  it("nor a command that failed for another reason, or was killed by something else", async () => {
+    install();
+
+    await expect(stop.git("repeatable", async () => { target.emit("SIGINT"); throw new Error("no"); })).rejects.toThrow("no");
+    await expect(stop.git("repeatable", vi.fn().mockRejectedValueOnce(killed))).rejects.toBe(killed);
+  });
+
+  it("has a question asked again whose answer does not say how git ended", async () => {
+    install();
+    const ask = vi.fn<() => Promise<string>>().mockImplementationOnce(async () => { target.emit("SIGINT"); return ""; })
+      .mockResolvedValue("a merge");
+
+    await expect(askAgain(ask)).resolves.toBe("a merge");
+    await expect(askAgain(ask)).resolves.toBe("a merge");
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 });
 
