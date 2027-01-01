@@ -1,0 +1,12 @@
+---
+"@n-dx/hench": patch
+---
+
+`hench save-points` drops nothing you staged, copies nothing git ignores, and uses a save point only in the worktree it was made in.
+
+- Setting aside and bringing back refuse when git would drop a staged file whose name became a folder, or the reverse.
+- A file you took out of git and ignored is neither copied nor replaced when it differs from the last commit. The same holds for `ndx work --keep-unsaved`, where a program may now write to such a file while the build runs.
+- Git gives the name of a removed worktree to a new one. Save points and copies of unsaved files of the old one no longer count as the new one's. Moving or renaming a worktree keeps them. Those made by an older version count only in the folder they were made in.
+- A project in a folder such as `..scratch` is no longer taken for the whole repository, and neither is any project when git gives no answer.
+- Files and folders named `constructor` or `__proto__` can be set aside and brought back.
+- With `--format=json` an unknown subcommand and a folder that is not set up (`not-set-up`) are answers in JSON too, from any folder.

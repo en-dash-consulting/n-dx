@@ -4,7 +4,8 @@
  * with one. The app reads the JSON; it starts hench and never imports it.
  *
  * None of them runs while a build runs in this folder: the files are held to
- * what they were, and one put back would count as changed by the build.
+ * what they were, and one put back would count as changed by the build. Nor does
+ * a build start while files are put back or a copy is deleted.
  *
  * @module hench/cli/commands/unsaved
  */
@@ -12,10 +13,10 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { askYesNoWithSuspendedSigint } from "../../agent/lifecycle/shared.js";
+import { buildRunsIn } from "../../process/checkout-builds.js";
 import { operationName } from "../../process/git-operation.js";
-import { collectLiveLocks, locksDirOf } from "../../process/run-liveness.js";
-import { readTreeFacts } from "../../process/tree-files.js";
-import { gitDirOf, readCopies, removeCopy, worktreeName, type CopyList } from "../../process/unsaved-copy.js";
+import { aloneInFolder, SavePointRefused } from "../../process/save-points.js";
+import { isOfWorktree, readCopies, removeCopy, worktreeOf, type CopyList, type Worktree } from "../../process/unsaved-copy.js";
 import { countReplaced, putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";
 import { resolveHenchPaths } from "../../store/paths.js";
 import { loadRun } from "../../store/runs.js";
@@ -48,20 +49,24 @@ export function parseUnsavedArgs(positional: readonly string[]): { subcommand?: 
 
 /** The copies made in this worktree, those of its other worktrees left out. */
 async function copiesHere(dir: string): Promise<CopyList[]> {
-  let here: string;
+  let here: Worktree;
   try {
-    here = worktreeName(dir, await gitDirOf(dir));
+    here = await worktreeOf(dir);
   } catch {
     throw new CLIError("This folder is not a git repository, so there are no copies of unsaved files.");
   }
-  return (await readCopies(dir)).filter((copy) => copy.worktree === here);
+  return (await readCopies(dir)).filter((copy) => isOfWorktree(copy, here));
 }
 
-/** Whether a build runs in this project, or in another project of this worktree that has a copy here. */
-async function buildRuns(dir: string, copies: readonly CopyList[]): Promise<boolean> {
-  const { root } = await readTreeFacts(dir);
-  const others = copies.flatMap((copy) => (copy.project === undefined ? [] : [resolve(root, copy.project)]));
-  return [dir, ...others].some((at) => collectLiveLocks(locksDirOf(resolveHenchPaths(at).henchDir)).length > 0);
+const BUILD_RUNS = "A build is running in this folder. Wait until it has ended, then try again.";
+
+/** Run `act` with no build in this copy of the repository, and keep one from starting meanwhile. */
+async function alone(dir: string, act: () => Promise<void>): Promise<void> {
+  try {
+    await aloneInFolder(dir, act);
+  } catch (err) {
+    throw err instanceof SavePointRefused ? new CLIError(err.message, err.advice || undefined) : err;
+  }
 }
 
 /** The copy a run id names. A later run of a loop has none of its own; its record names the first one. */
@@ -153,17 +158,18 @@ export async function cmdUnsaved(positional: readonly string[], flags: Record<st
   if (!(UNSAVED_SUBCOMMANDS as readonly string[]).includes(subcommand)) {
     throw new CLIError(`Unknown unsaved subcommand: ${subcommand}`, `Known subcommands: ${UNSAVED_SUBCOMMANDS.join(", ")}`);
   }
-  // Read before the lock is asked for: a build has its lock before its copy, so
+  // Read before a build's lock is looked for: a build has its lock before its copy, so
   // no copy listed here belongs to one that starts after the answer.
   const copies = await copiesHere(dir);
-  if (await buildRuns(dir, copies)) {
-    throw new CLIError("A build is running in this folder. Wait until it has ended, then try again.");
-  }
   const json = flags.format === "json";
   if (subcommand === "list") {
+    if (await buildRunsIn(dir)) throw new CLIError(BUILD_RUNS);
     return list(dir, runId === undefined ? copies : [await findCopy(dir, copies, runId)], json);
   }
-  const copy = await findCopy(dir, copies, runId);
-  if (subcommand === "put-back") return putFilesBack(dir, copy, flags.path, json);
-  return done(dir, copy, flags, json);
+  await alone(dir, async () => {
+    // Another command like this one may have deleted a copy, or added to it, before this one had the folder.
+    const known = new Set(copies.map((copy) => copy.run));
+    const copy = await findCopy(dir, (await copiesHere(dir)).filter(({ run }) => known.has(run)), runId);
+    await (subcommand === "put-back" ? putFilesBack(dir, copy, flags.path, json) : done(dir, copy, flags, json));
+  });
 }

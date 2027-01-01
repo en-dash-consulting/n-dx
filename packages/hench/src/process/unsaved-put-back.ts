@@ -71,18 +71,20 @@ async function ifReadable<T>(read: Promise<T>, otherwise: T): Promise<T> {
 
 /** The records of `files` as they stand in the folder now. One that cannot be read does not keep the others from being told. */
 export async function readNow(
-  projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file">>,
+  projectDir: string, files: ReadonlyArray<Pick<CopiedFile, "path" | "file" | "ignored">>,
 ): Promise<Map<string, RecordedEntry>> {
   const { root, trackMode } = await readTreeFacts(projectDir);
   const dirty = new Map((await ifReadable(listDirtyEntries(projectDir), [])).map((entry) => [entry.path, entry]));
   const all = await readIndexEntries(root);
   const now = new Map<string, RecordedEntry>();
-  for (const { path, file } of files) {
+  for (const { path, file, ignored } of files) {
     const entry = dirty.get(path);
     const flag = all.get(path)?.flag;
+    const mark = ignored ? { ignored } : {};
     now.set(path, {
       path,
-      file: await ifReadable(hashRecorded(root, { path, file }, trackMode), UNREAD),
+      file: await ifReadable(hashRecorded(root, { path, file, ...mark }, trackMode), UNREAD),
+      ...mark,
       index: entry?.index ?? all.get(path)?.index ?? "",
       ...(flag ? { flag } : {}),
       staged: entry?.staged ?? false,
@@ -417,10 +419,11 @@ export async function putBack(projectDir: string, list: CopyList, files: readonl
       if (file.kind !== "missing" && await hashFile(join(dir, "files", file.path), trackMode) !== file.file) {
         throw new Error("the copy of it was changed since it was made");
       }
-      const kept = now.get(file.path)!.file;
+      const standing = now.get(file.path)!;
+      const kept = standing.file;
       if (kept === UNREAD) await moveUnread(root, replaced, file.path);
       // One that is gone by now was moved with the folder it was in, or holds nothing to lose.
-      else if (![kept, ABSENT].includes(await hashRecorded(root, { path: file.path, file: kept }, trackMode))) {
+      else if (![kept, ABSENT].includes(await hashRecorded(root, standing, trackMode))) {
         throw new Error("it changed while files were being put back");
       }
       if (!sameFile(file)) await putFile(dir, root, replaced, file);

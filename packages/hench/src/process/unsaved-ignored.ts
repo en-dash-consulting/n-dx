@@ -10,13 +10,15 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
-import { getCurrentHead } from "./exec.js";
+import { exec, getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
-import { readCommitEntries, readIndexEntries } from "./unsaved-files.js";
+import {
+  isInnerRepository, readCommitEntries, readIndexEntries, UnsavedFilesUncheckedError, type RecordedEntry,
+} from "./unsaved-files.js";
 import { isTelling, objectId, objectsOfConverted, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
 
 const GIT_TIMEOUT = 60_000;
@@ -113,6 +115,51 @@ async function objectsOfLarge(absPath: string, format: ObjectFormat): Promise<st
   } catch {
     return [];
   }
+}
+
+/** Those of `paths`, none of them in the index, that git ignores. `env` names the index. */
+async function ignoredAmong(root: string, paths: readonly string[], env: NodeJS.ProcessEnv): Promise<string[]> {
+  const asked = await exec("git", ["check-ignore", "-z", "--stdin"], {
+    cwd: root, timeout: GIT_TIMEOUT, maxBuffer: LIST_BUFFER, env: { ...env, GIT_OPTIONAL_LOCKS: "0" },
+    input: paths.map((path) => `${path}\0`).join(""),
+  });
+  // It ends with 1 when it ignores none of them.
+  if (!asked.launched || (asked.exitCode !== 0 && asked.exitCode !== 1)) {
+    throw new UnsavedFilesUncheckedError(asked.error ?? new Error(asked.stderr.trim()));
+  }
+  return asked.stdout.split("\0").filter(Boolean);
+}
+
+/** The objects a file or link can be committed as, filters left out. */
+async function objectsIn(absPath: string, format: ObjectFormat): Promise<string[]> {
+  if ((await lstat(absPath)).isSymbolicLink()) return [objectId(await readlink(absPath, { encoding: "buffer" }), format)];
+  const content = await readContent(absPath);
+  return typeof content === "string" ? objectsOfLarge(absPath, format) : objectsOf(content, format);
+}
+
+/**
+ * `entries` with each file that was taken out of git, is ignored now and holds
+ * something else than the last commit recorded as its staged removal only. What
+ * git ignores can be a password, whichever order it came to that in. One that
+ * holds what git has stays as it is; behind a filter that can't be said.
+ */
+export async function leaveOutIgnored(
+  root: string, entries: readonly RecordedEntry[], env: NodeJS.ProcessEnv = process.env,
+): Promise<RecordedEntry[]> {
+  // One that is there and not ignored is listed as new as well, and `unstaged` says so.
+  const left = entries.filter((entry) => entry.staged && !entry.unstaged && /^0+ 0+$/.test(entry.index)
+    && entry.file !== ABSENT && !isInnerRepository(entry)).map(({ path }) => path);
+  const ignored = left.length > 0 ? await ignoredAmong(root, left, env) : [];
+  if (ignored.length === 0) return [...entries];
+  const format = await readObjectFormat(root);
+  const committed = await readCommitEntries(root, getCurrentHead(root));
+  const differ = new Set<string>();
+  for (const path of ignored) {
+    const object = committed.get(path)?.split(" ")[1];
+    if (object === undefined || !(await objectsIn(join(root, path), format)).includes(object)) differ.add(path);
+  }
+  return entries.map((entry) => (differ.has(entry.path)
+    ? { path: entry.path, file: ABSENT, index: entry.index, ignored: true, staged: true, unstaged: false } : entry));
 }
 
 /** Read what git ignores now, n-dx's own files (`isOwn` among them) left out. */

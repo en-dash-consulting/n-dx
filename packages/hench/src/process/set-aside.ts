@@ -38,11 +38,11 @@ import {
 import { clearScratchLeftovers, realIndexPath } from "./scratch-index.js";
 import { findDamaged, movesOf, saveStep, wasThere, type StepFiles, type StoppedRun } from "./step-copy.js";
 import { ABSENT } from "./tree-files.js";
-import { dirIn, writeList, type CopiedFile } from "./unsaved-copy.js";
+import { dirIn, worktreeOf, writeList, type CopiedFile } from "./unsaved-copy.js";
 import {
   fold, hashFile, hashRecorded, hashUnsaved, readCommitEntries, recordUnsavedEntries, type RecordedEntry,
 } from "./unsaved-files.js";
-import { wasIgnored } from "./unsaved-ignored.js";
+import { leaveOutIgnored, wasIgnored } from "./unsaved-ignored.js";
 import { bareEntry, putLeaf, readHead, sameEntry, WAITING } from "./unsaved-put-back.js";
 
 /** What the build records in the plan is not the step's to take back. */
@@ -157,8 +157,11 @@ async function findStepFiles(
   let old: ReadonlyMap<string, string> | undefined;
   const differ: string[] = [];
   const restage: RecordedEntry[] = [];
+  // No copy was made of a file git ignored, so nobody can say what it held.
+  const taken = theirs.filter(({ path, ignored }) => ignored && now.tracked.has(path)).map(({ path }) => path);
   for (const file of theirs) {
     const { path } = file;
+    if (taken.includes(path)) continue;
     const entry = listed.get(path);
     const { index = "", flag } = now.tracked.get(path) ?? {};
     const is = { index: entry?.index ?? index, ...(flag ? { flag } : {}) };
@@ -176,8 +179,7 @@ async function findStepFiles(
   const ignored = ignoredIn(before);
   const own = new Set(theirs.map(({ path }) => path));
   const steps = now.entries.filter(({ path }) => !own.has(path) && !isPlan(path));
-  // No copy was made of a file git ignored, so nobody can say what it held.
-  const taken = steps.filter(({ path }) => wasIgnored(ignored, path)).map(({ path }) => path);
+  taken.push(...steps.filter(({ path }) => wasIgnored(ignored, path)).map(({ path }) => path));
   if (differ.length > 0) throw differFrom([...differ, ...taken]);
   if (taken.length > 0) {
     throw new SavePointRefused(
@@ -316,8 +318,9 @@ export async function setAside(projectDir: string, id: string, options: SetAside
     const place = await placeOf(projectDir);
     const git = await readGitState(place.root);
     const points = savePointsDir(projectDir);
+    const here = await worktreeOf(projectDir);
     const ofFolder = (await readSavePoints(projectDir))
-      .filter((point): point is AsidePoint => point.kind === "aside" && isOfFolder(point, before.worktree, before.project));
+      .filter((point): point is AsidePoint => point.kind === "aside" && isOfFolder(point, here, before.project));
     // One that was being brought back is half in the folder too, and goes out by the same save point.
     const half = ofFolder.filter(isHalfDone);
     // By another save point its half would be taken for this step's.
@@ -398,9 +401,10 @@ async function holdTheirs(place: Place, moving: ReadonlySet<string>): Promise<{ 
   const files: FileState[] = [];
   const names = new Map<string, string | undefined>();
   const spellingOf = readSpelling(root);
-  for (const { path, file, index } of await recordUnsavedEntries(projectDir, (one) => one.startsWith(prefix) && !moving.has(one))) {
-    // A repository of its own is not one file, and nothing here goes into it.
-    if (file.startsWith("repo:")) continue;
+  const entries = await recordUnsavedEntries(projectDir, (one) => one.startsWith(prefix) && !moving.has(one));
+  for (const { path, file, index, ignored } of await leaveOutIgnored(root, entries)) {
+    // A repository of its own is not one file, and nothing here goes into it. What git ignores may change at any time.
+    if (ignored || file.startsWith("repo:")) continue;
     files.push({ path, file, index, mode: file === ABSENT ? null : await modeOf(join(root, path)) });
     if (file !== ABSENT) names.set(path, await spellingOf(path));
   }

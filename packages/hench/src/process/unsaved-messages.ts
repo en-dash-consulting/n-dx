@@ -8,6 +8,7 @@
  */
 
 import { lostFromCopy } from "./unsaved-copy.js";
+import { wasIgnored } from "./unsaved-ignored.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
 
 export const COPY_KEPT = "n-dx kept a copy of them as they were before the build, on this computer.";
@@ -22,6 +23,12 @@ export async function sayCopyKept(projectDir: string, paths: readonly string[]):
   const start = keepUnsavedStart(projectDir);
   if (!start) return COPY_KEPT;
   const copied = paths.filter((path) => start.copied.includes(path));
+  const ignored = paths.filter((path) => !copied.includes(path) && wasIgnored(start.ignored, path));
+  if (ignored.length > 0) {
+    if (ignored.length === paths.length) return "n-dx kept no copy of them, because git ignored them.";
+    const others = await sayCopyKept(projectDir, paths.filter((path) => !ignored.includes(path)));
+    return `${others}\nn-dx kept no copy of these, because git ignored them:\n${list(ignored)}`;
+  }
   const lost = await lostFromCopy(projectDir, start.runId, copied);
   if (lost.length === 0) return COPY_KEPT;
   if (lost.length === copied.length) {

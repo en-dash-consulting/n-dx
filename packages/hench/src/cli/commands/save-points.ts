@@ -11,13 +11,12 @@ import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { readRunEvents } from "../../agent/lifecycle/run-diagnosis.js";
 import {
-  asRefusal, deleteSavePoint, findSavePoint, isHalfDone, isOfFolder, makeSavePoint, projectFolderOf, readSavePoints, refuseDuringBuild,
-  SavePointRefused, savePointsDir, worktreeOf, type SavePoint,
+  asRefusal, deleteSavePoint, findSavePoint, isHalfDone, isOfFolder, makeSavePoint, placeIn, projectFolderOf, readSavePoints,
+  refuseDuringBuild, SavePointRefused, savePointsDir, type SavePoint,
 } from "../../process/save-points.js";
 import { bringBack, setAside, type SetAsideOptions } from "../../process/set-aside.js";
-import { readTreeFacts } from "../../process/tree-files.js";
+import { worktreeOf } from "../../process/unsaved-copy.js";
 import type { RunRecord } from "../../schema/index.js";
-import { repoRelativePrefix } from "../../store/artifacts.js";
 import { resolveHenchPaths } from "../../store/paths.js";
 import { runEventsPath } from "../../store/run-events.js";
 import { loadRun } from "../../store/runs.js";
@@ -85,8 +84,7 @@ function describe(point: SavePoint, here: boolean): SavePointReport {
 async function namedBy(dir: string, henchDir: string, run: RunRecord): Promise<string[]> {
   const events = await readRunEvents(run.eventsPath ?? runEventsPath(henchDir, run.id));
   const edited = events.flatMap(({ kind, detail }) => (kind === "file_edited" && detail ? [detail] : []));
-  const { root } = await readTreeFacts(dir);
-  const prefix = await repoRelativePrefix(dir);
+  const { root, prefix } = await placeIn(dir);
   // An agent names a file by the folder it was started in, or by the one behind a link to it.
   const folders = [[root, ""], [realpathSync(root), ""], [dir, prefix], [realpathSync(dir), prefix]] as const;
   const inRepository = (path: string): string[] => {
@@ -113,28 +111,30 @@ async function readStoppedRun(dir: string, runId: string): Promise<SetAsideOptio
 
 const usage = (message: string): SavePointRefused => new SavePointRefused("usage", `${message}\n${USAGE}`);
 
-async function act(positional: readonly string[], flags: Record<string, string>): Promise<Answer> {
+async function act(positional: readonly string[], flags: Record<string, string>, isSetUp: (dir: string) => boolean): Promise<Answer> {
   const { subcommand, id, dir } = parseSavePointsArgs(positional);
+  // First: what else there is to say depends on the folder, and without a known command nobody knows which one is meant.
+  if (!(SAVE_POINTS_SUBCOMMANDS as readonly string[]).includes(subcommand ?? "")) {
+    throw usage(subcommand ? `Unknown save-points subcommand: ${subcommand}.` : "Missing subcommand.");
+  }
+  if (!isSetUp(dir)) throw new SavePointRefused("not-set-up", `n-dx is not set up in ${dir}. Run 'n-dx init' there first.`);
   const request = flags.for;
   // Also says when this is no repository, before anything else is asked of git.
   savePointsDir(dir);
   if (subcommand === "list") {
-    const [worktree, project] = [await worktreeOf(dir), await repoRelativePrefix(dir)];
+    const [here, project] = [await worktreeOf(dir), (await placeIn(dir)).prefix];
     const points = (await readSavePoints(dir)).filter((point) => request === undefined || point.request === request);
-    return { ok: true, savePoints: points.map((point) => describe(point, isOfFolder(point, worktree, project))) };
-  }
-  if (!(SAVE_POINTS_SUBCOMMANDS as readonly string[]).includes(subcommand ?? "")) {
-    throw usage(subcommand ? `Unknown save-points subcommand: ${subcommand}.` : "Missing subcommand.");
+    return { ok: true, savePoints: points.map((point) => describe(point, isOfFolder(point, here, project))) };
   }
   if (subcommand === "save") {
     if (!request || request === "true") throw usage("Name the request the save point is for with --for.");
-    refuseDuringBuild(dir);
+    await refuseDuringBuild(dir);
     const point = await makeSavePoint(dir, request);
     const { head, files, notHeld } = describe(point, true);
     return { ok: true, id: point.id, request, head, files, notHeld };
   }
   if (!id) throw usage("Name the save point.");
-  refuseDuringBuild(dir);
+  await refuseDuringBuild(dir);
   if (subcommand === "delete") {
     if (flags.yes !== "true") throw new SavePointRefused("needs-yes", "Deleting a save point can't be undone. Pass --yes to delete it.");
     await deleteSavePoint(dir, id);
@@ -179,16 +179,20 @@ function say(subcommand: string | undefined, answer: Answer): void {
   for (const path of (answer.notHeld ?? []) as string[]) result(`  Not in it, because it is a git repository of its own: ${path}`);
 }
 
-export async function cmdSavePoints(positional: readonly string[], flags: Record<string, string>): Promise<void> {
+/** `isSetUp` says whether n-dx is set up in a folder. It is asked here, so that this refusal is an answer like every other. */
+export async function cmdSavePoints(
+  positional: readonly string[], flags: Record<string, string>, isSetUp: (dir: string) => boolean = () => true,
+): Promise<void> {
   const json = flags.format === "json";
   let answer: Answer;
   try {
-    answer = await act(positional, flags);
+    answer = await act(positional, flags, isSetUp);
   } catch (err) {
-    const { code, message, files } = asRefusal(err);
+    const { code, message, advice, files } = asRefusal(err);
+    const said = advice ? `${message} ${advice}` : message;
     process.exitCode = 1;
-    if (json) return result(JSON.stringify({ ok: false, code, said: message, files }, null, 2));
-    result(message);
+    if (json) return result(JSON.stringify({ ok: false, code, said, files }, null, 2));
+    result(said);
     for (const file of files) result(`  ${file}`);
     return;
   }

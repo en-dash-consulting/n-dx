@@ -25,22 +25,22 @@ import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises
 import { basename, dirname, join } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
-import { repoRelativePrefix } from "../store/artifacts.js";
-import { resolveHenchPaths } from "../store/paths.js";
+import { knownRepoPrefix } from "../store/artifacts.js";
+import { buildRunsIn } from "./checkout-builds.js";
 import { getCurrentHead } from "./exec.js";
 import { listAfresh } from "./fresh-status.js";
 import { readSpelling } from "./path-spelling.js";
-import { collectLiveLocks, isPidAlive, locksDirOf } from "./run-liveness.js";
+import { isPidAlive } from "./run-liveness.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
-  clearUnfinishedIn, createIn, gitDirOf, originOf, readLists, removeIn, UnsavedCopyError, worktreeName, writeCopies,
-  type CopiedFile, type CopyOrigin,
+  clearUnfinishedIn, createIn, gitDirOf, isOfWorktree, originOf, readLists, removeIn, UnsavedCopyError, worktreeDirName, worktreeOf,
+  writeCopies, type CopiedFile, type CopyOrigin, type Worktree,
 } from "./unsaved-copy.js";
 import {
   hashUnsaved, isInnerRepository, readIndexEntries, readList, recordUnsavedEntries, unsavedRepositories,
   UnsavedFilesUnreadableError, type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
-import { readIgnored, wasIgnored } from "./unsaved-ignored.js";
+import { leaveOutIgnored, readIgnored, wasIgnored } from "./unsaved-ignored.js";
 
 /** Save points from before a build that are kept, over every request and worktree. */
 const MOST_BEFORE = 20;
@@ -49,6 +49,12 @@ const MOST_BEFORE = 20;
 export interface InnerRepository extends Pick<UnsavedFile, "path" | "file" | "index"> {
   staged: boolean;
 }
+
+/**
+ * A list keyed by path. It has no prototype, which would answer for a file
+ * called `constructor`, and take what is noted for one called `__proto__`.
+ */
+const keyedByPath = <T>(from: Record<string, T> = {}): Record<string, T> => Object.assign(Object.create(null) as Record<string, T>, from);
 
 /** What `git status` does not say about the folder. Paths are repository-relative. */
 export interface FolderFacts {
@@ -130,7 +136,7 @@ export type SavePoint = BeforePoint | AsidePoint;
 export type RefusalCode =
   | "usage" | "needs-yes" | "not-found" | "other-folder" | "no-repository" | "build-running" | "git-busy"
   | "unreadable" | "not-saved" | "files-differ" | "repository-changed" | "in-the-way" | "changed-meanwhile" | "half-done"
-  | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed";
+  | "not-set-up" | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed";
 
 /**
  * Nothing was done, or all of it was undone but for what somebody changed
@@ -177,21 +183,32 @@ export function savePointsDir(projectDir: string): string {
   return join(common, "ndx", "save-points");
 }
 
-/** Refuse while a build runs in this folder: it changes files, and is held to what others were. */
-export function refuseDuringBuild(projectDir: string): void {
-  if (collectLiveLocks(locksDirOf(resolveHenchPaths(projectDir).henchDir)).length === 0) return;
+/**
+ * Where the project is in its repository. Refuses when git does not say: every
+ * file of the repository would count as the project's.
+ */
+export async function placeIn(projectDir: string): Promise<{ root: string; trackMode: boolean; prefix: string }> {
+  const { root, trackMode, inRepository } = await readTreeFacts(projectDir);
+  const prefix = await knownRepoPrefix(projectDir);
+  if (inRepository && prefix !== undefined) return { root, trackMode, prefix };
+  throw new SavePointRefused("failed", "Git did not say where this folder is in its repository.", [], undefined, "Try again.");
+}
+
+/** Refuse while a build runs in this copy of the repository: it changes files, and is held to what others were. */
+export async function refuseDuringBuild(projectDir: string): Promise<void> {
+  if (!(await buildRunsIn(projectDir))) return;
   throw new SavePointRefused("build-running", "A build is running in this folder. Wait until it has ended, then try again.");
 }
 
-/** This worktree, as a save point names it. */
-export const worktreeOf = async (projectDir: string): Promise<string> => worktreeName(projectDir, await gitDirOf(projectDir));
-
-const IN_USE = "n-dx is already working with the save points of this folder. Wait until that has ended, then try again.";
+const IN_USE = "n-dx is already working on the files of this folder or on copies of them. Wait until that has ended, then try again.";
 /** How long a lock may be there before its process has written its id into it. */
 const LOCK_GRACE_MS = 5_000;
 
+/** Named without the worktree's mark: only one worktree has the name at a time, and a build that looks for it makes no mark. */
 const lockOf = (projectDir: string, worktree: string): string =>
-  join(savePointsDir(projectDir), `.lock-${worktree.replace("/", "-") || "main"}`);
+  join(savePointsDir(projectDir), `.lock-${worktree.split("/").slice(0, 2).join("-") || "main"}`);
+
+const lockHere = async (projectDir: string): Promise<string> => lockOf(projectDir, worktreeDirName(await gitDirOf(projectDir)));
 
 /** Whether the process that made `lock` still runs. */
 async function isHeld(lock: string): Promise<boolean> {
@@ -229,15 +246,18 @@ async function takeLock(lock: string): Promise<void> {
   }
 }
 
-/** Run `act` with no build and nothing else of ours at work in the folder, or on the save points of `worktree`. */
+/**
+ * Run `act` with no build in any project of this copy of the repository and
+ * nothing else of ours at work in it, or on the save points of `worktree`.
+ */
 export async function aloneInFolder<T>(projectDir: string, act: () => Promise<T>, worktree?: string): Promise<T> {
-  const lock = lockOf(projectDir, worktree ?? await worktreeOf(projectDir));
+  const lock = worktree === undefined ? await lockHere(projectDir) : lockOf(projectDir, worktree);
   await mkdir(savePointsDir(projectDir), { recursive: true, mode: 0o700 })
     .catch((err: unknown) => { throw new UnsavedCopyError([], err); });
   await takeLock(lock);
   try {
     // After taking the lock: a build looks for it once it has its own, so one of the two always sees the other.
-    refuseDuringBuild(projectDir);
+    await refuseDuringBuild(projectDir);
     return await act();
   } finally {
     await rm(lock, { force: true });
@@ -247,7 +267,7 @@ export async function aloneInFolder<T>(projectDir: string, act: () => Promise<T>
 /** Why no build can start in this folder now, or undefined. To be asked once the build has its own lock. */
 export async function savePointWorkRefusal(projectDir: string): Promise<string | undefined> {
   if (!getGitCommonDir(projectDir)) return undefined;
-  return await isHeld(lockOf(projectDir, await worktreeOf(projectDir))) ? IN_USE : undefined;
+  return await isHeld(await lockHere(projectDir)) ? IN_USE : undefined;
 }
 
 /** Permission bits a new file and a new program get here, by trying it in `dir`. */
@@ -296,7 +316,7 @@ async function findEmptyFolders(projectDir: string, root: string, skip: Readonly
 
 /** The folders above `paths` that are in the project and have other permission bits than usual. */
 function readFolderModes(root: string, prefix: string, paths: Iterable<string>, plain: number): Record<string, number> {
-  const modes: Record<string, number> = {};
+  const modes = keyedByPath<number>();
   const seen = new Set<string>();
   for (const path of paths) {
     for (let at = dirname(path); at !== "." && `${at}/` !== prefix && !seen.has(at); at = dirname(at)) {
@@ -311,7 +331,7 @@ function readFolderModes(root: string, prefix: string, paths: Iterable<string>, 
 /** Those of `paths` the disk spells another way, with how it does. */
 async function readSpelled(root: string, paths: readonly string[]): Promise<Record<string, string>> {
   const spellingOf = readSpelling(root);
-  const spelled: Record<string, string> = {};
+  const spelled = keyedByPath<string>();
   for (const path of paths) {
     const name = await spellingOf(path);
     if (name !== undefined && name !== path) spelled[path] = name;
@@ -341,14 +361,13 @@ export interface FolderNow {
 export async function readFolder(
   projectDir: string, dir: string, earlier?: FolderFacts, env?: NodeJS.ProcessEnv,
 ): Promise<FolderNow> {
-  const { root, trackMode } = await readTreeFacts(projectDir);
-  const prefix = await repoRelativePrefix(projectDir);
+  const { root, trackMode, prefix } = await placeIn(projectDir);
   const tracked = await readIndexEntries(root, env);
   const before = earlier && ignoredIn(earlier);
   const isOurs = (path: string): boolean => path.startsWith(prefix) && !(before && !tracked.has(path) && wasIgnored(before, path));
 
   const listed = await listAfresh({ projectDir, root, prefix, dir, ...(env ? { env } : {}) });
-  const recorded = await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) });
+  const recorded = await leaveOutIgnored(root, await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) }), env);
   const byPath = new Map(recorded.map((entry) => [entry.path, entry]));
   const repositories: InnerRepository[] = [];
   for (const path of await unsavedRepositories(projectDir, recorded, env)) {
@@ -360,8 +379,8 @@ export async function readFolder(
   const inner = new Set(repositories.map(({ path }) => path));
 
   const plainModes = earlier?.plainModes ?? await readPlainModes(dir);
-  const modes: FolderFacts["modes"] = {};
-  const marked: FolderFacts["marked"] = {};
+  const modes: FolderFacts["modes"] = keyedByPath();
+  const marked: FolderFacts["marked"] = keyedByPath();
   for (const [path, { index, flag }] of tracked) {
     if (!path.startsWith(prefix) || index.startsWith("160000 ")) continue;
     // Not awaited: this is every file of the project.
@@ -397,13 +416,18 @@ export async function readFolder(
 
 /** Every save point of this repository, oldest first. */
 export async function readSavePoints(projectDir: string): Promise<SavePoint[]> {
-  const points = await readLists<SavePoint>(savePointsDir(projectDir));
+  const points = (await readLists<SavePoint>(savePointsDir(projectDir))).map((point): SavePoint => ({
+    ...point,
+    modes: keyedByPath(point.modes), marked: keyedByPath(point.marked),
+    folderModes: keyedByPath(point.folderModes), spelled: keyedByPath(point.spelled),
+    ...(point.kind === "aside" ? { foldersBefore: keyedByPath(point.foldersBefore) } : {}),
+  }));
   return points.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
 /** Whether a save point is of this worktree and of this project folder in it. */
-export const isOfFolder = (point: SavePoint, worktree: string, project: string): boolean =>
-  point.worktree === worktree && point.project === project;
+export const isOfFolder = (point: SavePoint, here: Worktree, project: string): boolean =>
+  isOfWorktree(point, here) && point.project === project;
 
 /** The project folder a save point is of, absolute. */
 export const projectFolderOf = ({ folder, project = "" }: Pick<SavePoint, "folder"> & { project?: string }): string =>
@@ -421,7 +445,7 @@ export const halfDone = ({ id, before }: AsidePoint): SavePointRefused => new Sa
 export async function findSavePoint(projectDir: string, id: string): Promise<SavePoint> {
   const point = (await readSavePoints(projectDir)).find((candidate) => candidate.id === id);
   if (!point) throw new SavePointRefused("not-found", "There is no such save point. It may have been deleted.");
-  if (!isOfFolder(point, await worktreeOf(projectDir), await repoRelativePrefix(projectDir))) {
+  if (!isOfFolder(point, await worktreeOf(projectDir), (await placeIn(projectDir)).prefix)) {
     // One without a project folder is from an n-dx that did not say which.
     throw new SavePointRefused("other-folder", point.project === undefined
       ? "This save point does not say which project folder it is of, so nothing was changed."
@@ -442,8 +466,8 @@ async function keepNewest(projectDir: string): Promise<void> {
 export async function makeSavePoint(projectDir: string, request: string): Promise<BeforePoint> {
   return aloneInFolder(projectDir, async () => {
     const points = savePointsDir(projectDir);
-    const [worktree, project] = [await worktreeOf(projectDir), await repoRelativePrefix(projectDir)];
-    const half = (await readSavePoints(projectDir)).filter((point) => isOfFolder(point, worktree, project)).find(isHalfDone);
+    const [here, project] = [await worktreeOf(projectDir), (await placeIn(projectDir)).prefix];
+    const half = (await readSavePoints(projectDir)).filter((point) => isOfFolder(point, here, project)).find(isHalfDone);
     // Its half would count as the person's, and the next step could not be told from it.
     if (half) throw withOutcome(halfDone(half), ", so no save point was made.");
     await clearUnfinishedIn(points);

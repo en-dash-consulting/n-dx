@@ -14,11 +14,10 @@
 import { constants, existsSync } from "node:fs";
 import { chmod, copyFile, link, lstat, mkdir, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { repoRelativePrefix } from "../store/artifacts.js";
 import { getCurrentHead } from "./exec.js";
-import { asRefusal, reasonOf, SavePointRefused, withOutcome, type FileState } from "./save-points.js";
+import { asRefusal, placeIn, reasonOf, SavePointRefused, withOutcome, type FileState } from "./save-points.js";
 import { copyIndex, withScratchIndex } from "./scratch-index.js";
-import { ABSENT, readTreeFacts } from "./tree-files.js";
+import { ABSENT } from "./tree-files.js";
 import { fold, hashRecorded, hashUnsaved, readList } from "./unsaved-files.js";
 import { bareEntry, besideName, putEntries, putLeaf, readNow, WAITING } from "./unsaved-put-back.js";
 
@@ -39,10 +38,7 @@ export interface Place {
   prefix: string;
 }
 
-export async function placeOf(projectDir: string): Promise<Place> {
-  const { root, trackMode } = await readTreeFacts(projectDir);
-  return { projectDir, root, trackMode, prefix: await repoRelativePrefix(projectDir) };
-}
+export const placeOf = async (projectDir: string): Promise<Place> => ({ projectDir, ...await placeIn(projectDir) });
 
 export const changedMeanwhile = (paths: readonly string[]): SavePointRefused => new SavePointRefused(
   "changed-meanwhile", "Some files changed while n-dx was working on them", paths,
@@ -60,8 +56,10 @@ export interface GitState {
   index: string;
 }
 
+const readEntryLines = (root: string, env?: NodeJS.ProcessEnv): Promise<string[]> => readList(root, ["ls-files", "-v", "-s", "-z"], env);
+
 export const readGitState = async (root: string): Promise<GitState> => ({
-  index: (await readList(root, ["ls-files", "-v", "-s", "-z"])).join("\0"),
+  index: (await readEntryLines(root)).join("\0"),
   head: getCurrentHead(root) ?? undefined,
 });
 
@@ -307,6 +305,25 @@ async function makeMove(
 }
 
 /**
+ * Refuse when the index `env` names lost or changed an entry no move is about.
+ * Git drops what is staged in a folder when a file takes its name, and the
+ * other way round, and a staged version may be nowhere else.
+ */
+async function refuseDropped(root: string, moves: readonly Move[], was: GitState, env: NodeJS.ProcessEnv): Promise<void> {
+  const moving = new Set(moves.map(({ path }) => path));
+  const is = new Set(await readEntryLines(root, env));
+  const dropped = was.index.split("\0").filter((line) => line !== "" && !is.has(line))
+    .map((line) => line.slice(line.indexOf("\t") + 1)).filter((path) => !moving.has(path));
+  if (dropped.length === 0) return;
+  // Something somebody staged or unstaged meanwhile looks the same.
+  await refuseGitMoved(root, was);
+  throw new SavePointRefused(
+    "in-the-way", "Git would drop what is staged for these files, because other files take their place", [...new Set(dropped)], undefined,
+    "Commit them or unstage them, then try again.",
+  );
+}
+
+/**
  * Give the files of `moves` their index entries in one go. `look` is asked by
  * the new index before it counts. Every one of them is set anew, also when it
  * stays the same: an entry remembers the size and times of the file it was made
@@ -320,6 +337,7 @@ async function swapIndex(
     await putEntries(dir, root, moves.map(({ path, to, objects }) => ({
       file: { path, ...(to.flag ? { flag: to.flag } : {}), ...(objects ? { objects } : {}) }, index: to.index,
     })), env);
+    await refuseDropped(root, moves, was, env);
     await look(env);
     // Git writes no index when there was none and no entry to set, and then there is none to swap.
     if (!existsSync(index)) return refuseGitMoved(root, was);
