@@ -55,6 +55,15 @@ describe("hubTurnSpendRecorder", () => {
     }
   });
 
+  it("keeps the 1-hour share of cache writes, absent when no turn had one", () => {
+    const record = hubTurnSpendRecorder(ctxFor(hostA), home);
+    record(turn(1, 1));
+    expect(readHubUsageTotals(home)).not.toHaveProperty("cacheCreation1hTokens");
+    const spent = turn(1, 1);
+    record({ ...spent, tokens: { ...spent.tokens, cacheCreationInput: 50, cacheCreation1hInput: 30 } });
+    expect(readHubUsageTotals(home)).toMatchObject({ cacheCreationTokens: 50, cacheCreation1hTokens: 30 });
+  });
+
   it("records nothing for an interrupted turn that spent nothing", () => {
     hubTurnSpendRecorder(ctxFor(hostA), home)(turn(0, 0, "interrupted"));
     expect(existsSync(hubUsagePath(home))).toBe(false);

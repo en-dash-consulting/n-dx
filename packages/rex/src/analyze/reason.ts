@@ -55,7 +55,7 @@ import {
 } from "./analyze-shared.js";
 import type { FileFormat } from "./analyze-shared.js";
 import { spawnClaude } from "./llm-bridge.js";
-import type { PromptEnvelope } from "@n-dx/llm-client";
+import { mergeAggregateTokenUsage, type PromptEnvelope } from "@n-dx/llm-client";
 import {
   section,
   rexPromptEnvelope,
@@ -910,17 +910,7 @@ export async function reasonFromFiles(
     const result = await reasonFromFile(fp, existingItems, model);
     allProposals.push(...result.proposals);
     // Accumulate per-file token usage (calls already counted in reasonFromFile)
-    tokenUsage.calls += result.tokenUsage.calls;
-    tokenUsage.inputTokens += result.tokenUsage.inputTokens;
-    tokenUsage.outputTokens += result.tokenUsage.outputTokens;
-    if (result.tokenUsage.cacheCreationInputTokens) {
-      tokenUsage.cacheCreationInputTokens =
-        (tokenUsage.cacheCreationInputTokens ?? 0) + result.tokenUsage.cacheCreationInputTokens;
-    }
-    if (result.tokenUsage.cacheReadInputTokens) {
-      tokenUsage.cacheReadInputTokens =
-        (tokenUsage.cacheReadInputTokens ?? 0) + result.tokenUsage.cacheReadInputTokens;
-    }
+    mergeAggregateTokenUsage(tokenUsage, result.tokenUsage);
   }
 
   return { proposals: mergeProposals(allProposals), tokenUsage };

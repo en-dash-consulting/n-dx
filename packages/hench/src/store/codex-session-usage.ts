@@ -1,4 +1,4 @@
-import type { TokenUsage } from "../schema/index.js";
+import type { CountedTokenUsage } from "../schema/index.js";
 
 /** Codex rollout JSONL: session_meta, turn_context, event_msg/token_count.
  * Only total_token_usage is authoritative. last_token_usage repeats the last
@@ -43,7 +43,7 @@ export function parseCodexUsage(transcript: string) {
       partial = true;
       continue;
     }
-    const totals: Required<TokenUsage> = {
+    const totals: CountedTokenUsage = {
       input: u.input_tokens - u.cached_input_tokens - (u.cache_write_input_tokens ?? 0),
       output: u.output_tokens,
       cacheReadInput: u.cached_input_tokens,
@@ -54,7 +54,7 @@ export function parseCodexUsage(transcript: string) {
     const uuid = `codex:${totals.input}:${totals.output}:${totals.cacheReadInput}:${totals.cacheCreationInput}`;
     if (seen.has(uuid)) continue;
     seen.add(uuid);
-    if (Object.keys(totals).some((k) => totals[k as keyof TokenUsage] < previous[k as keyof TokenUsage])) {
+    if (Object.keys(totals).some((k) => totals[k as keyof typeof previous] < previous[k as keyof typeof previous])) {
       // A counter reset has no trustworthy mapping to the previous epoch.
       // Do not guess a new charge, or allow it to rewind an existing watermark.
       invalid = true;

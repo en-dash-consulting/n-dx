@@ -219,12 +219,18 @@ export { acceptsImageInput } from "./image-input.js";
 export {
   resolveModelPricing,
   priceTokens,
+  cacheWrite1hShare,
+  addCacheWrite1h,
+  priceRunUsage,
+  uncoveredRunUsage,
   FALLBACK_MODEL_PRICING,
   FALLBACK_PRICING_MODEL,
 } from "./model-pricing.js";
 export type {
   ModelTokenPricing,
   ResolvedModelPricing,
+  RunUsageCounts,
+  PricedRun,
   BillableTokens,
   TokenCostBreakdown,
 } from "./model-pricing.js";
@@ -256,6 +262,7 @@ export { usageMessageId, UsageMessageFilter } from "./usage-dedup.js";
 export {
   emptyAggregateTokenUsage,
   accumulateTokenUsage,
+  mergeAggregateTokenUsage,
   addTokenUsage,
 } from "./token-usage.js";
 

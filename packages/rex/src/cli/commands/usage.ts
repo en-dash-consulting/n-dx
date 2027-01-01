@@ -214,6 +214,7 @@ export async function cmdUsage(
       inputTokens: cmd.inputTokens,
       outputTokens: cmd.outputTokens,
       cacheCreationTokens: cmd.cacheCreationTokens,
+      cacheCreation1hTokens: cmd.cacheCreation1hTokens,
       cacheReadTokens: cmd.cacheReadTokens,
       diagnosticStatus: cmd.diagnosticStatus,
       byModel: cmd.byModel,

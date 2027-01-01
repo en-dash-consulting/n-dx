@@ -19,7 +19,7 @@
  * @module sourcevision/analyzers/run-ledger
  */
 
-import { priceTokens, resolveModelPricing } from "@n-dx/llm-client";
+import { addCacheWrite1h, cacheWrite1hShare, priceTokens, resolveModelPricing } from "@n-dx/llm-client";
 import type { AnalysisRun, LLMClassUsage, RerunSummary, TokenUsage } from "../schema/index.js";
 
 /** The run history in the analysis cache directory: one snapshot per line. */
@@ -118,6 +118,7 @@ export function recordLLMCall(rec: LLMCallRecord): void {
   const cacheCreation = rec.tokenUsage?.cacheCreationInput ?? 0;
   const cacheRead = rec.tokenUsage?.cacheReadInput ?? 0;
   if (cacheCreation > 0) bucket.cacheCreationTokens = (bucket.cacheCreationTokens ?? 0) + cacheCreation;
+  addCacheWrite1h(bucket, cacheWrite1hShare(cacheCreation, rec.tokenUsage?.cacheCreation1hInput));
   if (cacheRead > 0) bucket.cacheReadTokens = (bucket.cacheReadTokens ?? 0) + cacheRead;
   bucket.durationMs += rec.durationMs;
   // Within a vendor the last model to answer names the bucket (a mid-run
@@ -214,6 +215,7 @@ export function priceRunLedger(run: AnalysisRun): number | undefined {
         inputTokens: bucket.inputTokens,
         outputTokens: bucket.outputTokens,
         cacheCreationTokens,
+        ...cacheWrite1hShare(cacheCreationTokens, bucket.cacheCreation1hTokens),
         cacheReadTokens,
       },
       pricing,

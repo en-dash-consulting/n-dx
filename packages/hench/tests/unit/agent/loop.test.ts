@@ -159,6 +159,7 @@ describe("agentLoop", () => {
       input_tokens: 120,
       output_tokens: 40,
       cache_creation_input_tokens: 900,
+      cache_creation: { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 700 },
       cache_read_input_tokens: 800,
     };
     // Turn 1 truncates, so the loop appends a continuation message and re-sends
@@ -227,6 +228,8 @@ describe("agentLoop", () => {
       expect(result.run.tokenUsage.cacheReadInput).toBe(1600);
       expect(result.run.turnTokenUsage?.[0].cacheCreationInput).toBe(900);
       expect(result.run.turnTokenUsage?.[0].cacheReadInput).toBe(800);
+      expect(result.run.tokenUsage.cacheCreation1hInput).toBe(1400);
+      expect(result.run.turnTokenUsage?.[0].cacheCreation1hInput).toBe(700);
     } finally {
       spy.mockRestore();
       if (origKey) {
