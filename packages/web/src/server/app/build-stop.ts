@@ -15,6 +15,7 @@ import { dashboardExecutionsFor, SERVER_INSTANCE_ID, terminateTaskExecution } fr
 import { runStatusOf } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import { callOffAsked } from "./build-acts.js";
+import { takeBack } from "./build-begun.js";
 import { liveRunOf, nextStep, wanted, type Wanted } from "./build-folder.js";
 import { endAll, newestRunOf, processesOf, theBuilds, writtenAt } from "./build-processes.js";
 import { savedSaid, savedSince } from "./build-saved.js";
@@ -106,6 +107,7 @@ async function stopOurs(ctx: ServerContext, through: Through, build: Build): Pro
 
 /** Nothing of the unfinished step is in the folder. A request that has no finished step is as it was before it was asked for. */
 async function stopped(ctx: ServerContext, build: Build, unnamed: readonly string[] = []): Promise<void> {
+  if (build.startedAt === undefined) await takeBack(ctx, build);
   const now = await wanted(ctx, { id: build.request });
   const known = now instanceof ActRefused ? null : now;
   const isBuilt = known !== null && nextStep(known).of === "built";
@@ -116,7 +118,7 @@ async function stopped(ctx: ServerContext, build: Build, unnamed: readonly strin
     isFinished ? undefined : savedSaid(build).trouble,
     unnamed.length > 0 ? `This changed as well while it was being built, and was set aside with it: ${listed(unnamed)}.` : undefined,
   ].filter((sentence) => sentence !== undefined);
-  const record = putBuild(ctx, { ...withoutTrouble(build), phase: "stopped", ...(said.length > 0 ? { trouble: said.join(" ") } : {}) });
+  const record = putBuild(ctx, { ...withoutTrouble(build), begun: undefined, phase: "stopped", ...(said.length > 0 ? { trouble: said.join(" ") } : {}) });
   if (isBuilt || !hasBegun) endBuild(ctx, record);
 }
 

@@ -2399,7 +2399,7 @@ const alreadyStarting =(taskId: string): Record<string, unknown> =>
 async function judgeExecuteRequest(
   ctx: ServerContext,
   body: Record<string, unknown>,
-  { holdsReservation = false }: { holdsReservation?: boolean } = {},
+  { holdsReservation = false, asPending = false }: { holdsReservation?: boolean; asPending?: boolean } = {},
 ): Promise<ExecuteVerdict> {
   const { activeExecutions, startingTasks } = stateForCtx(ctx);
   const taskId = body.taskId as string | undefined;
@@ -2479,7 +2479,8 @@ async function judgeExecuteRequest(
   if (eligibilityRefusal) return refused(400, { error: eligibilityRefusal, taskId });
 
   // Validate task is actionable
-  const status = task.status as string;
+  const isReleased = asPending && (task.status === "blocked" || task.status === "failing");
+  const status = isReleased ? "pending" : task.status as string;
   if (status === "blocked") {
     const blockers = describeBlockers(items, task);
     const named = blockers.length > 0 ? nameBlockers(blockers) : "no recorded blockers";
@@ -2700,11 +2701,16 @@ async function tellStepRestricted(req: IncomingMessage, ctx: ServerContext): Pro
   }
 }
 
-/** What a start of `taskId` would be refused with, as {@link handleExecuteCheck} says it, or null. For a caller inside this server. */
+/**
+ * What a start of `taskId` would be refused with, as {@link handleExecuteCheck}
+ * says it, or null. For a caller inside this server. `asPending` judges a task
+ * that is blocked or failing as if it were pending, for a caller that is going
+ * to release it and has to know of everything else first.
+ */
 export async function taskExecutionRefusal(
-  ctx: ServerContext, request: { taskId: string; options?: unknown },
+  ctx: ServerContext, request: { taskId: string; options?: unknown }, { asPending = false }: { asPending?: boolean } = {},
 ): Promise<{ status: number; body: Record<string, unknown> } | null> {
-  const verdict = await judgeExecuteRequest(ctx, { ...request });
+  const verdict = await judgeExecuteRequest(ctx, { ...request }, { asPending });
   return verdict.kind === "refused" ? { status: verdict.status, body: verdict.body } : null;
 }
 

@@ -7,12 +7,13 @@
 
 import type { AppActs } from "../../shared/index.js";
 import { errorMessage } from "../response-utils.js";
-import { addChangeNode, computeTimestampUpdates, isAppliedChange, loadPrdModel, prdLayout, rexDirHoldsPrd } from "../rex-gateway.js";
-import type { ChangeNode, ItemStatus, PRDItem, RuleNode, V2Tree } from "../rex-gateway.js";
+import { addChangeNode, isAppliedChange, loadPrdModel, prdLayout, rexDirHoldsPrd } from "../rex-gateway.js";
+import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
 import { dashboardExecutionsFor, isTaskStarting } from "../routes-hench.js";
 import { shownTitle } from "../prd-io.js";
 import type { ServerContext } from "../types.js";
 import { runsNow } from "./app-groups.js";
+import { put, takeBack, type Begun } from "./build-begun.js";
 import {
   builtAlready, busyWith, hasQuestion, inTheProject, markedBlocked, mayStillWork, noFinishLine, notInPlan, notStarted, oldPlan, planUnreadable,
   waitsForSomething, waitsUntil, type Asked, type Named,
@@ -102,10 +103,6 @@ export function markedAsBlocked(now: Wanted, released = false): ActRefused | nul
   return released ? null : markedBlocked(asked);
 }
 
-function put(node: RuleNode, status: ItemStatus, now: Date): void {
-  Object.assign(node, computeTimestampUpdates(node.status ?? "pending", status, node as unknown as PRDItem, now), { status });
-}
-
 /**
  * What the plan says once a build of the request starts. The request itself is
  * in progress, which its last step doesn't end: that is for the person to do,
@@ -115,7 +112,7 @@ function put(node: RuleNode, status: ItemStatus, now: Date): void {
  */
 export function begin(
   tree: V2Tree, asked: Asked, { step, failing, released }: { step: string; failing: readonly string[]; released: boolean }, now: Date,
-): PlanEdit & { step: string } {
+): PlanEdit & { step: string; begun: Begun } {
   let next = structuredClone(tree), plan = planOf(next);
   const { id } = asked, log = { event: "item_edited", detail: "Started building it (via app)" };
   const request = plan.index.resolve(id);
@@ -123,9 +120,10 @@ export function begin(
   // Any of it can have changed since it was asked about.
   const cant = notBuildable({ asked, plan, request }) ?? markedAsBlocked({ asked, plan, request }, released);
   if (cant) throw cant;
+  const begun: Begun = { nodes: [] };
   for (const ref of [...failing, step]) {
     const node = plan.index.resolve(ref);
-    if (node && (node.status === "failing" || node.status === "blocked")) put(node, "pending", now);
+    if (node && (node.status === "failing" || node.status === "blocked")) put(begun, node, "pending", now);
   }
   let first = step;
   if (step === id && !(request.children ?? []).some(isStep)) {
@@ -137,11 +135,11 @@ export function begin(
     }, { now });
     next = added.tree;
     plan = planOf(next);
-    first = added.node.id;
+    first = begun.added = added.node.id;
     plan.index.resolve(id)!.status = was;
   }
-  put(plan.index.resolve(id)!, "in_progress", now);
-  return { tree: next, id, log, step: first };
+  put(begun, plan.index.resolve(id)!, "in_progress", now);
+  return { tree: next, id, log, step: first, begun };
 }
 
 /** It works on this computer, as far as can be told. One of another computer changes nothing here. */
@@ -171,7 +169,9 @@ export async function isGoingOn(ctx: ServerContext, known: Build): Promise<boole
   if (isTaskStarting(ctx, known.step)) return true;
   callOff(ctx, known.step);
   const { said } = notStarted({ id: known.request, without: known.without, requestOf: () => undefined }).reply;
-  putBuild(ctx, { ...known, phase: "failed", trouble: said });
+  const { begun: _begun, ...lost } = known;
+  putBuild(ctx, { ...lost, phase: "failed", trouble: said });
+  await takeBack(ctx, known);
   return false;
 }
 

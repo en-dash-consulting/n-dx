@@ -19,6 +19,7 @@ import { isRecord } from "../../shared/index.js";
 import type { BuildRisk } from "../../shared/index.js";
 import { errorMessage } from "../response-utils.js";
 import type { ServerContext } from "../types.js";
+import type { Begun } from "./build-begun.js";
 
 /**
  * asked: sent, or about to be. waiting: in the hub's queue. starting: its save
@@ -58,6 +59,8 @@ export interface Build {
   /** The save point from before the step, the files in it, which are the person's, and the commit it was made at. */
   before?: { id: string; files: string[]; head?: string | null };
   startedAt?: string;
+  /** What the press wrote to the plan, which is taken back when nothing of this step is built. */
+  begun?: Begun;
   /** The process it was started as, and when that was: it is there before any run is recorded. */
   child?: { pid: number; at: string };
   /** hench's own id of the newest run. */

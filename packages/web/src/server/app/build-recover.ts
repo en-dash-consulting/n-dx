@@ -13,6 +13,7 @@ import { errorMessage } from "../response-utils.js";
 import { SERVER_INSTANCE_ID } from "../routes-hench.js";
 import type { ServerContext } from "../types.js";
 import { runsNow } from "./app-groups.js";
+import { takeBack } from "./build-begun.js";
 import { nextStep, wanted } from "./build-folder.js";
 import { mayBeThere, newestRunOf } from "./build-processes.js";
 import { notStarted } from "./build-refusals.js";
@@ -51,13 +52,14 @@ async function takeUp(ctx: ServerContext, build: Build): Promise<void> {
   // It was on its way to the hub, which has it in line now if it had arrived.
   if (build.phase === "asked" && build.prefix) return void putBuild(ctx, { ...mine, phase: "waiting" });
   if (build.phase === "asked" || build.phase === "starting") {
+    await takeBack(ctx, mine);
     const now = await wanted(ctx, { id: build.request });
     if (buildOf(ctx, build.request) !== mine) return;
     // Between two steps: what is built stays, and the rest can be carried on.
     const hasBegun = !(now instanceof ActRefused) && (now.request.children ?? []).some((s) => isStep(s) && s.status === "completed");
-    if (hasBegun) return void putBuild(ctx, { ...withoutTrouble(mine), phase: "stopped" });
+    if (hasBegun) return void putBuild(ctx, { ...withoutTrouble(mine), begun: undefined, phase: "stopped" });
     const trouble = troubleFrom(notStarted({ id: build.request, without: build.without, requestOf: () => undefined }));
-    return void putBuild(ctx, { ...withoutTrouble(mine), phase: "failed", ...trouble });
+    return void putBuild(ctx, { ...withoutTrouble(mine), begun: undefined, phase: "failed", ...trouble });
   }
   await whenGone(ctx, mine);
 }
@@ -81,10 +83,11 @@ async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Pro
   const saved = await savedSince(projectDir, build);
   const kept = await readKept(projectDir, build.kept, build.startedAt, saved ?? []) ?? build.kept;
   const left = before ? await leftInFolder(projectDir, before.files) : [];
+  const run = newestRunOf(projectDir, build.step, build.startedAt);
+  if (!run) await takeBack(ctx, build);
   const now = await wanted(ctx, { id: build.request });
   if (buildOf(ctx, build.request) !== build) return;
-  const run = newestRunOf(projectDir, build.step, build.startedAt);
-  const known: Build = { ...withoutTrouble(build), saved, kept, ...(run?.id ? { run: run.id } : {}) };
+  const known: Build = { ...withoutTrouble(build), begun: undefined, saved, kept, ...(run?.id ? { run: run.id } : {}) };
   // It finished its step all the same: nothing to say of this one, and what is left to build can be carried on.
   if (run?.status === "completed") {
     const isBuilt = !(now instanceof ActRefused) && nextStep(now).of === "built";

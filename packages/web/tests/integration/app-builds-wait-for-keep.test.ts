@@ -10,8 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActReply, AppState } from "../../src/shared/index.js";
 import { REQUEST } from "../../../hench/tests/helpers/request-repo.js";
 import { parseAppAnswer, takeAnswer, type Known } from "../../../desktop/src/shared/waiting.js";
-import { buildOf } from "../../src/server/app/build-store.js";
-import { addChangeNode, findActionableWork } from "../../src/server/rex-gateway.js";
+import { buildOf, putBuild } from "../../src/server/app/build-store.js";
+import * as savePoints from "../../src/server/app/save-points.js";
+import { addChangeNode, findActionableWork, openClaimsStore } from "../../src/server/rex-gateway.js";
 import type { ChangeNode, RuleNode } from "../../src/server/rex-gateway.js";
 import { BuildProject } from "../helpers/build-project.js";
 
@@ -110,6 +111,116 @@ describe("a request that was put off", () => {
     await isOver(one.id);
     expect(await statuses(one.id)).toEqual(["in_progress", "completed"]);
     expect(await statuses(two.id)).toEqual(["deferred", "deferred"]);
+  });
+});
+
+describe("a build that did not begin", () => {
+  const pause = (): Promise<Response> => fetch(`${p.url}/api/hench/throttle/pause`, { method: "POST", body: "{}", headers: p.headers });
+  /** Each with the mark that a press would take away. */
+  const MARKED: Record<string, () => Promise<string>> = {
+    "a blocked request": async () => {
+      const { id } = await p.ask("Gift cards");
+      await set(id, { status: "blocked" });
+      return id;
+    },
+    "a blocked one without steps": async () => {
+      const { id } = await p.ask("Gift cards", []);
+      await set(id, { status: "blocked" });
+      return id;
+    },
+    "one whose next step is blocked": async () => {
+      const { id, steps } = await p.ask("Gift cards");
+      await set(steps[0]!, { status: "blocked" });
+      return id;
+    },
+    "one whose steps were given up on": async () => {
+      const { id, steps } = await p.ask("Gift cards");
+      for (const step of steps) await set(step, { status: "failing" });
+      return id;
+    },
+    "one that was put off": async () => {
+      const { id } = await p.ask("Gift cards");
+      await set(id, { status: "deferred" });
+      return id;
+    },
+  };
+  const press = (id: string) => p.act("build-now", { id, without: ["blocked"] });
+  /** All the plan says of it, but not when it was last written. */
+  const said = async (id: string): Promise<unknown> =>
+    JSON.parse(JSON.stringify(await inPlan(id), (key, value: unknown) => (key.startsWith("lastModified") ? undefined : value)));
+
+  it.each(Object.keys(MARKED))("writes nothing while building is paused: %s", async (kind) => {
+    const id = await MARKED[kind]!(), before = await p.plan();
+    await pause();
+    expect(await press(id)).toMatchObject({ ok: false, said: "Building is paused for this project." });
+    expect(await p.plan()).toEqual(before);
+  });
+
+  it.each(Object.keys(MARKED))("leaves the plan as it was when something else stands in the way at the last moment: %s", async (kind) => {
+    const id = await MARKED[kind]!(), before = await said(id);
+    vi.spyOn(savePoints, "savePoint").mockResolvedValue({ ok: false, code: "no-answer", said: "", files: [] });
+    expect(await press(id)).toMatchObject({ ok: false, said: "n-dx could not keep a copy of this folder first, so it did not start." });
+    expect(await said(id)).toEqual(before);
+    expect(p.started()).toEqual([]);
+  });
+
+  it.each(Object.keys(MARKED))("leaves the plan as it was when it is taken out of the line again: %s", async (kind) => {
+    const id = await MARKED[kind]!(), before = await said(id);
+    await p.behindHub({ full: true });
+    expect(await press(id)).toEqual({ ok: true, id });
+    expect(buildOf(p.ctx, id)?.phase).toBe("waiting");
+    expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
+    expect(await said(id)).toEqual(before);
+    expect(buildOf(p.ctx, id)).toBeUndefined();
+  });
+
+  it("gives the mark back when it is refused at its turn, also by the next server", async () => {
+    const id = await MARKED["one whose next step is blocked"]!();
+    const { makeRoom } = await p.behindHub({ full: true });
+    await press(id);
+    p.forget();
+    await set(id, { question: "Which cards?" });
+    makeRoom();
+    await hasFailed(id);
+    await vi.waitFor(async () => expect(await statuses(id)).toEqual(["pending", "blocked", "pending"]), { timeout: 20_000 });
+  });
+
+  it("gives the mark back when the server ended while it was starting", async () => {
+    const id = await MARKED["a blocked request"]!(), before = await said(id);
+    await p.behindHub({ full: true });
+    await press(id);
+    putBuild(p.ctx, { ...buildOf(p.ctx, id)!, phase: "starting" });
+    await p.restart(id);
+    expect(buildOf(p.ctx, id)).toMatchObject({ phase: "failed" });
+    expect(await said(id)).toEqual(before);
+  });
+
+  it("gives the mark back when it ends before it did anything", async () => {
+    const { id, steps } = await p.ask("Gift cards");
+    await set(steps[0]!, { status: "blocked" });
+    p.says({ steps: { [steps[0]!]: { refuses: "Error: no", then: "done" } } });
+    await press(id);
+    await hasFailed(id);
+    expect(await statuses(id)).toEqual(["pending", "blocked", "pending"]);
+    expect(await p.act("build-now", { id })).toEqual(BLOCKED(id));
+  });
+
+  it("gives back only what nobody else changed meanwhile", async () => {
+    const { id, steps } = await p.ask("Gift cards");
+    for (const step of steps) await set(step, { status: "failing" });
+    await p.behindHub({ full: true });
+    await press(id);
+    await set(steps[1]!, { status: "completed" });
+    await p.act("stop-build", { id });
+    expect(await statuses(id)).toEqual(["pending", "failing", "completed"]);
+  });
+
+  it("releases no step that another copy of the project works on", async () => {
+    const { id, steps } = await p.ask("Gift cards");
+    await set(steps[0]!, { status: "blocked" });
+    await openClaimsStore(p.ctx.projectDir).claim(steps[0]!, { worktreeRoot: `${p.ctx.projectDir}-other`, pid: process.pid });
+    expect(await press(id)).toMatchObject({ ok: false, needs: "busy", said: "Another copy of this project on this computer is building this now." });
+    expect(await statuses(id)).toEqual(["pending", "blocked", "pending"]);
   });
 });
 

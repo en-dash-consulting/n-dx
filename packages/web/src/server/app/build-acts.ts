@@ -15,6 +15,7 @@ import { errorMessage } from "../response-utils.js";
 import type { V2Tree } from "../rex-gateway.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
+import { takeBack, type Begun } from "./build-begun.js";
 import { aheadRefusal, routeRefusal } from "./build-check.js";
 import { begin, inTheWay, isGoingOn, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { leftInTheWay } from "./build-left.js";
@@ -102,24 +103,23 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, released
   if (half) throw half;
   if (next.of === "waits") throw next.refusal;
 
-  // A step that failed too often is refused by the route until it is pending again, which is written last.
-  const isRetry = next.status === "failing";
+  // A step that is blocked or failed too often is pending again once it is written down, which comes after every question.
   // That it is marked as blocked is asked last: the answer holds for one press, and nothing else is to be asked after it.
-  const refused = (isRetry ? null : await routeRefusal(ctx, asked, next.id, true)) ?? await aheadRefusal(ctx, asked, next.id)
-    ?? markedAsBlocked(now, released);
+  const refused = await routeRefusal(ctx, asked, next.id, true) ?? await aheadRefusal(ctx, asked, next.id) ?? markedAsBlocked(now, released);
   if (refused) throw refused;
   // The later ones too: nobody presses anything between two steps.
   const failing = (now.request.children ?? []).filter((step) => isStep(step) && step.status === "failing").map((step) => step.id);
-  let step = next.id;
+  let step = next.id, begun: Begun | undefined;
   await write((tree, at) => {
-    const begun = begin(tree, asked, { step: next.id, failing, released }, at);
-    step = begun.step;
-    return begun;
+    const edit = begin(tree, asked, { step: next.id, failing, released }, at);
+    ({ step, begun } = edit);
+    return edit;
   });
   // Stopped while all that was asked. From here on it has a record, and stopping goes by that.
-  if (asking.get(askingKey(ctx, id))?.isOff) return { ok: true, id };
+  const isOff = asking.get(askingKey(ctx, id))?.isOff ?? false;
   // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
-  const refusal = await startStep(ctx, through, asked, step, buildOf(ctx, id));
+  const refusal = isOff ? null : await startStep(ctx, through, asked, step, buildOf(ctx, id), begun);
+  if (isOff || refusal) await takeBack(ctx, { request: id, begun });
   if (refusal) throw refusal;
   return { ok: true, id };
 }

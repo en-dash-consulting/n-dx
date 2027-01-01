@@ -20,6 +20,7 @@ import { dashboardExecutionsFor, SERVER_INSTANCE_ID, startTaskExecution, type Ru
 import { setStepHooks, type StepHooks } from "../step-hooks.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
+import { takeBack, type Begun } from "./build-begun.js";
 import { aheadRefusal, optionsOf, readAnswer, routeRefusal } from "./build-check.js";
 import { inTheWay, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { newestRunOf } from "./build-processes.js";
@@ -54,13 +55,15 @@ export function resetBuildStarts(): void {
 /**
  * Start `step` of a request. A refusal comes back once the record is as it was
  * before (`previous`). Null: it started, it waits, or somebody stopped it.
+ * `begun` is what the press wrote to the plan for it.
  */
 export async function startStep(
-  ctx: ServerContext, through: Through, asked: Asked, step: string, previous: Build | undefined,
+  ctx: ServerContext, through: Through, asked: Asked, step: string, previous: Build | undefined, begun?: Begun,
 ): Promise<ActRefused | null> {
   const build = putBuild(ctx, {
     request: asked.id, step, without: [...asked.without], phase: "asked", askedAt: new Date().toISOString(),
     server: SERVER_INSTANCE_ID, prefix: through.prefix, workspace: through.workspace, kept: previous?.kept ?? [],
+    ...(begun ? { begun } : {}),
   });
   const answering = send(ctx, through, build);
   sending.set(asked.id, answering);
@@ -206,7 +209,8 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
   const kept = await readKept(projectDir, running.kept, running.startedAt, saved ?? []) ?? running.kept;
   const now = await wanted(ctx, { id: running.request, without: running.without });
   if (isOver()) return;
-  const build: Build = { ...running, saved, kept, ...(run ? { run } : {}) };
+  // One that recorded itself has done something.
+  const build: Build = { ...running, saved, kept, ...(run ? { run, begun: undefined } : {}) };
   if (now instanceof ActRefused) return failed(ctx, running, build, now);
 
   const step = now.plan.index.resolve(running.step), next = nextStep(now);
@@ -216,7 +220,7 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
     return failed(ctx, running, build, fromRunEnd(now.asked, end.output) ?? (run ? undefined : notStarted(now.asked)));
   }
   if (next.of === "built") return endBuild(ctx, putBuild(ctx, build));
-  const between = putBuild(ctx, { ...withoutTrouble(build), saved: [], phase: "asked" });
+  const between = putBuild(ctx, { ...withoutTrouble(build), begun: undefined, saved: [], phase: "asked" });
   if (next.of === "waits") return failed(ctx, between, between, next.refusal);
   await goOn(ctx, { prefix: running.prefix, workspace: running.workspace, broadcast }, now, next.id, between);
 }
@@ -234,8 +238,10 @@ async function goOn(ctx: ServerContext, through: Through, now: Wanted, step: str
 async function failed(ctx: ServerContext, known: Build, build: Build, refusal: ActRefused | undefined): Promise<void> {
   const left = build.before ? await leftInFolder(ctx.projectDir, build.before.files) : [];
   if (ending || buildOf(ctx, known.request) !== known) return;
+  await takeBack(ctx, build);
+  if (ending || buildOf(ctx, known.request) !== known) return;
   putBuild(ctx, {
-    ...withoutTrouble(build), phase: "failed", ...(refusal ? troubleFrom(refusal) : {}),
+    ...withoutTrouble(build), begun: undefined, phase: "failed", ...(refusal ? troubleFrom(refusal) : {}),
     ...(build.before && left?.length !== 0 ? { before: build.before, stillInFolder: true } : {}),
   });
 }
