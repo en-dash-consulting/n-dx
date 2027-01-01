@@ -29,10 +29,22 @@ items:
     resolutionDetail: "54a616934: on win32, stopDashboardAndWait kills the dashboard tree with terminateProcessTree (taskkill /T /F, asynchronous and bounded) instead of a synchronous PowerShell Get-CimInstance query. Every step rejects naming \"tree kill\" or \"dashboard exit\" instead of returning as if it had succeeded. manual-dashboard-cleanup.test.ts requires the stand-in's terminate-route report on every OS; POSIX keeps exitCode 0. Fail-first: on the old helper, 4 of the 5 new tests in tests/unit/helpers/stop-dashboard-and-wait.test.ts fail (the Windows ones on the injected PowerShell call). Closed by hand on the user's instruction: hench's gate refused the web suite in its sandbox (\"loopback unavailable\"), an accepted cause (runs aa8c7ace, which also lacked node_modules, and cee0ae5a). Outside the sandbox: web suite 9922 passed, 1 failed, 14 skipped. The failure is hub-admission.test.ts \"pressure\" warn vs normal; it reads this Mac's memory pressure, fails the same way on its own, and the branch touches no hub file. Required root tests cli-dev + scheduler-startup 14/0. The real Windows timing comes from CI (criterion 6)."
     lastModified: "2026-12-17T05:16:57.409Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "6b7832c1-ad85-4a8a-92c7-4f973ee711ec":
+    lastModified: "2027-01-01T00:05:12.824Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "82b9c301-02a1-4fc1-941c-1cf8b70909e4":
     createdAt: "2026-12-16T16:58:56.076Z"
-    lastModified: "2026-12-31T03:12:40.400Z"
+    lastModified: "2027-01-01T00:05:12.824Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "8cfcec79-21f8-48f0-8ac8-a436abbee721":
+    lastModified: "2027-01-01T00:05:09.745Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ba1a60fe-9903-4306-9679-68fc03c9e499":
     lastModified: "2026-12-17T20:50:55.602Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "eaa1421b-71f8-4e46-b906-6303b3051f50":
+    lastModified: "2027-01-01T00:05:11.363Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "fc8a9580-7494-449d-afae-efb740f5922e":
+    lastModified: "2027-01-01T00:05:08.275Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
