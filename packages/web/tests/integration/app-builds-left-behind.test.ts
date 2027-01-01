@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lines } from "../../../hench/tests/helpers/request-repo.js";
 import { isAsked } from "../../src/server/app/build-acts.js";
 import { takeUpBuilds } from "../../src/server/app/build-recover.js";
-import { askedBuilds } from "../../src/server/app/build-state.js";
 import { buildOf, putBuild } from "../../src/server/app/build-store.js";
 import * as savePoints from "../../src/server/app/save-points.js";
 import { dashboardExecutionsFor } from "../../src/server/routes-hench.js";
@@ -156,18 +155,6 @@ describe("Stop right after the build was asked for", () => {
     expect((await p.request(id)).stage).not.toBe("building");
     expect(dashboardExecutionsFor(p.ctx.projectDir)).toEqual([]);
     expect(p.repo.has("wire.txt")).toBe(false);
-  });
-});
-
-describe("a request that is built", () => {
-  it("is remembered as one nobody has decided on yet", async () => {
-    const { id, steps } = await p.ask("Gift cards", ["Only"]);
-    p.says({ steps: { [steps[0]!]: { writes: { "wire.txt": "all\n" }, then: "done" } } });
-    await p.act("build-now", { id });
-    await vi.waitFor(() => expect(askedBuilds(p.ctx, null, Date.now()).get(id)?.builtAt).toBeDefined(), { timeout: 40_000 });
-    expect(buildOf(p.ctx, id)).toBeUndefined();
-    p.forget();
-    expect(askedBuilds(p.ctx, null, Date.now()).get(id)?.builtAt).toBeDefined();
   });
 });
 

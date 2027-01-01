@@ -15,8 +15,8 @@ export const TRYING_DAYS = 14;
 
 export interface RequestFacts {
   applied: boolean;
-  /** This app had it built, and nobody has done anything about the result since. */
-  undecided?: boolean;
+  /** It is open still with every step of it done. */
+  built?: boolean;
   completed: boolean;
   calledOff: boolean;
   /** Somebody agreed how anybody will know it is finished. */
@@ -30,18 +30,18 @@ export interface RequestFacts {
 }
 
 /**
- * The one rule for a request's stage. Nobody can record a decision to keep a
- * result yet, so until they can: a change that is applied counts as kept, and
- * so does one that was completed, except in the {@link TRYING_DAYS} days after
- * its last build finished. One this app had built is only applied because its
- * last step was finished, and is still to be tried for as long. `today` is
+ * The one rule for a request's stage. One that is open with every step done
+ * waits for somebody to decide, for as long as that takes: what this app builds
+ * ends like that. What somebody builds in a terminal is completed by the plan
+ * itself. That counts as kept once it is applied, and otherwise
+ * {@link TRYING_DAYS} days after its last build finished. `today` is
  * `YYYY-MM-DD`.
  */
 export function stageOf(request: RequestFacts, today: string): RequestStage {
   if (request.live) return "building";
-  if (request.applied && !(request.undecided && isTrying(request, today))) return "kept";
+  if (request.applied) return "kept";
   if (request.calledOff) return "out";
-  if (isTrying(request, today)) return "trying";
+  if (request.built || isTrying(request, today)) return "trying";
   if (request.completed) return "kept";
   return request.agreed ? "ready" : "idea";
 }

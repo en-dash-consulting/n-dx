@@ -21,6 +21,7 @@ import type { NotDone } from "./save-points.js";
 /** What was asked for, and what the sentences need to name. */
 export interface Asked {
   id: string;
+  /** Never "blocked": that is accepted for one press, and no way on carries it but the one that asks for it. */
   without: readonly BuildRisk[];
   /** The request a task belongs to, when it is in the plan. */
   requestOf(taskId: string): Named | undefined;
@@ -73,7 +74,13 @@ export const builtAlready = (id: string): ActRefused =>
   refuse("This is built already.", [open("See the result", `/result/${id}`)]);
 export const hasQuestion = (id: string, question: string): ActRefused =>
   refuse(`One thing has to be settled first: ${question}`, [open("Answer it", `/ask/${id}`)]);
+export const noFinishLine = (id: string): ActRefused =>
+  refuse("Nobody has said yet how to tell when this is finished.", [open("Say how", `/ask/${id}`)]);
 export const waitsForSomething = (): ActRefused => refuse("This is marked as waiting for something.", [SEE_PENDING]);
+/** Nobody can tell from the plan who marked it, or why. */
+export const markedBlocked = ({ id, without }: Asked): ActRefused => refuse(
+  "This is marked as blocked. Somebody may have done that on purpose.", [buildAgain(id, [...without, "blocked"], "Build it anyway")], "blocked",
+);
 export const waitsUntil = (other: Named): ActRefused => refuse(`This waits until "${other.label}" is finished.`, [
   buildAgain(other.id, [], "Build that first"), SEE_PENDING,
 ]);
@@ -297,8 +304,9 @@ function conflict(asked: Asked, body: Body, error: string, startOf: (runId: stri
   }
   if (isRecord(body.run)) return mayStillWork(asked.id, startOf(String(body.run.runId)));
   if (Array.isArray(body.blockedBy)) {
-    const other = body.blockedBy.filter(isRecord).filter((b) => b.status !== "completed" && typeof b.id === "string")
-      .map((b) => asked.requestOf(b.id as string)).find((r) => r && r.id !== asked.id);
+    const open = body.blockedBy.filter(isRecord).filter((b) => b.status !== "completed" && typeof b.id === "string");
+    if (open.length === 0) return markedBlocked(asked);
+    const other = open.map((b) => asked.requestOf(b.id as string)).find((r) => r && r.id !== asked.id);
     return other ? waitsUntil(other) : waitsForSomething();
   }
   if (/\bis being deleted\b/.test(error)) {
@@ -306,7 +314,6 @@ function conflict(asked: Asked, body: Body, error: string, startOf: (runId: stri
   }
   if (/\balready matches this build's slug rule\b/.test(error)) return oldPlan();
   if (/^Task is in "completed" status\b/.test(error)) return builtAlready(asked.id);
-  if (/^Task is in "blocked" status\b/.test(error)) return waitsForSomething();
   if (/ in this checkout\b/.test(error)) return busyWith(asked, asked.requestOf(String(body.taskId)) ?? null);
   return notStarted(asked);
 }

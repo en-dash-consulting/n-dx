@@ -21,6 +21,8 @@ const asked: Asked = {
   requestOf: (task) => ({ other: { id: "O", label: "Vouchers" }, own: { id: "R", label: "Gift cards" } })[task],
 };
 const again = { label: "Try again", act: "build-now", args: { id: "R", without: ["no-tests"] } };
+const BLOCKED = "This is marked as blocked. Somebody may have done that on purpose.";
+const anyway = { label: "Build it anyway", act: "build-now", args: { id: "R", without: ["no-tests", "blocked"] } };
 const computer = { label: "See this computer", open: "/computer" }, ais = { label: "See your AIs", open: "/usage" };
 const pending = { label: "See pending work", open: "/pending" };
 const NOT_STARTED = "n-dx could not start this, and nothing was changed.";
@@ -59,9 +61,10 @@ describe("an answer of the start route", () => {
     ["blocked by another", 409, { blockedBy: [{ id: "own", status: "pending" }, { id: "other", status: "pending" }] },
       "This waits until \"Vouchers\" is finished.", undefined,
       [{ label: "Build that first", act: "build-now", args: { id: "O" } }, pending]],
-    ["blocked by nothing", 409, { blockedBy: [] }, "This is marked as waiting for something.", undefined, [pending]],
-    ["a blocked status", 409, { error: "Task is in \"blocked\" status and cannot be executed." },
+    ["blocked by something that isn't in the plan", 409, { blockedBy: [{ id: "gone" }] },
       "This is marked as waiting for something.", undefined, [pending]],
+    ["blocked by nothing", 409, { blockedBy: [] }, BLOCKED, "blocked", [anyway]],
+    ["blocked, with all it waited for finished", 409, { blockedBy: [{ id: "other", status: "completed" }] }, BLOCKED, "blocked", [anyway]],
     ["a finished one", 409, { error: "Task is in \"completed\" status and cannot be executed." },
       "This is built already.", undefined, [{ label: "See the result", open: "/result/R" }]],
     ["a folder that goes", 409, { error: "This worktree is being deleted; a run cannot start in it." },

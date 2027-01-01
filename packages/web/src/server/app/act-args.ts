@@ -68,7 +68,7 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
     .refine(({ fix, fixes, all }) => (fix !== false || (fixes === undefined && !all)) && !(all && fixes !== undefined), MIXED_UP),
   "build-sooner": named,
   "build-now": z.strictObject({
-    id, without: z.array(z.enum(["unsaved-work", "no-tests"], { error: MIXED_UP }), { error: MIXED_UP }).max(2, MIXED_UP).optional(),
+    id, without: z.array(z.enum(["unsaved-work", "no-tests", "blocked"], { error: MIXED_UP }), { error: MIXED_UP }).max(3, MIXED_UP).optional(),
   }, { error: MIXED_UP }),
   "stop-build": named,
   "carry-on": named,

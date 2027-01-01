@@ -31,7 +31,7 @@ import { stopsAskedIn } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import type { WebSocketBroadcaster } from "../websocket.js";
 import { argsOf, isServed, type ServedAct } from "./act-args.js";
-import { planFor } from "./app-groups.js";
+import { notInLine, planFor } from "./app-groups.js";
 import { modelFor, type AskModelOptions } from "./ask-model.js";
 import { buildNow, buildSaved, type Write } from "./build-acts.js";
 import { stopBuild } from "./build-stop.js";
@@ -152,8 +152,10 @@ async function perform(
       return { ok: true, id: await write((tree) => agree(tree, act.args)) };
     case "sort-into":
       return { ok: true, id: await write((tree, now) => sortInto(tree, act.args, now)) };
-    case "build-sooner":
-      return { ok: true, id: await write((tree) => buildSooner(tree, act.args)) };
+    case "build-sooner": {
+      const others = await notInLine(ctx, new Date());
+      return { ok: true, id: await write((tree) => buildSooner(tree, act.args, others)) };
+    }
     case "try-it":
       return tryIt(ctx, plan.requests, act.args, stops);
   }

@@ -7,15 +7,15 @@
 
 import type { AppActs } from "../../shared/index.js";
 import { errorMessage } from "../response-utils.js";
-import { computeTimestampUpdates, isAppliedChange, loadPrdModel, prdLayout, rexDirHoldsPrd } from "../rex-gateway.js";
-import type { ItemStatus, PRDItem, RuleNode, V2Tree } from "../rex-gateway.js";
+import { addChangeNode, computeTimestampUpdates, isAppliedChange, loadPrdModel, prdLayout, rexDirHoldsPrd } from "../rex-gateway.js";
+import type { ChangeNode, ItemStatus, PRDItem, RuleNode, V2Tree } from "../rex-gateway.js";
 import { dashboardExecutionsFor, isTaskStarting } from "../routes-hench.js";
 import { shownTitle } from "../prd-io.js";
 import type { ServerContext } from "../types.js";
 import { runsNow } from "./app-groups.js";
 import {
-  builtAlready, busyWith, hasQuestion, inTheProject, mayStillWork, notInPlan, notStarted, oldPlan, planUnreadable, waitsForSomething,
-  waitsUntil, type Asked, type Named,
+  builtAlready, busyWith, hasQuestion, inTheProject, markedBlocked, mayStillWork, noFinishLine, notInPlan, notStarted, oldPlan, planUnreadable,
+  waitsForSomething, waitsUntil, type Asked, type Named,
 } from "./build-refusals.js";
 import { buildOf, buildsIn, callOff, isBusy, putBuild, type Build } from "./build-store.js";
 import type { JudgedRun } from "./builds.js";
@@ -24,7 +24,7 @@ import type { PlanEdit } from "./plan-acts.js";
 import { momentSaid } from "./plan-limit.js";
 import { clip, planOf, textOf, type Plan } from "./plan.js";
 import type { ActRefused } from "./refusal.js";
-import { inBuildOrder, isClosed, isStep, requestOf } from "./requests.js";
+import { finishLine, inBuildOrder, isAgreed, isClosed, isStep, requestOf } from "./requests.js";
 
 /** The request a build is of, with the plan it is in. */
 export interface Wanted {
@@ -85,16 +85,59 @@ export function nextStep({ asked, plan, request }: Wanted): Next {
   return ready ? { of: "step", id: ready.id, status: ready.status } : waitsFor(waits(left[0]!));
 }
 
-/** A step that failed too often is started by nobody. Pressing the button is the retry, so each of `steps` is pending again. */
-export function retry(tree: V2Tree, request: string, steps: readonly string[]): PlanEdit {
-  const next = structuredClone(tree), { index } = planOf(next);
-  for (const step of steps) {
-    const node = index.resolve(step);
-    if (!node) continue;
-    const times = computeTimestampUpdates(node.status as ItemStatus, "pending", node as unknown as PRDItem);
-    Object.assign(node, times, { status: "pending" });
+/**
+ * Why a request that somebody marked as blocked, or whose next step is, isn't
+ * built by itself, or null. One that waits for something says that instead.
+ * `released` once the person said to build it anyway, which is no answer to
+ * what was never agreed on.
+ */
+export function markedAsBlocked(now: Wanted, released = false): ActRefused | null {
+  const { asked, request } = now, next = nextStep(now);
+  if (next.of !== "step" || (request.status !== "blocked" && next.status !== "blocked")) return null;
+  if (!isAgreed(request)) return noFinishLine(request.id);
+  return released ? null : markedBlocked(asked);
+}
+
+function put(node: RuleNode, status: ItemStatus, now: Date): void {
+  Object.assign(node, computeTimestampUpdates(node.status ?? "pending", status, node as unknown as PRDItem, now), { status });
+}
+
+/**
+ * What the plan says once a build of the request starts. The request itself is
+ * in progress, which its last step doesn't end: that is for the person to do,
+ * by keeping it. Only tasks leave it open like that, so one that nobody split
+ * gets one step, in its own words. Each of `failing` was given up on, and
+ * pressing the button is the retry.
+ */
+export function begin(
+  tree: V2Tree, asked: Asked, { step, failing, released }: { step: string; failing: readonly string[]; released: boolean }, now: Date,
+): PlanEdit & { step: string } {
+  let next = structuredClone(tree), plan = planOf(next);
+  const { id } = asked, log = { event: "item_edited", detail: "Started building it (via app)" };
+  const request = plan.index.resolve(id);
+  if (!request) throw notInPlan();
+  // Any of it can have changed since it was asked about.
+  const cant = notBuildable({ asked, plan, request }) ?? markedAsBlocked({ asked, plan, request }, released);
+  if (cant) throw cant;
+  for (const ref of [...failing, step]) {
+    const node = plan.index.resolve(ref);
+    if (node && (node.status === "failing" || node.status === "blocked")) put(node, "pending", now);
   }
-  return { tree: next, id: request, log: { event: "item_edited", detail: "Set back to pending to build it again (via app)" } };
+  let first = step;
+  if (step === id && !(request.children ?? []).some(isStep)) {
+    const was = request.status, { title, intent } = request as RuleNode & ChangeNode;
+    // The plan would take the finish line from one that is in progress already.
+    request.status = "pending";
+    const added = addChangeNode(next, {
+      type: "task", parentId: id, title, acceptanceCriteria: finishLine(request), ...(intent && intent !== title ? { description: intent } : {}),
+    }, { now });
+    next = added.tree;
+    plan = planOf(next);
+    first = added.node.id;
+    plan.index.resolve(id)!.status = was;
+  }
+  put(plan.index.resolve(id)!, "in_progress", now);
+  return { tree: next, id, log, step: first };
 }
 
 /** It works on this computer, as far as can be told. One of another computer changes nothing here. */

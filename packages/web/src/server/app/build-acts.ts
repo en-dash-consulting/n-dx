@@ -5,7 +5,7 @@
  * Everything that would refuse the start is asked first, so a refusal has
  * changed nothing. The project's trust comes before all of it, and neither it
  * nor changed settings are ever accepted here. `without` is for this build only
- * and saved nowhere.
+ * and saved nowhere. "blocked" in it is for this press only.
  *
  * @module web/server/app/build-acts
  */
@@ -16,7 +16,7 @@ import type { V2Tree } from "../rex-gateway.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { aheadRefusal, routeRefusal } from "./build-check.js";
-import { inTheWay, isGoingOn, nextStep, notBuildable, retry, wanted, type Wanted } from "./build-folder.js";
+import { begin, inTheWay, isGoingOn, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { leftInTheWay } from "./build-left.js";
 import { builtAlready, busyWith, notStarted, restricted } from "./build-refusals.js";
 import { finishHalfDone, startStep } from "./build-start.js";
@@ -57,7 +57,8 @@ export function buildNow(ctx: ServerContext, through: Through, args: AppActs["bu
 
 async function press(ctx: ServerContext, through: Through, args: AppActs["build-now"], write: Write): Promise<ActReply> {
   if (isProjectRestricted(ctx.projectDir)) throw restricted();
-  const now = await wanted(ctx, args);
+  const released = args.without?.includes("blocked") ?? false;
+  const now = await wanted(ctx, { id: args.id, without: args.without?.filter((risk) => risk !== "blocked") });
   if (now instanceof ActRefused) throw now;
   const cant = notBuildable(now);
   if (cant) throw cant;
@@ -68,7 +69,7 @@ async function press(ctx: ServerContext, through: Through, args: AppActs["build-
     if (other.id === id) return other.answer;
     throw busyWith(now.asked, now.asked.requestOf(other.id) ?? null);
   }
-  const answer = build(ctx, through, now, write).finally(() => pressed.delete(ctx.projectDir));
+  const answer = build(ctx, through, now, released, write).finally(() => pressed.delete(ctx.projectDir));
   pressed.set(ctx.projectDir, { id, answer });
   return answer;
 }
@@ -84,13 +85,15 @@ export async function buildSaved(ctx: ServerContext, through: Through, id: strin
   }
 }
 
-async function build(ctx: ServerContext, through: Through, now: Wanted, write: Write): Promise<ActReply> {
+async function build(ctx: ServerContext, through: Through, now: Wanted, released: boolean, write: Write): Promise<ActReply> {
   const { asked } = now, { id } = asked;
   const known = buildOf(ctx, id);
   if (known && isBusy(known) && await isGoingOn(ctx, known)) return { ok: true, id };
 
   const next = nextStep(now);
   if (next.of === "built") throw builtAlready(id);
+  const marked = markedAsBlocked(now, released);
+  if (marked) throw marked;
   const busy = await inTheWay(ctx, through, now, next.of === "step" ? next.id : undefined);
   if (busy) throw busy;
   const left = await leftInTheWay(ctx, now);
@@ -101,16 +104,20 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, write: W
 
   // A step that failed too often is refused by the route until it is pending again, which is written last.
   const isRetry = next.status === "failing";
-  const refused = (isRetry ? null : await routeRefusal(ctx, asked, next.id)) ?? await aheadRefusal(ctx, asked, next.id);
+  const refused = (isRetry ? null : await routeRefusal(ctx, asked, next.id, released)) ?? await aheadRefusal(ctx, asked, next.id);
   if (refused) throw refused;
   // The later ones too: nobody presses anything between two steps.
   const failing = (now.request.children ?? []).filter((step) => isStep(step) && step.status === "failing").map((step) => step.id);
-  if (isRetry && !failing.includes(next.id)) failing.push(next.id);
-  if (failing.length > 0) await write((tree) => retry(tree, id, failing));
+  let step = next.id;
+  await write((tree, at) => {
+    const begun = begin(tree, asked, { step: next.id, failing, released }, at);
+    step = begun.step;
+    return begun;
+  });
   // Stopped while all that was asked. From here on it has a record, and stopping goes by that.
   if (asking.get(askingKey(ctx, id))?.isOff) return { ok: true, id };
   // One that was lost from the queue is not busy anymore, and still knows of the person's own files.
-  const refusal = await startStep(ctx, through, asked, next.id, buildOf(ctx, id));
+  const refusal = await startStep(ctx, through, asked, step, buildOf(ctx, id));
   if (refusal) throw refusal;
   return { ok: true, id };
 }

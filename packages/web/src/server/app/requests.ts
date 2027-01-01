@@ -23,7 +23,7 @@ import {
 import { dayHere } from "./day-here.js";
 import { areaOf, clip, textOf, type Composed, type Plan } from "./plan.js";
 import { addedAbilities } from "./product.js";
-import { stageOf, type RequestStage } from "./request-stage.js";
+import { stageOf, type RequestStage, type Trouble } from "./request-stage.js";
 
 /** Closed requests sent, newest first. */
 export const CLOSED_REQUESTS_SENT = 200;
@@ -44,14 +44,17 @@ interface Hold {
 /** A request as the plan alone tells it. */
 export interface PlanRequest {
   node: AppNode;
+  /** Its place among the requests the plan would start, from 1. What is being built is among them. */
+  turn?: number;
   steps: AppNode[];
   edges: AppEdge[];
   /** Its finish line, a sentence each. */
   done: string[];
   applied: boolean;
-  appliedAt?: string;
   completed: boolean;
   calledOff: boolean;
+  /** It is open still, and every step and request in it is done. */
+  built: boolean;
   /** A request inside it is still open. */
   innerOpen: boolean;
   /** The day it closed, as `YYYY-MM-DD`; nothing when that was not recorded. */
@@ -74,8 +77,6 @@ export interface AskedBuild {
   /** The task that was sent. */
   step: string;
   since: string;
-  /** When the last of it was built, ISO 8601. Nobody was asked yet whether to keep it. */
-  builtAt?: string;
   /** The run it came to. */
   run?: string;
   /** Its place in line, from 1. */
@@ -125,18 +126,21 @@ export function readRequests(plan: Plan, me: string | null): PlanRequests {
     const completed = change.status === "completed";
     const closedOn = dayHere(closedAt(change) ?? "");
     const turn = turns.get(change);
+    const innerOpen = (change.children ?? []).some((c) => c.type === "change" && !isClosed(c));
     owners.set(change.id, { request: change.id });
     for (const child of change.children ?? []) {
       if (child.type !== "change") own(owners, child, change.id, isStep(child) ? child.id : undefined);
     }
     return {
-      node: { ...requestNode(change, done, steps.length, me), ...(turn ? { turn } : {}) },
+      node: requestNode(change, done, steps.length, me),
+      ...(turn ? { turn } : {}),
       steps: steps.map(stepNode),
       edges: requestEdges(plan, change),
       done, applied, completed,
       calledOff: !applied && !completed && isClosed(change),
-      innerOpen: (change.children ?? []).some((c) => c.type === "change" && !isClosed(c)),
-      ...(closedOn ? { closedOn } : {}), ...(change.appliedAt ? { appliedAt: change.appliedAt } : {}),
+      built: !isClosed(change) && !innerOpen && steps.length > 0 && steps.every((s) => s.status === "completed"),
+      innerOpen,
+      ...(closedOn ? { closedOn } : {}),
       holds: turn || isClosed(change) ? [] : holdsOf(plan, change, steps),
     };
   });
@@ -153,8 +157,9 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   const builds = buildsByRequest(building.runs, owners);
   const staged = requests.map((request) => {
     const its = builds.get(request.node.id), asked = building.asked?.get(request.node.id);
-    return { request, its, asked, stage: askedStage(request, its, asked) ?? requestStage(request, its, building.today, asked?.builtAt) };
+    return { request, its, asked, stage: askedStage(request, its, asked) ?? requestStage(request, its, building.today) };
   });
+  const turns = turnsOf(staged, building.stuckAfter);
   // A result nobody has decided on is never one of those left out.
   const isShut = (stage: RequestStage): boolean => stage === "kept" || stage === "out";
   const shut = staged.filter((s) => isShut(s.stage));
@@ -165,9 +170,9 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
   sent.forEach(({ request, its, asked, stage }, order) => {
-    const steps = stepsOf(request, its), isComing = stage === "building" && !its?.runs.some(isLive);
+    const steps = stepsOf(request, its), isComing = stage === "building" && !its?.runs.some(isLive), turn = turns.get(request);
     nodes.push({
-      ...request.node, stage, order, size: steps.length,
+      ...request.node, ...(turn ? { turn } : {}), stage, order, size: steps.length,
       ...builtFields(request, its, stage, building), ...askedFields(asked, stage, isComing),
     });
     edges.push(...request.edges);
@@ -195,12 +200,24 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   return { nodes, edges, leftOut, ...(firstKept ? { firstKept } : {}) };
 }
 
-function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, today: string, builtAt: string | undefined): RequestStage {
+/**
+ * The numbers in line: only what still waits has one. What is being built, was
+ * stopped or failed too often to be started again is not in anybody's way.
+ */
+function turnsOf(
+  staged: ReadonlyArray<{ request: PlanRequest; its: RequestBuilds | undefined; stage: RequestStage }>, stuckAfter: number,
+): Map<PlanRequest, number> {
+  const waiting = staged.filter(({ request, its, stage }) =>
+    request.turn !== undefined && isWaiting(stage) && !troubleOfRequest(request, its, stuckAfter)?.stuck).map(({ request }) => request);
+  return new Map(waiting.sort((a, b) => a.turn! - b.turn!).map((request, i) => [request, i + 1]));
+}
+
+const isWaiting = (stage: RequestStage): boolean => stage === "idea" || stage === "ready";
+
+function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, today: string): RequestStage {
   const last = builds?.runs[0];
   return stageOf({
     ...request,
-    // Finishing the last step applies the change by itself. One applied later was applied by somebody.
-    undecided: builtAt !== undefined && (request.appliedAt ?? "") <= builtAt,
     agreed: request.done.length > 0,
     workLeft: !request.completed && (request.innerOpen || request.steps.some((s) => s.state !== "done")),
     live: builds?.runs.some(isLive) ?? false,
@@ -214,9 +231,9 @@ function requestStage(request: PlanRequest, builds: RequestBuilds | undefined, t
  */
 function askedStage(request: PlanRequest, builds: RequestBuilds | undefined, asked: AskedBuild | undefined): RequestStage | undefined {
   if (!asked || request.calledOff || builds?.runs.some(isLive)) return undefined;
-  // Finishing the last step applies the change a moment before the build is over.
+  // The last step is finished a moment before the build is over.
   if (asked.is === "going") return "building";
-  if (request.applied || request.completed) return undefined;
+  if (request.applied || request.completed || request.built) return undefined;
   return asked.is === "waiting" ? "building" : asked.is === "stopped" ? "out" : undefined;
 }
 
@@ -250,12 +267,13 @@ function withoutFailure({ failed: _failed, ...run }: AppNode): AppNode {
 
 /** What a request has from its builds, and what holds it: that can be a build that failed. */
 function builtFields(
-  { steps, done, completed, closedOn, holds }: PlanRequest, builds: RequestBuilds | undefined, stage: RequestStage, building: Building,
+  request: PlanRequest, builds: RequestBuilds | undefined, stage: RequestStage, building: Building,
 ): Partial<AppNode> {
+  const { done, closedOn, holds, turn } = request;
   const built = stage === "trying" || stage === "kept";
-  const held = heldBy(holds, builds);
-  const isDone = (id: string | null): boolean => completed || steps.some((s) => s.id === id && s.state === "done");
-  const trouble = builds && !built && stage !== "out" ? troubleWith(builds, isDone, building.stuckAfter) : undefined;
+  const trouble = !built && stage !== "out" ? troubleOfRequest(request, builds, building.stuckAfter) : undefined;
+  // The plan still has a turn for one that failed too often, and nothing starts it.
+  const held = turn !== undefined && trouble?.stuck ? "failed" : heldBy(holds, builds);
   return {
     ...trouble,
     ...(held ? { held } : {}),
@@ -264,6 +282,12 @@ function builtFields(
     ...(built ? { where: building.whereIs(builds?.runs.flatMap((r) => r.commits.map((c) => c.sha)) ?? []) } : {}),
     ...(stage === "kept" && closedOn ? { keptOn: closedOn } : {}),
   };
+}
+
+/** What is wrong with its newest build, while a step of it is not done. */
+function troubleOfRequest({ steps, completed }: PlanRequest, builds: RequestBuilds | undefined, stuckAfter: number): Trouble | undefined {
+  const isDone = (id: string | null): boolean => completed || steps.some((s) => s.id === id && s.state === "done");
+  return builds && troubleWith(builds, isDone, stuckAfter);
 }
 
 /** Hench puts off what it built when that failed or ran out of time. After any other end it stays in line. */

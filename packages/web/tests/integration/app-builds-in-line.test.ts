@@ -191,7 +191,7 @@ describe("an AI that can't work now", () => {
       claudeIs({ state: "signed out" });
       const reply = await p.act("build-now", { id });
       expect(readFileSync(join(bin, "args"), "utf-8")).toBe("auth status\n");
-      rmSync(bin, { recursive: true });
+      rmSync(bin, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       if (needs) expect(reply).toMatchObject({ ok: false, needs, ways: [{ open: "/usage" }, { act: "build-now", args: { id } }] });
       else expect(reply).toEqual({ ok: true, id });
     });

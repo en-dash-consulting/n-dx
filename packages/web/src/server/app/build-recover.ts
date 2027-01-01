@@ -18,7 +18,7 @@ import { mayBeThere, newestRunOf } from "./build-processes.js";
 import { notStarted } from "./build-refusals.js";
 import { finishHalfDone, troubleFrom } from "./build-start.js";
 import { savedSaid, savedSince } from "./build-saved.js";
-import { buildOf, buildsIn, endBuild, isBusy, noteBuilt, putBuild, withoutTrouble, type Build } from "./build-store.js";
+import { buildOf, buildsIn, endBuild, isBusy, putBuild, withoutTrouble, type Build } from "./build-store.js";
 import { isLive } from "./builds.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { ActRefused } from "./refusal.js";
@@ -88,10 +88,8 @@ async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Pro
   // It finished its step all the same: nothing to say of this one, and what is left to build can be carried on.
   if (run?.status === "completed") {
     const isBuilt = !(now instanceof ActRefused) && nextStep(now).of === "built";
-    if (isBuilt) {
-      noteBuilt(ctx, build.request);
-      endBuild(ctx, putBuild(ctx, known));
-    } else putBuild(ctx, { ...known, phase: "stopped" });
+    if (isBuilt) endBuild(ctx, putBuild(ctx, known));
+    else putBuild(ctx, { ...known, phase: "stopped" });
     return;
   }
   const isLeft = before !== undefined && left?.length !== 0;

@@ -192,7 +192,7 @@ export interface AppActs {
 export type AppActName = keyof AppActs;
 
 /** What can stand between a request and its build, each with a way on from the page that says so. */
-export type BuildRisk = "unsaved-work" | "no-tests";
+export type BuildRisk = "unsaved-work" | "no-tests" | "blocked";
 export type Need = BuildRisk | "trust" | "sign-in" | "plan-limit" | "busy" | "changed-since";
 
 /** A way on. `act` is offered as a button; `open` is a page of the app. */

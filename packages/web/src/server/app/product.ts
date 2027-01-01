@@ -95,9 +95,14 @@ export function addedAbilities(change: RuleNode): Array<{ target: string; title?
   return ((change as ChangeNode).amends ?? []).filter((a) => a.delta === "added" && (a.type ?? "capability") === "capability");
 }
 
-/** Work on the change has begun: being placed is not enough to say it is being built. */
+/**
+ * Work on the change has begun: being placed is not enough to say it is being
+ * built. One that was begun stays in progress when its build stops, so its tasks
+ * say whether it is: one of them is, or all are done and nobody has kept it yet.
+ */
 function isUnderWay(change: RuleNode): boolean {
-  return change.status === "in_progress" || (change.children ?? []).some((c) => c.type === "task" && c.status === "in_progress");
+  const tasks = (change.children ?? []).filter((c) => c.type === "task" && c.status !== "cancelled" && c.status !== "deleted");
+  return tasks.some((t) => t.status === "in_progress") || (change.status === "in_progress" && tasks.every((t) => t.status === "completed"));
 }
 
 /** The work is finished, though an open change is not applied yet: its request is sent as trying or kept. */

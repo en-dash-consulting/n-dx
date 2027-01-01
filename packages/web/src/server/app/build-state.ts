@@ -11,7 +11,7 @@ import { MAX_HEADER_QUEUE_ENTRIES } from "../../shared/index.js";
 import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import { notStarted } from "./build-refusals.js";
-import { buildsIn, builtIn, isBusy, type Build } from "./build-store.js";
+import { buildsIn, isBusy, type Build } from "./build-store.js";
 import type { AskedBuild } from "./requests.js";
 import { filesOf, keptSaid, savedOf } from "./stop-refusals.js";
 
@@ -25,11 +25,7 @@ const missing = new WorkspaceScoped<Map<string, number>>(() => new Map());
 export function askedBuilds(ctx: ServerContext, admission: HubAdmissionHeader | null, now: number): Map<string, AskedBuild> {
   const lost = missing.get(ctx), builds = buildsIn(ctx);
   for (const request of lost.keys()) if (!builds.some((b) => b.request === request && b.phase === "waiting")) lost.delete(request);
-  const asked = new Map<string, AskedBuild>(builds.map((build) => [build.request, shown(build, admission, lost, now)]));
-  for (const [request, at] of builtIn(ctx)) {
-    asked.set(request, { ...(asked.get(request) ?? { is: "done", step: request, since: at }), builtAt: at });
-  }
-  return asked;
+  return new Map(builds.map((build) => [build.request, shown(build, admission, lost, now)]));
 }
 
 function shown(build: Build, admission: HubAdmissionHeader | null, lost: Map<string, number>, now: number): AskedBuild {

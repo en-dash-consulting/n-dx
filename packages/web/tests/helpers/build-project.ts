@@ -21,9 +21,9 @@ import { takeUpBuilds } from "../../src/server/app/build-recover.js";
 import { buildOf, putBuild, resetBuildStore } from "../../src/server/app/build-store.js";
 import { handleAppActRoute } from "../../src/server/app/routes-app-act.js";
 import { handleAppStateRoute } from "../../src/server/app/routes-app-state.js";
-import { withPrdModelTransaction } from "../../src/server/rex-gateway.js";
+import { loadPrdModel, withPrdModelTransaction } from "../../src/server/rex-gateway.js";
 import { handleHenchRoute, resetHenchRouteStateForTests, shutdownActiveExecutions } from "../../src/server/routes-hench.js";
-import type { RuleNode } from "../../src/server/rex-gateway.js";
+import type { RuleNode, V2Tree } from "../../src/server/rex-gateway.js";
 import { refreshPRDCache } from "../../src/server/start.js";
 import type { ServerContext } from "../../src/server/types.js";
 import { copyRequestRepo, type RequestRepo } from "../../../hench/tests/helpers/request-repo.js";
@@ -51,6 +51,8 @@ export interface StepWork {
 
 interface Told {
   resolve: { refusals?: unknown[]; warnings?: unknown[]; vendor?: string };
+  /** The project's own `rex.applyOn`, which a finished step is completed under. */
+  applyOn?: "complete" | "review" | "release";
   steps: Record<string, StepWork>;
 }
 
@@ -61,7 +63,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
-import { withPrdModelTransaction } from "REX";
+import { completeWork, withPrdModelTransaction } from "REX";
 import { beginKeepUnsaved } from "HENCH/agent/lifecycle/keep-unsaved-start.js";
 import { keepUnsavedStart } from "HENCH/process/unsaved-start.js";
 
@@ -109,19 +111,10 @@ if (work.then === "waits") {
   await new Promise(() => {});
 }
 if (work.then === "done") {
-  await withPrdModelTransaction(join(dir, ".rex"), ({ tree }) => {
-    const next = structuredClone(tree);
-    for (const change of next.changes) {
-      if (change.id === step) Object.assign(change, { status: "completed", completedAt: new Date().toISOString() });
-      for (const task of change.children ?? []) if (task.id === step) task.status = "completed";
-      const tasks = (change.children ?? []).filter((t) => t.type === "task");
-      if (tasks.length > 0 && tasks.every((t) => t.status === "completed")) {
-        Object.assign(change, { status: "completed", completedAt: new Date().toISOString() });
-      }
-    }
-    return { tree: next, result: null };
-  });
-  const files = [...Object.keys(work.writes ?? {}), ".rex/changes"];
+  await withPrdModelTransaction(join(dir, ".rex"), ({ tree }) => (
+    { tree: completeWork(tree, step, { applyOn: told.applyOn ?? "complete", now: new Date() }).tree, result: null }
+  ));
+  const files = [...Object.keys(work.writes ?? {}), ".rex/changes", ".rex/product"];
   execFileSync("git", ["add", "-A", "--", ...files], { cwd: dir });
   execFileSync("git", ["commit", "-qm", "step " + step, "--", ...files], { cwd: dir });
 }
@@ -215,7 +208,7 @@ export class BuildProject {
     await this.served.close();
     dropAppGroups(this.ctx);
     vi.unstubAllEnvs();
-    for (const dir of [this.repo.root, this.away]) rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    for (const dir of [this.repo.root, this.away]) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   /** As a server that was just started: nothing in memory. */
@@ -233,9 +226,10 @@ export class BuildProject {
     await takeUpBuilds(this.ctx);
   }
 
-  /** What the stand-in answers `--resolve` with, and does with each step. */
-  says({ resolve: answer, steps }: Partial<Told>): void {
+  /** What the stand-in answers `--resolve` with, how it completes a step, and what it does with each. */
+  says({ resolve: answer, applyOn, steps }: Partial<Told>): void {
     if (answer) this.told.resolve = answer;
+    if (applyOn) this.told.applyOn = applyOn;
     Object.assign(this.told.steps, steps);
     writeFileSync(join(this.away, "told.json"), JSON.stringify(this.told));
   }
@@ -307,6 +301,11 @@ export class BuildProject {
     this.repo.put(".gitignore", "secret.env\n.hench/\nclaude_commands.log*\n.rex/.cache/\n.rex/execution-log.jsonl\n");
     this.repo.commit(`plan ${label}`, ".rex/changes", ".rex/product", ".gitignore");
     return { id, steps: ids };
+  }
+
+  /** The plan as its files hold it. */
+  async plan(): Promise<V2Tree> {
+    return (await loadPrdModel(this.ctx.rexDir)).tree;
   }
 
   /** Edit the plan as somebody else would. */

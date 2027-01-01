@@ -55,6 +55,9 @@ describe("composeProduct", () => {
     expect(states({ status: "pending" })).toEqual(["planned", "works"]);
     expect(states({ status: "in_progress" })).toEqual(["building", "works"]);
     expect(states({ children: [node("task", "t", { status: "in_progress" })] })).toEqual(["building", "works"]);
+    // Built and not kept yet, and one whose build was stopped.
+    expect(states({ status: "in_progress", children: [node("task", "t", { status: "completed" })] })).toEqual(["building", "works"]);
+    expect(states({ status: "in_progress", children: [node("task", "t")] })).toEqual(["planned", "works"]);
   });
 
   it("lists an ability an open change adds before the product holds it, once", () => {

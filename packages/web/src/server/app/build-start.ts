@@ -21,13 +21,13 @@ import { setStepHooks, type StepHooks } from "../step-hooks.js";
 import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { aheadRefusal, optionsOf, readAnswer, routeRefusal } from "./build-check.js";
-import { inTheWay, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
+import { inTheWay, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { newestRunOf } from "./build-processes.js";
 import {
   busyWith, fromRunEnd, halfSetAside, noSavePoint, notStarted, ownRefusal, restricted, type Asked,
 } from "./build-refusals.js";
 import { savedSaid, savedSince } from "./build-saved.js";
-import { buildOf, buildOfStep, callOff, endBuild, noteBuilt, putBuild, takeCallOff, withoutTrouble, type Build } from "./build-store.js";
+import { buildOf, buildOfStep, callOff, endBuild, putBuild, takeCallOff, withoutTrouble, type Build } from "./build-store.js";
 import { startThroughHub, takeOutOfQueue, waitingHere, type HubAnswer, type Through } from "./hub-link.js";
 import { leftInFolder, readKept } from "./own-files.js";
 import { ActRefused } from "./refusal.js";
@@ -130,8 +130,9 @@ async function pointBefore(ctx: ServerContext, asked: Asked): Promise<NonNullabl
   return second.ok ? second : refused(second);
 }
 
+/** Asked at every start. Nobody presses anything here, so a mark that was accepted before is not accepted again. */
 const notAllowed = (ctx: ServerContext, now: Wanted): ActRefused | null =>
-  (isProjectRestricted(ctx.projectDir) ? restricted() : notBuildable(now));
+  (isProjectRestricted(ctx.projectDir) ? restricted() : notBuildable(now) ?? markedAsBlocked(now));
 
 const CALLED_OFF = { status: 409, body: { error: "The build was stopped before it started." } };
 const isStarting = ({ phase }: Build): boolean => phase === "asked" || phase === "waiting" || phase === "starting";
@@ -189,7 +190,7 @@ async function refusedAtItsTurn(ctx: ServerContext, build: Build, status: number
   // Somebody else's start of the same step was refused, and ours still has its place.
   if (build.phase === "waiting" && (await waitingHere(build))?.includes(build.step)) return;
   const now = await wanted(ctx, { id: build.request, without: build.without });
-  const refusal = now instanceof ActRefused ? now : await readAnswer(ctx, now.asked, status, body);
+  const refusal = now instanceof ActRefused ? now : markedAsBlocked(now) ?? await readAnswer(ctx, now.asked, status, body);
   if (refusal) await failed(ctx, build, build, refusal);
 }
 
@@ -214,10 +215,7 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
     // One that recorded itself says why on its own record.
     return failed(ctx, running, build, fromRunEnd(now.asked, end.output) ?? (run ? undefined : notStarted(now.asked)));
   }
-  if (next.of === "built") {
-    noteBuilt(ctx, build.request);
-    return endBuild(ctx, putBuild(ctx, build));
-  }
+  if (next.of === "built") return endBuild(ctx, putBuild(ctx, build));
   const between = putBuild(ctx, { ...withoutTrouble(build), saved: [], phase: "asked" });
   if (next.of === "waits") return failed(ctx, between, between, next.refusal);
   await goOn(ctx, { prefix: running.prefix, workspace: running.workspace, broadcast }, now, next.id, between);

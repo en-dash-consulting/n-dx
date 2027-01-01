@@ -70,10 +70,18 @@ export async function runsNow(ctx: ServerContext, now: Date): Promise<JudgedRun[
   return judge((await slots.get(ctx).runs.read(join(henchDir, "runs"), projectDir)).runs, henchDir, projectDir, now);
 }
 
+const recordsNow = async (ctx: ServerContext, now: Date): Promise<AppNode[]> =>
+  (await groupsFor(ctx, now)).flatMap((group) => JSON.parse(`[${group.nodes}]`) as AppNode[]);
+
 /** The AIs as the pages are shown them. */
 export async function assistantsNow(ctx: ServerContext, now: Date): Promise<AppNode[]> {
-  const records = (await groupsFor(ctx, now)).flatMap((group) => JSON.parse(`[${group.nodes}]`) as AppNode[]);
-  return records.filter((node) => node.kind === "assistant");
+  return (await recordsNow(ctx, now)).filter((node) => node.kind === "assistant");
+}
+
+/** The requests that are being built, wait to be kept or were given up on, so nothing in line comes after them. */
+export async function notInLine(ctx: ServerContext, now: Date): Promise<Set<string>> {
+  const isOut = ({ stage, held, turn }: AppNode): boolean => turn === undefined && ((stage !== "ready" && stage !== "idea") || held === "failed");
+  return new Set((await recordsNow(ctx, now)).filter((node) => node.kind === "request" && isOut(node)).map((node) => node.id));
 }
 
 /**

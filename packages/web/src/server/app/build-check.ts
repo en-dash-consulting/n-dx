@@ -30,10 +30,14 @@ export function optionsOf(without: readonly BuildRisk[]): Record<string, true> {
   };
 }
 
-/** What the start route would answer now, as a refusal, or null. */
-export async function routeRefusal(ctx: ServerContext, asked: Asked, step: string): Promise<ActRefused | null> {
+/**
+ * What the start route would answer now, as a refusal, or null. `released`: the
+ * person accepted that it is marked as blocked, which is written last.
+ */
+export async function routeRefusal(ctx: ServerContext, asked: Asked, step: string, released = false): Promise<ActRefused | null> {
   const answer = await taskExecutionRefusal(ctx, { taskId: step, options: optionsOf(asked.without) });
-  return answer && readAnswer(ctx, asked, answer.status, answer.body);
+  if (!answer || (released && Array.isArray(answer.body.blockedBy))) return null;
+  return readAnswer(ctx, asked, answer.status, answer.body);
 }
 
 /** An answer of the start route as a refusal. What it said itself goes to the log only. */

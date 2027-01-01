@@ -172,12 +172,19 @@ describe("a finished build", () => {
     expect(compose([run("r1")], { ...done, appliedAt: "2026-12-30T11:00:00.000Z" }).request.stage).toBe("kept");
   });
 
-  it("is still to be tried when only finishing its last step from this app applied it", () => {
-    const appliedAt = "2026-12-30T11:00:00.000Z", done = { status: "completed", completedAt: appliedAt, appliedAt };
-    const builtAt = (at: string) => new Map([["c1", { is: "done" as const, step: "c1", since: at, builtAt: at }]]);
-    expect(compose([run("r1")], done, builtAt("2026-12-30T11:00:05.000Z")).request).toMatchObject({ stage: "trying" });
-    // Somebody applied it after it was built.
-    expect(compose([run("r1")], done, builtAt("2026-12-30T10:00:00.000Z")).request).toMatchObject({ stage: "kept" });
+  it("is still to be tried after 30 days while its request is open, whatever became of its builds' records", () => {
+    const open = { status: "in_progress" };
+    for (const runs of [[run("r1", LONG_AGO)], []]) {
+      const { request } = compose(runs, open);
+      expect(request).toMatchObject({ stage: "trying", lines: [{ said: "Works", by: "you" }] });
+      for (const field of ["turn", "held"]) expect(request).not.toHaveProperty(field);
+    }
+    expect(compose([run("r1", LONG_AGO)], { ...open, children: [task("t1", "completed"), task("t2", "pending")] }).request.stage).toBe("ready");
+  });
+
+  it("is still to be tried when what is left of its build says that it was stopped", () => {
+    const stopped = new Map([["c1", { is: "stopped" as const, step: "t1", since: "2026-12-30T11:00:00.000Z" }]]);
+    expect(compose([run("r1")], { status: "in_progress" }, stopped).request.stage).toBe("trying");
   });
 
   it("is still being built until its build is over, though its last step is finished and applied", () => {
@@ -373,6 +380,36 @@ describe("why a request that would not be started is held", () => {
     const { request } = compose([failed()], { children: [task("t1", "pending")] });
     expect(request).toMatchObject({ turn: 1 });
     expect(request).not.toHaveProperty("held");
+  });
+});
+
+describe("the numbers in line", () => {
+  const node = (id: string, status: string, more: Record<string, unknown> = {}) =>
+    ({ type: "change", id, title: id, slug: id, acceptanceCriteria: ["Works"], children: [task(`${id}-1`, status)], ...more });
+  const line = (changes: unknown[], runs: JudgedRun[], asked?: Building["asked"]) => {
+    const plan = readRequests(planOf({ product: [], changes } as unknown as V2Tree), null);
+    const { nodes } = composeRequests(plan, { runs, today: "2026-12-31", stuckAfter: 3, whereIs: () => "here", ...(asked ? { asked } : {}) });
+    return Object.fromEntries(nodes.filter((n) => n.kind === "request").map((n) => [n.id, n.turn ?? n.held ?? n.stage]));
+  };
+
+  it("count only what still waits", () => {
+    const changes = [node("a", "in_progress", { status: "in_progress" }), node("b", "pending"), node("c", "pending")];
+    expect(line(changes, [running("r1", { taskId: "a-1" })])).toEqual({ a: "building", b: 1, c: 2 });
+    // One that waits for room on the computer, and one that somebody stopped.
+    for (const [is, stage] of [["waiting", "building"], ["stopped", "out"]] as const) {
+      const asked = new Map([["b", { is, step: "b-1", since: "2026-12-30T11:00:00.000Z" }]]);
+      expect(line([node("a", "pending"), node("b", "pending"), node("c", "pending")], [], asked)).toEqual({ a: 1, b: stage, c: 2 });
+    }
+  });
+
+  it("leave out one that failed too often, which says that it failed", () => {
+    const failed = [28, 29, 30].map((day) => run(`r${day}`, {
+      taskId: "a-1", status: "failed", commits: [], startedAt: `2026-12-${day}T09:00:00.000Z`, finishedAt: `2026-12-${day}T09:05:00.000Z`,
+    }));
+    expect(line([node("a", "pending"), node("b", "pending")], failed)).toEqual({ a: "failed", b: 1 });
+    expect(line([node("a", "pending"), node("b", "pending")], failed.slice(1))).toEqual({ a: 1, b: 2 });
+    // What else holds it is still what is said.
+    expect(line([node("a", "blocked"), node("b", "pending")], failed)).toEqual({ a: "blocked", b: 1 });
   });
 });
 
