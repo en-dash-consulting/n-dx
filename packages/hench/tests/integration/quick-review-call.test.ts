@@ -143,7 +143,7 @@ describe("collectQuickReviewDiff", () => {
     expect(scope.unreadFiles).toBeUndefined();
   });
 
-  it("in a project in a subfolder, shows a new file with its contents and leaves hench's and rex's files out", async () => {
+  it("in a project in a subfolder, shows a new file with its contents and leaves only that project's hench and rex files out", async () => {
     const project = join(repo, "app");
     mkdirSync(join(project, ".hench"), { recursive: true });
     mkdirSync(join(project, ".rex"), { recursive: true });
@@ -155,19 +155,60 @@ describe("collectQuickReviewDiff", () => {
     writeFileSync(join(project, "added.ts"), "export const added = 'shown';\n");
     writeFileSync(join(project, ".hench", "state.json"), "{}\n");
     writeFileSync(join(project, ".rex", "execution-log.jsonl"), "{}\n");
-    writeFileSync(join(repo, "outside.ts"), "not this project\n");
+    mkdirSync(join(repo, "other", ".hench"), { recursive: true });
+    writeFileSync(join(repo, "other", ".hench", "state.json"), "{}\n");
 
     const scope = await collectQuickReviewDiff(project, base, {
       bookkeepingPaths: BOOKKEEPING_PATHS,
       baselineUntracked: ["operator-notes.txt"],
     });
 
-    expect(scope.files).toEqual(["app/added.ts", "app/main.ts"]);
+    expect(scope.files).toEqual(["app/added.ts", "app/main.ts", "other/.hench/state.json"]);
     expect(scope.diff).toContain("+export const added = 'shown';");
     expect(scope.diff).toContain("+export const main = 2;");
-    expect(scope.diff).not.toContain(".hench");
-    expect(scope.diff).not.toContain(".rex");
-    expect(scope.diff).not.toContain("outside.ts");
+    expect(scope.diff).not.toContain("app/.hench");
+    expect(scope.diff).not.toContain("app/.rex");
+  });
+
+  describe.each([["nested in its repository", "app"], ["at the repository root", ""]])("a project %s", (_label, folder) => {
+    it.each([["committed by the run", true], ["left uncommitted", false]])(
+      "shows the run's changes anywhere in the repository, and only names or leaves out what was there before, %s",
+      async (_when, committed) => {
+        const project = join(repo, folder);
+        for (const dir of ["app", "shared"]) mkdirSync(join(repo, dir));
+        writeFileSync(join(repo, "shared", ".gitignore"), "*.log\n");
+        writeFileSync(join(repo, "app", "main.ts"), "export const main = 1;\n");
+        writeFileSync(join(repo, "shared", "lib.ts"), "export const lib = 1;\n");
+        writeFileSync(join(repo, "shared", "mine.ts"), "export const mine = 1;\n");
+        git(repo, "add", "app", "shared");
+        git(repo, "commit", "-q", "-m", "layout");
+        const base = git(repo, "rev-parse", "HEAD").trim();
+        writeFileSync(join(repo, "shared", "mine.ts"), "PRIVATE edit\n");
+        writeFileSync(join(repo, "shared", "notes.txt"), "PRIVATE notes\n");
+        writeFileSync(join(repo, "shared", "local.log"), "PRIVATE log\n");
+        const read = await readQuickReviewBaseline(project);
+        if ("unavailable" in read) throw new Error(read.unavailable);
+
+        writeFileSync(join(repo, "app", "main.ts"), "export const main = 2;\n");
+        writeFileSync(join(repo, "shared", "lib.ts"), "export const lib = 2;\n");
+        writeFileSync(join(repo, "shared", "new.ts"), "export const fresh = 1;\n");
+        // Without its rule, git lists the ignored file as new.
+        writeFileSync(join(repo, "shared", ".gitignore"), "# nothing\n");
+        if (committed) {
+          git(repo, "add", "app", "shared/lib.ts", "shared/new.ts", "shared/.gitignore");
+          git(repo, "commit", "-q", "-m", "the run");
+        }
+
+        const scope = await collectQuickReviewDiff(project, base, { bookkeepingPaths: BOOKKEEPING_PATHS, ...read.baseline });
+        const message = buildQuickReviewMessage({ taskTitle: "T", taskBrief: "b", base, scope });
+
+        expect(scope.files).toEqual(["app/main.ts", "shared/.gitignore", "shared/lib.ts", "shared/new.ts"]);
+        expect(message).toContain("+export const lib = 2;");
+        expect(message).toContain("+export const fresh = 1;");
+        expect(scope.preRunFiles).toEqual(["shared/mine.ts"]);
+        expect(scope.unignored).toEqual(["shared/local.log"]);
+        expect(message).not.toMatch(/PRIVATE|notes\.txt/);
+      });
   });
 });
 

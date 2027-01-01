@@ -74,7 +74,14 @@ items:
     lastModified: "2027-01-01T02:46:38.134Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a809912a-4349-4968-8cb3-fe760a0c4de8":
-    lastModified: "2027-01-01T02:46:40.797Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:47:08.837Z"
+    completedAt: "2027-01-01T02:49:10.546Z"
+    endedAt: "2027-01-01T02:49:10.546Z"
+    activeIntervals: [{"end":"2027-01-01T02:49:10.546Z","start":"2027-01-01T02:47:08.837Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "collectQuickReviewDiff reads the diff, the name list and the new files with :(top); bookkeeping excludes stay project-relative."
+    lastModified: "2027-01-01T02:49:10.546Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
