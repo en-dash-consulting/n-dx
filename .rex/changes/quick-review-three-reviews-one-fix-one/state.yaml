@@ -281,7 +281,14 @@ items:
     lastModified: "2026-12-31T00:26:09.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f53edaf8-4ca0-424a-a079-e273cb7c98d5":
-    lastModified: "2027-01-01T04:06:58.347Z"
+    status: "completed"
+    startedAt: "2027-01-01T04:25:50.510Z"
+    completedAt: "2027-01-01T05:11:56.689Z"
+    endedAt: "2027-01-01T05:11:56.689Z"
+    activeIntervals: [{"end":"2027-01-01T05:11:56.689Z","start":"2027-01-01T04:25:50.510Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "An unfinished fix no check passed is undone; a failed gate prompts again after an overlapping review change and holds the fix unless a re-run passes; a hold restores the index from before the fix."
+    lastModified: "2027-01-01T05:11:56.689Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f8065f8c-1814-4d82-a4d5-72c410544628":
     status: "completed"

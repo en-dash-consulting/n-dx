@@ -58,6 +58,7 @@ import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/g
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
+import { snapshotIndex, unstageSince, type IndexSnapshot } from "../analysis/file-copies.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
 import { describeUnignored, readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import type { StandingQuickFix } from "./quick-review-step.js";
@@ -4048,13 +4049,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // The quick review's fix, until it is undone or held.
   let quickFix = opts.standingQuickFix;
   const stopped = (): boolean => opts.abortSignal?.aborted === true;
+  /** Whether the gate's last verdict rejected the fix. A re-run that could not start gives none. */
+  let gateRejectedFix = false;
   /** Why the fix must be held now, completing "the fix ...", or undefined when this run may commit it. */
   const quickFixHoldReason = (): string | undefined => {
     // Committed already: a stop after that changes nothing.
     if (!quickFix || run.quickReview?.fix?.commit) return undefined;
     const gate = run.testGate;
     const left = "was left in the tree, because";
-    if (quickFix.laterChange && gate?.ran && !gate.passed) {
+    if (quickFix.laterChange && gateRejectedFix) {
       return `${left} the full test gate failed with it and ${quickFix.laterChange}`;
     }
     if (!stopped()) return undefined;
@@ -4138,8 +4141,6 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // Rerun loop: gate can fail and be retried multiple times
     let testGateAttempt = 0;
     let gateComplete = false;
-    /** A failed gate then holds the fix after the loop: no undo, re-run or prompt. */
-    const holdsQuickFix = (): boolean => quickFix !== undefined && (stopped() || quickFix.laterChange !== undefined);
 
     while (!gateComplete && testGateAttempt < 5 && run.status === "completed") {
       testGateAttempt++;
@@ -4209,6 +4210,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         // once it has run) but kept as a defensive fallback for callers that
         // hand back an empty array directly (tests, future runners).
         const noPackagesParsed = packageCount === 0;
+        gateRejectedFix = quickFix !== undefined && !testGate.passed;
 
         if (testGate.passed) {
           stream("Test Gate", `✓ All ${packageCount} package(s) passed`);
@@ -4266,7 +4268,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           // second failure is the task's own and is handled below. A stopped
           // run should end quickly, so it does neither; nor is a fix undone
           // whose files a later step changed.
-          if (quickFix && !holdsQuickFix()) {
+          if (quickFix && !stopped() && !quickFix.laterChange) {
             const { undo } = quickFix;
             quickFix = undefined;
             const failed = testGate.error ?? (failedPackages.join(", ") || "no per-package results were parsed");
@@ -4287,9 +4289,14 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
             break;
           }
 
-          // Prompt for action, unless the fix is about to be held: no answer
-          // could complete the task then.
-          const action = holdsQuickFix() ? "abort" : await promptTestGateFailure(testGate, yes, autonomous);
+          // Prompt for action, unless the run was stopped with a fix to hold.
+          // A fix a later step changed is held after the loop, whatever the
+          // answer, unless a re-run passes.
+          const holdsNow = quickFix !== undefined && stopped();
+          if (quickFix && !holdsNow && !isUnattendedGate(yes, autonomous)) {
+            info(`\nThe gate failed with the quick review fix, and ${quickFix.laterChange}. Only a re-run that passes completes the task.`);
+          }
+          const action = holdsNow ? "abort" : await promptTestGateFailure(testGate, yes, autonomous);
 
           if (action === "rerun") {
             // Loop will retry
@@ -4463,8 +4470,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // Only on the commit-prompt path: with autoCommit the agent has already
   // committed, and staging more here would hand the next commit files the
   // executor deliberately left out.
-  let stagedHere: string[] = [];
+  let indexBeforeStaging: IndexSnapshot | undefined;
   if (run.status === "completed" && opts.autoCommit !== true) {
+    if (quickFix) {
+      try {
+        indexBeforeStaging = await snapshotIndex(projectDir);
+      } catch (err) {
+        warn(`Could not read the index before staging the quick review fix: ${(err as Error).message}`);
+      }
+    }
     const staged = await stageRunWork(projectDir, opts.baselineDirty, opts.ignoredBefore);
     if (staged.error) {
       // Not fatal on its own. The gate below is about to look at the same
@@ -4476,7 +4490,6 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         run.diagnostics.notes.push(`stage_run_work_failed: ${staged.error.message}`);
       }
     } else if (staged.staged.length > 0) {
-      stagedHere = staged.staged;
       detail(
         `Staged ${staged.staged.length} file(s) the run changed but the agent had not staged`,
       );
@@ -4604,16 +4617,17 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
 
   await runPostTaskTestsIfNeeded(run, projectDir, testCommand, config?.testGate?.maxWorkers, validationSlot);
   // Asked again: these tests take time, and a stop during them comes before the commit.
-  if (run.status === "completed" && await holdQuickFix()) {
-    const heldFiles = heldQuickFix(run)?.held.files ?? [];
-    const unstage = stagedHere.filter((path) => heldFiles.includes(path));
-    if (unstage.length > 0) {
+  if (run.status === "completed" && quickFixHoldReason() !== undefined) {
+    // First take out what was staged above. The hold then goes further back,
+    // to the index from before the fix, unless HEAD moved since.
+    if (indexBeforeStaging) {
       try {
-        await execGitMutation(projectDir, ["reset", "-q", "--", ...unstage.map((path) => `:(top,literal)${path}`)], 15_000);
+        await unstageSince(indexBeforeStaging, run.quickReview?.fix?.changedFiles ?? []);
       } catch (err) {
         warn(`Could not unstage the quick review fix: ${(err as Error).message}`);
       }
     }
+    await holdQuickFix();
     await settleAfterTestGateFailure(opts, run, completionHold);
   }
   await noteUnignored();

@@ -9,7 +9,7 @@
  * read back from the commit HEAD was at, through a temporary index. A copy is
  * the entry as git sees it: a file's bytes and mode, a symlink's target, or no
  * entry. The real index is written only by {@link restoreIndex}, and only at
- * the paths the session staged.
+ * the paths it is given.
  *
  * @module hench/agent/analysis/file-copies
  */
@@ -158,7 +158,7 @@ export function changedIndexPaths(before: IndexEntries, after: IndexEntries): st
  * Put the index entries of `paths` back as `before` had them. Only those: what
  * somebody else staged since stays staged. Hooks are off, as this is an undo.
  */
-export async function restoreIndex(copies: FileCopies, before: IndexEntries, paths: readonly string[]): Promise<void> {
+export async function restoreIndex(copies: Pick<FileCopies, "root" | "head">, before: IndexEntries, paths: readonly string[]): Promise<void> {
   if (paths.length === 0) return;
   // A zero mode removes the path; the object id only has to have the repository's length.
   const noObject = "0".repeat(copies.head?.length ?? 40);
@@ -173,6 +173,31 @@ export async function restoreIndex(copies: FileCopies, before: IndexEntries, pat
   } finally {
     await rm(hooks, { recursive: true, force: true });
   }
+}
+
+/** The index at one moment, with what {@link unstageSince} needs to put it back. */
+export interface IndexSnapshot {
+  /** Repository root the entries' paths are under. */
+  root: string;
+  /** HEAD then; undefined on an unborn branch. */
+  head?: string;
+  entries: IndexEntries;
+}
+
+export async function snapshotIndex(projectDir: string): Promise<IndexSnapshot> {
+  const root = (await readGit(projectDir, ["rev-parse", "--show-toplevel"])).trim();
+  return { root, head: await readHead(root), entries: await readIndex(root) };
+}
+
+/**
+ * Put back the index entries of those of `paths` that changed since `before`.
+ * Git lists a repository inside this one with a trailing slash; its index
+ * entry has none.
+ */
+export async function unstageSince(before: IndexSnapshot, paths: readonly string[]): Promise<void> {
+  const wanted = new Set(paths.map((path) => path.replace(/\/$/, "")));
+  const changed = changedIndexPaths(before.entries, await readIndex(before.root));
+  await restoreIndex(before, before.entries, changed.filter((path) => wanted.has(path)));
 }
 
 /** One hash over the contents, modes and links `paths` have in the tree now. */
