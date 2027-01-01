@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "722ccef7-644a-4efe-8ee1-d2366807a113":
+    status: "completed"
+    startedAt: "2027-01-01T00:59:21.558Z"
+    completedAt: "2027-01-01T01:04:45.784Z"
+    endedAt: "2027-01-01T01:04:45.784Z"
+    activeIntervals: [{"end":"2027-01-01T01:04:45.784Z","start":"2027-01-01T00:59:21.558Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "chargeSpawnToRun remembers each charged session's USD cost beside its tokens; the spend gate adds that to the executor's attempts instead of pricing run.reviewSpend."
+    appliedAt: "2027-01-01T01:04:45.784Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2027-01-01T00:56:03.468Z"
-    lastModified: "2027-01-01T00:56:03.468Z"
+    lastModified: "2027-01-01T01:04:45.784Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
