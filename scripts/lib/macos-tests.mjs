@@ -90,8 +90,8 @@ export const MACOS_TESTS = {
     "tests/unit/hub/",
     "tests/integration/hub-*",
     ...ts("tests/integration", [
-      "app-read-call", "codex-hub-candidate", "live-analyze-route", "live-route", "run-liveness-worktrees",
-      "run-reconcile-worktrees", "seam-register-scheduler", "server-teardown-children",
+      "app-build-processes", "app-read-call", "codex-hub-candidate", "live-analyze-route", "live-route",
+      "run-liveness-worktrees", "run-reconcile-worktrees", "seam-register-scheduler", "server-teardown-children",
     ]),
     "tests/integration/helpers/stand-in-liveness.test.ts",
     ...ts("tests/integration/server", ["routes-hench-memory", "run-slot", "workspaces-failed-look"]),
