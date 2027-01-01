@@ -40,8 +40,7 @@ import { section, subsection, stream, info, detail, warn, withHeartbeat } from "
 import { createVendorCliSandbox, isSelfConfinedVendorSession, resolveSandboxPosture, assertSandboxReady, formatSandboxPosture } from "../../guard/index.js";
 import type { CreateToolSandboxOptions } from "../../guard/index.js";
 import { trackVendorProcess, terminateTrackedVendorProcess, describeAbortReason, warnIfTreeKillIncomplete } from "../../process/run-interrupt.js";
-import { captureRunGitOrigin, checkRunGitOrigin } from "../../process/git-origin.js";
-import type { RunGitOrigin } from "../../process/git-origin.js";
+import { checkRunGitOrigin } from "../../process/git-origin.js";
 import { startHostIdentityLookup, validationSlotFromConfig, withSessionValidationSlotDir, type ValidationSlotRunOptions } from "../../process/validation-run.js";
 import type { HostIdentityCache } from "../../process/validation-slot-dir.js";
 import { createSpendGate, priceRunUsd } from "./spend-cap.js";
@@ -89,6 +88,7 @@ import {
   writeQuickReviewReport,
   writeQuickUndonePatch,
 } from "../analysis/quick-review.js";
+import type { QuickReviewBaseline } from "../analysis/quick-review.js";
 import type { PairReviewStep } from "./pair-review-rounds.js";
 import type {
   ReviewPassOutcome,
@@ -147,10 +147,10 @@ import { UsageMessageFilter } from "../../prd/llm-gateway.js";
 import { LLM_VENDOR, resolveCodexCliEffort, resolveVendorModel, resolveTaskModel, resolveReviewModel, VENDOR_CONTEXT_CHAR_LIMITS, spawnCli, terminateProcessTree, diagnoseCliInvocation, diagnoseCliNotFound, classifyLLMError, isAuthError, relativeToRoot, resolveLayout, agentPromptSection } from "../../prd/llm-gateway.js";
 import { appendAgentPrompt } from "../planning/prompt.js";
 import { prdLayout } from "../../prd/rex-gateway.js";
-import { reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
+import { PRD_COMMIT_PATHS, reviewDedupeDir, reviewInboxDir } from "./uncommitted-work-gate.js";
 import { resolveAgentCliEffort } from "./agent-effort.js";
 import { BOOKKEEPING_PATHS } from "../../store/paths.js";
-import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
+import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import {
   createCodexScratch,
   assertCodexScratchEnvironment,
@@ -174,7 +174,6 @@ import {
   captureBaselineDirectories,
   type DirectoryBaseline,
   captureBaselineDirty,
-  hasPreRunWorkOutsidePrd,
   runReviewGate,
   finalizeRun,
   recordClaimLoss,
@@ -2082,11 +2081,12 @@ export interface QuickFixSessionContext {
   /** Why the token budget allows no further session, or undefined. Asked before each one. */
   budgetReached?: () => string | undefined;
   /**
-   * True when the tree held changes outside the PRD before the run
-   * (`--allow-dirty`). No fix session starts then: the fix would meet the
-   * operator's changes, and nothing could tell the two apart.
+   * The tree and its checkout before the run. Every step of the fix is held to
+   * that checkout, and no session starts once it moved. Nor does one start
+   * when the tree held changes outside the PRD then (`--allow-dirty`): the fix
+   * would meet the operator's changes, and nothing could tell the two apart.
    */
-  preRunWork: boolean;
+  treeBefore: QuickReviewBaseline;
   pidHolder?: Pick<LiveSpawnProgress, "vendorPid">;
   spawnBounds?: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate">;
   configBackstop?: ConfigBackstop;
@@ -2127,13 +2127,12 @@ async function runQuickFixSession(
   const base: QuickFixSessionResult = { vendor: ctx.vendor, model: ctx.model, changedFiles: [] };
   const abort = ctx.spawnBounds?.abortSignal;
   if (abort?.aborted) return { ...base, notStarted: describeAbortReason(abort.reason) };
-  if (ctx.preRunWork) {
-    return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
-  }
+  const repoPrefix = await repoRelativePrefix(ctx.projectDir);
+  const preRunWork = ctx.treeBefore.baselineDirty.some((path) =>
+    !isHenchRuntimeArtifact(path, repoPrefix) && !matchesProjectPath(path, PRD_COMMIT_PATHS, repoPrefix));
+  if (preRunWork) return { ...base, notStarted: QUICK_FIX_PRE_RUN_WORK };
 
   const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
-  const origin = captureRunGitOrigin(ctx.projectDir);
-  if (!origin.worktreeRoot) return { ...base, notStarted: "git could not say which checkout this is" };
   let copies: FileCopies;
   let wasIgnored: QuickFixStart["wasIgnored"];
   let index: IndexEntries = new Map();
@@ -2145,7 +2144,7 @@ async function runQuickFixSession(
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
   }
 
-  const start: QuickFixStart = { origin, head: copies.head, wasIgnored };
+  const start: QuickFixStart = { head: copies.head, wasIgnored };
   const refuseIfMoved = async (): Promise<void> => {
     const moved = await checkoutMoved(ctx, start);
     if (moved) throw new Error(moved);
@@ -2192,6 +2191,8 @@ async function runQuickFixSession(
     const head = await readHead(ctx.projectDir);
     const committed = copies.head && head && head !== copies.head ? await committedPaths(ctx.projectDir, copies.head, head) : [];
     const visible = [...(await snapshotDirtyState(ctx.projectDir)).keys(), ...committed];
+    // Asked last: what another checkout shows says nothing about this one.
+    await refuseIfMoved();
     return [...new Set(visible)].filter(wasIgnored).sort();
   };
   const undo = async (): Promise<string[]> => {
@@ -2218,8 +2219,6 @@ async function runQuickFixSession(
     ? async (repairMessage: string): Promise<QuickFixSessionResult> => {
         if (resumed) throw new Error("the fix session was already resumed once");
         resumed = true;
-        const moved = await checkoutMoved(ctx, start);
-        if (moved) return { ...base, unknown: moved };
         stream("Fix", "Resuming the fix session for its one repair...");
         emitRunEvent("review_started", `Quick review fix: ${ctx.vendor} repairing its fix`, { detail: "resumed fix session" });
         const repair = await spawnAndNoteStaged(repairMessage, canStage ? await readIndex(copies.root) : index, sessionId);
@@ -2237,8 +2236,6 @@ async function runQuickFixSession(
 
 /** What was there before the fix session, to tell its changes from anything else's. */
 interface QuickFixStart {
-  /** The checkout it started in. */
-  origin: RunGitOrigin;
   /** HEAD then; undefined in a repository with no commit yet. */
   head?: string;
   /** Whether git ignored a repository-relative path then. */
@@ -2247,12 +2244,12 @@ interface QuickFixStart {
 
 /**
  * Why the tree can no longer be compared with the one the fix started from, or
- * undefined when it can: another worktree or branch, or a HEAD the session
- * cannot have moved. Only Codex has a shell to commit from, and a commit of
- * its own follows the HEAD it started at.
+ * undefined when it can: another worktree or branch than before the run, or a
+ * HEAD the session cannot have moved. Only Codex has a shell to commit from,
+ * and a commit of its own follows the HEAD it started at.
  */
 async function checkoutMoved(ctx: QuickFixSessionContext, start: QuickFixStart): Promise<string | undefined> {
-  const drift = checkRunGitOrigin(ctx.projectDir, start.origin);
+  const drift = checkRunGitOrigin(ctx.projectDir, ctx.treeBefore.origin);
   if (drift) return drift;
   const head = await readHead(ctx.projectDir);
   if (head === start.head) return undefined;
@@ -2320,6 +2317,9 @@ async function spawnQuickFix(
   let before: TreeState;
   try {
     before = await readTree(ctx.projectDir);
+    // Last before the spawn: the session edits whatever is checked out.
+    const moved = await checkoutMoved(ctx, start);
+    if (moved) return { result: { ...base, ...(resumeSessionId ? { unknown: moved } : { notStarted: moved }) } };
   } catch (err) {
     return { result: { ...base, notStarted: `could not take the working-tree snapshot: ${(err as Error).message}` } };
   }
@@ -3525,9 +3525,6 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const quickReviewOpts = opts.quickReview;
   // Its fix, while the test gate may still undo it.
   const standingQuickFix: { fix?: StandingQuickFix } = {};
-  // Taken before the executor runs: changes already in the tree keep the fix
-  // session from starting (see QuickFixSessionContext.preRunWork).
-  const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
   // Its own record of the tree, taken before the agent starts: the baselines
   // above read a failed git as a clean tree, and would show the operator's work.
   const treeBefore = quickReviewOpts ? await readQuickReviewBaseline(projectDir) : undefined;
@@ -3549,7 +3546,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           const check = checkTokenBudget(run.tokenUsage, config.tokenBudget);
           return check.exceeded ? formatBudgetExceeded(check) : undefined;
         };
-        const fixContext: QuickFixSessionContext = {
+        const fixContext: Omit<QuickFixSessionContext, "treeBefore"> = {
           adapter, vendor, cliBinary, cliEnv, policy,
           model: eventModel,
           spawnModel: opts.spawnModel,
@@ -3558,7 +3555,6 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           henchDir,
           maxTurns,
           budgetReached,
-          preRunWork,
           pidHolder: liveProgress,
           spawnBounds,
           configBackstop: opts.configBackstop,
@@ -3586,7 +3582,11 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
             save: () => saveRun(henchDir, run),
             charge: (usage) => chargeQuickReviewToRun(run, usage, model, vendor),
             price: (spend, priceModel) => priceRunUsd({ tokenUsage: spend, model: priceModel }),
-            fix: (message, findings) => runQuickFixSession(fixContext, run, message, findings.length),
+            fix: async (message, findings) => {
+              // As in collect.
+              if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);
+              return runQuickFixSession({ ...fixContext, treeBefore: treeBefore.baseline }, run, message, findings.length);
+            },
             writeReport: (findings) =>
               writeQuickReviewReport(henchDir, { runId: run.id, taskId: run.taskId, model, findings }),
             saveReply: (source, text) => writeQuickReviewReply(henchDir, run.id, source, text),

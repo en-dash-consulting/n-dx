@@ -562,13 +562,85 @@ describe("cliLoop — quick review", () => {
           writeFileSync(join(projectDir, "logs", "new.ts"), "new\n", "utf-8");
           return fixSession(fixed, { "feature.ts": GOOD, ".gitignore": "# nothing\n" })(call);
         };
-        const expectUntouched = (): void => {
+        const expectNotCommitted = (): void => {
           for (const path of ["local.log", "logs/old.log", "kept/data.txt"]) {
             expect(read(path)).toBe("mine\n");
             expect(git("log", "--all", "--format=%H", "--", path)).toBe("");
           }
+          expect(git("ls-tree", "-r", "--name-only", "HEAD")).not.toContain("local.log");
+        };
+        const expectUntouched = (): void => {
+          expectNotCommitted();
           expect(read(".gitignore")).toBe(rules);
         };
+        /** Validation runs `first`, then writes .gitignore without its rules while `when` holds. */
+        const validationUnignores = (when: string, first = ""): void => {
+          writeFileSync(join(projectDir, "validate.js"),
+            'const fs = require("node:fs");\n' +
+              'const source = fs.readFileSync("feature.ts", "utf-8");\n' +
+              `${first}\nif (${when}) fs.writeFileSync(".gitignore", "# nothing\\n");\n`, "utf-8");
+          git("commit", "-qam", "test: validation writes .gitignore");
+        };
+
+        describe.each([true, false])("and it is validation that does, after the fix (autoCommit %s)", (autoCommit) => {
+          beforeEach(async () => {
+            if (autoCommit) await setAutoCommit();
+          });
+          const work: ScriptedTurn = (call) => (autoCommit ? workCommitsIt : workLeavesItUncommitted)(call);
+
+          it("keeps a fix whose repair puts the rule back", async () => {
+            validationUnignores('source.includes("= 1;")');
+            const repaired = "export const feature = 2;\n";
+            cli.script(work, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD }),
+              (call) => fixSession(fixed, { "feature.ts": repaired, ".gitignore": rules })(call), checked);
+
+            const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+            expect(cli.invocations[3]!.stdin).toContain("3 file(s): kept/data.txt, local.log, logs/old.log");
+            expect([run.status, run.error]).toEqual(["completed", undefined]);
+            expect(run.quickReview!.fix!.undone).toBeUndefined();
+            expect(git("show", "HEAD:feature.ts")).toBe(repaired);
+            expectUntouched();
+          });
+
+          it("undoes a fix whose repair does not", async () => {
+            validationUnignores('source.includes("= 1;")');
+            cli.script(work, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD }), fixSession(fixed));
+
+            const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+            expect([run.status, run.error]).toEqual(["completed", undefined]);
+            expect(run.quickReview!.fix!.undone).toMatch(/git ignored these files before the fix/);
+            expect(run.quickReview!.fix!.held).toBeUndefined();
+            expect(git("show", "HEAD:feature.ts")).toBe(WORK);
+            expectUntouched();
+          });
+
+          it.each(["validation", "the full test gate"])("fails the run when it does so again after an undo for %s", async (by) => {
+            const drop = 'fs.writeFileSync(".git/drop", "");';
+            validationUnignores('fs.existsSync(".git/drop")', by === "validation" ? `if (source.includes("= 1;")) ${drop}` : "");
+            if (by !== "validation") {
+              writeFileSync(join(projectDir, ".git", "gate.cjs"), `const fs = require("node:fs");\n${drop}\nprocess.exit(1);\n`, "utf-8");
+              await saveConfig(henchDir, { ...(await loadConfig(henchDir)), fullTestCommand: "node .git/gate.cjs" });
+              git("update-index", "--assume-unchanged", ".hench/config.json");
+            }
+            cli.script(work, reviewerSays(FINDINGS), fixSession(fixed, { "feature.ts": GOOD }),
+              by === "validation" ? fixSession(fixed) : checked);
+
+            const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+            expect(run.status).toBe("failed");
+            expect(run.error).toMatch(/^The quick review fix was undone, but .*git ignored these files before the fix/);
+            expect(run.error).toContain("local.log");
+            expect(run.error).toContain("run the task again");
+            expect(run.diagnosis?.summary).toMatch(/was undone, but git still shows files it ignored before the fix/);
+            expect(run.quickReview!.fix!.undone).toBeDefined();
+            expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+            expect(read("feature.ts")).toBe(WORK);
+            expect(git("log", "-1", "--format=%s")).toBe(autoCommit ? "feat: the feature\n" : "test: validation writes .gitignore\n");
+            expectNotCommitted();
+          });
+        });
 
         it.each([true, false])("keeps a fix whose repair puts it back, without the files it had shown (autoCommit %s)", async (autoCommit) => {
           if (autoCommit) await setAutoCommit();
@@ -635,6 +707,26 @@ describe("cliLoop — quick review", () => {
         expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
         expect(read("feature.ts")).toBe(GOOD);
         expect(git("log", "--all", "--format=%H", "--", "feature.ts")).toBe("");
+      });
+
+      it("starts no fix session when the checkout moves to another branch while the reviewer works", async () => {
+        await setAutoCommit();
+        const { heads } = otherBranch();
+        let before: string[] = [];
+        cli.script(workCommitsIt, (call) => {
+          git("checkout", "-q", "other");
+          before = heads();
+          return reviewerSays(FINDINGS)(call);
+        }, fixSession(fixed, { "theirs.ts": "overwritten\n" }), checked);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(cli.invocations).toHaveLength(2);
+        expect(run.quickReview!.fix!.notStarted).toMatch(/but HEAD is now on "other"/);
+        expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred" });
+        expect([read("theirs.ts"), read("extra.ts")]).toEqual(["theirs\n", "their extra\n"]);
+        expect(git("status", "--porcelain", "--untracked-files=no", "--", ".", ":!.rex", ":!.hench")).toBe("");
+        expect(heads()).toEqual(before);
       });
 
       it("holds the fix and restores nothing when the checkout moves to another branch while it runs", async () => {
@@ -708,6 +800,31 @@ describe("cliLoop — quick review", () => {
         expect(run.review!.failed).toBeUndefined();
         expect(run.review!.repairedFiles).toBeUndefined();
       });
+    });
+
+    it("charges the step and the run once for a check that times out after reporting usage", async () => {
+      const call = "../../src/agent/lifecycle/quick-reviewer-call.js";
+      const timedOut = Object.assign(new Error("codex exec timed out after 5ms"), { tokenUsage: { input: 7, output: 4 } });
+      vi.doMock(call, async (importOriginal) => ({
+        ...(await importOriginal<typeof import("../../src/agent/lifecycle/quick-reviewer-call.js")>()),
+        // Only the check has instructions of its own.
+        createQuickReviewer: (opts: { systemPrompt?: string }) => async () => {
+          if (opts.systemPrompt) throw timedOut;
+          return { text: FINDINGS };
+        },
+      }));
+      try {
+        cli.script(workLeavesItUncommitted, fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": "export const feature = 1;\n" }));
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(run.quickReview!.fix!.checks).toEqual([{ findings: [], notRun: timedOut.message }]);
+        expect(run.quickReview!.spend).toMatchObject({ turns: 1, input: 7, output: 4 });
+        expect(run.turnTokenUsage!.filter((t) => t.input === 7 && t.output === 4)).toHaveLength(1);
+      } finally {
+        vi.doUnmock(call);
+      }
     });
 
     it("builds a tracked file again from the restored source after an undo", async () => {

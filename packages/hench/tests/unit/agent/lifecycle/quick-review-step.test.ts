@@ -666,6 +666,25 @@ describe("runQuickReviewStep: testing the fix", () => {
     expect(validate).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["with the output of a failed validation", false, [[], ["a.log"]], /Tests failed[\s\S]*1 file\(s\): a\.log/],
+    ["when they show after the last check", true, [[], [], ["a.log"]], /1 file\(s\): a\.log/],
+  ])("asks the one repair to hide ignored files again, %s", async (_label, valid, shown, asked) => {
+    const resume = vi.fn(async (_message: string): Promise<QuickFixSessionResult> => ({
+      vendor: "claude", model: "m", changedFiles: [".gitignore"], answer,
+    }));
+    const exposed = vi.fn(async () => shown.shift() ?? []);
+    const { record } = await runQuickReviewStep(deps({
+      ...one,
+      validate: vi.fn(async () => ({ valid: true })).mockResolvedValueOnce(valid ? { valid } : failed("Tests failed") as never),
+      fix: async () => ({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], answer, undo: async () => [], exposed, resume }),
+    }));
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(resume.mock.calls[0]![0]).toMatch(asked);
+    expect(record.fix?.undone).toBeUndefined();
+    expect(record.fix?.repair?.after).toBe("validation");
+  });
+
   it("settles the findings again from a repair's answer, and keeps what it leaves out or cannot say", async () => {
     const results = (...entries: object[]) => JSON.stringify({ results: entries });
     const settle = async (repairAnswer?: string) => {

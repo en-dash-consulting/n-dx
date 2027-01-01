@@ -41,7 +41,6 @@ import {
   excludeHenchRuntimeArtifacts,
   matchesProjectPath,
   parsePorcelainPath,
-  porcelainSourcePath,
   repoRelativePrefix,
 } from "../../store/artifacts.js";
 import { saveRun } from "../../store/runs.js";
@@ -945,24 +944,6 @@ export async function captureBaselineUntracked(projectDir: string): Promise<stri
 export async function captureBaselineDirty(projectDir: string): Promise<string[]> {
   const lines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(projectDir), projectDir);
   return lines.map(parsePorcelainPath);
-}
-
-/**
- * Whether the tree already holds work outside the PRD (and hench's runtime
- * files) before a run, both sides of a rename counted. The quick review's fix
- * session does not start on such a tree: its edits are read from snapshots of
- * the tree, and a fix to a file the operator had already changed could not be
- * told apart from their change.
- */
-export async function hasPreRunWorkOutsidePrd(projectDir: string): Promise<boolean> {
-  const lines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(projectDir), projectDir);
-  if (lines.length === 0) return false;
-  const prefix = await repoRelativePrefix(projectDir);
-  return lines.some((line) => {
-    const source = porcelainSourcePath(line);
-    return [parsePorcelainPath(line), ...(source === undefined ? [] : [source])]
-      .some((path) => !matchesProjectPath(path, PRD_COMMIT_PATHS, prefix));
-  });
 }
 
 /** What {@link stageRunWork} did, for the caller to report or fail on. */

@@ -209,16 +209,21 @@ const uncommittedRefusal: Rule = ({ run }) => {
   };
 };
 
-/** A failed quick review fix is still in the tree. Its reason quotes other output, which no later rule may read. */
+/** A failed quick review fix, or what it left, needs a person. Its reason quotes other output, which no later rule may read. */
 const quickFixHeld: Rule = ({ run }) => {
   const fix = heldQuickFix(run);
   if (!fix) return null;
   return {
     class: "completion-held",
-    summary: `A failed quick review fix is still in the tree: ${list(fix.held.files) || "files not known"}.`,
+    summary: fix.undone
+      ? "A failed quick review fix was undone, but git still shows files it ignored before the fix."
+      : `A failed quick review fix is still in the tree: ${list(fix.held.files) || "files not known"}.`,
     evidence: [`quickReview.fix.held: ${fix.held.reason.split("\n")[0]}`],
     actions: [
-      { kind: "clean-tree", label: "Put the files back or keep them, then commit" },
+      {
+        kind: "clean-tree",
+        label: fix.undone ? "Put the ignore rules back, then commit the task's work" : "Put the files back or keep them, then commit",
+      },
       { kind: "re-run", label: "Re-run the task" },
     ],
   };

@@ -14,7 +14,8 @@
  * and defers the findings it had fixed. So a step starts at most the
  * reviewers, two fix sessions and two checks. A fix that stands can still be
  * undone later, when the full test gate fails with it ({@link StandingQuickFix}).
- * A fix that cannot be undone, or whose files cannot be told, is held (`fix.held`).
+ * A fix that cannot be undone, or whose files cannot be told, is held
+ * (`fix.held`). So is an undone one that leaves git showing files it ignored.
  *
  * This module is only the sequencing. Making the model calls and collecting
  * the diff are `cli-loop.ts`'s business and arrive as callbacks, as in
@@ -192,7 +193,7 @@ export interface QuickReviewStepResult {
 export interface StandingQuickFix {
   /** A hash of its files' contents, to tell whether a later step changed one. */
   contents: () => Promise<string>;
-  /** Undo it as the step would, recording `why`. Resolves to whether it is undone; if not, it is held. */
+  /** Undo it as the step would, recording `why`. Resolves to false when it is held. */
   undo: (why: string) => Promise<boolean>;
 }
 
@@ -456,7 +457,7 @@ async function runFix(step: StepContext, given: RunQuickReviewFinding[]): Promis
       // run, so it is not saved. The report is what `hench review pending` reads.
       await undoFix({ ...step, enter: async () => {} }, fix, result, why);
       await writeFindings(deps, record);
-      return fix.undone !== undefined;
+      return fix.held === undefined;
     },
   };
 }
@@ -497,7 +498,10 @@ function addFixSpend(fix: RunQuickFixRecord, result: QuickFixSessionResult): voi
   };
 }
 
-/** Why the fix fails for making ignored files visible to git, or undefined. */
+/**
+ * Why the fix fails for files git ignored before it and shows now, whatever
+ * made them visible, or undefined. The task's commit would take them in.
+ */
 async function exposureFailure(session: QuickFixSessionResult): Promise<string | undefined> {
   try {
     const files = (await session.exposed?.()) ?? [];
@@ -521,11 +525,12 @@ async function validationFailure(validate: NonNullable<QuickReviewStepDeps["vali
 }
 
 /**
- * Validate the fix, then have it checked. A fix that made ignored files
- * visible to git has failed validation. The first failure of either goes back
- * to the fix session, which gets one repair for both; then validation and the
- * check run again. What still fails undoes the fix. A tracked file validation
- * built from the fix is the fix's too.
+ * Validate the fix, then have it checked. Git showing files it ignored before
+ * the fix is a failed validation, asked before validation, after it (it may
+ * write an ignore file) and before the fix is accepted. The first failure of
+ * either goes back to the fix session, which gets one repair for both; then
+ * validation and the check run again. What still fails undoes the fix. A
+ * tracked file validation built from the fix is the fix's too.
  *
  * @returns whether the fix stands.
  */
@@ -551,15 +556,21 @@ async function testFix(
         await holdUnknownFix(step, fix, session, (err as Error).message);
         return false;
       }
+      // Both failures together: there is one repair for them.
+      const exposed = await exposureFailure(session);
+      if (exposed !== undefined) failure = failure === undefined ? exposed : `${failure}\n\n${exposed}`;
     }
     let mustFix: RunQuickReviewFinding[] = [];
     if (failure === undefined) {
       mustFix = await checkFix(step, fix, asked, session);
-      if (mustFix.length === 0) return true;
-      warn(`The check of the quick review fix found ${mustFix.length} must-fix problem(s)`);
-    } else {
-      warn(`Validation failed after the quick review fix: ${failure}`);
+      if (mustFix.length === 0) {
+        failure = await exposureFailure(session);
+        if (failure === undefined) return true;
+      }
     }
+    warn(failure === undefined
+      ? `The check of the quick review fix found ${mustFix.length} must-fix problem(s)`
+      : `Validation failed after the quick review fix: ${failure}`);
 
     let repaired = false;
     if (!fix.repair && session.resume) {
@@ -665,13 +676,12 @@ async function checkFix(
 
   let reply: QuickReviewReply;
   try {
-    reply = await deps.check(buildQuickCheckMessage({
+    reply = await chargeWhenSettled(deps.check(buildQuickCheckMessage({
       taskTitle: deps.taskTitle, taskBrief: deps.taskBrief, findings: asked, scope,
-    }));
+    })), step.chargeCall);
   } catch (err) {
     return notRun((err as Error).message);
   }
-  if (reply.tokenUsage) step.chargeCall(reply.tokenUsage);
   const read = readQuickReviewReply(reply.text);
   if (!read) {
     return notRun(describeUnusableReply(reply.text) + await keepReply(deps, `check-${number}`, reply.text));
@@ -694,7 +704,9 @@ async function checkFix(
  * findings it had fixed are deferred; one it skipped with a reason stays
  * dropped. What the check said about the fix goes with it. Validation then
  * runs once more, so a file it built from the fix is built again without it.
- * A fix that cannot be put back, or saved first, is held instead.
+ * A fix that cannot be put back, or saved first, is held instead. One put back
+ * is held too when git shows ignored files after that validation: the run
+ * would commit them with the task's work.
  */
 async function undoFix(step: StepContext, fix: RunQuickFixRecord, session: QuickFixSessionResult, why: string): Promise<void> {
   const undoFailed = await putBack(fix, session);
@@ -713,9 +725,15 @@ async function undoFix(step: StepContext, fix: RunQuickFixRecord, session: Quick
   if (undoFailed || !step.deps.validate) return;
   await step.enter("testing");
   const failure = await validationFailure(step.deps.validate);
-  if (failure === undefined) return;
-  fix.undoneValidation = clip(failure);
-  warn(`Validation failed after the quick review fix was undone: ${failure}`);
+  if (failure !== undefined) {
+    fix.undoneValidation = clip(failure);
+    warn(`Validation failed after the quick review fix was undone: ${failure}`);
+  }
+  const exposed = await exposureFailure(session);
+  if (exposed === undefined) return;
+  const reason = `was undone, but once validation ran again, ${exposed}`;
+  await holdFix(fix, session, reason);
+  warn(`Quick review fix ${reason}`);
 }
 
 /** Save the fix's changes, then put its files back. Returns why that was not done, or undefined. */
@@ -736,7 +754,7 @@ async function putBack(fix: RunQuickFixRecord, session: QuickFixSessionResult): 
   return undefined;
 }
 
-/** Hold the fix: its files stay as they are for a person to look at, with nothing of it staged. */
+/** Hold the fix: the tree stays as it is for a person to look at, with nothing of the fix staged. */
 async function holdFix(fix: RunQuickFixRecord, session: QuickFixSessionResult, reason: string): Promise<void> {
   fix.held = { reason, files: [...fix.changedFiles] };
   try {

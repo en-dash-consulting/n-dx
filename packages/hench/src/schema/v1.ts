@@ -1797,8 +1797,10 @@ export interface RunQuickFixRecord {
   undoneValidation?: string;
   /**
    * Set when the fix must not be used and is still in the tree, whole or in
-   * part: why, and every file it is known to have touched. The run commits none of them and
-   * does not complete its task. Read it through `heldQuickFix`.
+   * part: why, and every file it is known to have touched. Set beside
+   * {@link undone} when git still shows files it ignored before the fix. The
+   * run commits none of them and does not complete its task. Read it through
+   * `heldQuickFix`.
    */
   held?: { reason: string; files: string[] };
   /** Commit that captured the fix on its own. Absent when it rode the task's commit. */

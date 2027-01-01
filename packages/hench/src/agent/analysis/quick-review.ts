@@ -992,7 +992,7 @@ function outcomeCounts(record: RunQuickReviewRecord): string {
   return `${fixed} fixed, ${deferred} deferred, ${dropped} dropped`;
 }
 
-/** A fix that must not be used and is still in the tree. */
+/** A fix that must not be used and is still in the tree, or that was undone but left git showing files it ignored. */
 type HeldQuickFix = RunQuickFixRecord & Required<Pick<RunQuickFixRecord, "held">>;
 
 /**
@@ -1007,8 +1007,16 @@ export function heldQuickFix(run: Pick<RunRecord, "quickReview">): HeldQuickFix 
 /** `run.error` for a held fix: why, which files, where the patch is, and what to do. */
 export function formatHeldQuickFixRefusal(fix: HeldQuickFix): string {
   const reason = fix.held.reason.replace(/\s+/g, " ");
+  const why = `The quick review fix ${reason.length > 300 ? `${reason.slice(0, 300)}…` : reason}`;
+  if (fix.undone) {
+    return [
+      why,
+      ...(fix.undonePatch ? [`What the undo took out is saved at ${fix.undonePatch}`] : []),
+      "Put the ignore rules back, commit the task's work without those files, then run the task again.",
+    ].join("\n");
+  }
   return [
-    `The quick review fix ${reason.length > 300 ? `${reason.slice(0, 300)}…` : reason}`,
+    why,
     `Files: ${fix.held.files.join(", ") || "not known"}`,
     ...(fix.undonePatch ? [`Its changes are saved at ${fix.undonePatch}`] : []),
     "Look at the files, put them back or keep them, commit, then run the task again.",
@@ -1038,8 +1046,11 @@ function formatQuickFix(record: RunQuickReviewRecord): string[] {
   }
   for (const check of fix.checks ?? []) lines.push(...formatQuickCheck(check));
   if (fix.undone) lines.push(`⚠ Fix undone, its findings deferred: ${fix.undone}`);
-  if (fix.held) lines.push(`⚠ Fix left in the tree and not committed, so the task is not completed: it ${fix.held.reason}`);
-  if (fix.undonePatch) lines.push(`${fix.held ? "Its changes are" : "What the undo took out is"} saved at ${fix.undonePatch}`);
+  if (fix.held) {
+    const state = fix.undone ? "Nothing more is committed" : "Fix left in the tree and not committed";
+    lines.push(`⚠ ${state}, so the task is not completed: it ${fix.held.reason}`);
+  }
+  if (fix.undonePatch) lines.push(`${fix.held && !fix.undone ? "Its changes are" : "What the undo took out is"} saved at ${fix.undonePatch}`);
   if (fix.undoneValidation) lines.push(`⚠ Validation failed after the undo: ${fix.undoneValidation}`);
   if (fix.error) lines.push(`⚠ Fix session: ${fix.error}`);
   return lines;
