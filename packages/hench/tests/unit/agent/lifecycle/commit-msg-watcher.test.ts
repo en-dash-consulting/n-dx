@@ -15,12 +15,13 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { exec as execCb } from "node:child_process";
 import { initGitFixtureRepo, RM_RETRY } from "../../../helpers/index.js";
+import type { CommitMsgWatcher } from "../../../../src/agent/lifecycle/commit-msg-watcher.js";
 
 const execAsync = promisify(execCb);
 
@@ -171,6 +172,83 @@ describe("startCommitMsgWatcher — timeout handler branches", () => {
       cwd: projectDir,
     });
     expect(staged.trim()).toBe("src.ts");
+  });
+});
+
+/** An empty message file is removed at expiry without git, so its removal shows the timer fired. */
+describe("startCommitMsgWatcher — pause and resume", () => {
+  let projectDir: string;
+  let msgPath: string;
+  let watcher: CommitMsgWatcher;
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(join(tmpdir(), "hench-watcher-pause-"));
+    msgPath = join(projectDir, ".hench-commit-msg.txt");
+    vi.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    watcher.cancel();
+    vi.useRealTimers();
+    await rm(projectDir, { recursive: true, force: true, ...RM_RETRY });
+  });
+
+  const start = async (): Promise<void> => {
+    const { startCommitMsgWatcher } = await import("../../../../src/agent/lifecycle/commit-msg-watcher.js");
+    watcher = startCommitMsgWatcher({ projectDir, timeoutMs: 5_000 });
+  };
+  const fired = (): boolean => !existsSync(msgPath);
+
+  it("does not fire while paused, then fires after the time that was left", async () => {
+    writeFileSync(msgPath, "");
+    await start();
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    await watcher.pause();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fired()).toBe(false);
+
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(fired()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fired()).toBe(true);
+  });
+
+  it("gives a file that appears while paused the whole time after the pause", async () => {
+    await start();
+    await watcher.pause();
+    writeFileSync(msgPath, "");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fired()).toBe(false);
+
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(fired()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fired()).toBe(true);
+  });
+
+  it("fires once, however often it is paused", async () => {
+    writeFileSync(msgPath, "");
+    await start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fired()).toBe(true);
+
+    writeFileSync(msgPath, "");
+    await watcher.pause();
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fired()).toBe(false);
+  });
+
+  it("leaves no timer behind when cancelled while paused", async () => {
+    writeFileSync(msgPath, "");
+    await start();
+    await watcher.pause();
+    watcher.cancel();
+    watcher.resume();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

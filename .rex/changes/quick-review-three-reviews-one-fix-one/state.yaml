@@ -318,7 +318,14 @@ items:
     lastModified: "2026-12-31T01:35:25.921Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f91e465f-c7f1-4f87-9da8-b8defeb6637d":
-    lastModified: "2027-01-01T04:07:03.824Z"
+    status: "completed"
+    startedAt: "2027-01-01T05:31:13.318Z"
+    completedAt: "2027-01-01T05:49:17.607Z"
+    endedAt: "2027-01-01T05:49:17.607Z"
+    activeIntervals: [{"end":"2027-01-01T05:49:17.607Z","start":"2027-01-01T05:31:13.318Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The commit timer pauses around the quick review step and resumes with the time it had left."
+    lastModified: "2027-01-01T05:49:17.607Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"

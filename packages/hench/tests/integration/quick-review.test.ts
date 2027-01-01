@@ -946,6 +946,115 @@ describe("cliLoop — quick review", () => {
       });
     });
 
+    describe("with the commit timer on (hench.commitMsgTimeoutMs)", () => {
+      const MESSAGE = ".hench-commit-msg.txt";
+      const FIXED = "export const feature = 1;\n";
+      /** Longer than the timer needs: its 1 s poll for the message file, the timeout and the commit. */
+      const PAST_TIMER_MS = 2_500;
+      const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const gitOut = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
+      const subjects = () => gitOut("log", "--format=%s", "-3").trim().split("\n");
+
+      beforeEach(async () => {
+        await saveConfig(henchDir, { ...(await loadConfig(henchDir)), commitMsgTimeoutMs: 500 });
+        git("commit", "-qam", "test: commit timer");
+      });
+
+      const workStagesIt: ScriptedTurn = (call) => {
+        const turn = workLeavesItUncommitted(call);
+        git("add", "feature.ts");
+        return turn;
+      };
+      /** No message yet, so the timer cannot run out before the quick review starts. */
+      const workWithoutMessage: ScriptedTurn = (call) => {
+        const turn = workStagesIt(call);
+        rmSync(join(projectDir, MESSAGE));
+        return turn;
+      };
+      /** The message appears while the reviewer works. */
+      const reviewerAndMessage: ScriptedTurn = (call) => {
+        writeFileSync(join(projectDir, MESSAGE), "feat: the feature\n", "utf-8");
+        return reviewerSays(FINDINGS)(call);
+      };
+      const fixOutlastsTimer: ScriptedTurn = (call) => ({
+        ...fixSession([{ n: 1, action: "fixed", reason: "r" }], { "feature.ts": FIXED })(call),
+        until: sleep(PAST_TIMER_MS),
+      });
+      /** A review pass that leaves the run waiting until the timer has committed. */
+      const waitsForTimer: ScriptedTurn = (call) => {
+        const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: false, summary: "s", findings: [] }), "utf-8");
+        return {
+          lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")],
+          until: vi.waitFor(() => expect(subjects()).toContain("feat: the feature"), { timeout: 20_000, interval: 50 })
+            .catch(() => {}), // the test's own assertions report it
+        };
+      };
+
+      it("commits the task with its fix when the quick review outlasts the timer", async () => {
+        cli.script(workWithoutMessage, reviewerAndMessage, fixOutlastsTimer, checkPasses);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(run.quickReview!.fix).toMatchObject({ changedFiles: ["feature.ts"], checks: [{ passed: true }] });
+        expect(subjects().slice(0, 2)).toEqual(["feat: the feature", "test: commit timer"]);
+        expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+      });
+
+      it("lets the timer commit once the quick review is over", async () => {
+        cli.script(workWithoutMessage, reviewerAndMessage, fixOutlastsTimer, checkPasses, waitsForTimer);
+
+        const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
+
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        // The timer committed what the task had staged; the fix has its own commit.
+        expect(subjects()[1]).toBe("feat: the feature");
+        expect(gitOut("show", "HEAD~1:feature.ts")).toBe(WORK);
+        expect(run.quickReview!.fix!.commit).toBe(gitOut("rev-parse", "HEAD").trim());
+        expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+      });
+
+      it("lets the timer commit as before when quick review is off", async () => {
+        cli.script(workStagesIt, waitsForTimer);
+
+        const { run } = await runLoop({ reviewPass: true });
+
+        expect([run.status, run.error, run.quickReview]).toEqual(["completed", undefined, undefined]);
+        expect(subjects()).toContain("feat: the feature");
+      });
+
+      it("leaves no timer behind when the run is stopped in the quick review", async () => {
+        const stop = new AbortController();
+        const originalTTY = process.stdin.isTTY;
+        Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+        // Somebody takes longer than the timer to answer the diff prompt that follows.
+        const atPrompt: string[][] = [];
+        vi.doMock("node:readline", () => ({
+          createInterface: () => ({
+            question: (_text: string, answer: (reply: string) => void) => {
+              void sleep(PAST_TIMER_MS).then(() => { atPrompt.push(subjects()); answer("y"); });
+            },
+            close: () => {}, on: () => {}, removeListener: () => {},
+          }),
+        }));
+        cli.script(workWithoutMessage, reviewerAndMessage, fixOutlastsTimer, (call) => {
+          stop.abort(new Error("interrupted"));
+          return checkPasses(call);
+        });
+        try {
+          await runLoop({
+            quickReview: { reviews: 1 }, abortSignal: stop.signal, approveDiff: true, autonomous: false, yes: false,
+          });
+        } finally {
+          Object.defineProperty(process.stdin, "isTTY", { value: originalTTY, configurable: true });
+          vi.doUnmock("node:readline");
+        }
+        expect(atPrompt[0]![0]).toBe("test: commit timer");
+      });
+    });
+
     describe("when the full test gate runs after it", () => {
       const goodFix = fixSession([{ n: 1, action: "fixed", reason: "a number now" }], { "feature.ts": "export const feature = 1;\n" });
       const checked = checkPasses;

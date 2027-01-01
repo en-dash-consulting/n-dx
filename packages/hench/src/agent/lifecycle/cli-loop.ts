@@ -3734,6 +3734,17 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     { ...commitMsgWatcherOptions(run, taskId, config, projectDir), ...(ignoredBefore ? { ignoredBefore } : {}) },
   );
 
+  // Its commit would move HEAD under the quick review, which then holds a good
+  // fix. A stopped run is ending: finalizeRun decides what it may commit.
+  const quickReviewUntimed: SuccessContext["quickReview"] = quickReview && (async (...args) => {
+    await commitWatcher.pause();
+    try {
+      return await quickReview(...args);
+    } finally {
+      if (!opts.abortSignal?.aborted) commitWatcher.resume();
+    }
+  });
+
   // Prompt section diagnostics — captured on first attempt, stored on run record.
   let promptSectionDiagnostics: PromptSectionDiagnostic[] | undefined;
 
@@ -4322,7 +4333,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           tokenBudget: config.tokenBudget,
           approveDiff: opts.approveDiff,
           reviewPass: reviewPassContext,
-          quickReview,
+          quickReview: quickReviewUntimed,
           onStandingQuickFix: (fix) => { standingQuickFix.fix = fix; },
           selfHeal: config.selfHeal,
           rollbackOnFailure: opts.rollbackOnFailure,
