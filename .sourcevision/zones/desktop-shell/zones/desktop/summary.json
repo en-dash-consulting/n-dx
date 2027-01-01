@@ -1,0 +1,29 @@
+{
+  "id": "desktop/desktop",
+  "name": "Desktop",
+  "description": "9 files, primarily JavaScript",
+  "files": [
+    "packages/desktop/scripts/electron-fuses.mjs",
+    "packages/desktop/scripts/make-icon.mjs",
+    "packages/desktop/scripts/package-mac-model.mjs",
+    "packages/desktop/scripts/package-mac.mjs",
+    "packages/desktop/scripts/package-win-model.mjs",
+    "packages/desktop/scripts/package-win.mjs",
+    "packages/desktop/scripts/sealed-runtime.mjs",
+    "packages/desktop/scripts/standalone-ndx.mjs",
+    "packages/desktop/scripts/update-feed.mjs"
+  ],
+  "entryPoints": [
+    "packages/desktop/scripts/electron-fuses.mjs",
+    "packages/desktop/scripts/make-icon.mjs",
+    "packages/desktop/scripts/package-mac-model.mjs",
+    "packages/desktop/scripts/package-win-model.mjs",
+    "packages/desktop/scripts/sealed-runtime.mjs",
+    "packages/desktop/scripts/standalone-ndx.mjs",
+    "packages/desktop/scripts/update-feed.mjs"
+  ],
+  "cohesion": 1,
+  "coupling": 0,
+  "fileCount": 9,
+  "lineCount": 1932
+}

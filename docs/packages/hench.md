@@ -41,11 +41,12 @@ ndx work --epic="Auth System" --auto --iterations=2 .
 
 ## Direct OpenAI API tasks
 
-`n-dx work --provider=api --model=gpt-6.2-astra .` with `llm.vendor=codex`
+`n-dx work --provider=api --model=gpt-6.3-astra .` with `llm.vendor=codex`
 uses Responses with guarded tools and API credentials. The agent codec admits
-`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`; it requests encrypted reasoning for stateless
-history and resumes output-token exhaustion without executing or replaying calls
-from the truncated turn. Truncated compaction summaries remain rejected.
+`gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-sol` and `gpt-6-astra`.
+It requests encrypted reasoning for stateless history. When a turn runs out
+of output tokens, it resumes without executing or replaying calls from that
+turn. Truncated compaction summaries remain rejected.
 
 `llm.autoFailover` is off by default. When enabled, the OpenAI-origin run can
 consume Codex light, Claude standard and Claude light once each. Each provider

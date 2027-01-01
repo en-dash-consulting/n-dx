@@ -16,7 +16,7 @@
 
 import { describe, it, expect } from "vitest";
 import { chargeReviewToRun } from "../../../src/agent/lifecycle/cli-loop.js";
-import type { RunRecord, TurnTokenUsage } from "../../../src/schema/index.js";
+import type { RunRecord, TokenUsage, TurnTokenUsage } from "../../../src/schema/index.js";
 
 const EXECUTOR_MODEL = "claude-sonnet-4-6";
 const REVIEW_MODEL = "claude-opus-5";
@@ -61,7 +61,7 @@ function reviewerResult(over: Partial<ReviewerResult> = {}): ReviewerResult {
 }
 
 interface ReviewerResult {
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: TokenUsage;
   turnTokenUsage: TurnTokenUsage[];
 }
 
@@ -75,6 +75,15 @@ describe("chargeReviewToRun — the review's own share", () => {
     chargeReviewToRun(r, reviewerResult(), REVIEW_MODEL);
     chargeReviewToRun(r, reviewerResult({ tokenUsage: { input: 10, output: 5, cacheReadInput: 7 }, turnTokenUsage: [] }), REVIEW_MODEL);
     expect(r.reviewSpend).toEqual({ turns: 2, input: 80010, output: 25805, cacheCreationInput: 0, cacheReadInput: 7 });
+  });
+
+  it("sums the reviewer's 1-hour cache writes, in its own share and in the run's total", () => {
+    const r = run();
+    const spawn = (cacheCreation1hInput?: number) =>
+      reviewerResult({ tokenUsage: { input: 1, output: 1, cacheCreationInput: 100, cacheCreation1hInput }, turnTokenUsage: [] });
+    for (const share of [60, undefined, 30]) chargeReviewToRun(r, spawn(share), REVIEW_MODEL);
+    expect(r.reviewSpend).toMatchObject({ cacheCreationInput: 300, cacheCreation1hInput: 90 });
+    expect(r.tokenUsage).toMatchObject({ cacheCreationInput: 300, cacheCreation1hInput: 90 });
   });
 });
 

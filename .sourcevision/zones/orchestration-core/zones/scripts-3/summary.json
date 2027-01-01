@@ -1,0 +1,36 @@
+{
+  "id": "core/scripts-3",
+  "name": "Scripts 3",
+  "description": "12 files, primarily JavaScript",
+  "files": [
+    "scripts/build-iso-skill.mjs",
+    "scripts/check-analysis-age.mjs",
+    "scripts/check-dependency-drift.mjs",
+    "scripts/check-lockfile-integrity.mjs",
+    "scripts/coverage-lines.mjs",
+    "scripts/coverage-overlap.mjs",
+    "scripts/hostile-profile.mjs",
+    "scripts/lib/evals-exclude.mjs",
+    "scripts/lib/invoked-directly.mjs",
+    "scripts/lib/windows-hide-scan.mjs",
+    "scripts/run-vitest-bind-aware.mjs",
+    "scripts/unit-tier-register.mjs"
+  ],
+  "entryPoints": [
+    "scripts/build-iso-skill.mjs",
+    "scripts/check-analysis-age.mjs",
+    "scripts/check-dependency-drift.mjs",
+    "scripts/check-lockfile-integrity.mjs",
+    "scripts/coverage-lines.mjs",
+    "scripts/coverage-overlap.mjs",
+    "scripts/hostile-profile.mjs",
+    "scripts/lib/evals-exclude.mjs",
+    "scripts/lib/invoked-directly.mjs",
+    "scripts/lib/windows-hide-scan.mjs",
+    "scripts/unit-tier-register.mjs"
+  ],
+  "cohesion": 0.85,
+  "coupling": 0.15,
+  "fileCount": 12,
+  "lineCount": 1837
+}

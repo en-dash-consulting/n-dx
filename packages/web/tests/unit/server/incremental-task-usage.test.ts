@@ -177,6 +177,18 @@ describe("IncrementalTaskUsageAggregator", () => {
       expect(usage["task-a"].costFullyAttributed).toBe(false);
     });
 
+    it("flags a run whose reviewer's model is not in the price table", async () => {
+      const tokenUsage = { input: 10, output: 10 };
+      await writeFile(join(runsDir, "run-1.json"), JSON.stringify({
+        id: "run-1", taskId: "task-a", status: "completed", model: "claude-opus-5", tokenUsage,
+        turnTokenUsage: [{ turn: 1, model: "some-model-we-never-shipped", ...tokenUsage }],
+      }), "utf-8");
+
+      const usage = await new IncrementalTaskUsageAggregator(runsDir).getTaskUsage();
+
+      expect(usage["task-a"].costFullyAttributed).toBe(false);
+    });
+
     it("prices cache reads far below fresh input", async () => {
       // The whole reason the token total is a bad headline: the same count of
       // cache reads costs roughly a tenth of what fresh input costs.

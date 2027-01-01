@@ -4,7 +4,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { replaceInstalled } from "../../../src/cli/commands/pack.js";
 import { acquirePackLock, packLockPath } from "../../../src/cli/commands/pack-lock.js";
 import { pidAlive } from "../../../src/util/pid.js";
+import { removeTempDirSync } from "../../../../../tests/temp-dir.mjs";
 
 let root: string;
 let packDir: string;
@@ -20,7 +21,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "sv-pack-lock-"));
   packDir = join(root, "packs", "1.2.3");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => removeTempDirSync(root));
 
 const writeLock = (pid: number, token = "theirs"): void => {
   mkdirSync(join(root, "packs"), { recursive: true });

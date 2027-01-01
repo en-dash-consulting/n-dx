@@ -56,6 +56,9 @@ export const ROOT_POLICY_TEST_FILES = [
   // Checks tests/unit-tier-register.md's rows against the unit test files;
   // deleting or renaming a registered unit test breaks it. 0.1 s.
   "tests/e2e/unit-tier-register-policy.test.js",
+  // Scans every package's test files for a recursive removal without retries
+  // in a file that starts a process. 0.3 s.
+  "tests/e2e/temp-dir-removal-policy.test.js",
 ];
 
 /**

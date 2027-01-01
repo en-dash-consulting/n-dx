@@ -1,0 +1,21 @@
+schema: "rex/v2"
+items:
+  "2040c124-da7f-4347-b34c-de0a565f52cd":
+    status: "completed"
+    startedAt: "2026-12-31T05:12:17.870Z"
+    completedAt: "2026-12-31T05:12:17.870Z"
+    endedAt: "2026-12-31T05:12:17.870Z"
+    activeIntervals: [{"end":"2026-12-31T05:12:17.870Z","start":"2026-12-31T05:12:17.870Z"}]
+    appliedAt: "2026-12-31T05:12:17.870Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T05:06:28.098Z"
+    lastModified: "2026-12-31T05:12:17.870Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "3b7f669f-7b1e-4caf-85d0-ac1b9835b11c":
+    status: "completed"
+    startedAt: "2026-12-31T05:10:32.371Z"
+    completedAt: "2026-12-31T05:12:17.870Z"
+    endedAt: "2026-12-31T05:12:17.870Z"
+    activeIntervals: [{"end":"2026-12-31T05:12:17.870Z","start":"2026-12-31T05:10:32.371Z"}]
+    lastModified: "2026-12-31T05:12:17.870Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

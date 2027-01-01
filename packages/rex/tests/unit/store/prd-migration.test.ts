@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, rm, writeFile, readFile, readdir, access, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, readdir, access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
@@ -7,6 +7,7 @@ import { migrateLegacyPRD } from "../../../src/store/prd-migration.js";
 import { SCHEMA_VERSION } from "../../../src/schema/v1.js";
 import { toCanonicalJSON } from "../../../src/core/canonical.js";
 import type { PRDDocument } from "../../../src/schema/v1.js";
+import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -47,7 +48,7 @@ describe("migrateLegacyPRD", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("is a no-op when branch-scoped files already exist", async () => {
@@ -198,7 +199,7 @@ describe("migrateLegacyPRD filesystem state", () => {
   });
 
   afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
+    await removeTempDir(tmpDir);
   });
 
   it("no backup files are created (atomic rename, no copy)", async () => {

@@ -74,6 +74,17 @@ describe("Codex effort at completion boundaries", () => {
     expect(warning).toHaveBeenCalledTimes(effort && !["high", "max"].includes(effort) ? 2 : 0);
   });
 
+  it("limits GPT-6.3 Astra to the published fixed API efforts", () => {
+    const warning = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
+      expect(resolveOpenAiEffort("gpt-6.3-astra", effort)).toBe(effort);
+    }
+    for (const effort of ["none", "ultra", "persistent"]) {
+      expect(resolveOpenAiEffort("gpt-6.3-astra", effort)).toBeUndefined();
+    }
+    expect(warning).toHaveBeenCalledTimes(3);
+  });
+
   it("does not infer API capabilities from unknown model prefixes", () => {
     const warning = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(resolveOpenAiEffort("gpt-6-unverified", "high")).toBeUndefined();

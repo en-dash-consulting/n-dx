@@ -26,11 +26,12 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import { CLI_PATH, DEFAULT_TIMEOUT, hermeticEnv } from "./e2e-helpers.js";
+import { removeTempDir } from "../temp-dir.mjs";
 
 /**
  * `claude` resolves the project key through realpath, so these tests compare on
@@ -70,7 +71,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const d of [projectDir, cwdDir, configDir]) {
-    await rm(d, { recursive: true, force: true });
+    await removeTempDir(d);
   }
 });
 

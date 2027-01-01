@@ -8,7 +8,7 @@ Zone: Tests Lang Java Integration (`tests-lang-java-integration`)
 Files: 9, Cohesion: 1.00, Coupling: 0.00
 Risk: healthy (score: 0.00)
 Description: Non-source files in packages: embedded-sql.test.ts, java-build-file-failure.test.ts, java-pack-queries.test.ts (+6 more)
-Lines: 1451
+Lines: 1552
 
 </zone>
 
@@ -16,8 +16,8 @@ Lines: 1451
 
 packages/lang-java/tests/integration/embedded-sql.test.ts (TypeScript, 152 lines, test)
 packages/lang-java/tests/integration/java-build-file-failure.test.ts (TypeScript, 61 lines, test)
-packages/lang-java/tests/integration/java-pack-queries.test.ts (TypeScript, 171 lines, test)
-packages/lang-java/tests/integration/java-resolver.test.ts (TypeScript, 382 lines, test)
+packages/lang-java/tests/integration/java-pack-queries.test.ts (TypeScript, 175 lines, test)
+packages/lang-java/tests/integration/java-resolver.test.ts (TypeScript, 479 lines, test)
 packages/lang-java/tests/integration/pack-facts.test.ts (TypeScript, 181 lines, test)
 packages/lang-java/tests/integration/pack-golden.test.ts (TypeScript, 115 lines, test)
 packages/lang-java/tests/integration/spring-boot-scale.test.ts (TypeScript, 100 lines, test)
@@ -44,6 +44,6 @@ Outgoing (this zone → other zones):
 <insights>
 
 - High cohesion (1) — files are tightly interconnected
-- [call graph] 111 internal calls, 41 outgoing, 0 incoming (cohesion: 0.73, coupling: 0.27)
+- [call graph] 133 internal calls, 41 outgoing, 0 incoming (cohesion: 0.76, coupling: 0.24)
 
 </insights>

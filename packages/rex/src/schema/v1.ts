@@ -619,6 +619,8 @@ export interface TokenUsage {
   input: number;
   output: number;
   cacheCreationInput?: number;
+  /** The part of `cacheCreationInput` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hInput?: number;
   cacheReadInput?: number;
 }
 
@@ -636,6 +638,8 @@ export interface AnalyzeTokenUsage {
   model?: string;
   /** Total cache creation input tokens (if any). */
   cacheCreationInputTokens?: number;
+  /** The part of `cacheCreationInputTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hInputTokens?: number;
   /** Total cache read input tokens (if any). */
   cacheReadInputTokens?: number;
 }

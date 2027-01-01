@@ -15,7 +15,7 @@ vi.mock("../../src/core/identity.js", () => ({
   resolveActor: vi.fn().mockResolvedValue("Test Actor <test@example.com>"),
 }));
 
-import { mkdtemp, rm, readFile, writeFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
@@ -25,6 +25,7 @@ import { resolveStore } from "../../src/store/index.js";
 import { handleAppendLog } from "../../src/cli/mcp-tools/index.js";
 import { cmdLog } from "../../src/cli/commands/log.js";
 import type { LogEntry } from "../../src/schema/index.js";
+import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 
 const MAX_DETAIL_LENGTH = 2000;
 
@@ -52,7 +53,7 @@ describe("append_log (MCP) and rex log (CLI) share one writer", () => {
 
   afterEach(async () => {
     logSpy.mockRestore();
-    await Promise.all(tmpDirs.map((d) => rm(d, { recursive: true, force: true }).catch(() => {})));
+    await Promise.all(tmpDirs.map((d) => removeTempDir(d).catch(() => {})));
     tmpDirs.length = 0;
   });
 

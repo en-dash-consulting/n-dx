@@ -46,6 +46,7 @@ export type {
   RunStatus,
   ToolCallRecord,
   TokenUsage,
+  CountedTokenUsage,
   TokenProvenance,
   RunTokens,
   TurnTokenUsage,

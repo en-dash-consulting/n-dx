@@ -78,7 +78,7 @@ import { readFile, readdir, stat, writeFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseCodexUsage } from "./codex-session-usage.js";
-import type { TokenUsage } from "../schema/index.js";
+import type { CountedTokenUsage } from "../schema/index.js";
 
 /** Where Claude Code keeps per-project transcripts, relative to the config dir. */
 const PROJECTS_SUBDIR = "projects";
@@ -91,7 +91,7 @@ export interface SessionUsageCursor {
   /** The previous record ended on an incomplete Codex rollout snapshot. */
   usagePartial?: boolean;
   /** Cumulative Codex counters survive a resumed/truncated rollout. */
-  totals?: Required<TokenUsage>;
+  totals?: CountedTokenUsage;
   /**
    * uuid of the last transcript message attributed. Exact when the transcript
    * still contains it.
@@ -124,18 +124,18 @@ export interface UsageMark {
   /** Usage-bearing messages up to and including the boundary. The fallback. */
   consumed: number;
   /** Cumulative usage of the whole transcript at mark time, per token class. */
-  totals: Required<TokenUsage>;
+  totals: CountedTokenUsage;
   /**
    * Usage inside this mark's window that a later record already claimed — a
    * nested mark consumed before this one, or a markless record. Accumulated by
    * {@link withClaimExcluded} and subtracted by {@link readUsageSinceMark}, so
    * the span is attributed once.
    */
-  excluded?: Required<TokenUsage>;
+  excluded?: CountedTokenUsage;
   /** Messages those records claimed, subtracted from this mark's turn count. */
   excludedMessages?: number;
   /** Disjoint cumulative-counter spans already claimed by nested Codex records. */
-  codexClaims?: Array<{ from: Required<TokenUsage>; to: Required<TokenUsage> }>;
+  codexClaims?: Array<{ from: CountedTokenUsage; to: CountedTokenUsage }>;
 }
 
 /** A session that has had nothing attributed yet. */
@@ -143,7 +143,7 @@ export const EMPTY_CURSOR: SessionUsageCursor = { consumed: 0 };
 
 /** Cumulative usage of a whole transcript, plus where it currently ends. */
 export interface TranscriptUsageSnapshot {
-  totals: Required<TokenUsage>;
+  totals: CountedTokenUsage;
   /** Usage-bearing messages in the transcript. */
   messages: number;
   /** uuid of the last usage-bearing message, when it has one. */
@@ -154,7 +154,7 @@ export interface TranscriptUsageSnapshot {
 
 export interface SessionUsageDelta {
   /** Usage accumulated since the cursor, in hench's own shape. */
-  tokenUsage: Required<TokenUsage>;
+  tokenUsage: CountedTokenUsage;
   /** How many assistant messages contributed. Zero means nothing new. */
   messages: number;
   /** Model of the most recent contributing message, when there was one. */
@@ -179,7 +179,7 @@ export interface MarkedUsageDelta extends SessionUsageDelta {
   /** The end of the window; `from` is its start. */
   to: { lastUuid?: string; consumed: number };
   /** Usage taken off because a record inside the window already claimed it. */
-  excluded: Required<TokenUsage>;
+  excluded: CountedTokenUsage;
   /** Messages that exclusion removed. Zero when nothing nested inside. */
   excludedMessages: number;
 }
@@ -249,8 +249,21 @@ function parseUsageEntries(transcript: string): TranscriptEntry[] {
   return entries;
 }
 
-function zeroUsage(): Required<TokenUsage> {
+function zeroUsage(): CountedTokenUsage {
   return { input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+}
+
+/**
+ * Add to the 1-hour share of `usage`'s cache writes, in place. The share never
+ * exceeds the writes it is part of, and is omitted when zero.
+ *
+ * The cap also covers a mark saved before the share was recorded. Taking such a
+ * mark off a transcript total leaves the mark's own share in, and the cap
+ * removes what the remaining writes cannot hold.
+ */
+function addCacheWrite1h(usage: CountedTokenUsage, amount: number): void {
+  const share = Math.min((usage.cacheCreation1hInput ?? 0) + amount, usage.cacheCreationInput);
+  if (share > 0) usage.cacheCreation1hInput = share;
 }
 
 /**
@@ -260,7 +273,7 @@ function zeroUsage(): Required<TokenUsage> {
  * written out once per content block — but still update the model, since a
  * repeat witnesses which model produced the turn as well as the first does.
  */
-function sumUsage(entries: TranscriptEntry[]): { totals: Required<TokenUsage>; model?: string } {
+function sumUsage(entries: TranscriptEntry[]): { totals: CountedTokenUsage; model?: string } {
   const totals = zeroUsage();
   let model: string | undefined;
   for (const entry of entries) {
@@ -269,7 +282,11 @@ function sumUsage(entries: TranscriptEntry[]): { totals: Required<TokenUsage>; m
     const usage = entry.message?.usage ?? {};
     totals.input += numeric(usage.input_tokens);
     totals.output += numeric(usage.output_tokens);
-    totals.cacheCreationInput += numeric(usage.cache_creation_input_tokens);
+    const writes = numeric(usage.cache_creation_input_tokens);
+    totals.cacheCreationInput += writes;
+    const split = usage.cache_creation as Record<string, unknown> | null | undefined;
+    // Capped per message: against the running total, the result would depend on message order.
+    addCacheWrite1h(totals, Math.max(0, Math.min(numeric(split?.ephemeral_1h_input_tokens), writes)));
     totals.cacheReadInput += numeric(usage.cache_read_input_tokens);
   }
   return { totals, model };
@@ -296,7 +313,7 @@ export function takeUsageMark(transcript: string, task: string, at = new Date().
 }
 
 /** A stale rollout must not rewind any boundary already observed in this session. */
-export function usageCountersRegressed(totals: Required<TokenUsage>, cursor: SessionUsageCursor): boolean {
+export function usageCountersRegressed(totals: CountedTokenUsage, cursor: SessionUsageCursor): boolean {
   const boundaries = [cursor.totals, ...Object.values(cursor.marks ?? {}).map((mark) => mark.totals)];
   return boundaries.some((boundary) => boundary &&
     (["input", "output", "cacheReadInput", "cacheCreationInput"] as const).some((key) => totals[key] < boundary[key]));
@@ -319,22 +336,26 @@ function resolvePosition(
   return { index: found + 1, resynced: false };
 }
 
-function subtractUsage(from: Required<TokenUsage>, amount: Required<TokenUsage>): Required<TokenUsage> {
-  return {
+function subtractUsage(from: CountedTokenUsage, amount: CountedTokenUsage): CountedTokenUsage {
+  const rest: CountedTokenUsage = {
     input: Math.max(0, from.input - amount.input),
     output: Math.max(0, from.output - amount.output),
     cacheCreationInput: Math.max(0, from.cacheCreationInput - amount.cacheCreationInput),
     cacheReadInput: Math.max(0, from.cacheReadInput - amount.cacheReadInput),
   };
+  addCacheWrite1h(rest, (from.cacheCreation1hInput ?? 0) - (amount.cacheCreation1hInput ?? 0));
+  return rest;
 }
 
-function addUsage(a: Required<TokenUsage>, b: Required<TokenUsage>): Required<TokenUsage> {
-  return {
+function addUsage(a: CountedTokenUsage, b: CountedTokenUsage): CountedTokenUsage {
+  const sum: CountedTokenUsage = {
     input: a.input + b.input,
     output: a.output + b.output,
     cacheCreationInput: a.cacheCreationInput + b.cacheCreationInput,
     cacheReadInput: a.cacheReadInput + b.cacheReadInput,
   };
+  addCacheWrite1h(sum, (a.cacheCreation1hInput ?? 0) + (b.cacheCreation1hInput ?? 0));
+  return sum;
 }
 
 /**
@@ -375,7 +396,7 @@ export function withClaimExcluded(
         cacheReadInput: Math.max(start.cacheReadInput, mark.totals.cacheReadInput),
         cacheCreationInput: Math.max(start.cacheCreationInput, mark.totals.cacheCreationInput),
       };
-      const total = (u: Required<TokenUsage>) => u.input + u.output + u.cacheReadInput + u.cacheCreationInput;
+      const total = (u: CountedTokenUsage) => u.input + u.output + u.cacheReadInput + u.cacheCreationInput;
       if (total(from) >= total(end)) return [id, mark];
       const spans = [...(mark.codexClaims ?? []), { from, to: end }].sort((a, b) => total(a.from) - total(b.from));
       const merged: NonNullable<UsageMark["codexClaims"]> = [];
@@ -436,7 +457,7 @@ export function readUsageSinceMark(transcript: string, mark: UsageMark): MarkedU
   const entries = parseUsageEntries(transcript);
   const now = snapshotTranscriptUsage(transcript);
 
-  let tokenUsage: Required<TokenUsage>;
+  let tokenUsage: CountedTokenUsage;
   let messages: number;
   let model: string | undefined;
   let resynced = false;
@@ -713,14 +734,17 @@ export async function loadUsageCursor(
 }
 
 /** Coerce an untrusted object into a full token-usage record. */
-function readUsageFields(raw: unknown): Required<TokenUsage> {
-  const usage = (raw ?? {}) as Partial<Required<TokenUsage>>;
-  return {
-    input: numeric(usage.input),
-    output: numeric(usage.output),
-    cacheCreationInput: numeric(usage.cacheCreationInput),
-    cacheReadInput: numeric(usage.cacheReadInput),
+function readUsageFields(raw: unknown): CountedTokenUsage {
+  const fields = (raw ?? {}) as Partial<CountedTokenUsage>;
+  const usage: CountedTokenUsage = {
+    input: numeric(fields.input),
+    output: numeric(fields.output),
+    cacheCreationInput: numeric(fields.cacheCreationInput),
+    cacheReadInput: numeric(fields.cacheReadInput),
   };
+  // Absent in cursor files written before the 1-hour share was recorded.
+  addCacheWrite1h(usage, numeric(fields.cacheCreation1hInput));
+  return usage;
 }
 
 /** Validate the marks map of a cursor file; malformed entries are dropped, not fatal. */

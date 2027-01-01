@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { detectSandboxBackend, recordRepoTrust } from "../../src/prd/llm-gateway.js";
@@ -8,6 +8,7 @@ import { loadConfig, saveConfig } from "../../src/store/config.js";
 import { applyRepoTrust } from "../../src/store/trust.js";
 import { cleanupProjectDir } from "../helpers/index.js";
 import { createScriptedClaudeCli, initLine, resultLine, setupScriptedProject } from "../helpers/scripted-claude-cli.js";
+import { removeTempDirSync } from "../../../../tests/temp-dir.mjs";
 
 const host = detectSandboxBackend();
 const cases = (["claude", "codex"] as const).flatMap(vendor => [
@@ -39,7 +40,7 @@ describe.skipIf(!host.available)("confined mandatory gate", () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     if (root) await cleanupProjectDir(root);
-    if (scratch) rmSync(scratch, { force: true, recursive: true });
+    if (scratch) removeTempDirSync(scratch);
   });
 
   it.each(cases)("$vendor linked=$linked trusted=$trusted pass=$pass refused=$refused excluded=$excluded", async ({ vendor, linked, trusted, pass, refused, excluded }) => {

@@ -26,9 +26,10 @@ import {
   removeTmpDir,
   setupRexDir,
   setupSourcevisionDir,
-  waitForPidExit,
   withHarnessEnv,
 } from "./e2e-helpers.js";
+import { stopSuiteHub } from "./hub-teardown.js";
+import { recordProcess, waitForRecordedExit } from "./process-exit-wait.js";
 
 function git(cwd, ...args) {
   return execFileSync(
@@ -67,8 +68,7 @@ function findAvailablePort() {
  * Only the transport is retried. Any response that arrives — including the 409
  * the ambiguous-root case asserts — is returned as-is, so no status assertion is
  * softened by this. A port that is genuinely closed therefore costs the full
- * budget before throwing, so a caller that expects one — afterAll's sweep, which
- * runs after the hub has stopped — passes `timeoutMs = 0` for a single attempt.
+ * budget before throwing.
  */
 async function getJson(url, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
@@ -115,10 +115,6 @@ async function getJsonWhenListening(url, timeoutMs = 30_000) {
       await new Promise((r) => setTimeout(r, 100));
     }
   }
-}
-
-function isAlive(pid) {
-  try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
 describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
@@ -188,39 +184,10 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
   }, 60_000);
 
   afterAll(async () => {
-    // Stop the hub and every project server it spawned.
-    //
-    // On POSIX the hub's SIGTERM handler stops its children itself. On Windows
-    // `process.kill(pid, "SIGTERM")` is TerminateProcess — no handler runs — so
-    // the project servers would survive the hub, each holding its repo as cwd,
-    // and removing tmpRoot would fail with EBUSY on `alpha-app`. Collect their
-    // pids from the hub while it can still answer, then kill them explicitly.
-    const pids = [];
-    if (hubPort) {
-      try {
-        // One attempt, no retry budget: on a green run the last test has already
-        // stopped the hub, so this call meets a closed port every time and a
-        // retry would only add getJson's whole budget to the suite.
-        const { body } = await getJson(`http://127.0.0.1:${hubPort}/api/hub/projects`, 0);
-        for (const p of body?.projects ?? []) if (typeof p.pid === "number") pids.push(p.pid);
-      } catch {
-        // hub not answering — nothing registered to collect
-      }
-    }
-    try {
-      const pidFile = JSON.parse(await readFile(join(home, "hub.pid"), "utf-8"));
-      if (typeof pidFile?.pid === "number") pids.unshift(pidFile.pid);
-    } catch {
-      // no hub was started
-    }
-    for (const pid of pids) {
-      if (!isAlive(pid)) continue;
-      try { process.kill(pid, "SIGTERM"); } catch {}
-      if (!(await waitForPidExit(pid, 15_000))) {
-        try { process.kill(pid, "SIGKILL"); } catch {}
-        await waitForPidExit(pid, 2_000);
-      }
-    }
+    // The last test stops the hub. This stops one a failed test left, and its
+    // project servers (each holds its repo as cwd, so tmpRoot could not be
+    // removed on Windows), without signalling a pid Windows may have reused.
+    if (home) await stopSuiteHub({ home, port: hubPort });
     for (const dir of [home, tmpRoot]) if (dir) await removeTmpDir(dir);
   }, 60_000);
 
@@ -366,6 +333,7 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
   it("stop in the last worktree unregisters the project, and the hub exits with its last project", async () => {
     if (!canBindPorts) return;
     const hubPid = (await getJson(`http://127.0.0.1:${hubPort}/api/hub/health`)).body.pid;
+    const hubProcess = await recordProcess(hubPid);
     // Beta is still registered from an earlier test; drop it so alpha is last.
     const dropBeta = await fetch(`http://127.0.0.1:${hubPort}/api/hub/projects/beta-app`, { method: "DELETE" });
     expect(dropBeta.status).toBe(200);
@@ -376,7 +344,7 @@ describe("ndx start --hub (e2e)", { timeout: 180_000 }, () => {
     expect(stop.stdout).toContain("the hub exited too");
 
     // keepAlive is unset, so the hub really goes — pid gone, pid file gone.
-    expect(await waitForPidExit(hubPid, 20_000)).toBe(true);
+    expect(await waitForRecordedExit(hubProcess, 20_000)).toBe(true);
     await expect(readFile(join(home, "hub.pid"), "utf-8")).rejects.toThrow();
     expect(runCli(["hub", "status", `--port=${hubPort}`]).stdout).toContain("not running");
   });

@@ -26,12 +26,18 @@ import { codexGuardLimitations } from "./codex-policy.js";
 import { CodexManagedUsage } from "./codex-managed-usage.js";
 import { createHash } from "node:crypto";
 import type { PRDStore } from "../../prd/rex-gateway.js";
-import type { PermissionMode, RetryConfig, RunRecord, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
+import type { PermissionMode, RetryConfig, RunRecord, RunReviewSpend, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
 import { validateCompletion, formatValidationResult } from "../../validation/completion.js";
 import { isFinalizeReadyParent } from "../../validation/finalize-ready.js";
 import { toolRexAppendLog } from "../../tools/rex.js";
 import { checkTokenBudget, formatBudgetExceeded } from "./token-budget.js";
-import { mapCodexUsageToTokenUsage, parseTokenUsageWithDiagnostic, parseStreamTokenUsage } from "./token-usage.js";
+import {
+  mapCodexUsageToTokenUsage,
+  parseTokenUsageWithDiagnostic,
+  parseStreamTokenUsage,
+  parseStreamTokenUsageWithDiagnostic,
+  type TokenParseResult,
+} from "./token-usage.js";
 import { parseCodexCliTokenUsage } from "./codex-cli-token-parser.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { emitRunEvent, recordFileWork } from "../../store/run-events.js";
@@ -247,7 +253,7 @@ export interface SpawnResult {
   usageNotes?: string[];
   turns: number;
   toolCalls: ToolCallRecord[];
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: TokenUsage;
   turnTokenUsage: TurnTokenUsage[];
   summary?: string;
   error?: string;
@@ -600,9 +606,9 @@ export function toPersistedEvent(event: RuntimeEvent): PersistedRuntimeEvent {
  * for accumulation, or `null` if no usage was found.
  *
  * `seen` is what keeps one vendor message from being counted once per content
- * block — Claude's stream-json repeats the whole `message`, `usage` included,
- * on every block of a turn. Omit it only in tests that feed a single payload;
- * every production caller passes the spawn's filter.
+ * block, and Claude's `result` line from being counted on top of the messages
+ * it totals (see {@link takeUncountedUsage}). Omit it only in tests that feed a
+ * single payload; every production caller passes the spawn's filter.
  *
  * @internal Exported for testing.
  */
@@ -612,18 +618,13 @@ export function rawJsonToTokenUsageEvent(
   metadata: SpawnTokenMetadata,
   seen?: UsageMessageFilter,
 ): RuntimeEvent | null {
-  const usage = findUsagePayload(rawJson);
-  if (!usage) return null;
-
-  // A repeat of a message already counted. Dropping it here rather than at the
-  // call site means every consumer of this function inherits the rule.
-  if (seen && !seen.accept(rawJson)) return null;
+  const uncounted = takeUncountedUsage(rawJson, metadata.vendor, seen);
+  if (!uncounted) return null;
 
   // Carry the parser's verdict on the event. Dropping it here is what forced
   // the event pipeline to re-infer both values from the parsed numbers, and
   // that inference cannot tell an explicit zero from an absent field.
-  const { usage: parsed, diagnosticStatus, cacheProvenance } =
-    parseTokenUsageWithDiagnostic(usage);
+  const { usage: parsed, diagnosticStatus, cacheProvenance } = uncounted;
 
   return {
     type: "token_usage",
@@ -656,6 +657,44 @@ function findUsagePayload(rawJson: Record<string, unknown>): Record<string, unkn
     }
   }
   return undefined;
+}
+
+/** The line that closes a turn of a Claude stream and carries its usage total. */
+function isClaudeResultLine(rawJson: Record<string, unknown>, vendor: LLMVendor): boolean {
+  return vendor === LLM_VENDOR.CLAUDE && rawJson.type === "result";
+}
+
+/**
+ * The part of a raw event's usage this spawn has not counted yet, or null when
+ * there is none. Both the event pipeline and the legacy path count through it.
+ *
+ * Claude repeats a message once per content block, and every copy's output
+ * count is a placeholder from the start of the message. The `result` line
+ * completes the messages, so it counts only what it adds to them; the filter
+ * sees one without usage too, because it still ends the turn. Codex usage
+ * carries no message id and counts whole.
+ */
+function takeUncountedUsage(
+  rawJson: Record<string, unknown>,
+  vendor: LLMVendor,
+  seen?: UsageMessageFilter,
+): TokenParseResult | null {
+  const payload = findUsagePayload(rawJson);
+  if (!payload) {
+    if (vendor === LLM_VENDOR.CLAUDE) seen?.take(rawJson, null);
+    return null;
+  }
+
+  // The stream parser also reads the `total_*` names some CLI versions use, so
+  // a result line needs no second, fallback reading.
+  const parsed = isClaudeResultLine(rawJson, vendor)
+    ? parseStreamTokenUsageWithDiagnostic(payload)
+    : parseTokenUsageWithDiagnostic(payload);
+  if (!seen) return parsed;
+
+  if (vendor !== LLM_VENDOR.CLAUDE) return seen.accept(rawJson) ? parsed : null;
+  const usage = seen.take(rawJson, parsed.usage);
+  return usage && { ...parsed, usage };
 }
 
 /**
@@ -701,14 +740,9 @@ function extractTokenUsage(
   tokenMetadata: SpawnTokenMetadata,
   seen: UsageMessageFilter,
 ): void {
-  const usage = findUsagePayload(rawJson);
-  if (!usage) return;
-
-  // See {@link rawJsonToTokenUsageEvent}: the same message arrives once per
-  // content block, each copy carrying the finished turn's full usage.
-  if (!seen.accept(rawJson)) return;
-
-  const { usage: parsed, diagnosticStatus, cacheProvenance } = parseTokenUsageWithDiagnostic(usage);
+  const uncounted = takeUncountedUsage(rawJson, tokenMetadata.vendor, seen);
+  if (!uncounted) return;
+  const { usage: parsed, diagnosticStatus, cacheProvenance } = uncounted;
 
   result.tokenUsage.input += parsed.input;
   result.tokenUsage.output += parsed.output;
@@ -730,6 +764,10 @@ function extractTokenUsage(
     result.tokenUsage.cacheCreationInput = (result.tokenUsage.cacheCreationInput ?? 0) + parsed.cacheCreationInput;
     turnUsage.cacheCreationInput = parsed.cacheCreationInput;
   }
+  if (parsed.cacheCreation1hInput) {
+    result.tokenUsage.cacheCreation1hInput = (result.tokenUsage.cacheCreation1hInput ?? 0) + parsed.cacheCreation1hInput;
+    turnUsage.cacheCreation1hInput = parsed.cacheCreation1hInput;
+  }
   if (parsed.cacheReadInput) {
     result.tokenUsage.cacheReadInput = (result.tokenUsage.cacheReadInput ?? 0) + parsed.cacheReadInput;
     turnUsage.cacheReadInput = parsed.cacheReadInput;
@@ -745,6 +783,7 @@ function extractTokenUsage(
 function extractCompletionMetadata(
   rawJson: Record<string, unknown>,
   result: SpawnResult,
+  vendor: LLMVendor,
 ): void {
   if (typeof rawJson.num_turns === "number") {
     result.turns = rawJson.num_turns;
@@ -752,8 +791,9 @@ function extractCompletionMetadata(
   if (typeof rawJson.cost_usd === "number") {
     result.costUsd = rawJson.cost_usd;
   }
-  // Fallback token usage from completion event (if per-turn not available)
-  if (rawJson.usage && typeof rawJson.usage === "object") {
+  // Fallback token usage from completion event (if per-turn not available).
+  // takeUncountedUsage has already counted a Claude result line.
+  if (!isClaudeResultLine(rawJson, vendor) && rawJson.usage && typeof rawJson.usage === "object") {
     if (result.tokenUsage.input === 0 && result.tokenUsage.output === 0) {
       const fallback = parseStreamTokenUsage(rawJson);
       if (fallback) {
@@ -779,6 +819,12 @@ function addTokenUsage(
     next.cacheCreationInput = (total.cacheCreationInput ?? 0) + increment.cacheCreationInput;
   } else if (total.cacheCreationInput != null) {
     next.cacheCreationInput = total.cacheCreationInput;
+  }
+
+  if (increment.cacheCreation1hInput) {
+    next.cacheCreation1hInput = (total.cacheCreation1hInput ?? 0) + increment.cacheCreation1hInput;
+  } else if (total.cacheCreation1hInput != null) {
+    next.cacheCreation1hInput = total.cacheCreation1hInput;
   }
 
   if (increment.cacheReadInput) {
@@ -870,7 +916,7 @@ export interface SpawnWithAdapterOptions {
 /** Mid-spawn counters. Mutated in place; read by the heartbeat. */
 export interface LiveSpawnProgress {
   turns: number;
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: TokenUsage;
   /**
    * Pid of the vendor CLI while a spawn is live; cleared when it closes. Not
    * touched by {@link resetLiveSpawnProgress} — that runs between spawns, and
@@ -1537,8 +1583,10 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
           if (typeof rawJson.num_turns === "number") completionTurns = rawJson.num_turns;
           if (typeof rawJson.cost_usd === "number") completionCostUsd = rawJson.cost_usd;
 
-          // Fallback token usage from completion event
-          if (!managedUsage && rawJson.usage && typeof rawJson.usage === "object") {
+          // Fallback token usage from completion event.
+          // takeUncountedUsage has already counted a Claude result line.
+          const counted = managedUsage || isClaudeResultLine(rawJson, tokenMetadata.vendor);
+          if (!counted && rawJson.usage && typeof rawJson.usage === "object") {
             if (accumulator.tokenUsage.total.input === 0 && accumulator.tokenUsage.total.output === 0) {
               const fallback = parseStreamTokenUsage(rawJson);
               if (fallback) {
@@ -1581,7 +1629,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
           // Extract completion metadata (num_turns, cost_usd, fallback usage)
           const type = rawJson.type as string | undefined;
           if (type === "result" || type === "summary" || type === "response.completed" || type === "done" || type === "complete") {
-            if (!managedUsage) extractCompletionMetadata(rawJson, result);
+            if (!managedUsage) extractCompletionMetadata(rawJson, result, tokenMetadata.vendor);
           }
         } catch {
           // Not JSON — stream raw output for visibility if adapter didn't handle it
@@ -1754,12 +1802,14 @@ export function chargeReviewToRun(
   reviewModel: string,
 ): void {
   // The review's own share, kept apart for the Live page's Review tab.
-  const spend = run.reviewSpend ?? { turns: 0, input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  const spend: RunReviewSpend = run.reviewSpend ?? { turns: 0, input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  const cacheCreation1hInput = (spend.cacheCreation1hInput ?? 0) + (result.tokenUsage.cacheCreation1hInput ?? 0);
   run.reviewSpend = {
     turns: spend.turns + result.turnTokenUsage.length,
     input: spend.input + (result.tokenUsage.input ?? 0),
     output: spend.output + (result.tokenUsage.output ?? 0),
     cacheCreationInput: spend.cacheCreationInput + (result.tokenUsage.cacheCreationInput ?? 0),
+    ...(cacheCreation1hInput ? { cacheCreation1hInput } : {}),
     cacheReadInput: spend.cacheReadInput + (result.tokenUsage.cacheReadInput ?? 0),
   };
   chargeSpawnToRun(run, result, reviewModel);

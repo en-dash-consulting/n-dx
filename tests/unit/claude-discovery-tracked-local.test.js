@@ -14,6 +14,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, wri
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { discoverClaudeCli } from "../../packages/core/claude-integration.js";
+import { removeTempDirSync } from "../temp-dir.mjs";
 
 let dir;
 let marker;
@@ -25,7 +26,7 @@ function caseInsensitiveFs() {
     writeFileSync(join(probe, "A"), "");
     return existsSync(join(probe, "a"));
   } finally {
-    rmSync(probe, { recursive: true, force: true });
+    removeTempDirSync(probe);
   }
 }
 
@@ -42,7 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(dir, { recursive: true, force: true });
+  removeTempDirSync(dir);
 });
 
 describe.skipIf(process.platform === "win32")("discoverClaudeCli and a committed .n-dx.local.json", () => {

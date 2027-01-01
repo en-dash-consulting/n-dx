@@ -1,0 +1,17 @@
+{
+  "id": "viewer/web-server/web",
+  "name": "Web",
+  "description": "3 files, primarily TypeScript",
+  "files": [
+    "packages/web/src/public.ts",
+    "packages/web/src/server/index.ts",
+    "packages/web/src/server/port.ts"
+  ],
+  "entryPoints": [
+    "packages/web/src/server/port.ts"
+  ],
+  "cohesion": 0.5,
+  "coupling": 0.5,
+  "fileCount": 3,
+  "lineCount": 362
+}

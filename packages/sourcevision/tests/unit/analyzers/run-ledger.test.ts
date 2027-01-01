@@ -189,6 +189,28 @@ describe("priceRunLedger", () => {
     expect(priceRunLedger(snapshotRunLedger())!).toBeGreaterThan(plain);
   });
 
+  it("prices the 1-hour share of cache writes, and keeps it out of the printed counts", () => {
+    const run = (share: object) => {
+      startRunLedger("fast");
+      for (let i = 0; i < 2; i++) {
+        recordLLMCall({ taskClass: "a", vendor: "claude", model: "claude-haiku-4-5",
+          tokenUsage: { input: 0, output: 0, cacheCreationInput: 500_000, ...share }, durationMs: 1 });
+      }
+      return snapshotRunLedger();
+    };
+    const plain = run({});
+    const split = run({ cacheCreation1hInput: 500_000 });
+
+    // Haiku 4.5 input is $1 per million: $1.25 for 5 minutes, $2 for 1 hour.
+    expect(plain.llm.costUsd).toBeCloseTo(1.25, 10);
+    expect(split.llm.costUsd).toBeCloseTo(2, 10);
+    expect(plain.llm.byTaskClass.a).not.toHaveProperty("cacheCreation1hTokens");
+    expect(split.llm.byTaskClass.a).toMatchObject({ cacheCreationTokens: 1_000_000, cacheCreation1hTokens: 1_000_000 });
+    expect(ManifestSchema.shape.lastAnalysis.parse(split)).toEqual(split);
+    const lines = (ledger: typeof split) => formatRunLedger(ledger).filter((l) => l.includes("tokens"));
+    expect(lines(split)).toEqual(lines(plain));
+  });
+
   it("prices a call that reported only cache tokens", () => {
     recordLLMCall({ taskClass: "a", vendor: "claude", model: "claude-haiku-4-5", tokenUsage: { input: 0, output: 0, cacheReadInput: 5000 }, durationMs: 1 });
     expect(priceRunLedger(snapshotRunLedger())).toBeGreaterThan(0);

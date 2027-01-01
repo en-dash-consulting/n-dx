@@ -470,6 +470,8 @@ export function finalizeTokenUsage(
       cacheCreationInputTokens: (sum.cacheCreationInputTokens ?? 0) + (bucket.cacheCreationTokens ?? bucket.cacheCreationInputTokens ?? 0),
       cacheReadInputTokens: (sum.cacheReadInputTokens ?? 0) + (bucket.cacheReadTokens ?? bucket.cacheReadInputTokens ?? 0),
     }), emptyAnalyzeTokenUsage());
+    const cacheWrites1h = buckets.reduce((sum, bucket) => sum + (bucket.cacheCreation1hTokens ?? 0), 0);
+    if (cacheWrites1h > 0) ctx.tokenUsage.cacheCreation1hInputTokens = cacheWrites1h;
     const unmeasured = buckets.some(bucket => (bucket.unmeasuredCalls ?? 0) > 0);
     const hasMeasurement = buckets.some(bucket => (bucket.measuredCalls ?? 0) > 0)
       || ctx.tokenUsage.inputTokens + ctx.tokenUsage.outputTokens
@@ -1021,7 +1023,9 @@ export async function generateOutputFiles(ctx: AnalyzeContext): Promise<void> {
 
     // Emit per-zone output files
     if (zonesData.zones.length > 0) {
-      emitZoneOutputs(ctx.svDir, inventory, importsData, zonesData);
+      for (const link of emitZoneOutputs(ctx.svDir, inventory, importsData, zonesData)) {
+        warn(`${dim("[output]")} skipped linked folder ${link}: zone output is not read, removed or written through a link`);
+      }
       manifest.zoneOutputs = true;
       writeManifest(ctx.absDir, manifest);
       info(`${dim("[output]")} llms.txt + CONTEXT.md + zones/ → ${dim(ctx.svDir)}`);

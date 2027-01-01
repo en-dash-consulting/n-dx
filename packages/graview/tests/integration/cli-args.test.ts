@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { absolutePathFlags, main } from "../../src/cli/index.js";
+import { absolutePathFlags, main, VALUE_FLAGS } from "../../src/cli/index.js";
 import { makeProject } from "../helpers/project.js";
 
 let root: string;
@@ -30,8 +30,25 @@ afterEach(() => {
   for (const dir of [root, home]) rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * Every flag graview 0.4.14 reads a value for in check, describe, serve and
+ * mcp, as its source reads them. Written out here rather than imported, so a
+ * flag dropped from VALUE_FLAGS fails the test below.
+ */
+const GRAVIEW_0_4_14_VALUE_FLAGS = {
+  check: ["--document", "--seed", "--system", "--previous", "--views", "--face"],
+  describe: ["--document", "--views", "--as", "--place", "--seed", "--width", "--id"],
+  serve: ["--document", "--port", "--host", "--data", "--sqlite", "--seed", "--site", "--allow-origin", "--defer-long-text"],
+  mcp: ["--document", "--as", "--roles", "--header", "--remote-url", "--data", "--sqlite", "--seed", "--friction"],
+};
+const graviewValueFlags = [...new Set(Object.values(GRAVIEW_0_4_14_VALUE_FLAGS).flat())].sort();
+
 describe("a graview flag's value", () => {
-  it.each(["--allow-origin", "--remote-url", "--previous", "--views", "--face", "--width", "--id", "--seed"])("%s keeps its value, and the directory after it is the project", async (flag) => {
+  it("VALUE_FLAGS holds exactly graview 0.4.14's value flags for check, describe, serve and mcp", () => {
+    expect([...VALUE_FLAGS].sort()).toEqual(graviewValueFlags);
+  });
+
+  it.each(graviewValueFlags)("%s keeps its value, and the directory after it is the project", async (flag) => {
     expect(await main(["info", flag, "http://127.0.0.1:9999", root, "--json"])).toBe(0);
     expect((JSON.parse(out.join("\n")) as { projectRoot: string }).projectRoot).toBe(root);
   });
