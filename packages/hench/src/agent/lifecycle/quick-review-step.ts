@@ -535,7 +535,7 @@ async function exposureFailure(session: QuickFixSessionResult): Promise<string |
     return files.length === 0
       ? undefined
       : `git ignored these files before the fix and shows them now, ${formatExposedFiles(files)}. ` +
-        "Put back the ignore rules that hid them, and leave the files as they are.";
+        "Put back the ignore rules that hid them, or a file you moved, and leave their contents as they are.";
   } catch (err) {
     return `could not tell whether the fix made ignored files visible to git: ${(err as Error).message}`;
   }

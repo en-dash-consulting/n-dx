@@ -20,7 +20,7 @@ import type {
 import type { RunEvent } from "../../store/run-events.js";
 import { classifyVendorError, isAuthError } from "../../prd/llm-gateway.js";
 import { classifyUnresolved, type ReviewReport } from "./adversarial-review.js";
-import { withoutUnignored } from "./ignored-before-run.js";
+import { describeUnignored, withoutUnignored } from "./ignored-before-run.js";
 import { heldQuickFix } from "./quick-review.js";
 
 /** How many attempts a task gets before the verdict stops recommending a re-run. */
@@ -195,7 +195,7 @@ const claimLost: Rule = ({ run }) => {
 /** The completion gate refused on uncommitted work: a held completion, not a lost claim. */
 const uncommittedRefusal: Rule = ({ run }) => {
   if (!run.error || !DIRTY_TREE_REFUSAL.test(run.error)) return null;
-  const unignored = run.unignored?.paths ?? [];
+  const unignored = describeUnignored(run.unignored);
   const paths = withoutUnignored(run.uncommittedPaths ?? [], run.unignored);
   return {
     class: "completion-held",
@@ -211,7 +211,7 @@ const uncommittedRefusal: Rule = ({ run }) => {
       {
         kind: "clean-tree",
         label: unignored.length > 0
-          ? "Put the ignore rule back, or commit those files yourself if they belong in the repository, then complete the task"
+          ? "Put the ignore rule or a moved file back, or commit those files yourself if they belong in the repository, then complete the task"
           : "Commit or discard the uncommitted paths, then verify",
       },
       { kind: "re-run", label: "Re-run the task" },

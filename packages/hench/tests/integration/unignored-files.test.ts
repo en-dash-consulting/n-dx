@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { serializeDocument } from "@n-dx/rex";
 import { cleanupProjectDir } from "../helpers/index.js";
@@ -327,6 +327,116 @@ describe("files git ignored before the run", () => {
         expect(git("ls-files", "--", "large")).toBe("");
       });
     });
+
+    describe("moved or copied by the run", () => {
+      /** Commits `rules` and `server/app.ts` beside a private `server/.env` the rules name by path. */
+      const serverFolder = (): void => {
+        write(".gitignore", `${RULES}server/.env\n`);
+        write("server/app.ts", "export const app = 1;\n");
+        write("server/.env", PRIVATE);
+        git("add", ".gitignore", "server");
+        git("commit", "-qm", "test: server");
+      };
+      /** Refused for `path` only: in no commit, index, model call or command, and still on disk. */
+      const expectKeptOut = (run: Run, unignored: Run["unignored"], path: string): void => {
+        expectFilesUntouched();
+        expect(run.status).toBe("failed");
+        expect(run.unignored).toEqual(unignored);
+        expect(read(path)).toBe(PRIVATE);
+        expect(git("log", "--all", "--format=%H", "--", path)).toBe("");
+        expect(git("ls-files", "-z")).not.toContain(path);
+        const commands = run.error!.split("\n").filter((line) => /^\s*git /.test(line));
+        expect(commands.join("\n").normalize("NFC")).not.toContain(path.normalize("NFC"));
+        expect(run.error).not.toMatch(/pathspec-from-file/);
+      };
+      const FROM_SERVER = { paths: ["api/.env"], from: { "api/.env": "server/.env" } };
+
+      it.each([
+        ["git mv", () => git("mv", "server", "api")],
+        ["a recursive copy", () => {
+          cpSync(join(projectDir, "server"), join(projectDir, "api"), { recursive: true });
+          if (autoCommit) git("add", "api/app.ts");
+        }],
+      ])("keeps the private file of a folder out after %s", async (_label, change) => {
+        serverFolder();
+        cli.script(works(autoCommit, () => { change(); }), nothingFound);
+        const run = await runLoop({ quickReview: { reviews: 1 } });
+
+        expect(cli.invocations).toHaveLength(2);
+        expectKeptOut(run, FROM_SERVER, "api/.env");
+        expect(run.error).toContain("api/.env (from server/.env)");
+        expect(run.diagnosis?.summary).toContain("api/.env (from server/.env)");
+        if (!autoCommit) expect(run.error).toMatch(/git (add|commit) -- .*api\/app\.ts/);
+      });
+
+      it("keeps a file out that was renamed in a folder git ignored", async () => {
+        write("logs/app.log", PRIVATE);
+        write(".gitignore", `${RULES}logs/\n`);
+        git("commit", "-qam", "test: rules");
+        cli.script(works(autoCommit, () => {
+          renameSync(join(projectDir, "logs/app.log"), join(projectDir, "logs/app.log.1"));
+          dropsRulesExceptPrivate();
+        }));
+        expectKeptOut(await runLoop(), { paths: ["logs/app.log.1"], from: { "logs/app.log.1": "logs/app.log" } }, "logs/app.log.1");
+      });
+
+      it("keeps a file out whose folder was renamed in case only", async ({ skip }) => {
+        write("Secrets/key.txt", PRIVATE);
+        skip(!existsSync(join(projectDir, "secrets")), "this file system tells case apart");
+        write(".gitignore", `${RULES}Secrets/\n`);
+        git("commit", "-qam", "test: rules");
+        cli.script(works(autoCommit, () => {
+          renameSync(join(projectDir, "Secrets"), join(projectDir, "secrets"));
+          dropsRulesExceptPrivate();
+        }));
+        expectKeptOut(await runLoop(), { paths: ["secrets/key.txt"], from: { "secrets/key.txt": "Secrets/key.txt" } }, "secrets/key.txt");
+      });
+
+      it.each([
+        ["decomposed, which git is told to keep", "privé", "false"],
+        ["with a sign that has another composed form", "Åsa", undefined],
+      ])("names a folder as git has it: %s", async (_label, folder, precompose) => {
+        if (precompose) git("config", "core.precomposeunicode", precompose);
+        write(`${folder}/key.txt`, PRIVATE);
+        write(".gitignore", `${RULES}*sa/\npriv*/\n`);
+        git("commit", "-qam", "test: rules");
+        cli.script(works(autoCommit, dropsRulesExceptPrivate));
+        const run = await runLoop();
+        const [, listed] = /\?\? ([^\0]*)key\.txt\0/.exec(git("status", "--porcelain", "-z", "--untracked-files=all"))!;
+        expectKeptOut(run, { paths: [listed!] }, `${folder}/key.txt`);
+      });
+
+      it.each([
+        ["bytes the starting commit holds", "licence\n"],
+        ["other bytes", "mine\n"],
+      ])("commits a new file with a private file's name and %s", async (_label, text) => {
+        write("LICENSE", "licence\n");
+        write("kept/LICENSE", "licence\n");
+        git("add", "LICENSE");
+        git("commit", "-qm", "test: licence");
+        cli.script(works(autoCommit, () => {
+          write("pkg/LICENSE", text);
+          if (autoCommit) git("add", "pkg/LICENSE");
+        }));
+        const run = await runLoop();
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(git("show", "HEAD:pkg/LICENSE")).toBe(text);
+        expectFilesUntouched();
+      });
+
+      it("keeps a copy the fix session made out of the check and the commit", async () => {
+        serverFolder();
+        const copies: ScriptedTurn = (call) => {
+          write("api/.env", PRIVATE);
+          return fixes({ "feature.ts": FIXED })(call);
+        };
+        cli.script(works(autoCommit), finds, copies, fixes({}));
+        const run = await runLoop({ quickReview: { reviews: 1 } });
+        expect(cli.invocations[3]!.stdin).toContain("api/.env");
+        expect(run.quickReview!.fix!.held?.reason).toMatch(/api\/\.env/);
+        expectKeptOut(run, FROM_SERVER, "api/.env");
+      });
+    });
   });
 
   it("the fix session may add a file to a folder it stops ignoring, and the check reads it", async () => {
@@ -425,6 +535,26 @@ describe("files git ignored before the run", () => {
     expect(offer).not.toMatch(/local\.log|kept/);
     expect(run.status).toBe("failed");
     expect(existsSync(join(projectDir, "scratch.ts"))).toBe(false);
+    expectFilesUntouched();
+  });
+
+  it("a rollback after a rejected diff keeps a private file the run moved", async () => {
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    write(".gitignore", `${RULES}server/.env\n`);
+    write("server/app.ts", "export const app = 1;\n");
+    write("server/.env", PRIVATE);
+    git("add", ".gitignore", "server");
+    git("commit", "-qm", "test: server");
+    await configure({ autoCommit: false });
+    cli.script(works(false, () => git("mv", "server", "api")));
+    const run = await runLoop({ approveDiff: true, autonomous: false, yes: false });
+    const offer = questions.find((text) => /Revert them/.test(text))!;
+    expect(offer).toContain("feature.ts");
+    expect(offer).not.toContain("api/.env");
+    expect(run.status).toBe("failed");
+    expect(existsSync(join(projectDir, "feature.ts"))).toBe(false);
+    expect(read("server/app.ts")).toBe("export const app = 1;\n");
+    expect(read("api/.env")).toBe(PRIVATE);
     expectFilesUntouched();
   });
 

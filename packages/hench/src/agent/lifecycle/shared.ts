@@ -59,7 +59,7 @@ export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
 import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
-import { readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { describeUnignored, readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import type { StandingQuickFix } from "./quick-review-step.js";
 import {
   formatMissingReviewRefusal,
@@ -3384,7 +3384,7 @@ async function keepAppliedCompletion(
     deleted,
     files: await prepareRecoveryPathspecs(projectDir, paths, deleted, found.renames),
     preRun,
-    unignored: run.unignored?.paths,
+    unignored: describeUnignored(run.unignored),
   });
   info(`\n${run.error}`);
   await toolRexAppendLog(store, taskId, {
@@ -4526,7 +4526,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       const paths = withoutUnignored(left.paths, run.unignored);
       const deleted = deletedAmong(projectDir, paths);
       await refuseUncommitted(formatUnignoredRefusal(
-        run.unignored.paths, paths, deleted, await prepareRecoveryPathspecs(projectDir, paths, deleted, left.renames),
+        describeUnignored(run.unignored), paths, deleted, await prepareRecoveryPathspecs(projectDir, paths, deleted, left.renames),
       ));
     } else if (opts.ignoredBefore && "wasIgnored" in opts.ignoredBefore) {
       await refuseUncommitted(

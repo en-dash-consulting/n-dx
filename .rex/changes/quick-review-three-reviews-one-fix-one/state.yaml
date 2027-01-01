@@ -142,7 +142,14 @@ items:
     lastModified: "2026-12-31T05:28:08.852Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9ce909b8-d8af-44d0-8e60-46f6505b11df":
-    lastModified: "2027-01-01T04:07:02.266Z"
+    status: "completed"
+    startedAt: "2027-01-01T04:07:31.551Z"
+    completedAt: "2027-01-01T04:25:03.109Z"
+    endedAt: "2027-01-01T04:25:03.109Z"
+    activeIntervals: [{"end":"2027-01-01T04:25:03.109Z","start":"2027-01-01T04:07:31.551Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A moved private file is recognised by device, inode and birth time, and an unchanged copy by name and bytes (moved-ignored-files.ts); every user of the ignored-files record gets the answer. Names are compared in composed form and printed as git has them."
+    lastModified: "2027-01-01T04:25:03.109Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"

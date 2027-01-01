@@ -1815,6 +1815,8 @@ export interface RunQuickFixRecord {
 export interface RunUnignored {
   /** Repository-relative; a folder once, with a trailing slash, when all git ignored in it shows and nothing new beside it. */
   paths: string[];
+  /** For those of `paths` the run moved or copied there: the name git ignored the file by. */
+  from?: Record<string, string>;
   /** Why the files could not be told: git could not list them before the run, or now. */
   unknown?: string;
 }

@@ -33,6 +33,7 @@ import {
 } from "../../prd/rex-gateway.js";
 import { relativeToRoot, resolveLayout, type LayoutMode } from "../../prd/llm-gateway.js";
 import type { RunUnignored } from "../../schema/index.js";
+import { describeUnignored } from "../analysis/ignored-before-run.js";
 import {
   V2_CHANGES_DIRNAME,
   V2_INBOX_DIRNAME,
@@ -1044,14 +1045,15 @@ export function formatUncommittedWorkRefusal(
 }
 
 /**
- * What git ignored before the run and shows now, and what to do about it. No
- * `git add` command: these may be private, and hench committed none of them.
+ * What git ignored before the run and shows now ({@link describeUnignored}),
+ * and what to do about it. No `git add` command: these may be private, and
+ * hench committed none of them.
  */
 export function formatUnignored(entries: readonly string[]): string {
   return (
     `${entries.length} path(s) git ignored before the run now show as uncommitted. Hench committed none of them:\n` +
     `${renderPaths([...entries])}\n` +
-    `Put the ignore rule back (unstage them if they are staged), or commit them yourself if they belong ` +
+    `Put the ignore rule back, or a moved file where it was (unstage them if they are staged), or commit them yourself if they belong ` +
     `in the repository. Then complete the task.`
   );
 }
@@ -1183,7 +1185,7 @@ export function formatLoopRefusal(
   unignored?: RunUnignored,
 ): string {
   const apart = [
-    ...(unignored?.paths.length ? [formatUnignored(unignored.paths)] : []),
+    ...(unignored?.paths.length ? [formatUnignored(describeUnignored(unignored))] : []),
     ...(unignored?.unknown !== undefined ? [formatIgnoredUnknown(unignored.unknown)] : []),
   ].join("\n\n");
   if (paths.length === 0) return `⚠ Stopping the loop: ${apart}`;

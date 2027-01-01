@@ -418,7 +418,15 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 ### Files git ignored before the run
 
-`ndx work` never stages, commits or deletes a file git ignored before the run, with or without quick review. When the task or its tests take the ignore rule out and git shows such a file as uncommitted, the task is not completed and a loop stops. The error names the file: put the rule back, or commit the file yourself if it belongs in the repository, then complete the task. A file the agent committed itself is left as it is.
+`ndx work` does not stage, commit or delete a file git ignored before the run, with or without quick review, and no quick reviewer is shown one. When the task or its tests take the ignore rule out, or move or copy the file out of its reach, and git shows it as uncommitted, the task is not completed and a loop stops. The error names the file, and the name it had if that changed: put the rule or the file back, or commit the file yourself if it belongs in the repository, then complete the task. A file the agent committed itself is left as it is.
+
+Such a file is recognised:
+
+- by its path, whatever it holds now;
+- after a move or rename, under any new name, as long as the file system reports birth times (most do);
+- as a copy, when a new file has the same name and the same bytes as the original, and the original is still where it was. Bytes the starting commit already holds, such as a licence, are not private, and an empty file is not matched.
+
+Not recognised, and so treated as the task's own work: a copy under another name, a copy whose contents differ from the original, a copy whose original was then deleted or moved, a file moved over one that was there before the run, a file that was replaced by a new one and then moved, and a file moved or copied out of a folder protected as a whole (below). Check the diff of a task that handles such files.
 
 A new file the task adds to a folder git used to ignore is the task's own work, and is committed. Only the files that were in the folder before the run are protected. A folder that is a repository of its own, cannot be read, or holds more than 1,000 entries (`node_modules`, for example) is protected as a whole, new files included; so is a folder not fully read once 20,000 entries were recorded in all.
 
