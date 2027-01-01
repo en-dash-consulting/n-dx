@@ -3,10 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveTranscriptPath } from "../../store/session-usage.js";
 import { parseCodexUsage } from "../../store/codex-session-usage.js";
-import type { TokenUsage } from "../../schema/index.js";
+import type { CountedTokenUsage } from "../../schema/index.js";
 import type { RuntimeEvent } from "../../prd/llm-gateway.js";
 
-const zero = (): Required<TokenUsage> => ({ input: 0, output: 0, cacheReadInput: 0, cacheCreationInput: 0 });
+const zero = (): CountedTokenUsage => ({ input: 0, output: 0, cacheReadInput: 0, cacheCreationInput: 0 });
 const keys = ["input", "output", "cacheReadInput", "cacheCreationInput"] as const;
 
 function managedTranscriptPath(session: string, env: NodeJS.ProcessEnv): Promise<string | null> {
@@ -26,7 +26,7 @@ export class CodexManagedUsage {
   private readonly seen = new Set<string>();
   private readonly seenPartialOutputs = new Set<number>();
   readonly notes: string[] = [];
-  constructor(private previous: Required<TokenUsage> | undefined = zero(), private readonly expected?: string) {
+  constructor(private previous: CountedTokenUsage | undefined = zero(), private readonly expected?: string) {
     this.outputBoundary = previous?.output;
   }
 

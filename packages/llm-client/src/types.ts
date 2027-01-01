@@ -25,6 +25,8 @@ export interface TokenUsage {
   input: number;
   output: number;
   cacheCreationInput?: number;
+  /** The part of `cacheCreationInput` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hInput?: number;
   cacheReadInput?: number;
 }
 

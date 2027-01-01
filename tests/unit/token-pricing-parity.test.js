@@ -118,7 +118,7 @@ describe("token pricing parity between the CLI and the dashboard", () => {
     const src = readFileSync(SHARED_TABLE, "utf-8");
     const entries = [
       ...src.matchAll(
-        /"([\w.\-]+)":\s*\{\s*inputPerMToken:\s*([\d.]+),\s*outputPerMToken:\s*([\d.]+),\s*cacheWritePerMToken:\s*([\d.]+),\s*cacheReadPerMToken:\s*([\d.]+),?\s*\}/g,
+        /"([\w.\-]+)":\s*\{\s*inputPerMToken:\s*([\d.]+),\s*outputPerMToken:\s*([\d.]+),\s*cacheWritePerMToken:\s*([\d.]+),\s*(?:cacheWrite1hPerMToken:\s*[\d.]+,\s*)?cacheReadPerMToken:\s*([\d.]+),?\s*\}/g,
       ),
     ];
 

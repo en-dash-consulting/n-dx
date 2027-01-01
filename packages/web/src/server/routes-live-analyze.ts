@@ -26,6 +26,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { addCacheWrite1h, cacheWrite1hShare, type BillableTokens } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { errorResponse, jsonResponse } from "./response-utils.js";
 import { workspaceKeyOf } from "./workspace-scoped.js";
@@ -366,18 +367,24 @@ function changesOf(svDir: string, run: RecordedAnalysisRun | null, progress: Ana
   return computeAnalysisChanges(run.outcome, previous, progress.previous?.at ?? null, zones);
 }
 
-/** USD for the run's LLM use so far. Cache tokens are not tracked per class, so this prices input and output only. */
+/** USD for the run's LLM use so far, cache tokens included as in the ledger's own `costUsd`. */
 export function priceAnalyzeUsage(progress: AnalyzeProgressReport | null): number {
   if (!progress) return 0;
   const buckets = Object.values(progress.llm.byTaskClass);
   if (buckets.length === 0) return 0;
-  const byModel: Record<string, { inputTokens: number; outputTokens: number; cacheCreationTokens: number; cacheReadTokens: number }> = {};
-  const totals = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
+  const byModel: Record<string, BillableTokens> = {};
+  const totals: BillableTokens = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
   for (const usage of buckets) {
     const bucket = (byModel[usage.model || "unknown"] ??= { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
+    // The second name of each is the one older progress files use, as in `priceRunLedger`.
+    const cacheWrites = usage.cacheCreationTokens ?? usage.cacheCreationInputTokens ?? 0;
+    const cacheReads = usage.cacheReadTokens ?? usage.cacheReadInputTokens ?? 0;
     for (const target of [bucket, totals]) {
       target.inputTokens += usage.inputTokens;
       target.outputTokens += usage.outputTokens;
+      target.cacheCreationTokens += cacheWrites;
+      addCacheWrite1h(target, cacheWrite1hShare(cacheWrites, usage.cacheCreation1hTokens));
+      target.cacheReadTokens += cacheReads;
     }
   }
   return estimateCostFromTotals(totals, byModel).totalRaw;

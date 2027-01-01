@@ -34,8 +34,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { exec, getWorktreeRoot, listWorktrees, resolveLayout } from "@n-dx/llm-client";
-import type { GitWorktree } from "@n-dx/llm-client";
+import { exec, getWorktreeRoot, listWorktrees, priceRunUsage, resolveLayout } from "@n-dx/llm-client";
+import type { GitWorktree, PricedRun } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { jsonResponse, readJsonObject, errorResponse } from "./response-utils.js";
 import { readDiagnosis } from "./run-diagnosis.js";
@@ -162,6 +162,8 @@ export interface RunDigestTokens {
   input: number;
   output: number;
   cacheCreationInput: number;
+  /** The part of `cacheCreationInput` kept for 1 hour; it only sets the price, and is omitted when zero. */
+  cacheCreation1hInput?: number;
   cacheReadInput: number;
 }
 
@@ -197,6 +199,8 @@ export interface RunDigest {
   model: string | null;
   vendor: string | null;
   tokens: RunDigestTokens;
+  /** USD, each part of the run priced at the model that used it. */
+  costUsd: number;
   /** Hench process pid, while running. */
   pid: number | null;
   /** Hostname of the machine that started the run. */
@@ -313,6 +317,7 @@ function digestRun(run: Record<string, unknown>): RunDigest {
   const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
   const usage = (run.tokenUsage && typeof run.tokenUsage === "object" ? run.tokenUsage : {}) as Record<string, unknown>;
   const diagnostics = (run.diagnostics && typeof run.diagnostics === "object" ? run.diagnostics : {}) as Record<string, unknown>;
+  const cacheCreation1hInput = num(usage.cacheCreation1hInput);
   return {
     id: str(run.id),
     status: str(run.status),
@@ -330,8 +335,10 @@ function digestRun(run: Record<string, unknown>): RunDigest {
       input: num(usage.input) ?? 0,
       output: num(usage.output) ?? 0,
       cacheCreationInput: num(usage.cacheCreationInput) ?? 0,
+      ...(cacheCreation1hInput ? { cacheCreation1hInput } : {}),
       cacheReadInput: num(usage.cacheReadInput) ?? 0,
     },
+    costUsd: priceRunUsage(run as PricedRun).totalRaw,
     pid: num(run.pid),
     host: str(run.host),
     branch: str(run.branch),

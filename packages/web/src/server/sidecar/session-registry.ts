@@ -926,7 +926,9 @@ function subtractTokenUsage(after: TokenUsage, before: TokenUsage): TokenUsage {
   const out: TokenUsage = { input: after.input - before.input, output: after.output - before.output };
   const cacheCreationInput = (after.cacheCreationInput ?? 0) - (before.cacheCreationInput ?? 0);
   const cacheReadInput = (after.cacheReadInput ?? 0) - (before.cacheReadInput ?? 0);
+  const cacheCreation1hInput = (after.cacheCreation1hInput ?? 0) - (before.cacheCreation1hInput ?? 0);
   if (cacheCreationInput) out.cacheCreationInput = cacheCreationInput;
+  if (cacheCreation1hInput) out.cacheCreation1hInput = cacheCreation1hInput;
   if (cacheReadInput) out.cacheReadInput = cacheReadInput;
   return out;
 }

@@ -43,6 +43,31 @@ describe("priceRunUsd", () => {
     expect(cost).toBeCloseTo(expected, 10);
   });
 
+  it("prices 1-hour cache writes at their own rate, in the turns and in the remainder", () => {
+    const run = {
+      model: "claude-opus-5-6",
+      tokenUsage: { input: 0, output: 0, cacheCreationInput: 3_000_000, cacheCreation1hInput: 1_500_000 },
+      turnTokenUsage: [
+        { turn: 1, input: 0, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: 1_000_000 },
+        { turn: 2, input: 0, output: 0, cacheCreationInput: 1_000_000 },
+      ],
+    };
+    // $8 and $5 for the turns; half of the remaining million is 1-hour, $6.50.
+    expect(priceRunUsd(run)).toBeCloseTo(19.5, 10);
+    expect(priceRunUsd({ ...run, turnTokenUsage: [] })).toBeCloseTo(1.5 * 8 + 1.5 * 5, 10);
+  });
+
+  it("prices a record without the split at the 5-minute rate", () => {
+    const tokenUsage = { input: 0, output: 0, cacheCreationInput: 2_000_000 };
+    const turnTokenUsage = [{ turn: 1, input: 0, output: 0, cacheCreationInput: 1_000_000 }];
+    expect(priceRunUsd({ tokenUsage, turnTokenUsage, model: "claude-opus-5-6" })).toBe(10);
+  });
+
+  it("does not let a negative 1-hour share lower the cost", () => {
+    const tokenUsage = { input: 0, output: 0, cacheCreationInput: 1_000_000, cacheCreation1hInput: -2_000_000 };
+    expect(priceRunUsd({ tokenUsage, model: "claude-opus-5-6" })).toBe(5);
+  });
+
   it("never prices an unknown model as free", () => {
     expect(priceRunUsd({ tokenUsage: { input: 1_000_000, output: 0 }, model: "not-a-model" })).toBeGreaterThan(0);
   });

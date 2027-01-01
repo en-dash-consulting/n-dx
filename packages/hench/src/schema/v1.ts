@@ -871,8 +871,13 @@ export interface TokenUsage {
   input: number;
   output: number;
   cacheCreationInput?: number;
+  /** The part of `cacheCreationInput` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hInput?: number;
   cacheReadInput?: number;
 }
+
+/** Usage with every token class counted. The 1-hour share stays omitted when zero. */
+export type CountedTokenUsage = TokenUsage & Required<Omit<TokenUsage, "cacheCreation1hInput">>;
 
 /**
  * Normalized per-run token totals suitable for PRD rollup.
@@ -974,6 +979,8 @@ export interface TurnTokenUsage {
   input: number;
   output: number;
   cacheCreationInput?: number;
+  /** See {@link TokenUsage.cacheCreation1hInput}. */
+  cacheCreation1hInput?: number;
   cacheReadInput?: number;
   /** LLM vendor used for this token event (e.g. "claude", "codex"). */
   vendor?: string;
@@ -1684,6 +1691,8 @@ export interface RunReviewSpend {
   input: number;
   output: number;
   cacheCreationInput: number;
+  /** See {@link TokenUsage.cacheCreation1hInput}. */
+  cacheCreation1hInput?: number;
   cacheReadInput: number;
 }
 

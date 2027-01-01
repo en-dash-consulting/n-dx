@@ -31,7 +31,7 @@
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { priceTokens, resolveLayout, resolveModelPricing } from "@n-dx/llm-client";
+import { priceRunUsage, resolveLayout, type PricedRun, type RunUsageCounts } from "@n-dx/llm-client";
 import type { PRDItem } from "../schema/v1.js";
 
 // ---------------------------------------------------------------------------
@@ -223,50 +223,59 @@ export function aggregateItemTokenUsage(
 interface MinimalRunRecord {
   taskId?: string;
   status?: string;
-  /** The model the run actually ran on; what its tokens are priced at. */
+  /** The model the run ran on; it prices the tokens no turn with a model covers. */
   model?: string;
+  /** hench writes one combined `cached` count here in place of the cache split. */
   tokens?: Partial<ItemTokenTuple>;
-  tokenUsage?: {
-    input?: number;
-    output?: number;
-    cacheCreationInput?: number;
-    cacheReadInput?: number;
-  };
+  tokenUsage?: RunUsageCounts;
+  /** Usage per turn, each with the model that spent it; it only sets the price. */
+  turnTokenUsage?: PricedRun["turnTokenUsage"];
 }
 
 /**
- * What one run's tokens cost, at the model that run recorded.
+ * What one run's tokens cost: each turn at its own model, the rest of the
+ * tuple at the run's ({@link priceRunUsage}).
  *
  * Priced per run rather than over the summed rollup: a task's Haiku and Opus
  * runs bill an order of magnitude apart, so one blended rate over the total
- * would be wrong for every item that mixed them. A run with no model, or one
- * `resolveModelPricing` does not know, prices at the fallback rate — the same
- * rate `rex usage` quotes for it, rather than silently contributing nothing.
+ * would be wrong for every item that mixed them. Usage with no model, or one
+ * the price table does not know, prices at the fallback rate — the same rate
+ * `rex usage` quotes for it, rather than silently contributing nothing.
  */
 function costOf(run: MinimalRunRecord, tuple: ItemTokenTuple): number {
-  const { pricing } = resolveModelPricing(run.model ?? "");
-  return priceTokens(
-    {
-      inputTokens: tuple.input,
-      outputTokens: tuple.output,
-      cacheCreationTokens: tuple.cacheCreation,
-      cacheReadTokens: tuple.cacheRead,
+  return priceRunUsage({
+    model: run.model,
+    tokenUsage: {
+      input: tuple.input,
+      output: tuple.output,
+      cacheCreationInput: tuple.cacheCreation,
+      cacheCreation1hInput: run.tokenUsage?.cacheCreation1hInput,
+      cacheReadInput: tuple.cacheRead,
     },
-    pricing,
-  ).totalRaw;
+    turnTokenUsage: run.turnTokenUsage,
+  }).totalRaw;
 }
 
+/**
+ * One run's tuple, from its `tokens` block when it has one.
+ *
+ * hench writes that block with a single combined `cached` count, which cannot
+ * be priced: writes and reads bill at very different rates. The split then
+ * comes from `tokenUsage`; the block's `total` already includes it.
+ */
 function tokensFromRecord(run: MinimalRunRecord): ItemTokenTuple {
+  const u = run.tokenUsage;
   if (run.tokens) {
-    const input = run.tokens.input ?? 0;
-    const output = run.tokens.output ?? 0;
-    const cacheCreation = run.tokens.cacheCreation ?? 0;
-    const cacheRead = run.tokens.cacheRead ?? 0;
-    const total = run.tokens.total ?? input + output + cacheCreation + cacheRead;
+    const block = run.tokens;
+    const input = block.input ?? 0;
+    const output = block.output ?? 0;
+    const total = block.total ?? input + output + (block.cacheCreation ?? 0) + (block.cacheRead ?? 0);
+    const hasSplit = block.cacheCreation !== undefined || block.cacheRead !== undefined;
+    const cacheCreation = (hasSplit ? block.cacheCreation : u?.cacheCreationInput) ?? 0;
+    const cacheRead = (hasSplit ? block.cacheRead : u?.cacheReadInput) ?? 0;
     const tuple = { input, output, cacheCreation, cacheRead, total };
     return { ...tuple, costUsd: costOf(run, tuple) };
   }
-  const u = run.tokenUsage;
   if (!u) return zeroTuple();
   const input = u.input ?? 0;
   const output = u.output ?? 0;

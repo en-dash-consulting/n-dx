@@ -54,6 +54,20 @@ describe("parseTokenUsage", () => {
     });
   });
 
+  it("keeps the 1-hour share of cache writes, and accumulates it apart from the counts", () => {
+    const usage = parseTokenUsage({
+      input_tokens: 10,
+      output_tokens: 5,
+      cache_creation_input_tokens: 500,
+      cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 400 },
+    });
+    expect(usage).toEqual({ input: 10, output: 5, cacheCreationInput: 500, cacheCreation1hInput: 400 });
+
+    const total = emptyAnalyzeTokenUsage();
+    accumulateTokenUsage(total, usage);
+    expect(total).toMatchObject({ cacheCreationInputTokens: 500, cacheCreation1hInputTokens: 400 });
+  });
+
   it("omits cache fields when they are zero", () => {
     const usage = parseTokenUsage({
       input_tokens: 100,

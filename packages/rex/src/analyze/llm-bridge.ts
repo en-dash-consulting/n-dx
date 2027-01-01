@@ -276,6 +276,7 @@ export async function spawnClaude(
           outputTokens: failure.tokenUsage?.output ?? 0,
           cacheReadInputTokens: failure.tokenUsage?.cacheReadInput ?? 0,
           cacheCreationInputTokens: failure.tokenUsage?.cacheCreationInput ?? 0,
+          cacheCreation1hInputTokens: failure.tokenUsage?.cacheCreation1hInput,
         }),
       });
     }

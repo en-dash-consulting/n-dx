@@ -73,7 +73,7 @@
 import { realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join, resolve } from "node:path";
-import { exec as llmExec, isAuthError, redactSecrets, vendorSessionDriver } from "@n-dx/llm-client";
+import { cacheWrite1hShare, exec as llmExec, isAuthError, redactSecrets, vendorSessionDriver } from "@n-dx/llm-client";
 import type { SessionTurnStatus } from "@n-dx/llm-client";
 import { SIDECAR_COMMAND, recordDashboardUsage, tokenFields } from "./dashboard-usage.js";
 import { estimateCostFromTotals, prdLayout, type CostEstimate } from "./rex-gateway.js";
@@ -686,8 +686,14 @@ function readTarget(body: Record<string, unknown>): PacketTarget | undefined | E
 }
 
 function sessionResponse(registry: SidecarSessionRegistry, session: SidecarSessionRecord): SidecarSessionResponse {
-  const { input, output, cacheCreationInput = 0, cacheReadInput = 0 } = session.tokens;
-  const totals = { inputTokens: input, outputTokens: output, cacheCreationTokens: cacheCreationInput, cacheReadTokens: cacheReadInput };
+  const { input, output, cacheCreationInput = 0, cacheCreation1hInput, cacheReadInput = 0 } = session.tokens;
+  const totals = {
+    inputTokens: input,
+    outputTokens: output,
+    cacheCreationTokens: cacheCreationInput,
+    ...cacheWrite1hShare(cacheCreationInput, cacheCreation1hInput),
+    cacheReadTokens: cacheReadInput,
+  };
   // A session with no pinned model has none to price by: its tokens reach the
   // estimate as the unattributed residual, at the labelled fallback rate.
   const estimatedCost = estimateCostFromTotals(totals, session.model ? { [session.model]: totals } : undefined);

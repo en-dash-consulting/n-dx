@@ -394,6 +394,27 @@ describe("hench record", () => {
       expect(run.tokens?.total).toBe(2 + 150 + 4 + 5000);
     });
 
+    it("stores the 1-hour share of the cache writes without changing any count", async () => {
+      const split = (uuid: string, oneHour: number) => {
+        const line = JSON.parse(message(uuid, 10));
+        line.message.usage.cache_creation = { ephemeral_5m_input_tokens: 2 - oneHour, ephemeral_1h_input_tokens: oneHour };
+        return JSON.stringify(line);
+      };
+      const plain = await writeTranscript("plain.jsonl", [message("a", 10), message("b", 10)]);
+      const withSplit = await writeTranscript("split.jsonl", [split("a", 2), split("b", 0)]);
+
+      await cmdRecord(projectDir, { task: "PLAIN", transcript: plain, session: "s-plain" });
+      await cmdRecord(projectDir, { task: "SPLIT", transcript: withSplit, session: "s-split" });
+
+      const runs = await listRuns(henchDir);
+      const [plainRun, splitRun] = ["PLAIN", "SPLIT"].map((id) => runs.find((r) => r.taskId === id)!);
+      expect(splitRun.tokenUsage).toEqual({ ...plainRun.tokenUsage, cacheCreation1hInput: 2 });
+      expect(splitRun.tokens).toEqual(plainRun.tokens);
+      const notes = vi.mocked(console.log).mock.calls.flat().filter((line) => /tokens \(fresh/.test(String(line)));
+      expect(notes).toHaveLength(2);
+      expect(notes[1]).toBe(notes[0]);
+    });
+
     it("claims only what is new when one session records twice", async () => {
       // The case this exists for: a single Claude Code session completing several
       // tasks. Without a watermark both records would claim the whole session.
