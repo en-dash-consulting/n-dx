@@ -26,9 +26,8 @@ import { constants } from "node:fs";
 import type { Stats } from "node:fs";
 import { lstat, mkdir, open, readFile, readlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { exec } from "../../process/exec.js";
 import { captureRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
-import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
+import { matchesProjectPath } from "../../store/artifacts.js";
 import { isTestFilePath } from "../../tools/cleanup-transformations.js";
 import type {
   RunQuickCheckRecord,
@@ -42,8 +41,7 @@ import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js
 import type { ReviewFinding } from "./adversarial-review.js";
 import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
 import type { FileCopies } from "./file-copies.js";
-import { listUntrackedPaths } from "./review.js";
-import { GIT_MAX_BUFFER, readGit, readIgnored } from "./review-repairs.js";
+import { readGit, readIgnored } from "./review-repairs.js";
 
 /**
  * The reviewer prompt used in the trials (2026-12-29 to 2026-12-30). The
@@ -71,7 +69,6 @@ Answer with one JSON object and nothing else:
  */
 export const QUICK_REVIEW_DIFF_CHAR_LIMIT = 200_000;
 
-const GIT_TIMEOUT_MS = 30_000;
 /** Entries git used to ignore that are named; the rest are counted. */
 const UNIGNORED_NAMES_SHOWN = 10;
 
@@ -337,7 +334,7 @@ function shortenUnignored(entries: readonly string[]): string[] {
     : [...entries];
 }
 
-/** The repository-relative `paths` that are on disk now; a link counts, whatever it points to. Throws when git fails. */
+/** The repository-relative `paths` that are on disk now; a link counts, whatever it points to. Throws when git or a check fails. */
 export async function pathsOnDisk(projectDir: string, paths: readonly string[]): Promise<string[]> {
   if (paths.length === 0) return [];
   const root = (await readGit(projectDir, ["rev-parse", "--show-toplevel"])).trim();
@@ -351,8 +348,9 @@ async function isOnDisk(abs: string): Promise<boolean> {
     return true;
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
-    // Any other error does not say the path is gone.
-    return code !== "ENOENT" && code !== "ENOTDIR";
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    // Any other error says neither that the path is there nor that it is gone.
+    throw err;
   }
 }
 
@@ -371,7 +369,8 @@ async function isOnDisk(abs: string): Promise<boolean> {
  * moved to another name is not recognised, since builds remove ignored files
  * all the time.
  *
- * @throws when git fails, so the caller can name why the reviewers saw nothing.
+ * @throws when git fails or a file cannot be read, so the caller can name why
+ * the reviewers saw nothing: part of a change must not pass for all of it.
  */
 export async function collectQuickReviewDiff(
   projectDir: string,
@@ -379,26 +378,22 @@ export async function collectQuickReviewDiff(
   opts: CollectQuickReviewDiffOptions,
 ): Promise<QuickReviewDiff> {
   const limit = opts.limit ?? QUICK_REVIEW_DIFF_CHAR_LIMIT;
-  const git = async (args: string[]): Promise<string> => {
-    const result = await exec("git", args, { cwd: projectDir, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BUFFER });
-    if (result.exitCode !== 0) {
-      throw new Error(`git ${args[0] === "-c" ? args[2] : args[0]} failed: ${(result.stderr || result.error?.message || "").trim()}`);
-    }
-    return result.stdout;
-  };
   // Pathspecs are relative to the project; the names git prints are relative
-  // to the repository, as listUntrackedPaths' are.
+  // to the repository.
   const exclude = opts.bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
   const diffArgs = (...extra: string[]) =>
     ["-c", "core.quotePath=false", "diff", ...QUICK_REVIEW_GIT_DIFF_ARGS, ...extra, base ?? "HEAD", "--", ".", ...exclude];
-  const [top, repoPrefix, diff, nameStatus, untracked] = await Promise.all([
-    git(["rev-parse", "--show-toplevel"]),
-    repoRelativePrefix(projectDir),
-    git(diffArgs()),
-    git(diffArgs("--name-status", "-z")),
-    listUntrackedPaths(projectDir, GIT_TIMEOUT_MS),
+  // Checked reads only: `repoRelativePrefix` and `listUntrackedPaths` read a failed git as an empty answer.
+  const [top, prefix, diff, nameStatus, others] = await Promise.all([
+    readGit(projectDir, ["rev-parse", "--show-toplevel"]),
+    readGit(projectDir, ["rev-parse", "--show-prefix"]),
+    readGit(projectDir, diffArgs()),
+    readGit(projectDir, diffArgs("--name-status", "-z")),
+    readGit(projectDir, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"]),
   ]);
   const root = top.trim();
+  const repoPrefix = prefix.replace(/\r?\n$/, "");
+  const untracked = others.split("\0").filter(Boolean);
   const baseline = new Set(opts.baselineUntracked ?? []);
   // A nested repository is `dir/` while untracked and `dir` once added.
   const bare = (path: string): string => path.replace(/\/$/, "");
@@ -463,7 +458,7 @@ const UNTRACKED_OPEN_FLAGS =
 
 /**
  * The diff for one untracked entry, or undefined when it is too large to show.
- * Only a regular file is ever read.
+ * Only a regular file is ever read. Throws when the entry cannot be read.
  *
  * @param check - test seam: what the path is, before it is opened.
  */
@@ -476,22 +471,18 @@ export async function untrackedFileDiff(
   const leftOut = (kind: string): string =>
     `diff --git a/${path} b/${path}\nnew ${kind} (not committed yet), contents left out\n`;
   if (path.endsWith("/")) return leftOut("nested git repository");
+  const entry = await check(abs);
+  if (entry.isSymbolicLink()) return newLinkDiff(path, await readlink(abs));
+  if (!entry.isFile()) return leftOut("special file");
+  const handle = await open(abs, UNTRACKED_OPEN_FLAGS);
   try {
-    const entry = await check(abs);
-    if (entry.isSymbolicLink()) return newLinkDiff(path, await readlink(abs));
-    if (!entry.isFile()) return leftOut("special file");
-    const handle = await open(abs, UNTRACKED_OPEN_FLAGS);
-    try {
-      const opened = await handle.stat();
-      if (!opened.isFile()) return leftOut("special file");
-      if (opened.size > limit) return undefined;
-      const bytes = await handle.readFile();
-      return bytes.includes(0) ? leftOut("binary file") : newFileDiff(path, bytes.toString("utf-8"));
-    } finally {
-      await handle.close();
-    }
-  } catch (err) {
-    return `diff --git a/${path} b/${path}\nnew file (not committed yet), could not be read: ${(err as Error).message}\n`;
+    const opened = await handle.stat();
+    if (!opened.isFile()) return leftOut("special file");
+    if (opened.size > limit) return undefined;
+    const bytes = await handle.readFile();
+    return bytes.includes(0) ? leftOut("binary file") : newFileDiff(path, bytes.toString("utf-8"));
+  } finally {
+    await handle.close();
   }
 }
 
