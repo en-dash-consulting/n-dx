@@ -706,14 +706,26 @@ describe("watchParentProcess", () => {
     expect(onParentGone).not.toHaveBeenCalled();
   });
 
-  it("takes a parent that died before the watch started as gone, given the channel it spawned", async () => {
+  it("takes a parent that died before the watch started as gone, given the channel it closed", async () => {
     // POSIX: already reparented, so the pid no longer names this process's parent.
-    for (const evidence of [{ channel: Object.assign(new EventEmitter(), { unref: vi.fn() }) }, { channel: null, channelClosed: () => true }]) {
-      const onParentGone = vi.fn();
-      watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, intervalMs: 100, ...evidence });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(onParentGone).toHaveBeenCalledTimes(1);
-    }
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, intervalMs: 100, channel: null, channelClosed: () => true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps running on a dead pid that is not its parent's while its channel is open, until that closes", async () => {
+    // Open: a launcher that is alive passed on a stale value. Closing: that
+    // launcher is gone, or it died before the watch and the close was unread.
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100, channel, channelClosed: () => false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    expect(channel.unref).toHaveBeenCalledTimes(1);
+    channel.emit("disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a live pid that is not its parent's alone, even with a channel", async () => {
