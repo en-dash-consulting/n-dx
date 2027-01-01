@@ -17,9 +17,11 @@
  *  1. `pnpm build`, then `pnpm deploy --prod` of @n-dx/core: the same files an
  *     npm install of @n-dx/core would contain.
  *  2. Lay them out as an npm install (`node_modules/@n-dx/core` beside its
- *     hoisted dependencies), drop files nothing runs (source maps, type
- *     declarations, third-party Markdown), and pack them into one
- *     brotli-compressed payload.
+ *     hoisted dependencies), replace the rex and hench CLI entries with
+ *     esbuild bundles (scripts/bundle-clis.mjs: faster starts, most of all in
+ *     the sealed Mac app, which checks every module it loads), drop files
+ *     nothing runs (source maps, type declarations, third-party Markdown),
+ *     and pack them into one brotli-compressed payload.
  *  3. Build a Node SEA blob from the launcher, the payload and a manifest, and
  *     inject it into a Node binary for each target. The blob is portable, but
  *     it must be injected into the same Node version that made it, so other
@@ -53,6 +55,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { execFileSyncCli, spawnSyncCli } from "../packages/core/win-spawn.js";
+import { bundleClis } from "./bundle-clis.mjs";
 import { invokedDirectly } from "./lib/invoked-directly.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -530,6 +533,8 @@ async function main(argv) {
     run("pnpm", ["build"]);
   }
   const stageDir = stageInstall();
+  log("bundling the rex and hench CLIs");
+  await bundleClis(join(stageDir, "node_modules"));
   const payload = packPayload(stageDir);
   const { blob, manifest } = buildBlob(payload);
   writeRuntimeSource(payload, manifest);
