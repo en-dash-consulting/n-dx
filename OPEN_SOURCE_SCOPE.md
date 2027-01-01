@@ -42,6 +42,7 @@ released together; the member list is the `fixed` group in
 | `packages/lang-terraform` | `@n-dx/lang-terraform` | Elastic-2.0 | Terraform language pack for sourcevision |
 | `packages/graview` | `@n-dx/graview` | Elastic-2.0 | Graview projection of the PRD, analysis and runs |
 | `packages/graview-face` | `@n-dx/graview-face` | Elastic-2.0 | Product face app on Graview, run by `ndx graview serve` |
+| `packages/simple` | `@n-dx/simple` | Elastic-2.0 | Plain-language front end for the product loop, run by `ndx simple` |
 | `packages/web` | `@n-dx/web` | Elastic-2.0 | Dashboard and MCP HTTP server |
 
 Also included and covered by ELv2:

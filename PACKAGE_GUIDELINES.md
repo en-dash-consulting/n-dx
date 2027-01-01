@@ -195,6 +195,7 @@ All eight packages are published under the `@n-dx/` scope:
 | `@n-dx/web` | _(library only)_ |
 | `@n-dx/graview` | `ndx-graview` (spawned by `ndx graview`) |
 | `@n-dx/graview-face` | `ndx-graview-face` (the product's dev server; run by `ndx graview serve`) |
+| `@n-dx/simple` | `ndx-simple` (run by `ndx simple`) |
 
 The bare `rex` / `sourcevision` / `sv` / `hench` names are **bin aliases declared in
 `package.json`**, not package names — they exist so the CLIs can be invoked directly
