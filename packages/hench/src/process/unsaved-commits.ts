@@ -72,32 +72,37 @@ async function readCommit(projectDir: string, commit: string | undefined): Promi
   return { parents: [...head.matchAll(/^parent (\S+)$/gm)].map((match) => match[1]!), message: stdout.slice(head.length) };
 }
 
-/** The last two places HEAD was at, the newest first, as its reflog has them. None without a commit or a reflog. */
+/** HEAD's moves as its reflog has them, the newest first. None without a commit or a reflog. */
 async function readMoves(projectDir: string, head: string | undefined): Promise<string[]> {
   if (!head) return [];
-  const args = ["log", "-g", "-2", "--no-show-signature", "--date=raw", "--format=%H %gd %gs", "HEAD"];
+  const args = ["log", "-g", "-500", "--no-show-signature", "--date=raw", "--format=%H %gd %gs", "HEAD"];
   return (await execCheckedGit(projectDir, args, GIT_TIMEOUT)).stdout.split("\n").filter(Boolean);
 }
 
-/** Where HEAD was before a commit of n-dx's: the commit, and the newest entry of its reflog. */
-interface Before {
-  head: string | undefined;
-  move: string | undefined;
+/** A move that is a commit being made or amended. A stash, a reset on the spot and a switch move HEAD too. */
+const MAKES_COMMIT = /^\S+ HEAD@\{[^}]*\} commit(?: \(\w+\))?:/;
+
+/**
+ * The commits git made at HEAD since the move `since`, each once. Undefined
+ * without a reflog, which says nothing; none when `since` is gone from it.
+ */
+async function commitsMade(projectDir: string, since: string | undefined): Promise<string[] | undefined> {
+  const moves = await readMoves(projectDir, "HEAD");
+  if (since === undefined && moves.length === 0) return undefined;
+  const fresh = moves.slice(0, since === undefined ? undefined : Math.max(moves.lastIndexOf(since), 0));
+  return [...new Set(fresh.filter((move) => MAKES_COMMIT.test(move)).map((move) => move.split(" ")[0]!))];
 }
 
 /**
- * Whether HEAD is the commit n-dx just made and none the person made meanwhile:
- * it follows `before`, or takes its place when n-dx amended. One they amended,
- * or made in its place, does so too, but then HEAD moved more than once. After
- * a commit that was stopped the one that follows can be theirs, so it must name
- * n-dx as well.
+ * Whether `commit` can be the one n-dx tried to make: it follows `before`, or
+ * takes its place when n-dx amended. After a commit that was stopped such a one
+ * can be the person's, so it must name n-dx as well.
  */
-async function isHeadOwn(projectDir: string, before: Before, how: { amends: boolean; isStopped: boolean }): Promise<boolean> {
-  const [newest, previous] = await readMoves(projectDir, "HEAD");
-  // Without a reflog there is no new entry, and the parents have to do.
-  if (newest !== before.move && previous !== before.move) return false;
-  const { parents, message } = await readCommit(projectDir, "HEAD");
-  const expected = how.amends ? (await readCommit(projectDir, before.head)).parents : before.head ? [before.head] : [];
+async function isLikeOwn(
+  projectDir: string, commit: string, before: string | undefined, how: { amends: boolean; isStopped: boolean },
+): Promise<boolean> {
+  const { parents, message } = await readCommit(projectDir, commit);
+  const expected = how.amends ? (await readCommit(projectDir, before)).parents : before ? [before] : [];
   return parents.join() === expected.join() && (!how.isStopped || /^N-DX(-\w+)?: /m.test(message));
 }
 
@@ -131,12 +136,15 @@ export async function commitAndSettle(
   const before = getCurrentHead(projectDir);
   const move = (await readMoves(projectDir, before))[0];
   const staged = await readStaged(projectDir);
+  // Put right only when it still is as n-dx made it. The person can have amended it, made it again or put
+  // another on top: theirs is never written again. What a hook put into n-dx's then is found by the checks after it.
   const settle = async (isStopped: boolean): Promise<boolean> => {
-    if (getCurrentHead(projectDir) === before) return false;
-    // Theirs is never written again. What a hook put into n-dx's is found by the checks after it.
-    const made = getCurrentHead(projectDir);
-    if (!await isHeadOwn(projectDir, { head: before, move }, { amends: opts.amends ?? false, isStopped })) return false;
-    await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made });
+    const head = getCurrentHead(projectDir);
+    if (head === undefined || head === before) return false;
+    const made = await commitsMade(projectDir, move) ?? [head];
+    if (made.length !== 1 || made[0] !== head) return false;
+    if (!await isLikeOwn(projectDir, head, before, { amends: opts.amends ?? false, isStopped })) return false;
+    await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged, made: head });
     return true;
   };
   const start = keepUnsavedStart(projectDir);

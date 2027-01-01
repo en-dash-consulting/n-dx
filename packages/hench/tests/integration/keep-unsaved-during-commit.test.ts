@@ -53,6 +53,15 @@ const TAKES_OVER: ReadonlyArray<[string, string[]]> = [
     "git reset -q --soft HEAD~1", "git add notes.txt", "git commit -q --no-verify -m 'my own work'", "git rev-parse HEAD > .git/persons",
   ]],
 ];
+/** What moves HEAD and makes no commit, by the hook it happens in: n-dx's commit is still its own. */
+const MOVES_ONLY: ReadonlyArray<[string, "pre-commit" | "post-commit", string[]]> = [
+  ["a hook stashes what is not staged, and takes it back", "pre-commit", ["git stash push -q --keep-index", "git stash pop -q"]],
+  ["a hook resets the index", "pre-commit", ["git reset -q"]],
+  ["somebody stashes their files, and takes them back", "post-commit", person("git stash -q", "git stash pop -q --index")],
+  ["somebody looks at another branch", "post-commit", person(
+    "git stash -q", "git switch -q --detach HEAD~1", "git switch -q -", "git stash pop -q --index",
+  )],
+];
 const inCommit = (commit: string): string[] =>
   p.git("show", "--no-renames", "--name-only", "--format=", commit).split("\n")
     .filter((path) => path && !path.includes(".rex/")).sort();
@@ -149,6 +158,32 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
     expect(run.status).toBe("failed");
     expect(run.error).toMatch(/committed while it was running:\n[^]* {2}notes\.txt/);
     expect(p.output()).not.toContain("out of it.");
+  });
+
+  it.each(MOVES_ONLY)("is not what n-dx takes its own for when %s", async (_what, hook, lines) => {
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", ...(hook === "pre-commit" ? lines : []), "git add -A");
+    if (hook === "post-commit") p.hook(hook, ...once(...lines));
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status, run.error).toBe("completed");
+    expect(inCommit("HEAD").filter((path) => /keep|other|notes/.test(path))).toEqual([]);
+    expect(p.output()).toContain("out of it.");
+  });
+
+  it("is not needed for their files to stay in n-dx's: a branch they made there keeps it, and the run says so", async () => {
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", "git add -A");
+    p.hook("post-commit", ...once("git switch -q -c other"));
+    const branch = p.git("symbolic-ref", "--short", "HEAD").trim();
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([inCommit(branch), run.status]).toEqual([expect.arrayContaining(["notes.txt"]), "failed"]);
+    expect(run.error).toContain("  notes.txt");
   });
 
   it("is told from n-dx's also where git keeps no reflog, by what it follows", async () => {

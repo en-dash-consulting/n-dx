@@ -279,8 +279,9 @@ passwords.
 - When somebody makes a new commit while a hook of n-dx's commit runs, or amends
   n-dx's or makes it again, every commit stays as it is, and the run fails when
   one holds a file that was unsaved or ignored before. A hook that amends n-dx's
-  commit counts as somebody. Git's reflog says so; without one, only a commit
-  that follows n-dx's is recognized.
+  commit counts as somebody. One that stashes, or resets to where it is, does
+  not. Git's reflog says so; without one, only a commit that follows n-dx's is
+  recognized.
 - A new file that holds the same as one that was unsaved is part of the build's
   work: it is committed, and the run names it and stays completed. Content git
   had before the run does not count. One a commit hook adds is taken out of the
