@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "e8c0561c-a954-48e0-94bc-6c74f398404e":
+    status: "completed"
+    startedAt: "2027-01-01T00:46:09.686Z"
+    completedAt: "2027-01-01T00:54:12.747Z"
+    endedAt: "2027-01-01T00:54:12.747Z"
+    activeIntervals: [{"end":"2027-01-01T00:54:12.747Z","start":"2027-01-01T00:46:09.686Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "chargeSpawnToRun records what it charges per run in memory; the heartbeat adds it to the executor's usage instead of dropping it."
+    appliedAt: "2027-01-01T00:54:12.747Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2027-01-01T00:42:29.425Z"
-    lastModified: "2027-01-01T00:42:29.425Z"
+    lastModified: "2027-01-01T00:54:12.747Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

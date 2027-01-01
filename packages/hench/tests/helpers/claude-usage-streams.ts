@@ -6,6 +6,8 @@
  * placeholder; the `result` line holds the true output count.
  */
 
+import type { TurnTokenUsage } from "../../src/schema/index.js";
+
 export interface ExpectedUsage {
   input: number;
   output: number;
@@ -13,6 +15,19 @@ export interface ExpectedUsage {
   /** Only on streams that carry the cache-duration split. */
   cacheCreation1hInput?: number;
   cacheReadInput: number;
+}
+
+/** What a run's per-turn rows add up to, in every token field. */
+export function sumRows(rows: readonly TurnTokenUsage[]): ExpectedUsage {
+  const sum: ExpectedUsage = { input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
+  for (const row of rows) {
+    if (row.cacheCreation1hInput) sum.cacheCreation1hInput = (sum.cacheCreation1hInput ?? 0) + row.cacheCreation1hInput;
+    sum.input += row.input;
+    sum.output += row.output;
+    sum.cacheCreationInput += row.cacheCreationInput ?? 0;
+    sum.cacheReadInput += row.cacheReadInput ?? 0;
+  }
+  return sum;
 }
 
 export interface UsageStream {
@@ -47,7 +62,7 @@ export function usageResultLine(numTurns: number, counts: Counts): Record<string
  * The line with the split of its cache writes, as the CLI prints it: the main
  * conversation writes to the 1-hour cache and subagents to the 5-minute one.
  */
-function withCacheSplit(line: Record<string, unknown>): Record<string, unknown> {
+export function withCacheSplit(line: Record<string, unknown>): Record<string, unknown> {
   const holder = (line.message ?? line) as { usage: Record<string, number> };
   const writes = holder.usage.cache_creation_input_tokens;
   const oneHour = line.parent_tool_use_id ? 0 : writes;

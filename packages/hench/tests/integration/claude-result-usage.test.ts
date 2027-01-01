@@ -16,7 +16,7 @@ import { checkTokenBudget } from "../../src/agent/lifecycle/token-budget.js";
 import { formatTokenReport } from "../../src/cli/token-logging.js";
 import { loadConfig } from "../../src/store/config.js";
 import { loadRun } from "../../src/store/runs.js";
-import { normalizeRunTokens, type TurnTokenUsage } from "../../src/schema/index.js";
+import { normalizeRunTokens } from "../../src/schema/index.js";
 import { removeTempDir } from "../../../../tests/temp-dir.mjs";
 import { cleanupProjectDir } from "../helpers/index.js";
 import { createScriptedClaudeCli, setupScriptedProject } from "../helpers/scripted-claude-cli.js";
@@ -27,22 +27,10 @@ import {
   SUBAGENT_SESSION,
   TWO_RESULTS,
   messageLine,
+  sumRows,
   usageResultLine,
-  type ExpectedUsage,
   type UsageStream,
 } from "../helpers/claude-usage-streams.js";
-
-function sumRows(rows: readonly TurnTokenUsage[]): ExpectedUsage {
-  const sum: ExpectedUsage = { input: 0, output: 0, cacheCreationInput: 0, cacheReadInput: 0 };
-  for (const row of rows) {
-    if (row.cacheCreation1hInput) sum.cacheCreation1hInput = (sum.cacheCreation1hInput ?? 0) + row.cacheCreation1hInput;
-    sum.input += row.input;
-    sum.output += row.output;
-    sum.cacheCreationInput += row.cacheCreationInput ?? 0;
-    sum.cacheReadInput += row.cacheReadInput ?? 0;
-  }
-  return sum;
-}
 
 describe.each([
   ["event pipeline", true],
