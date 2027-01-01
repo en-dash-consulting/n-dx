@@ -253,7 +253,14 @@ items:
     lastModified: "2026-12-31T00:26:09.931Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f8065f8c-1814-4d82-a4d5-72c410544628":
-    lastModified: "2027-01-01T02:58:55.122Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:59:12.036Z"
+    completedAt: "2027-01-01T03:09:41.840Z"
+    endedAt: "2027-01-01T03:09:41.840Z"
+    activeIntervals: [{"end":"2027-01-01T03:09:41.840Z","start":"2027-01-01T02:59:12.036Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The record of what git ignored now lists the files inside each ignored folder, within bounds, so a file added there later is the task's own."
+    lastModified: "2027-01-01T03:09:41.840Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f81a26ba-b013-4f38-aaf9-bd0edf743c44":
     status: "completed"

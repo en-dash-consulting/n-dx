@@ -12,15 +12,16 @@
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../../store/artifacts.js";
 import type { RunUnignored } from "../../schema/index.js";
 import { exec } from "../../process/exec.js";
-import { readGit, readIgnored } from "./review-repairs.js";
+import { readIgnored, type IgnoredPaths } from "./ignored-paths.js";
+import { readGit } from "./review-repairs.js";
 
-/** Whether git ignored a repository-relative path before the run, or why that is not known. */
-export type IgnoredBeforeRun = { wasIgnored: (path: string) => boolean } | { unavailable: string };
+/** What git ignored before the run, or why that is not known. */
+export type IgnoredBeforeRun = IgnoredPaths | { unavailable: string };
 
 /** One checked read, before the agent starts. Undefined outside git, where there is nothing to guard. */
 export async function readIgnoredBeforeRun(projectDir: string): Promise<IgnoredBeforeRun | undefined> {
   try {
-    return { wasIgnored: await readIgnored(projectDir) };
+    return await readIgnored(projectDir);
   } catch (err) {
     const inside = await exec("git", ["rev-parse", "--git-dir"], {
       cwd: projectDir, timeout: 15_000, env: { ...process.env, LC_ALL: "C" },
@@ -31,30 +32,11 @@ export async function readIgnoredBeforeRun(projectDir: string): Promise<IgnoredB
   }
 }
 
-/**
- * The entry git listed when it ignored `path`: the outermost ignored folder
- * it is in, else the path itself. Undefined when git did not ignore it.
- */
-export function ignoredEntry(path: string, wasIgnored: (path: string) => boolean): string | undefined {
-  for (let slash = path.indexOf("/"); slash !== -1; slash = path.indexOf("/", slash + 1)) {
-    const folder = path.slice(0, slash + 1);
-    if (wasIgnored(folder)) return folder;
-  }
-  if (wasIgnored(path)) return path;
-  // A nested repository is `dir/` while ignored and `dir` once added.
-  return wasIgnored(`${path}/`) ? `${path}/` : undefined;
-}
-
 /** `paths` hench may stage: none git ignored before the run, and none at all when that is not known. */
 export function stageable(paths: readonly string[], before: IgnoredBeforeRun | undefined): string[] {
   if (!before) return [...paths];
   if ("unavailable" in before) return [];
-  return paths.filter((path) => ignoredEntry(path, before.wasIgnored) === undefined);
-}
-
-/** The entries behind those of `paths` git ignored before the run, a folder once. */
-export function ignoredEntries(paths: readonly string[], wasIgnored: (path: string) => boolean): string[] {
-  return [...new Set(paths.flatMap((path) => ignoredEntry(path, wasIgnored) ?? []))].sort();
+  return paths.filter((path) => !before.wasIgnored(path));
 }
 
 /**
@@ -75,7 +57,7 @@ export async function readUnignored(
     const repoPrefix = await repoRelativePrefix(projectDir);
     const visible = status.split("\0").filter(Boolean).map((entry) => entry.slice(3))
       .filter((path) => !isHenchRuntimeArtifact(path, repoPrefix));
-    const paths = ignoredEntries(visible, before.wasIgnored);
+    const paths = before.name(visible);
     return paths.length > 0 ? { paths } : undefined;
   } catch (err) {
     return { paths: [], unknown: (err as Error).message };
@@ -84,6 +66,8 @@ export async function readUnignored(
 
 /** Those of `paths` that none of `unignored` covers. */
 export function withoutUnignored(paths: readonly string[], unignored: RunUnignored | undefined): string[] {
-  const entries = new Set(unignored?.paths);
-  return paths.filter((path) => ignoredEntry(path, (candidate) => entries.has(candidate)) === undefined);
+  const names = unignored?.paths ?? [];
+  // A nested repository is `dir/` while untracked and `dir` once added.
+  return paths.filter((path) => !names.some((name) =>
+    path === name || (name.endsWith("/") && `${path}/`.startsWith(name))));
 }

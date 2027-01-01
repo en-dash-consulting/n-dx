@@ -41,8 +41,9 @@ import { REVIEW_REPORT_SUBDIR, parseReviewReport } from "./adversarial-review.js
 import type { ReviewFinding } from "./adversarial-review.js";
 import { diffSinceCopies, writePatchSinceCopies } from "./file-copies.js";
 import type { FileCopies } from "./file-copies.js";
-import { ignoredEntry, readIgnoredBeforeRun } from "./ignored-before-run.js";
+import { readIgnoredBeforeRun } from "./ignored-before-run.js";
 import type { IgnoredBeforeRun } from "./ignored-before-run.js";
+import type { IgnoredPaths } from "./ignored-paths.js";
 import { readGit } from "./review-repairs.js";
 
 /**
@@ -271,8 +272,8 @@ export interface QuickReviewBaseline {
   baselineDirty: readonly string[];
   /** Those of both lists that were on disk when the run started, from {@link pathsOnDisk}. */
   baselineOnDisk: readonly string[];
-  /** Whether git ignored a repository-relative path, or a folder it is in. */
-  wasIgnored: (path: string) => boolean;
+  /** What git ignored. */
+  ignored: IgnoredPaths;
   /** The checkout the run started in: after a move the diff is another branch's. */
   origin: RunGitOrigin;
 }
@@ -309,7 +310,7 @@ export async function readQuickReviewBaseline(
         baselineDirty,
         baselineUntracked: entries.filter((entry) => entry.startsWith("?? ")).map((entry) => entry.slice(3)),
         baselineOnDisk: await pathsOnDisk(projectDir, baselineDirty),
-        wasIgnored: ignored.wasIgnored,
+        ignored,
         origin,
       },
     };
@@ -357,10 +358,10 @@ async function isOnDisk(abs: string): Promise<boolean> {
  * added may be that one moved, so all of those are named and none is shown.
  * A file the task copies is not covered: its source stays where it was.
  *
- * A path git ignored before the run, or in a folder it ignored, is named and
- * never shown, committed by the run or not. That goes by path: an ignored file
- * moved to another name is not recognised, since builds remove ignored files
- * all the time.
+ * A path git ignored before the run is named and never shown, committed by the
+ * run or not; a file the run added to a folder git ignored is shown. That goes
+ * by path: an ignored file moved to another name is not recognised, since
+ * builds remove ignored files all the time.
  *
  * @throws when git fails or a file cannot be read, so the caller can name why
  * the reviewers saw nothing: part of a change must not pass for all of it.
@@ -403,13 +404,7 @@ export async function collectQuickReviewDiff(
   const foldedAtStart = new Set(onDiskAtStart.map(fold));
   const mayBeMoved = (path: string): boolean => someGone || foldedAtStart.has(fold(path));
 
-  const unignored = new Set<string>();
-  /** True for a path git ignored before the run; notes the entry it belongs to. */
-  const wasIgnored = (path: string): boolean => {
-    const entry = opts.wasIgnored && ignoredEntry(path, opts.wasIgnored);
-    if (entry !== undefined) unignored.add(entry);
-    return entry !== undefined;
-  };
+  const wasIgnored = (path: string): boolean => opts.ignored?.wasIgnored(path) ?? false;
 
   const changed = parseNameStatus(nameStatus);
   const entries = pairDiffWithNames(splitGitDiff(diff), changed.map((file) => file.path)).map((entry, index) => {
@@ -420,8 +415,11 @@ export async function collectQuickReviewDiff(
       : entry;
   }).filter((entry) => !wasIgnored(entry.path));
   const listed = new Set(changed.map((file) => file.path));
-  for (const path of untracked) {
-    if (baseline.has(path) || matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix) || wasIgnored(path)) continue;
+  const candidates = untracked.filter((path) =>
+    !baseline.has(path) && !matchesProjectPath(path, opts.bookkeepingPaths, repoPrefix));
+  const unignored = opts.ignored?.name([...listed, ...candidates]) ?? [];
+  for (const path of candidates) {
+    if (wasIgnored(path)) continue;
     if (preRun.has(bare(path))) {
       // Tracked before the run, untracked now (`git rm --cached`).
       if (!listed.has(path)) entries.push({ path, test: isTestFilePath(path), preRun: true });
@@ -439,7 +437,7 @@ export async function collectQuickReviewDiff(
   }
   return {
     ...assembleQuickReviewDiff(entries, limit),
-    ...(unignored.size > 0 ? { unignored: shortenUnignored([...unignored].sort()) } : {}),
+    ...(unignored.length > 0 ? { unignored: shortenUnignored(unignored) } : {}),
   };
 }
 

@@ -95,8 +95,9 @@ import type {
   ReviewReport,
   DeferredFinding,
 } from "../analysis/adversarial-review.js";
-import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead, readIgnored } from "../analysis/review-repairs.js";
-import { ignoredEntries, ignoredEntry, readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead } from "../analysis/review-repairs.js";
+import { readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { readIgnored } from "../analysis/ignored-paths.js";
 import { changedIndexPaths, copyDirtyFiles, hashFiles, pathsInCommit, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
 import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
@@ -2135,21 +2136,20 @@ async function runQuickFixSession(
 
   const canStage = ctx.vendor !== LLM_VENDOR.CLAUDE;
   let copies: FileCopies;
-  const ignoredBeforeRun = (path: string): boolean => ignoredEntry(path, ctx.treeBefore.wasIgnored) !== undefined;
   let wasIgnored: QuickFixStart["wasIgnored"];
   let index: IndexEntries = new Map();
   try {
     copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
     const ignoredNow = await readIgnored(ctx.projectDir);
-    wasIgnored = (path) => ignoredBeforeRun(path) || ignoredNow(path);
+    wasIgnored = (path) => ctx.treeBefore.ignored.wasIgnored(path) || ignoredNow.wasIgnored(path);
     if (canStage) index = await readIndex(copies.root);
   } catch (err) {
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
   }
 
   // The session's edits to such a file could not be told from the run's, nor left out of what it reads.
-  const shownNow = ignoredEntries(
-    [...copies.files.keys()].filter((path) => !isHenchRuntimeArtifact(path, repoPrefix)), ctx.treeBefore.wasIgnored);
+  const shownNow = ctx.treeBefore.ignored.name(
+    [...copies.files.keys()].filter((path) => !isHenchRuntimeArtifact(path, repoPrefix)));
   if (shownNow.length > 0) {
     return { ...base, notStarted: `git ignored these files before the run and shows them now: ${formatExposedFiles(shownNow)}` };
   }

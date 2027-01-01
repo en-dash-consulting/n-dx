@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { serializeDocument } from "@n-dx/rex";
 import { cleanupProjectDir } from "../helpers/index.js";
@@ -108,6 +108,8 @@ describe("files git ignored before the run", () => {
     return done();
   };
   const dropsRules = (): void => write(".gitignore", "# nothing\n");
+  /** Leaves only the rules of {@link PRIVATE_FILES}. */
+  const dropsRulesExceptPrivate = (): void => write(".gitignore", RULES);
   const says = (text: string): ScriptedTurn => () => ({ lines: [{ type: "result", result: text, usage: { input_tokens: 5, output_tokens: 5 } }] });
   const nothingFound = says('{"findings":[],"summary":"none"}');
   const finds = says(JSON.stringify({
@@ -238,6 +240,108 @@ describe("files git ignored before the run", () => {
       expect(git("show", "HEAD:feature.ts")).toBe(WORK);
       expectFilesUntouched();
     });
+
+    describe("in a folder git ignored as a whole", () => {
+      const NEW = "new source\n";
+      /** Commits the rules, runs a task that adds `path` after `also`, and returns the run. */
+      const addsTo = async (rules: string, path: string, also: () => void): Promise<Run> => {
+        write(".gitignore", rules);
+        git("commit", "-qam", "test: rules");
+        cli.script(works(autoCommit, () => {
+          also();
+          write(path, NEW);
+          if (autoCommit) git("add", "--", path);
+        }), nothingFound);
+        return runLoop({ quickReview: { reviews: 1 } });
+      };
+      const expectCommitted = (run: Run, path: string, committed: string[]): void => {
+        expect([run.status, run.error]).toEqual(["completed", undefined]);
+        expect(run.unignored).toBeUndefined();
+        expect(git("show", `HEAD:${path}`)).toBe(NEW);
+        expect(git("ls-files", "--", path.split("/")[0]!).trim().split("\n")).toEqual(committed);
+        // The reviewer reads the new file and no private one.
+        expect(cli.invocations[1]!.stdin).toContain(`+${NEW}`);
+        expectFilesUntouched();
+      };
+      const NARROWED = `${RULES}.editor/*\n!.editor/settings.json\n`;
+
+      it("commits a new file the narrowed rule lets through, and not the private one", async () => {
+        write(".editor/launch.json", PRIVATE);
+        const run = await addsTo(`${RULES}.editor/\n`, ".editor/settings.json", () => write(".gitignore", NARROWED));
+        expectCommitted(run, ".editor/settings.json", [".editor/settings.json"]);
+        expect(read(".editor/launch.json")).toBe(PRIVATE);
+      });
+
+      it("commits a file that took the folder's place", async () => {
+        write("build/out.txt", PRIVATE);
+        const run = await addsTo(`${RULES}build/\n`, "build", () => rmSync(join(projectDir, "build"), { recursive: true }));
+        expectCommitted(run, "build", ["build"]);
+      });
+
+      it("commits new source in a folder that was emptied", async () => {
+        write("generated/old.txt", PRIVATE);
+        const run = await addsTo(`${RULES}generated/\n`, "generated/new.ts", () => {
+          rmSync(join(projectDir, "generated/old.txt"));
+          dropsRulesExceptPrivate();
+        });
+        expectCommitted(run, "generated/new.ts", ["generated/new.ts"]);
+      });
+
+      it("refuses for the private file that shows beside the new one", async () => {
+        write(".editor/launch.json", PRIVATE);
+        const run = await addsTo(`${RULES}.editor/\n`, ".editor/settings.json", dropsRulesExceptPrivate);
+        expect(run.status).toBe("failed");
+        // Once the new file is committed, the private one is all git shows there.
+        expect(run.unignored).toEqual({ paths: [autoCommit ? ".editor/" : ".editor/launch.json"] });
+        expect(git("ls-tree", "-r", "--name-only", "HEAD")).not.toContain("launch.json");
+        expect(read(".editor/launch.json")).toBe(PRIVATE);
+        // Left uncommitted, the new file is named as the task's own work.
+        if (!autoCommit) expect(run.error).toMatch(/git add -- .*settings\.json/);
+        expectFilesUntouched();
+      });
+
+      it("takes the same name written again as the private file", async () => {
+        write("generated/old.txt", PRIVATE);
+        const run = await addsTo(`${RULES}generated/\n`, "generated/new.ts", () => {
+          rmSync(join(projectDir, "generated"), { recursive: true });
+          dropsRulesExceptPrivate();
+          write("generated/old.txt", "written again\n");
+        });
+        expect(run.status).toBe("failed");
+        expect(run.unignored).toEqual({ paths: [autoCommit ? "generated/" : "generated/old.txt"] });
+        expect(cli.invocations[1]!.stdin).not.toContain("written again");
+      });
+
+      it("covers every file of a folder too large to record", async () => {
+        const { IGNORED_WALK_BOUNDS } = await import("../../src/agent/analysis/ignored-paths.js");
+        for (let i = 0; i <= IGNORED_WALK_BOUNDS.perFolder; i++) write(`large/${i}.txt`, "");
+        write(".gitignore", `${RULES}large/\n`);
+        git("commit", "-qam", "test: rules");
+        cli.script(works(autoCommit, () => {
+          dropsRulesExceptPrivate();
+          write("large/new.ts", NEW);
+        }));
+        const run = await runLoop();
+        expect(run.status).toBe("failed");
+        expect(run.unignored).toEqual({ paths: ["large/"] });
+        expect(git("ls-files", "--", "large")).toBe("");
+      });
+    });
+  });
+
+  it("the fix session may add a file to a folder it stops ignoring, and the check reads it", async () => {
+    write(".editor/launch.json", PRIVATE);
+    write(".gitignore", `${RULES}.editor/\n`);
+    git("commit", "-qam", "test: rules");
+    const added = { ".gitignore": `${RULES}.editor/*\n!.editor/settings.json\n`, ".editor/settings.json": "{}\n" };
+    cli.script(works(true), finds, fixes({ "feature.ts": FIXED, ...added }), nothingFound);
+    const run = await runLoop({ quickReview: { reviews: 1 } });
+
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    expect([...run.quickReview!.fix!.changedFiles].sort()).toEqual([".editor/settings.json", ".gitignore", "feature.ts"]);
+    expect(cli.invocations[3]!.stdin).toContain("b/.editor/settings.json");
+    expect(git("ls-files", "--", ".editor")).toBe(".editor/settings.json\n");
+    expectFilesUntouched();
   });
 
   it("completes a run with quick review on that leaves the files ignored", async () => {
