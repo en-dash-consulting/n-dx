@@ -82,8 +82,10 @@ import {
   protectedConfigChanges,
   withConfigWriteLock,
   CLI_ERROR_CODES,
+  priceRunUsage,
   type ManagedChild,
   type GitWorktree,
+  type PricedRun,
 } from "@n-dx/llm-client";
 import type { ServerContext } from "./types.js";
 import { holdableRun } from "./update-hold.js";
@@ -153,11 +155,10 @@ import {
   resolveStore,
   PRD_TREE_DIRNAME,
   walkTree,
-  estimateCostFromTotals,
   prdLayout,
   rexDirHoldsPrd,
 } from "./rex-gateway.js";
-import { summarizeEstimates, type EstimateRun } from "./run-estimates.js";
+import { summarizeEstimates } from "./run-estimates.js";
 import type { V2Tree } from "./rex-gateway.js";
 import { runsAsOneTask, unitRefusal } from "./runnable-units.js";
 import { runnableRowText, withPlannedRowText } from "./runnable-row.js";
@@ -519,7 +520,9 @@ interface RunSummary {
   summary?: string;
   error?: string;
   model: string;
-  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
+  tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheCreation1hInput?: number; cacheReadInput?: number };
+  /** USD, each part of the run priced at the model that used it. */
+  costUsd: number;
   structuredSummary?: {
     counts?: {
       filesRead: number;
@@ -663,6 +666,7 @@ function toRunSummary(run: Record<string, unknown>): RunSummary {
     error: run.error as string | undefined,
     model: run.model as string,
     tokenUsage: (run.tokenUsage ?? { input: 0, output: 0 }) as RunSummary["tokenUsage"],
+    costUsd: priceRunUsage(run as PricedRun).totalRaw,
     structuredSummary: structured
       ? { counts: structured.counts as RunSummary["structuredSummary"] extends { counts?: infer C } ? C : never }
       : undefined,
@@ -909,21 +913,6 @@ function paginate<T>(items: T[], query: RunsListQuery): T[] {
   return items.slice(query.offset, query.limit > 0 ? query.offset + query.limit : undefined);
 }
 
-/** Price a run's tokens at its model's rates; NaN when the model has none. */
-function priceRun(run: EstimateRun): number {
-  const billable = {
-    inputTokens: run.tokenUsage.input,
-    outputTokens: run.tokenUsage.output,
-    cacheCreationTokens: run.tokenUsage.cacheCreationInput ?? 0,
-    cacheReadTokens: run.tokenUsage.cacheReadInput ?? 0,
-  };
-  try {
-    return estimateCostFromTotals(billable, { [run.model || "unknown"]: billable }).totalRaw;
-  } catch {
-    return Number.NaN;
-  }
-}
-
 /**
  * GET /api/hench/estimates — what a run typically takes: the median wall time,
  * tokens and cost of the finished runs in every worktree over the last 30 days,
@@ -934,7 +923,7 @@ async function handleRunEstimates(rc: RouteContext): Promise<boolean> {
   const runs: RunSummary[] = sources.length === 0
     ? loadRunSummaries(rc.runsDir, null)
     : sources.flatMap((source) => loadRunSummaries(source.runsDir, null));
-  jsonResponse(rc.res, 200, summarizeEstimates(runs, priceRun));
+  jsonResponse(rc.res, 200, summarizeEstimates(runs, (run) => run.costUsd));
   return true;
 }
 

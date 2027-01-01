@@ -1,15 +1,15 @@
 /**
  * Token usage tracking utilities for sourcevision analyze.
  *
- * The empty aggregate and the per-call accumulator are llm-client's, shared
- * with rex and hench: {@link AnalyzeTokenUsage} is its `AggregateTokenUsage`
- * plus the vendor and model the manifest records.
+ * The empty aggregate, the per-call accumulator and the merge are llm-client's,
+ * shared with rex and hench: {@link AnalyzeTokenUsage} is its
+ * `AggregateTokenUsage` plus the vendor and model the manifest records.
  */
 
-import { accumulateTokenUsage, emptyAggregateTokenUsage } from "@n-dx/llm-client";
+import { accumulateTokenUsage, emptyAggregateTokenUsage, mergeAggregateTokenUsage } from "@n-dx/llm-client";
 import type { AnalyzeTokenUsage } from "../schema/index.js";
 
-export { accumulateTokenUsage };
+export { accumulateTokenUsage, mergeAggregateTokenUsage as mergeTokenUsage };
 
 /** Create an empty AnalyzeTokenUsage accumulator. */
 export function emptyAnalyzeTokenUsage(): AnalyzeTokenUsage {
@@ -42,21 +42,6 @@ export function addCallTokens(
   if (!usage) return;
   total.input += usage.input;
   total.output += usage.output;
-}
-
-/** Merge one aggregate into another, cache token counts included. */
-export function mergeTokenUsage(target: AnalyzeTokenUsage, source: AnalyzeTokenUsage): void {
-  target.calls += source.calls;
-  target.inputTokens += source.inputTokens;
-  target.outputTokens += source.outputTokens;
-  if (source.cacheCreationInputTokens) {
-    target.cacheCreationInputTokens =
-      (target.cacheCreationInputTokens ?? 0) + source.cacheCreationInputTokens;
-  }
-  if (source.cacheReadInputTokens) {
-    target.cacheReadInputTokens =
-      (target.cacheReadInputTokens ?? 0) + source.cacheReadInputTokens;
-  }
 }
 
 /** Format token usage for display. Returns empty string when no tokens were used. */

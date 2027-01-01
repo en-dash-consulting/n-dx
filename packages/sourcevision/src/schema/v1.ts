@@ -42,6 +42,8 @@ export interface LLMClassUsage {
   outputTokens: number;
   /** Prompt-cache write tokens; present only when greater than 0. */
   cacheCreationTokens?: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   /** Prompt-cache read tokens; present only when greater than 0. */
   cacheReadTokens?: number;
   durationMs: number;
@@ -797,6 +799,8 @@ export interface TokenUsage {
   input: number;
   output: number;
   cacheCreationInput?: number;
+  /** The part of `cacheCreationInput` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hInput?: number;
   cacheReadInput?: number;
 }
 
@@ -816,6 +820,8 @@ export interface AnalyzeTokenUsage {
   model?: string;
   /** Total cache creation input tokens (if any). */
   cacheCreationInputTokens?: number;
+  /** The part of `cacheCreationInputTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hInputTokens?: number;
   /** Total cache read input tokens (if any). */
   cacheReadInputTokens?: number;
 }

@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "08b7f71b-ff48-40a0-9eb3-69e45467b7db":
+    status: "completed"
+    startedAt: "2026-12-31T20:13:22.790Z"
+    completedAt: "2026-12-31T20:17:50.194Z"
+    endedAt: "2026-12-31T20:17:50.194Z"
+    activeIntervals: [{"end":"2026-12-31T20:17:50.194Z","start":"2026-12-31T20:13:22.790Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All nine exit assertions use recordProcess/waitForRecordedExit; time limits and other assertions unchanged. The five listed test files pass inside the hench sandbox only, where process identity reads return null, so the identity comparison was not exercised. The run outside the sandbox is still to be done."
+    lastModified: "2026-12-31T20:17:50.194Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "9f25ea9b-0627-4c7e-9820-c14629970544":
+    status: "completed"
+    startedAt: "2026-12-31T20:17:50.194Z"
+    completedAt: "2026-12-31T20:17:50.194Z"
+    endedAt: "2026-12-31T20:17:50.194Z"
+    activeIntervals: [{"end":"2026-12-31T20:17:50.194Z","start":"2026-12-31T20:17:50.194Z"}]
+    appliedAt: "2026-12-31T20:17:50.194Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
+    createdAt: "2026-12-31T19:48:32.822Z"
+    lastModified: "2026-12-31T20:17:50.194Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

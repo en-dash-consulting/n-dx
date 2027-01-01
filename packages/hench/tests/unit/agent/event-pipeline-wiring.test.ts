@@ -142,7 +142,7 @@ describe("rawJsonToTokenUsageEvent", () => {
 
   describe("content-block repeats", () => {
     // Claude stream-json emits one `assistant` line per content block and
-    // repeats the whole finished message on each, `usage` included. Counting
+    // repeats the message's `usage` on each. Counting
     // every line charged a turn once per block — a 4.27x over-count on a
     // measured session, and the reason the dashboard read millions of tokens
     // for work that cost a few dollars.
@@ -207,6 +207,17 @@ describe("rawJsonToTokenUsageEvent", () => {
       expect(acc.tokenUsage.total.cacheReadInput).toBe(29_573 * 2);
       expect(acc.tokenUsage.perTurn).toHaveLength(2);
     });
+  });
+
+  it("counts every Codex usage event whole, whatever came before it", () => {
+    // Only a Claude `result` line totals the messages before it.
+    const codex = { vendor: "codex" as const, model: "gpt-5-codex" };
+    const seen = new UsageMessageFilter();
+    const usage = { input_tokens: 100, cached_input_tokens: 40, output_tokens: 20 };
+    for (const type of ["turn.completed", "turn.completed", "result"]) {
+      expect(rawJsonToTokenUsageEvent({ type, usage }, 1, codex, seen)!.tokenUsage)
+        .toEqual({ input: 60, output: 20, cacheReadInput: 40 });
+    }
   });
 
   it("returns null when usage is not an object", () => {

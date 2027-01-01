@@ -1,5 +1,17 @@
 # @n-dx/desktop
 
+## 1.0.3
+
+### Patch Changes
+
+- [#1270](https://github.com/en-dash-consulting/n-dx/pull/1270) [`41e8972`](https://github.com/en-dash-consulting/n-dx/commit/41e897270cd6c16cc12bc4c335d8752091d1b804) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: the n-dx Desktop app icon test that renders and decodes the full 1024 x 1024 icon now has a 30 s limit, so a coverage run on a loaded machine no longer times it out.
+
+- [#1261](https://github.com/en-dash-consulting/n-dx/pull/1261) [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4) Thanks [@dependabot](https://github.com/apps/dependabot)! - n-dx Desktop now runs on Electron 45.8.2, which brings Chromium 156.0.8078.159 and Node.js 24.24.0.
+
+- [#1265](https://github.com/en-dash-consulting/n-dx/pull/1265) [`41c180d`](https://github.com/en-dash-consulting/n-dx/commit/41c180d4fcddad49687b9f20301801cf311f4369) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: the n-dx Desktop smoke test retries removing its temp directories, so a Windows `EBUSY` no longer fails a passing run.
+  
+  Both removals take `RM_RETRY` from the shared `tests/temp-dir.mjs`: 10 retries, 100 ms apart.
+
 ## 1.0.2
 
 ### Patch Changes

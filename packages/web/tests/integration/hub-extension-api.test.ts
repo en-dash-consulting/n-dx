@@ -27,7 +27,8 @@ const NDX_BIN = join(WEB_PKG, "dist/cli/index.js");
 
 const SIDECAR = [
   `const http = require("node:http");`,
-  `http.createServer((req, res) => { res.writeHead(200); res.end("ok"); })`,
+  `const admitted = (req) => req.headers["x-ndx-sidecar-secret"] === process.env.NDX_SIDECAR_SECRET;`,
+  `http.createServer((req, res) => { res.writeHead(admitted(req) ? 200 : 403); res.end("ok"); })`,
   `  .listen(Number(process.env.PORT), "127.0.0.1");`,
 ].join("\n");
 

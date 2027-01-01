@@ -1,0 +1,26 @@
+---
+id: "0431e517-f983-475d-9a16-f3fd0f96a893"
+type: "task"
+title: "Record the 1-hour share of Claude cache writes in hench and price it at the 1-hour rate"
+slug: "record-the-1-hour-share-of-claude"
+shortTitle: "Record and price 1-hour cache writes in hench"
+summary: "Each run now remembers how much text it kept in the one-hour cache, and spend limits charge that part at its real, higher price."
+description: "First half of the change: the price table, the parsers and hench. Read the parent change for the rule and the field names. rex, sourcevision and web are the next task; leave their code alone unless a shared type forces an edit.\n\n**1-hour cache write rate, USD per million tokens (2x input):** claude-fable-5-2 16; claude-fable-5-1 20; claude-fable-5 20; claude-opus-5-6 8; claude-opus-5-5 8; claude-opus-5 10; claude-opus-4-8 10; claude-opus-4-7 10; claude-sonnet-5-6 4; claude-sonnet-5-5 4; claude-sonnet-5 4; claude-sonnet-4-6 6; claude-haiku-5-5 0.20; claude-haiku-4-5 2. Write them out as literals, as the table's comment asks. Google and OpenAI rows get none.\n\n**`packages/llm-client/src`**\n\n- `config.ts`: the rates and the comment on `MODEL_COSTS` (multiplier table and known inaccuracies).\n- `model-pricing.ts`: `toPricing`, `BillableTokens`, `priceTokens`. Clamp the 1-hour share to the cache-write count. A model without a 1-hour rate prices the share at its ordinary cache-write rate. `cacheWriteCost` covers both parts.\n- `types.ts`, `token-usage.ts`: read `cache_creation.ephemeral_1h_input_tokens` in `extractCacheAccounting`; carry the field through `addTokenUsage` and `accumulateTokenUsage`.\n- `usage-dedup.ts`: `subtractTokenUsage` behind `UsageMessageFilter.take` must carry the field, so a `result` line adds only the 1-hour share its messages left out.\n\n**`packages/hench/src`**\n\n- `agent/lifecycle/event-accumulator.ts`, `agent/lifecycle/cli-loop.ts` (`extractTokenUsage`, `addTokenUsage`, review spend), `agent/lifecycle/loop.ts` (API loop): totals and per-turn rows.\n- `schema/v1.ts` and `schema/validate.ts`: the zod schemas list each token field, so an unlisted one can be dropped on load. Prove it survives save and load.\n- `agent/lifecycle/spend-cap.ts`: `priceBucket`, and the covered/remainder arithmetic in `priceRunUsd`.\n- `store/session-usage.ts` and `cli/commands/record.ts`: `hench record` reads Claude transcripts, which carry the same split. Marks and cursors written before this change have no split and must still load and still give the right token counts.\n\nCheck `git grep cacheCreationInput packages/hench/src packages/llm-client/src` for any place that copies usage field by field.\n\n`.changeset/claude-cli-tokens-counted-once.md` is new on this branch and not on `main`. Its last sentence says costs still price every cache write at the 5-minute rate; remove that sentence, and add a separate changeset for this work."
+acceptanceCriteria:
+  - "Every Claude row of MODEL_COSTS has a 1-hour cache write rate of exactly 2x its input rate, and no Google or OpenAI row has one (test)."
+  - "Priced on claude-opus-5-6, one million cache-write tokens cost $8.00 when all are 1-hour, $5.00 when none are or the share is missing, and $6.50 when half are; a share larger than the cache-write count is clamped to it (test)."
+  - "A recorded Claude stream with the split, main conversation 1-hour and subagent 5-minute, gives a saved run record whose total and per-turn rows carry the right 1-hour share on both hench paths, counted once across messages and result line (test)."
+  - "The hench spend cap prices that record's 1-hour share at the 1-hour rate, including the part of the total not covered by per-turn rows, and prices a record without the split exactly as before (test)."
+  - "hench record on a Claude transcript with the split stores the 1-hour share, and a mark or cursor saved without the field still loads and gives the same token counts as before (test)."
+  - "Token totals, token budgets and printed token counts are the same with and without the split (test)."
+  - "Costs of Codex, OpenAI and Google usage are unchanged (existing tests pass unmodified)."
+  - "The MODEL_COSTS comment no longer lists the 1-hour cache as a known inaccuracy and says that records without the split are priced at the 5-minute rate."
+  - "A patch changeset for the affected packages, by scoped name, says that spend caps now charge 1-hour cache writes at 2x the input price, and that older records keep the 5-minute price."
+priority: "high"
+tags:
+  - "hench"
+  - "llm-client"
+  - "usage"
+  - "cost"
+source: "side-session: usage double count"
+---

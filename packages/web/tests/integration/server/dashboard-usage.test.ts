@@ -104,6 +104,32 @@ describe("dashboard usage ledger", () => {
     expect(readDashboardUsage(tmpDir)).toEqual([usageRecord()]);
   });
 
+  it("keeps the 1-hour share of cache writes through write and read, and prices it", async () => {
+    const summaryOf = async (record: DashboardUsageRecord) => {
+      const dir = await mkdtemp(join(tmpDir, "p-"));
+      recordDashboardUsage(dir, record);
+      expect(readDashboardUsage(dir)).toEqual([record]);
+      const ctx: ServerContext = { projectDir: dir, svDir: join(dir, ".sourcevision"), rexDir: join(dir, ".rex"), dev: false };
+      resetAggregationCache();
+      const server = await startRouteTestServer((req, res) => handleTokenUsageRoute(req, res, ctx));
+      try {
+        const res = await fetch(`${server.baseUrl}/api/token/summary`);
+        return await res.json() as { usage: Record<string, unknown>; cost: { totalRaw: number } };
+      } finally {
+        await closeRouteTestServer(server.server);
+      }
+    };
+    const writes = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 1_000_000 };
+    const plain = await summaryOf(usageRecord(writes));
+    const split = await summaryOf(usageRecord({ ...writes, cacheCreation1hTokens: 1_000_000 }));
+
+    // Opus 5 input is $5 per million: $6.25 for 5 minutes, $10 for 1 hour.
+    expect(plain.cost.totalRaw).toBeCloseTo(6.25, 10);
+    expect(split.cost.totalRaw).toBeCloseTo(10, 10);
+    expect(plain.usage).not.toHaveProperty("totalCacheCreation1hTokens");
+    expect(split.usage.totalCacheCreationTokens).toBe(plain.usage.totalCacheCreationTokens);
+  });
+
   it("appends rather than replacing, so a second ask cannot lose the first", () => {
     recordDashboardUsage(tmpDir, usageRecord({ inputTokens: 1 }));
     recordDashboardUsage(tmpDir, usageRecord({ inputTokens: 2 }));

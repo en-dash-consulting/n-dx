@@ -11,13 +11,36 @@ import { describe, it, expect } from "vitest";
 import { MODEL_COSTS, TIER_MODELS } from "../../src/config.js";
 import { LLM_VENDOR } from "../../src/provider-interface.js";
 import {
+  addCacheWrite1h,
+  cacheWrite1hShare,
   resolveModelPricing,
   priceTokens,
+  priceRunUsage,
+  uncoveredRunUsage,
+  type PricedRun,
   FALLBACK_MODEL_PRICING,
   FALLBACK_PRICING_MODEL,
 } from "../../src/model-pricing.js";
 
 const PRICED_VENDORS = [LLM_VENDOR.CLAUDE, LLM_VENDOR.CODEX, LLM_VENDOR.GOOGLE] as const;
+
+describe("the 1-hour share of cache writes", () => {
+  it("is capped at the writes, and omitted when zero, negative or not a number", () => {
+    expect(cacheWrite1hShare(100, 40)).toEqual({ cacheCreation1hTokens: 40 });
+    expect(cacheWrite1hShare(100, 400)).toEqual({ cacheCreation1hTokens: 100 });
+    for (const none of [0, -1, NaN, undefined, null, "40"]) expect(cacheWrite1hShare(100, none)).toEqual({});
+    expect(cacheWrite1hShare(0, 40)).toEqual({});
+  });
+
+  it("adds up across buckets and stays absent while the sum is zero", () => {
+    const bucket = {};
+    addCacheWrite1h(bucket, {});
+    expect(bucket).toEqual({});
+    addCacheWrite1h(bucket, { cacheCreation1hTokens: 3 });
+    addCacheWrite1h(bucket, { cacheCreation1hTokens: 4 });
+    expect(bucket).toEqual({ cacheCreation1hTokens: 7 });
+  });
+});
 
 describe("MODEL_COSTS covers the selectable catalog", () => {
   it("prices every model in TIER_MODELS for claude, codex and google", () => {
@@ -55,6 +78,14 @@ describe("MODEL_COSTS covers the selectable catalog", () => {
     }
   });
 
+  it("gives every Claude model a 1-hour write rate of 2x input, and no other model one", () => {
+    for (const [modelId, cost] of Object.entries(MODEL_COSTS)) {
+      expect(cost.cacheWrite1hPerMToken, modelId).toBe(
+        modelId.startsWith("claude-") ? cost.inputPerMToken * 2 : undefined,
+      );
+    }
+  });
+
   it("prices output above input for every model", () => {
     for (const [modelId, cost] of Object.entries(MODEL_COSTS)) {
       expect(cost.outputPerMToken, `${modelId}`).toBeGreaterThan(cost.inputPerMToken);
@@ -87,6 +118,7 @@ describe("resolveModelPricing", () => {
     ["claude-haiku-5-5", { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }],
     ["gemini-4-carbon", { input: 4, output: 20, cacheWrite: 4, cacheRead: 0.2 }],
     ["gpt-6.2-sol", { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 }],
+    ["gpt-6.3-astra", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.4 }],
     ["gpt-6.2-astra", { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.4 }],
     ["claude-fable-5-1", { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }],
     // Sonnet 5's $2/$10 launch price became its standard price; the scheduled
@@ -101,6 +133,7 @@ describe("resolveModelPricing", () => {
         inputPerMillion: rates.input,
         outputPerMillion: rates.output,
         cacheWritePerMillion: rates.cacheWrite,
+        ...(modelId.startsWith("claude-") ? { cacheWrite1hPerMillion: rates.input * 2 } : {}),
         cacheReadPerMillion: rates.cacheRead,
       });
     }
@@ -181,6 +214,83 @@ describe("priceTokens", () => {
     const sonnet = priceTokens(oneMillionEach, resolveModelPricing("claude-sonnet-5").pricing);
     const opus = priceTokens(oneMillionEach, resolveModelPricing("claude-opus-5").pricing);
     expect(opus.totalRaw).toBeGreaterThan(sonnet.totalRaw);
+  });
+
+  describe("1-hour cache writes", () => {
+    const writes = (model: string, cacheCreation1hTokens?: number) =>
+      priceTokens(
+        { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 1_000_000, cacheReadTokens: 0, cacheCreation1hTokens },
+        resolveModelPricing(model).pricing,
+      );
+
+    it.each([
+      ["all of them", 1_000_000, 8],
+      ["half of them", 500_000, 6.5],
+      ["none of them", 0, 5],
+      ["an unrecorded share", undefined, 5],
+      ["a share larger than the write count", 3_000_000, 8],
+      ["a negative share", -2_000_000, 5],
+    ])("prices %s on Opus 5.6", (_label, share, usd) => {
+      const cost = writes("claude-opus-5-6", share);
+      expect(cost.cacheWriteCost).toBe(usd);
+      expect(cost.totalRaw).toBe(usd);
+    });
+
+    it("uses the ordinary write rate for a model without a 1-hour rate", () => {
+      expect(writes("gpt-6.2-sol", 1_000_000).cacheWriteCost).toBe(writes("gpt-6.2-sol").cacheWriteCost);
+    });
+  });
+
+  describe("priceRunUsage", () => {
+    const million = { input: 1_000_000, output: 0 };
+
+    it("prices each row at its own model and the uncovered rest at the run's", () => {
+      const run: PricedRun = {
+        model: "claude-sonnet-4-6",
+        tokenUsage: { input: 4_000_000, output: 0 },
+        turnTokenUsage: [million, { ...million, model: " " }, { ...million, model: "claude-opus-5" }],
+      };
+      expect(uncoveredRunUsage(run)).toMatchObject({ inputTokens: 1_000_000, outputTokens: 0 });
+      expect(priceRunUsage(run)).toEqual({ totalRaw: 3 + 3 + 5 + 3, known: true });
+    });
+
+    it("never refunds rows that exceed the total", () => {
+      const run = { model: "claude-sonnet-4-6", tokenUsage: { input: 0, output: 1_000_000 }, turnTokenUsage: [million] };
+      expect(priceRunUsage(run).totalRaw).toBe(3 + 15);
+    });
+
+    it("prices a run with no rows as its total at its model", () => {
+      expect(priceRunUsage({ model: "claude-opus-5", tokenUsage: million })).toEqual({ totalRaw: 5, known: true });
+      expect(priceRunUsage({ model: "claude-opus-5" })).toEqual({ totalRaw: 0, known: true });
+      expect(priceRunUsage({ model: "no-such-model" }).known).toBe(false);
+    });
+
+    it("is known only when every model it priced has a rate", () => {
+      const reviewed = (model: string, reviewer: string) =>
+        priceRunUsage({ model, tokenUsage: million, turnTokenUsage: [{ ...million, model: reviewer }] }).known;
+      expect(reviewed("claude-opus-5", "no-such-model")).toBe(false);
+      // Nothing was priced at the run's model.
+      expect(reviewed("no-such-model", "claude-opus-5")).toBe(true);
+    });
+
+    it("treats a row's negative 1-hour share as none", () => {
+      const writes = (cacheCreationInput: number, cacheCreation1hInput: number) => ({ cacheCreationInput, cacheCreation1hInput });
+      const run = (share: number): PricedRun => ({
+        model: "claude-opus-5-6",
+        tokenUsage: writes(3_000_000, 1_500_000),
+        turnTokenUsage: [writes(1_000_000, share), writes(1_000_000, 1_000_000)],
+      });
+      expect(uncoveredRunUsage(run(-2_000_000))).toEqual(uncoveredRunUsage(run(0)));
+      // $5 for the damaged row, $8 for the other, $6.50 for the half-1-hour rest.
+      expect(priceRunUsage(run(-2_000_000)).totalRaw).toBeCloseTo(19.5, 10);
+    });
+
+    it("treats fields of the wrong type as missing", () => {
+      const broken = { model: 7, tokenUsage: { input: "x", output: 1_000_000 }, turnTokenUsage: { 0: null } };
+      expect(priceRunUsage(broken as unknown as PricedRun).known).toBe(false);
+      const nullRow = { model: "claude-opus-5", tokenUsage: million, turnTokenUsage: [null] };
+      expect(priceRunUsage(nullRow as unknown as PricedRun).totalRaw).toBe(5);
+    });
   });
 
   it("returns zero for zero tokens", () => {

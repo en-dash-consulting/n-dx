@@ -35,7 +35,7 @@
  */
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import type { TokenUsage } from "@n-dx/llm-client";
+import { cacheWrite1hShare, type TokenUsage } from "@n-dx/llm-client";
 import { resolveWebPaths } from "./paths.js";
 
 // ---------------------------------------------------------------------------
@@ -75,6 +75,8 @@ export interface DashboardUsageRecord {
   outputTokens: number;
   /** Tokens spent creating prompt-cache entries. Reported, never folded away. */
   cacheCreationTokens: number;
+  /** The part of `cacheCreationTokens` kept for 1 hour. It only sets the price: never add it to a total. */
+  cacheCreation1hTokens?: number;
   /** Tokens spent re-reading prompt-cache entries. Reported, never folded away. */
   cacheReadTokens: number;
   /**
@@ -135,16 +137,18 @@ export function recordDashboardUsage(
  *
  * An absent usage object becomes zeros rather than absent fields: the
  * aggregator adds these up, and an optional field would make every consumer
- * handle two shapes for the same call.
+ * handle two shapes for the same call. The 1-hour share is the exception: it is
+ * a part of the cache writes that only sets their price, omitted when zero.
  */
 export function tokenFields(tokens: TokenUsage | undefined): Pick<
   DashboardUsageRecord,
-  "inputTokens" | "outputTokens" | "cacheCreationTokens" | "cacheReadTokens"
+  "inputTokens" | "outputTokens" | "cacheCreationTokens" | "cacheCreation1hTokens" | "cacheReadTokens"
 > {
   return {
     inputTokens: tokens?.input ?? 0,
     outputTokens: tokens?.output ?? 0,
     cacheCreationTokens: tokens?.cacheCreationInput ?? 0,
+    ...cacheWrite1hShare(tokens?.cacheCreationInput ?? 0, tokens?.cacheCreation1hInput),
     cacheReadTokens: tokens?.cacheReadInput ?? 0,
   };
 }
@@ -194,6 +198,7 @@ function parseRecord(line: string): DashboardUsageRecord | null {
     inputTokens: readNumber(obj, "inputTokens"),
     outputTokens: readNumber(obj, "outputTokens"),
     cacheCreationTokens: readNumber(obj, "cacheCreationTokens"),
+    ...cacheWrite1hShare(readNumber(obj, "cacheCreationTokens"), obj["cacheCreation1hTokens"]),
     cacheReadTokens: readNumber(obj, "cacheReadTokens"),
     calls: readNumber(obj, "calls"),
     outcome: readOutcome(obj["outcome"]),

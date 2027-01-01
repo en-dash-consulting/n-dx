@@ -1,0 +1,16 @@
+schema: "rex/v2"
+items:
+  "bff86f61-f066-4a7e-a133-611ba9e362bb":
+    status: "completed"
+    startedAt: "2026-12-31T16:55:03.732Z"
+    completedAt: "2026-12-31T16:57:48.850Z"
+    endedAt: "2026-12-31T16:57:48.850Z"
+    activeIntervals: [{"end":"2026-12-31T16:57:48.850Z","start":"2026-12-31T16:55:03.732Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "fetchVerified retries network errors, failed body reads and HTTP 408/429/5xx up to 4 attempts (2s, 4s, 8s); other statuses and checksum mismatches fail at once; the final error names URL, attempts and cause."
+    appliedAt: "2026-12-31T16:57:48.850Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
+    createdAt: "2026-12-31T16:33:14.995Z"
+    lastModified: "2026-12-31T16:57:48.850Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

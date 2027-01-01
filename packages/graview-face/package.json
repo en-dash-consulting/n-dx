@@ -1,6 +1,6 @@
 {
   "name": "@n-dx/graview-face",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "n-dx on Graview: the product layer, the changes, the code and the runs of an n-dx project as one graph, with a face in n-dx's own words. Depends on Graview and React; no other n-dx package depends on it.",
   "publishConfig": {
     "access": "public"
@@ -13,7 +13,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.22.0"
   },
   "bin": {
     "ndx-graview-face": "./bin/serve.js"
@@ -52,6 +52,7 @@
     "types": "graview types ../graview/n-dx.graview.json --out src/model/types.ts",
     "fixture": "node scripts/make-fixture.mjs",
     "a11y": "node scripts/a11y.mjs",
+    "browser": "node scripts/browser-check.mjs",
     "look": "graview preview public/data/document.json --seed public/data/snapshot.json",
     "shots": "graview shots public/data/document.json --seed public/data/snapshot.json --out shots",
     "verify": "pnpm doctor && pnpm typecheck && pnpm test && pnpm build && pnpm check",
@@ -59,17 +60,16 @@
     "graview:npm": "node scripts/graview.mjs npm"
   },
   "dependencies": {
-    "@graview/core": "0.1.67",
-    "@graview/layout": "0.1.67",
-    "@graview/pages": "0.1.67",
-    "@graview/primitives": "0.1.67",
-    "@graview/react": "0.1.67",
-    "@graview/render": "0.1.67",
-    "@graview/ship": "0.1.67",
-    "@graview/tools": "0.1.67",
+    "@graview/core": "0.4.14",
+    "@graview/layout": "0.4.14",
+    "@graview/pages": "0.4.14",
+    "@graview/primitives": "0.4.14",
+    "@graview/react": "0.4.14",
+    "@graview/render": "0.4.14",
+    "@graview/ship": "0.4.14",
+    "@graview/tools": "0.4.14",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.8",
     "vite": "^8.4.5"
   },
   "devDependencies": {
@@ -78,7 +78,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "axe-core": "^4.14.1",
-    "graview": "0.1.67",
+    "graview": "0.4.14",
     "playwright": "^1.66.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

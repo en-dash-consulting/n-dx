@@ -75,6 +75,7 @@ const scriptedSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args
     const output = checkpoint ? 3 : measured ? 7 : 4;
     const cacheRead = checkpoint ? 10 : measured ? 20 : 0;
     const cacheCreation = checkpoint ? 5 : measured ? 11 : 0;
+    const cacheCreation1h = checkpoint ? 5 : measured ? 8 : 0;
     const text = checkpoint ? "Checkpoint reply." : "Delivered answer.";
     const id = `scripted-session-${ordinal}`;
     const frames = vendor === "codex" ? [
@@ -85,6 +86,7 @@ const scriptedSpawn: NonNullable<VendorSessionOptions["spawn"]> = (_binary, args
       { type: "system", subtype: "init", session_id: id },
       { type: "assistant", message: { id: `reply-${ordinal}`, content: [{ type: "text", text }], usage: {
         input_tokens: input, output_tokens: output, cache_creation_input_tokens: cacheCreation, cache_read_input_tokens: cacheRead,
+        cache_creation: { ephemeral_1h_input_tokens: cacheCreation1h },
       } } },
       { type: "result", session_id: id, result: text },
     ];
@@ -179,6 +181,7 @@ it.each(cases)("keeps $vendor answer spend and cold recovery after checkpoint $s
     inputTokens: paidCheckpoint ? 150 : 100, outputTokens: paidCheckpoint ? 10 : 7,
     cacheReadTokens: paidCheckpoint ? 30 : 20,
     cacheCreationTokens: vendor === "claude" ? paidCheckpoint ? 16 : 11 : 0,
+    ...(vendor === "claude" && { cacheCreation1hTokens: paidCheckpoint ? 13 : 8 }),
   };
   // Both assertions matter: a failure must neither relabel the delivered
   // answer nor skip/double the production recorder's append.
@@ -192,6 +195,7 @@ it.each(cases)("keeps $vendor answer spend and cold recovery after checkpoint $s
     input: expected.inputTokens, output: expected.outputTokens,
     cacheReadInput: expected.cacheReadTokens,
     ...(expected.cacheCreationTokens && { cacheCreationInput: expected.cacheCreationTokens }),
+    ...(expected.cacheCreation1hTokens && { cacheCreation1hInput: expected.cacheCreation1hTokens }),
   });
   const frames = saved.readFrames(id);
   const diagnostics = frames.filter((f): f is Extract<SidecarFrame, { type: "event" }> =>

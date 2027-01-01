@@ -1074,6 +1074,54 @@ describe("estimateCost prices each model at its own rates", () => {
     expect(cost.totalRaw).toBeGreaterThan(0);
   });
 
+  it("prices unattributed cache writes with their own 1-hour share only", () => {
+    // Opus holds 600K of the 1M 1-hour writes; the residual holds the other
+    // 400K among its 1M writes. Sonnet 5.6 input is $2: $2.50 and $4 per M.
+    const usage = usageForModels({ "claude-opus-5": { ...ONE_MILLION_EACH, cacheCreation1hTokens: 600_000 } });
+    usage.totalCacheCreationTokens += 1_000_000;
+    usage.totalCacheCreation1hTokens = 1_000_000;
+
+    const cost = estimateCost(usage);
+    const residual = cost.byModel.find((l) => l.unattributed)!;
+    const opus = cost.byModel.find((l) => l.model === "claude-opus-5")!;
+
+    expect(residual.tokens).toBe(1_000_000);
+    expect(residual.totalRaw).toBeCloseTo(0.6 * 2.5 + 0.4 * 4, 10);
+    expect(opus.totalRaw).toBeCloseTo(5 + 25 + 0.4 * 6.25 + 0.6 * 10 + 0.5, 10);
+
+    // All of the share attributed: the leftover writes keep the 5-minute price.
+    usage.totalCacheCreation1hTokens = 600_000;
+    expect(estimateCost(usage).byModel.find((l) => l.unattributed)!.totalRaw).toBeCloseTo(2.5, 10);
+  });
+
+  it("keeps the 1-hour share from the rex log and the sourcevision manifest", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rex-1h-share-"));
+    try {
+      mkdirSync(join(dir, ".sourcevision"));
+      const tokens = { calls: 1, inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 1_000_000 };
+      const read = async (share: object) => {
+        const data = { ...tokens, vendor: "claude", model: "claude-opus-5", ...share };
+        writeFileSync(join(dir, ".sourcevision", "manifest.json"), JSON.stringify({ analyzedAt: "2026-02-02T00:00:00.000Z", tokenUsage: data }));
+        return aggregateTokenUsage(
+          [{ timestamp: "2026-02-01T00:00:00.000Z", event: "analyze_token_usage", detail: JSON.stringify(data) }],
+          dir,
+        );
+      };
+      const split = await read({ cacheCreation1hInputTokens: 1_000_000 });
+      const plain = await read({});
+
+      expect(split.totalCacheCreation1hTokens).toBe(2_000_000);
+      expect(estimateCost(split).totalRaw).toBeCloseTo(20, 10);
+      expect(plain).not.toHaveProperty("totalCacheCreation1hTokens");
+      expect(estimateCost(plain).totalRaw).toBeCloseTo(12.5, 10);
+      expect(split.totalCacheCreationTokens).toBe(plain.totalCacheCreationTokens);
+      expect(checkBudget(split, { tokens: 1_000_000 })).toEqual(checkBudget(plain, { tokens: 1_000_000 }));
+      expect(formatAggregateTokenUsage(split)).toEqual(formatAggregateTokenUsage(plain));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("still honours an explicit single-rate override", () => {
     // The escape hatch for what-if comparisons: one rate over everything,
     // regardless of which models actually spent the tokens.

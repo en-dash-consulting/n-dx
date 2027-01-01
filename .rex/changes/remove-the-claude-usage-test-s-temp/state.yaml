@@ -1,0 +1,16 @@
+schema: "rex/v2"
+items:
+  "4783cec2-b08d-48b5-96a2-80f798111d37":
+    status: "completed"
+    startedAt: "2026-12-31T20:17:41.418Z"
+    completedAt: "2026-12-31T20:20:17.123Z"
+    endedAt: "2026-12-31T20:20:17.123Z"
+    activeIntervals: [{"end":"2026-12-31T20:20:17.123Z","start":"2026-12-31T20:17:41.418Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "claude-result-usage.test.ts removes its temp directory with removeTempDir."
+    appliedAt: "2026-12-31T20:20:17.123Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
+    createdAt: "2026-12-31T20:04:46.667Z"
+    lastModified: "2026-12-31T20:20:17.123Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

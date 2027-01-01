@@ -1,0 +1,24 @@
+schema: "rex/v2"
+items:
+  "4cf80569-6321-49b3-83f1-46ea9c57dce9":
+    status: "completed"
+    startedAt: "2026-12-31T05:51:36.719Z"
+    completedAt: "2026-12-31T06:03:55.344Z"
+    endedAt: "2026-12-31T06:03:55.344Z"
+    activeIntervals: [{"end":"2026-12-31T06:03:55.344Z","start":"2026-12-31T05:51:36.719Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Three viewer tests count timers with vi.getTimerCount(); new web setup file real-interval-guard.ts fails a file that starts with a leaked setInterval and names the leaker."
+    lastModified: "2026-12-31T06:03:55.344Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "c22127fb-7eae-4410-afa2-f9df0a2b0ef4":
+    status: "completed"
+    startedAt: "2026-12-31T06:03:55.344Z"
+    completedAt: "2026-12-31T06:03:55.344Z"
+    endedAt: "2026-12-31T06:03:55.344Z"
+    activeIntervals: [{"end":"2026-12-31T06:03:55.344Z","start":"2026-12-31T06:03:55.344Z"}]
+    appliedAt: "2026-12-31T06:03:55.344Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.4"
+    createdAt: "2026-12-31T05:41:44.383Z"
+    lastModified: "2026-12-31T06:03:55.344Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
