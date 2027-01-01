@@ -896,9 +896,11 @@ function ignoreBrokenPipe(err) {
  * While the watch is installed, and during the shutdown it starts, EPIPE on
  * stdout and stderr is ignored: the parent that died usually held their read
  * ends, and an unhandled stream `error` would crash this process at the first
- * line its shutdown logs. That covers every process that watches: `web serve`,
- * and the `ndx work` and `sv analyze` children a dashboard starts. Any other
- * stream error is still uncaught. A no-op call adds no listener.
+ * line its shutdown logs. That protects the watching process itself only. A
+ * process it starts with inherited output writes to the same dead pipes without
+ * that protection: hench under `ndx work` is not covered, because `ndx` takes the
+ * variables, so hench's own watch is a no-op. Any other stream error is still
+ * uncaught. A no-op call adds no listener.
  *
  * TWIN of `watchParentProcess` in `packages/llm-client/src/parent-watch.ts` —
  * this tier cannot import it.
