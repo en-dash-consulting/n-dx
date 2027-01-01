@@ -267,7 +267,8 @@ passwords.
 - A run that ends without its commit unstages its own work; its files stay. A
   version or a permission that was staged while it ran, also by a commit hook,
   and is neither in the last commit nor in the file stays staged: the run names
-  the file, and a loop ends there.
+  the file, and a loop ends there. A `git rm --cached` made while it ran is
+  undone without a word: the file is there, so nothing is lost.
 - While somebody is in the middle of a merge, a rebase, a cherry-pick or the
   like, or the index got conflicts since the start, n-dx commits nothing, the run
   fails, and git's index stays as it is: the next commit takes what is in it. The
