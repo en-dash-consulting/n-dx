@@ -168,7 +168,7 @@ for (const layout of [".rex", ".ndx/rex"]) for (const state of ["R", "RM"]) for 
     // The path-only callers (record/reset and baseline-filtered completion)
     // must also discover the pair even if only one endpoint was handed on.
     for (const paths of [[source], [target], found.paths]) {
-      const deleted = deletedAmong(fixture.root, paths);
+      const deleted = await deletedAmong(fixture.root, paths);
       const files = await prepareRecoveryPathspecs(fixture.root, paths, deleted);
       const messages = [
         formatUncommittedWorkRefusal(paths, deleted, files), formatLoopRefusal(paths, deleted, files),
@@ -197,7 +197,7 @@ for (const layout of [".rex", ".ndx/rex"]) for (const state of ["R", "RM"]) for 
 
     // The paired commit lands the rename, with an RM rename's later edit,
     // and leaves the unrelated path's staged and unstaged bytes alone.
-    const files = await prepareRecoveryPathspecs(fixture.root, found.paths, deletedAmong(fixture.root, found.paths));
+    const files = await prepareRecoveryPathspecs(fixture.root, found.paths, await deletedAmong(fixture.root, found.paths));
     const message = formatAppliedCompletionKept({ cause: "failure", changeId: "change", taskId: "task", paths: found.paths, files });
     git(...argv(pairCommit(message, source, target)));
     expect(git("show", `HEAD:${target}`)).toBe(moved);

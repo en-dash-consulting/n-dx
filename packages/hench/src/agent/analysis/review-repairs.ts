@@ -41,7 +41,7 @@ export type DirtySnapshot = Map<string, string>;
 export async function readGit(
   cwd: string,
   args: string[],
-  extra: { timeout?: number; env?: NodeJS.ProcessEnv; input?: string } = {},
+  extra: { timeout?: number; maxBuffer?: number; env?: NodeJS.ProcessEnv; input?: string } = {},
 ): Promise<string> {
   const result = await exec("git", args, { cwd, timeout: GIT_TIMEOUT, maxBuffer: GIT_MAX_BUFFER, ...extra });
   if (!result.launched || result.exitCode !== 0) {

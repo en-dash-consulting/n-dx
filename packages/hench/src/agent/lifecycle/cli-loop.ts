@@ -98,7 +98,7 @@ import type {
 import { snapshotDirtyState, diffDirtyState, committedPaths, readGit, readHead } from "../analysis/review-repairs.js";
 import { readIgnoredBeforeRun, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import { readIgnored } from "../analysis/ignored-paths.js";
-import { changedIndexPaths, copyDirtyFiles, hashFiles, pathsInCommit, readIndex, restoreFiles, restoreIndex } from "../analysis/file-copies.js";
+import { changedIndexPaths, copyDirtyFiles, hashFiles, pathsInCommit, readIndex, restoreFiles, restoreIndex, unstageSince } from "../analysis/file-copies.js";
 import type { FileCopies, IndexEntries } from "../analysis/file-copies.js";
 import { collectPairReviewScope } from "../analysis/review.js";
 import type { DirtySnapshot } from "../analysis/review-repairs.js";
@@ -2111,7 +2111,7 @@ export interface QuickFixSessionContext {
  * after its one repair can be undone ({@link QuickFixSessionResult.undo}).
  * The index is read around each session too, because Codex can stage from its
  * shell. A Claude session cannot, so what is staged during one is somebody
- * else's and is left alone. So is a file git ignored before the run or the
+ * else's and an undo leaves it alone. So is a file git ignored before the run or the
  * session, even when it is visible now ({@link QuickFixSessionResult.exposed}), and
  * everything once the checkout moved ({@link checkoutMoved}). A file git tracks
  * that validation then builds from the fix joins it
@@ -2142,7 +2142,7 @@ async function runQuickFixSession(
     copies = await copyDirtyFiles(ctx.projectDir, await snapshotDirtyState(ctx.projectDir));
     const ignoredNow = await readIgnored(ctx.projectDir);
     wasIgnored = (path) => ctx.treeBefore.ignored.wasIgnored(path) || ignoredNow.wasIgnored(path);
-    if (canStage) index = await readIndex(copies.root);
+    index = await readIndex(copies.root);
   } catch (err) {
     return { ...base, notStarted: `could not copy the working tree before the fix: ${(err as Error).message}` };
   }
@@ -2227,7 +2227,9 @@ async function runQuickFixSession(
   // before it would stage the reverse. After a move the index is not the fix's.
   const unstage = async (): Promise<void> => {
     if (await checkoutMoved(ctx, start)) return;
-    if ((await readHead(ctx.projectDir)) === copies.head) await restoreIndex(copies, index, [...staged]);
+    if ((await readHead(ctx.projectDir)) !== copies.head) return;
+    // The files too: a review pass may have staged the fix's version of one.
+    await unstageSince({ root: copies.root, head: copies.head, entries: index }, [...staged, ...touched]);
   };
   const sessionId = first.sessionId;
   let resumed = false;
@@ -2730,8 +2732,9 @@ export async function runAdversarialReviewPass(
   if (preReviewState) {
     try {
       const postReviewState = await snapshotDirtyState(inv.projectDir);
+      const repoPrefix = await repoRelativePrefix(inv.projectDir);
       repairedFiles = diffDirtyState(preReviewState, postReviewState).filter(
-        (path) => !matchesProjectPath(path, BOOKKEEPING_PATHS),
+        (path) => !matchesProjectPath(path, BOOKKEEPING_PATHS, repoPrefix),
       );
     } catch {
       repairedFiles = undefined;
@@ -3734,6 +3737,16 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     { ...commitMsgWatcherOptions(run, taskId, config, projectDir), ...(ignoredBefore ? { ignoredBefore } : {}) },
   );
 
+  // Its commit would move HEAD under the quick review, which then holds a good
+  // fix. A fix left in the tree still waits for the review pass and the full
+  // gate, and a stopped run is ending: finalizeRun decides what either may commit.
+  const quickReviewUntimed: SuccessContext["quickReview"] = quickReview && (async (run, validate) => {
+    await commitWatcher.pause();
+    const standing = await quickReview(run, validate);
+    if (!standing && !heldQuickFix(run) && !opts.abortSignal?.aborted) commitWatcher.resume();
+    return standing;
+  });
+
   // Prompt section diagnostics — captured on first attempt, stored on run record.
   let promptSectionDiagnostics: PromptSectionDiagnostic[] | undefined;
 
@@ -4322,7 +4335,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
           tokenBudget: config.tokenBudget,
           approveDiff: opts.approveDiff,
           reviewPass: reviewPassContext,
-          quickReview,
+          quickReview: quickReviewUntimed,
           onStandingQuickFix: (fix) => { standingQuickFix.fix = fix; },
           selfHeal: config.selfHeal,
           rollbackOnFailure: opts.rollbackOnFailure,

@@ -40,7 +40,7 @@
  * ## The properties that make it safe to leave on
  *
  * - **Scoped.** Staging and the commit both name paths explicitly, with
- *   `:(literal)` on both so a filename containing a glob character cannot
+ *   `:(top,literal)` on both so a filename containing a glob character cannot
  *   widen the commit.
  * - **Constant messages.** Nothing is generated per commit, so there is
  *   nothing to review before it lands and the history reads uniformly.
@@ -52,6 +52,7 @@
 
 import { execGitMutation } from "../../process/git-mutation.js";
 import { execStdout } from "../../process/exec.js";
+import { repoPathspec } from "../analysis/review-repairs.js";
 import { buildCoAuthoredByTrailerLine } from "./shared.js";
 import { operationInProgress } from "./git-operation.js";
 import type { RecoveryRename } from "./uncommitted-work-gate.js";
@@ -111,7 +112,7 @@ async function partitionPaths(
       line = (await git(projectDir, [
         "-c", "core.quotepath=false",
         "status", "--porcelain", "--untracked-files=all",
-        "--", `:(literal)${path}`,
+        "--", repoPathspec(path),
       ])).split("\n").find((l) => l.trim().length > 0) ?? "";
     } catch {
       // Unreadable status for this path: leave it alone rather than guess.
@@ -142,8 +143,8 @@ async function partitionPaths(
 /**
  * Stage and commit exactly the eligible subset of `paths`.
  *
- * @param projectDir Repository root for the git invocations.
- * @param paths Project-relative paths, as the dirty-work scan reports them.
+ * @param projectDir The project, which may be a folder of the repository.
+ * @param paths Repository-relative paths, as the dirty-work scan reports them.
  * @param kind Which constant message and producer trailer to use.
  * @param itemId PRD item the work belongs to, when it belongs to one.
  * @param renames Rename pairs among the leftover, each committed with both
@@ -180,7 +181,7 @@ export async function commitFailForward(
   const unstage = async (): Promise<void> => {
     if (staged.length === 0) return;
     try {
-      await execGitMutation(projectDir, ["reset", "-q", "--", ...staged], 15_000);
+      await execGitMutation(projectDir, ["reset", "-q", "--", ...staged.map(repoPathspec)], 15_000);
     } catch {
       // Best effort. The caller is already reporting a failure, and leaving
       // the index as-is is better than throwing over the cleanup.
@@ -194,7 +195,7 @@ export async function commitFailForward(
     // stages as a deletion, which is what `git add` does for a missing path
     // given explicitly.
     for (const path of eligible) {
-      await execGitMutation(projectDir, ["add", "--", `:(literal)${path}`], 15_000);
+      await execGitMutation(projectDir, ["add", "--", repoPathspec(path)], 15_000);
       staged.push(path);
     }
   } catch (err) {
@@ -212,14 +213,14 @@ export async function commitFailForward(
       buildCoAuthoredByTrailerLine(),
     ].join("\n");
 
-    // `:(literal)` on the commit pathspec too: without it a filename holding a
+    // `:(top,literal)` on the commit pathspec too: without it a filename holding a
     // glob character would widen the commit to every path it matches, taking
     // their working-tree content even though they were never added.
     await execGitMutation(
       projectDir,
       [
         "commit", "-m", SUBJECT[kind], "-m", trailers,
-        "--", ...[...eligible, ...endpoints].map((p) => `:(literal)${p}`),
+        "--", ...[...eligible, ...endpoints].map(repoPathspec),
       ],
       30_000,
     );
