@@ -42,9 +42,10 @@
  * The parent usually also holds the read ends of the child's stdout and stderr.
  * Once it is dead every write there fails with EPIPE, and an unhandled stream
  * `error` would crash the child at the first line its shutdown logs. Installing
- * the watch therefore also ignores EPIPE on both streams, in every process that
- * watches: `web serve`, and the `ndx work` and `sv analyze` children a dashboard
- * starts.
+ * the watch therefore also ignores EPIPE on both streams, for the watching
+ * process itself only. A process it starts with inherited output writes to the
+ * same dead pipes without that protection: hench under `ndx work` is not
+ * covered, because `ndx` takes the variables, so hench's own watch is a no-op.
  *
  * TWIN: `packages/core/child-lifecycle.js` (`watchParentProcess`) — the
  * orchestration tier cannot import this module. `tests/unit/tree-kill-parity.test.js`

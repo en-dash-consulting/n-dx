@@ -356,7 +356,9 @@ child was still loading and its pid still answers, as an unreaped zombie or a
 reused pid; without it, a live pid that is not the child's parent is an
 inherited value and is ignored. Both ends are unref'd, so the channel keeps neither process alive. A watching child also ignores
 EPIPE on its stdout and stderr, whose reader died with the server, so its
-shutdown does not crash on the first line it logs. On Windows those children are spawned
+shutdown does not crash on the first line it logs. That covers only the watching
+process: one it starts with inherited output, such as hench under `ndx work`, is
+not covered. On Windows those children are spawned
 outside libuv's job object, or they would die with the server before they could
 look, and leave what they started through a shell with nothing alive above it.
 `tests/integration/server-teardown-children.test.ts` kills a real server both
