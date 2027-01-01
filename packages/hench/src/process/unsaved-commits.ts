@@ -110,11 +110,12 @@ export async function commitAndSettle(
 ): Promise<void> {
   if (recorded.length === 0 && !keepUnsavedStart(projectDir)) return commit();
   const before = getCurrentHead(projectDir);
+  const staged = await readStaged(projectDir);
   const settle = async (isStopped: boolean): Promise<void> => {
     if (getCurrentHead(projectDir) === before) return;
     // Theirs is never written again. What a hook put into n-dx's is found by the checks after it.
     if (!await isHeadOwn(projectDir, before, { amends: opts.amends ?? false, isStopped })) return;
-    await settleOwnCommit(projectDir, before, recorded, opts.own);
+    await settleOwnCommit(projectDir, before, recorded, { own: opts.own ?? [], staged });
   };
   await toItsEnd(async () => {
     try {
@@ -135,17 +136,19 @@ export async function commitAndSettle(
  *   was in `before`, hooks off. So is what one of them held, under another name.
  * - The entries of its other files in the real index are set to what it holds.
  *   The commit was made from a temporary index, so a hook that formats and
- *   stages changed only that one. No recorded file's entry is touched.
+ *   stages changed only that one. No recorded file's entry is touched, and no
+ *   version somebody staged meanwhile that is nowhere else: that one is named.
  *
  * @param before What HEAD was before the commit; undefined when there was none.
- * @param own Repository paths n-dx meant to commit. A copy of an unsaved file
+ * @param opts.own Repository paths n-dx meant to commit. A copy of an unsaved file
  *   among them is the build's work and stays; `KeepUnsavedChecks` names it.
+ * @param opts.staged What was staged before the commit.
  */
 async function settleOwnCommit(
   projectDir: string,
   before: string | undefined,
   recorded: Recorded,
-  own: readonly string[] = [],
+  opts: { own: readonly string[]; staged: ReadonlyMap<string, DirtyEntry> },
 ): Promise<void> {
   const ignored = keepUnsavedStart(projectDir)?.ignored;
   const isTheirs = recordedPaths(recorded);
@@ -157,7 +160,7 @@ async function settleOwnCommit(
     const holds = await pathsChangedFrom(projectDir, tree);
     const kept = (path: string): boolean => !isTheirs(path) && !(ignored && wasIgnored(ignored, path));
     const named = holds.filter((path) => !kept(path));
-    const copies = await copiesAmong(projectDir, holds.filter(kept), new Set(own));
+    const copies = await copiesAmong(projectDir, holds.filter(kept), new Set(opts.own));
     const swept = [...named, ...copies.keys()];
     if (swept.length > 0) {
       await execGitMutation(projectDir, ["read-tree", "HEAD"], GIT_TIMEOUT, env, { hooksPath: noHooks });
@@ -180,10 +183,13 @@ async function settleOwnCommit(
 
     // One git ignored goes out of the index as well, where the hook put it.
     const settled = new Set(holds.filter((path) => !isTheirs(path)));
-    const behind = (await stagedPathsExcept(projectDir, [])).filter((path) => settled.has(path));
+    const behind = [...(await readStaged(projectDir)).values()].filter(({ path }) => settled.has(path));
     if (behind.length === 0 || await busyIndex(projectDir, recorded)) return;
+    const { root } = await readTreeFacts(projectDir);
+    const only = await heldByIndexOnly(root, behind.filter(({ path, index }) => opts.staged.get(path)?.index !== index));
+    sayLeftStaged(projectDir, only);
     try {
-      await resetEntries(projectDir, behind, scratch);
+      await resetEntries(projectDir, behind.map(({ path }) => path).filter((path) => !only.has(path)), scratch);
     } catch (err) {
       info(`⚠ Git's index could not be brought up to date with the commit: ${(err as Error).message}`);
     }

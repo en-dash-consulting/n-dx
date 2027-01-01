@@ -34,6 +34,36 @@ const inCommit = (commit: string): string[] =>
   p.git("show", "--no-renames", "--name-only", "--format=", commit).split("\n")
     .filter((path) => path && !path.includes(".rex/")).sort();
 
+describe("a file somebody stages while n-dx's commit runs", () => {
+  const STAGES = person("echo 'second version' > app.txt", "git add app.txt", "echo 'third version' > app.txt");
+
+  it.each(["pre-commit", "post-commit"])("keeps the version that is nowhere else, staged during the %s hook, and is named", async (hook) => {
+    p.leaveUnsavedFiles();
+    p.hook(hook, ...STAGES);
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("completed");
+    expect(p.git("show", "HEAD:app.txt")).toBe("the run's change\n");
+    expect(p.git("show", ":app.txt")).toBe("second version\n");
+    expect(p.read("app.txt")).toBe("third version\n");
+    expect(p.output().match(/n-dx left them staged:\n {2}app\.txt/g)).toHaveLength(1);
+  });
+
+  it("is brought up to date when a hook formats it, as before", async () => {
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", "echo 'formatted' > app.txt", "git add app.txt");
+    p.cli.script(p.agent());
+
+    await p.run({ keepUnsaved: true });
+
+    expect(p.git("show", "HEAD:app.txt")).toBe("formatted\n");
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect(p.output()).not.toContain("left them staged");
+  });
+});
+
 describe("a commit somebody makes while n-dx's commit runs", () => {
   it("stays as it is after n-dx's, and the run says what it holds", async () => {
     p.leaveUnsavedFiles();
