@@ -3,7 +3,7 @@
  * commit, except with `--keep-unsaved`, where that would throw away the
  * person's own unsaved files.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +32,7 @@ function hasTerminal() {
   return probe.stdout?.includes("READY") ?? false;
 }
 
+const SIGNALS_PRELOAD = pathToFileURL(join(import.meta.dirname, "../fixtures/work-interrupt/hench-signals-preload.mjs")).href;
 const PRELOAD = pathToFileURL(join(import.meta.dirname, "../fixtures/work-interrupt/hench-double-preload.mjs")).href;
 
 // On Windows SIGINT is TerminateProcess, so no handler runs.
@@ -144,6 +145,75 @@ describe.skipIf(process.platform === "win32")("Ctrl-C during ndx work", () => {
       });
     });
   }
+
+  describe("with --keep-unsaved, hench cleans up before ndx ends", () => {
+    const log = () => (existsSync(join(dir, ".hench/signals")) ? readFileSync(join(dir, ".hench/signals"), "utf8").trim().split("\n") : []);
+    const until = (isSo) => vi.waitFor(() => expect(isSo()).toBe(true), { timeout: 20_000, interval: 50 });
+    const isAlive = (pid) => {
+      try { return process.kill(pid, 0); } catch { return false; }
+    };
+    const envFor = (cleanUpMs) => hermeticEnv({
+      ...process.env,
+      NODE_OPTIONS: `--import=${SIGNALS_PRELOAD}`,
+      NDX_T_LOG: join(dir, ".hench/signals"),
+      ...(cleanUpMs === undefined ? {} : { NDX_T_CLEAN_UP_MS: String(cleanUpMs) }),
+      SHELL: "/bin/sh",
+      NDX_T_NODE: process.execPath, NDX_T_CLI: CLI_PATH, NDX_T_FLAGS: "--keep-unsaved", NDX_T_DIR: dir,
+    });
+
+    /** `ndx work --keep-unsaved`, once hench is there. */
+    async function work(cleanUpMs) {
+      const child = spawn(process.execPath, [CLI_PATH, "work", "--task=t1", "--keep-unsaved", dir], {
+        cwd: dir, stdio: ["pipe", "pipe", "pipe"], env: envFor(cleanUpMs),
+      });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => { stderr += chunk; });
+      const ended = new Promise((resolve) => child.on("close", (code) => resolve({ code, stderr })));
+      await until(() => log().length > 0);
+      return { child, ended, hench: Number(log()[0].split(" ")[1]) };
+    }
+
+    it.each([["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]])("%s: it may take longer than five seconds", async (signal, exitCode) => {
+      const { child, ended } = await work(6_000);
+
+      child.kill(signal);
+      const { code, stderr } = await ended;
+
+      expect(log().slice(1)).toEqual([signal, "cleaned up"]);
+      expect(code).toBe(exitCode);
+      expect(stderr).not.toContain("may still be staged");
+    }, 30_000);
+
+    it("a third Ctrl-C ends both at once, and ndx says what may be left", async () => {
+      const { child, ended, hench } = await work();
+
+      for (let count = 1; count <= 3; count++) {
+        child.kill("SIGINT");
+        await until(() => log().length === 1 + count);
+      }
+      const third = Date.now();
+      const { code, stderr } = await ended;
+
+      expect(Date.now() - third).toBeLessThan(4_000);
+      expect(isAlive(hench)).toBe(false);
+      expect(code).toBe(130);
+      expect(stderr).toMatch(/what the build staged may still be staged[^]*ndx hench unsaved list/);
+    }, 30_000);
+
+    // `script` holds the terminal's other end: killing its group closes the terminal, as closing the window does.
+    it.skipIf(!hasTerminal())("a terminal that closes does not cut it off", async () => {
+      const command = [process.execPath, CLI_PATH, "work", "--auto", "--yes", "--keep-unsaved", dir];
+      const window = spawn("/bin/sh", ["-c", IN_TERMINAL, "sh", ...command], {
+        cwd: dir, stdio: ["pipe", "ignore", "ignore"], env: envFor(6_000), detached: true,
+      });
+      await until(() => log().length > 0);
+
+      process.kill(-window.pid, "SIGKILL");
+      await until(() => log().includes("cleaned up"));
+
+      expect(log().slice(1)).toEqual(["SIGHUP", "cleaned up"]);
+    }, 30_000);
+  });
 
   describe.skipIf(!hasTerminal())("in a real terminal, with --loop and a slow update check", () => {
     it("asks nothing and reverts nothing with --keep-unsaved, whatever is typed", async () => {

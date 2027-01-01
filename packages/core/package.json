@@ -72,6 +72,7 @@
     "init-llm.js",
     "llm-model-catalog.js",
     "child-lifecycle.js",
+    "keep-unsaved-stop.js",
     "cli-log.js",
     "file-permissions.js",
     "cli-timeout.js",

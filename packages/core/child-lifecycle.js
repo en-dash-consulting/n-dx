@@ -15,6 +15,7 @@
  * | SIGTERM → SIGKILL escalation                | same file (fixtures install an empty handler)    |
  * | {@link terminateTreeByPid}                  | same file, plus `tests/e2e/stop-orphan-children.test.js` |
  * | late-arrival kill (post-gate `register`)    | `tests/integration/late-arrival-child-cleanup.test.js` |
+ * | one child at once (`tracker.kill`)          | `tests/e2e/work-interrupt.test.js`               |
  * | Windows `taskkill /T /F`                    | INJECTED ONLY — see below                        |
  * | {@link watchParentProcess} (parent killed)  | `packages/web/tests/integration/server-teardown-children.test.ts` (shell-backed, so real on Windows too) |
  *
@@ -674,6 +675,18 @@ export function createChildProcessTracker({
     }
   }
 
+  /** SIGKILL one child and everything below it at once. The tracker goes on. */
+  function kill(child) {
+    retainLateTermination(killLateArrival(child, {
+      treeKill,
+      platform,
+      forceKillTimeoutMs,
+      spawnCliImpl,
+      killGroup,
+      env,
+    }));
+  }
+
   function register(child) {
     if (!child || typeof child.kill !== "function") return child;
 
@@ -685,14 +698,7 @@ export function createChildProcessTracker({
     // orphan per Ctrl-C this way, because killing `sourcevision analyze` let
     // runCI advance a step while the process was on its way out.
     if (cleanupPromise) {
-      retainLateTermination(killLateArrival(child, {
-        treeKill,
-        platform,
-        forceKillTimeoutMs,
-        spawnCliImpl,
-        killGroup,
-        env,
-      }));
+      kill(child);
       return child;
     }
 
@@ -733,6 +739,7 @@ export function createChildProcessTracker({
 
   return {
     cleanup,
+    kill,
     register,
     size() {
       return children.size;

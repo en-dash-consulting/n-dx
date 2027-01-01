@@ -109,11 +109,11 @@ describe("the signals of a run that keeps the person's unsaved files", () => {
     expect([cleanUp.mock.calls.length, exit.mock.calls.length]).toEqual([0, 0]);
   });
 
-  it("after a closed terminal the clean-up follows by itself, as nobody can press a key again", async () => {
+  it.each(["SIGHUP", "SIGTERM"])("after %s the clean-up follows by itself, as nobody can press a key again", async (signal) => {
     install();
     installRunInterrupt();
 
-    target.emit("SIGHUP");
+    target.emit(signal);
     await vi.advanceTimersByTimeAsync(31_000);
 
     expect(cleanUp).toHaveBeenCalledOnce();

@@ -128,6 +128,7 @@ import {
   yellow,
 } from "./cli-brand.js";
 import { runExport } from "./export.js";
+import { keepsUnsaved, waitForKeepUnsaved } from "./keep-unsaved-stop.js";
 import { ensureGitignoreEntry, ensureWebRuntimeIgnores } from "./gitignore.js";
 import { relativeToRoot, resolveLayout } from "./layout.js";
 import { initDirLabels, padInitDirLabel } from "./init-summary.js";
@@ -416,6 +417,7 @@ async function flushAndExit(code = 0) {
   if (!exitPromise) {
     exitPromise = (async () => {
       signalHandlers.dispose();
+      await keepUnsavedRun?.stop();
       await childTracker.cleanup();
 
       // Show update notice when a newer version is available.
@@ -483,9 +485,28 @@ function run(script, args, extraEnv = {}) {
   return spawnScript(scriptPath, args, extraEnv);
 }
 
+/**
+ * Set while hench runs with `--keep-unsaved`: this process then waits for its
+ * clean-up, whatever ends it ({@link flushAndExit}).
+ */
+let keepUnsavedRun = null;
+
+/** {@link waitForKeepUnsaved} for `child`, in place of this process's own signal handlers. */
+function waitWithSignals(child) {
+  signalHandlers.dispose();
+  const waiting = waitForKeepUnsaved(child, { kill: () => void childTracker.kill(child) });
+  keepUnsavedRun = waiting;
+  void waiting.ended.then(() => {
+    keepUnsavedRun = null;
+    if (waiting.exitCode() === undefined) signalHandlers = installSignalHandlers();
+  });
+  return waiting;
+}
+
 /** Run one tool script as a tracked child with inherited stdio; resolves its exit code. */
-function spawnScript(scriptPath, args, extraEnv) {
-  return new Promise((res) => {
+async function spawnScript(scriptPath, args, extraEnv) {
+  let waiting = null;
+  const exitCode = await new Promise((res) => {
     const child = spawnTracked(process.execPath, [scriptPath, ...args], {
       stdio: "inherit",
       env: { ...childEnv(), ...extraEnv },
@@ -501,11 +522,16 @@ function spawnScript(scriptPath, args, extraEnv) {
       }, 30_000);
     }
 
+    if (scriptPath === resolve(MONOREPO_ROOT, tools.hench) && keepsUnsaved(args)) waiting = waitWithSignals(child);
+
     child.on("close", (code) => {
       if (heartbeat) clearInterval(heartbeat);
       res(code ?? 1);
     });
   });
+  const signalExitCode = waiting?.exitCode();
+  if (signalExitCode !== undefined) exitWithCleanup(signalExitCode);
+  return exitCode;
 }
 
 /**
@@ -2437,14 +2463,14 @@ function revertUncommittedChanges(dir) {
  * - First SIGINT: stops hench, prompts the user to revert uncommitted changes, then exits.
  * - Second SIGINT (during prompt): force-exits immediately, leaving changes on disk.
  *
- * With `--keep-unsaved` nothing is asked or reverted: the revert would take the
- * person's own unsaved files with it.
+ * Not with `--keep-unsaved`: nothing is asked or reverted then, which would take
+ * the person's own unsaved files with it, and hench cleans up before it ends
+ * (`keep-unsaved-stop.js`).
  *
  * @param {string} dir Project directory used for the git revert.
- * @param {{ keepUnsaved: boolean }} options
  * @returns {() => void} Dispose function to remove both stages.
  */
-function installWorkInterruptHandler(dir, { keepUnsaved }) {
+function installWorkInterruptHandler(dir) {
   let handledFirst = false;
 
   const forceExit = () => {
@@ -2464,12 +2490,7 @@ function installWorkInterruptHandler(dir, { keepUnsaved }) {
 
     void (async () => {
       process.stderr.write("\n\n⚠ Interrupt received. Stopping hench...\n");
-      // Said before hench stops: its exit can end this process first.
-      if (keepUnsaved) {
-        process.stderr.write("Nothing was reverted. Your files and what the run wrote are still in the folder.\n");
-      }
       try { await childTracker.cleanup(); } catch { /* ignore */ }
-      if (keepUnsaved) process.exit(130);
 
       const count = countUncommittedFiles(dir);
       let shouldRevert = false;
@@ -2563,10 +2584,10 @@ async function handleWork(rest) {
     }
   }
 
-  const keepUnsaved = flags.includes("--keep-unsaved") || flags.includes("--keep-unsaved=true");
-  const disposeInterrupt = isDryRun ? () => {} : installWorkInterruptHandler(dir, { keepUnsaved });
+  const args = ["run", ...flags, dir];
+  const disposeInterrupt = isDryRun || keepsUnsaved(args) ? () => {} : installWorkInterruptHandler(dir);
   try {
-    await runAgentOrDie(["run", ...flags, dir]);
+    await runAgentOrDie(args);
   } finally {
     disposeInterrupt();
   }
@@ -3894,7 +3915,7 @@ const tools = {
   web: resolveToolPath("packages/web"),
   graview: resolveToolPath("packages/graview"),
 };
-const signalHandlers = installTrackedChildProcessHandlers({
+const installSignalHandlers = () => installTrackedChildProcessHandlers({
   tracker: childTracker,
   signals: ["SIGINT", "SIGTERM", "SIGHUP"],
   onSignal: async (signal) => {
@@ -3902,11 +3923,12 @@ const signalHandlers = installTrackedChildProcessHandlers({
     await flushAndExit(signalExitCode);
   },
 });
+let signalHandlers = installSignalHandlers();
 
 // A dashboard that spawned this command and was then killed outright (on
 // Windows every external kill is TerminateProcess) ran no cleanup: stop as if
 // it had sent SIGTERM, taking every tracked child's tree with us.
-watchParentProcess({ onParentGone: () => signalHandlers.handleSignal("SIGTERM") });
+watchParentProcess({ onParentGone: () => (keepUnsavedRun ? flushAndExit(143) : signalHandlers.handleSignal("SIGTERM")) });
 
 // Windows GitHub Actions runners can launch Node without a console. In that
 // case there is no Ctrl+C event to generate or attach to, even for a detached

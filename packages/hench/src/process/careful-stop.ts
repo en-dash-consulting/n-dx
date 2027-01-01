@@ -13,8 +13,8 @@
  * 3. The third one ends n-dx.
  *
  * A closed terminal sends SIGHUP more than once, and `ndx` then sends SIGTERM,
- * so neither is a second one. As nobody can press a key in it any more, the
- * second follows by itself after a while.
+ * so neither is a second one. As nobody can press a key then, nor after a
+ * SIGTERM, the second follows by itself after a while.
  *
  * @module hench/process/careful-stop
  */
@@ -140,7 +140,7 @@ export class CarefulStop implements InterruptOwner {
     if (this.runs.size === 0) info(`\nReceived ${name} — stopping…`);
     for (const run of this.runs) run.onStop?.(name);
     if (this.runs.size + this.steps === 0 && !this.isUnwinding) this.abandon?.();
-    if (name !== "SIGHUP") return;
+    if (name === "SIGINT") return;
     this.alone = setTimeout(() => void this.cleanUpAndExit(), this.opts.aloneMs ?? ALONE_MS);
   }
 
