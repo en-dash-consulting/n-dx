@@ -71,7 +71,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T00:12:31.797Z"
+    lastModified: "2027-01-01T01:20:16.156Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b28eff81-571b-41db-bc3b-fef9eab22b97":
     lastModified: "2026-12-31T00:26:06.878Z"
@@ -85,6 +85,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Codex spawnOnce re-checks the signal right before spawn; hench review pending names the run record and omits quick.reportPath when no quick report was written. Commit f4d4f85c7."
     lastModified: "2026-12-31T01:48:04.832Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "d2195426-3ec9-431c-a087-d8e43f980526":
+    lastModified: "2027-01-01T01:20:24.728Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d89cf879-9011-4ad2-96eb-28f941ee256b":
     status: "completed"
