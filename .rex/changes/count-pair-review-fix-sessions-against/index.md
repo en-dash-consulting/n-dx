@@ -1,0 +1,26 @@
+---
+id: "722ccef7-644a-4efe-8ee1-d2366807a113"
+type: "change"
+title: "Count pair-review fix sessions against the spend caps: price every charged session in the spend gate"
+slug: "count-pair-review-fix-sessions-against"
+shortTitle: "Count fix sessions in spend caps"
+summary: "When a reviewer sends work back to be fixed, the cost of the fix is left out of the dollar limits, so a run can spend past its limit. This counts every session, so the limits hold."
+intent: "**Defect.** In `packages/hench/src/agent/lifecycle/cli-loop.ts`, the `currentRunUsd` callback passed to `createSpendGate` inside `cliLoop` prices `accumulated` (the executor's attempts) plus `run.reviewSpend` (reviewer calls). The executor's pair-review fix sessions are charged by `runExecutorFix` through `chargeSpawnToRun`, which feeds neither. So `hench.maxCostUsdPerRun`, and this run's share of `hench.maxCostUsdPerDay`, leave them out and the run can start another session past its cap. The comment above the callback already claims fix spawns are included.\n\n**Fix.** `chargeSpawnToRun` already remembers, in memory, what it charged to each run (`chargedUsage`, which the heartbeat adds back). Have it remember the USD cost of each charged session too, priced once at charge time with `priceRunUsd` at the model that used it, next to the token total rather than in a second parallel map. The gate's figure then becomes the executor's attempts plus everything charged, in place of the separate `run.reviewSpend` term. A later kind of charged session must be covered without editing the gate.\n\nFacts to rely on:\n\n- Every session outside the executor's attempts goes through `chargeSpawnToRun`: reviews via `chargeReviewToRun`, fix sessions directly. Executor attempts never do. So the two parts cannot overlap, and keeping the `run.reviewSpend` term as well would count reviews twice.\n- Pricing is linear per token, so a run with no fix round must reach the same figure as today: executor at the run's model, each review at the reviewer's model.\n- `run.reviewSpend` stays on the record as it is; the dashboard's Review tab reads it.\n- `liveProgress` and the heartbeat's token total must not change.\n- The daily cap adds the same callback's figure to the ledger of other runs, so it needs no separate fix.\n\nKeep the production change small. Open PRs 1278, 1282 and 1288 edit this file, and 1278 moves this callback into a helper named `currentRunSpendUsd`; do not create that helper here. Persist no new field on the run record. Correct the comments at the callback and at the in-memory record so they match the code.\n\n**Tests.** Extend `packages/hench/tests/integration/pair-review.test.ts`, which scripts executor, reviewer and fix sessions through `cliLoop`; its \"token totals under heartbeats\" block already gives the sessions distinct usage figures, so share those helpers instead of copying them. Use executor and reviewer models that have different prices in llm-client's table, and compute expected costs with llm-client's pricing, not copied dollar figures. `REVIEWER_MODEL` in that file is a made-up name that falls back to a default price, so these tests need a real one. Pin the gate's figure from both sides: a cap just above the expected spend lets the next session start, a cap just below stops it. That is what shows each session counted once at its own model's price.\n\n**Changeset.** Read `.claude/skills/ndx-release-notes/SKILL.md` first. Add a new file; do not edit an existing one.\n\n**Out of scope.** Stopping a session that is already running when it passes the cap, the API loops in `loop.ts`, what `--review-optional` accepts, and the token budget."
+acceptanceCriteria:
+  - "A test runs an executor session, a review, a fix session and a second review through cliLoop under a hench.maxCostUsdPerRun that only the fix session's cost exceeds, and the second review is not started. It fails on the code before the fix."
+  - "The same sequence with a cap just above the cost of the executor, first review and fix session, each priced at the model that used it, starts the second review; a cap just below does not (test)."
+  - "The same sequence under hench.maxCostUsdPerDay does not start the second review once the fix session takes the day's spend past the cap (test)."
+  - "A test shows a run with no fix session yet reaching the cap at the same figure as before: a cap just above the executor plus the first review lets the fix session start, and a cap just below does not."
+  - "The spend gate covers any session charged through chargeSpawnToRun, not a list of charge kinds kept at the gate."
+  - "No new field is written to the run record, and run.reviewSpend keeps its current contents."
+  - "A patch changeset with scoped package names says that runs with fix rounds reach hench.maxCostUsdPerRun and hench.maxCostUsdPerDay sooner than before and why, what happens to the run when the cap stops the second review, and that runs without fix rounds are unaffected."
+touches:
+  - "7dcba8e2-05e4-42bd-9172-4e146c692916"
+priority: "high"
+discoveredFrom: {"item":"e8c0561c-a954-48e0-94bc-6c74f398404e"}
+tags:
+  - "hench"
+  - "usage"
+  - "review"
+source: "side-session: spend cap misses fix rounds"
+---
