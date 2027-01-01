@@ -1,5 +1,30 @@
 # @n-dx/graview
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1261](https://github.com/en-dash-consulting/n-dx/pull/1261) [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Internal: development-only dependency updates with no behavior change.
+  
+  `typescript` ^7.0.2 → ^7.1.2 (every package listed here), `playwright` / `@playwright/test` ^1.65.2 → ^1.66.1 (graview-face, web), and `@types/react` ^19.3.3 → ^19.3.4 (graview-face).
+
+- [#1273](https://github.com/en-dash-consulting/n-dx/pull/1273) [`e03f6c6`](https://github.com/en-dash-consulting/n-dx/commit/e03f6c6363e419822810398294e57c110e3b934b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx graview` and the product face now run on Graview 0.4.14, and the emitted `document.json` is in Graview's document format 2.
+  
+  Action needed: a `graview` binary older than 0.3.0 (named by `graview.bin` or `NDX_GRAVIEW_BIN`, or found on `PATH`) refuses format 2; install `graview@0.4.14`. The product face now needs Node.js 22.22.0 or later.
+  
+  `n-dx.graview.json` was rewritten by `graview migrate`: the titled views that were `lenses` are now `views.items`. The `npx` fallback (`graview.allowNpx`) pins `graview@0.4.14`. The face takes its router from `@graview/pages`, which mounts its own React Router since Graview 0.1.70, and no longer depends on `react-router-dom`.
+
+- [#1273](https://github.com/en-dash-consulting/n-dx/pull/1273) [`432d5f3`](https://github.com/en-dash-consulting/n-dx/commit/432d5f3494d6cb8ade9be0484d56f04a9ad9dfa8) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx graview check`, `describe`, `serve` and `mcp` now pass on every value flag Graview 0.4.14 takes, such as `--system`, `--site`, `--defer-long-text` and `--friction`, without reading the value as the project directory.
+
+- [#1265](https://github.com/en-dash-consulting/n-dx/pull/1265) [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: tests that start processes retry their temp-directory removal, so a Windows `EBUSY` at teardown no longer fails a passing test.
+  
+  One helper, `tests/temp-dir.mjs`, retries 10 times 100 ms apart, then warns on Windows for a lock error (`EBUSY`, `EPERM`, `ENOTEMPTY`) and throws for anything else; the package helpers delegate to it. The branch-health integration tests wait for the git commands they started before removing anything. `tests/e2e/temp-dir-removal-policy.test.js` fails a test file that starts a process, directly or through one of the repository's process wrappers, and removes a directory recursively without retrying.
+- Updated dependencies [[`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80), [`b998cf8`](https://github.com/en-dash-consulting/n-dx/commit/b998cf8641484714f024d655632d32aba1f21c04), [`1c908ff`](https://github.com/en-dash-consulting/n-dx/commit/1c908ffd920fa6842142f3bdb6cbcc5188ebcb70), [`a75295b`](https://github.com/en-dash-consulting/n-dx/commit/a75295ba493cb0da6c0e1469a43889931390f02a), [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e), [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4), [`fd2d9dd`](https://github.com/en-dash-consulting/n-dx/commit/fd2d9ddd3790a09a20cc0619126685151c0a7c64), [`16121a9`](https://github.com/en-dash-consulting/n-dx/commit/16121a9a868e2e54e6f6060aae07891135c0612c), [`e30f182`](https://github.com/en-dash-consulting/n-dx/commit/e30f18203eb84b2daca339cff4a0d845fc39c403), [`a1af654`](https://github.com/en-dash-consulting/n-dx/commit/a1af654ee903615fe0cafe9227c880b7802fcee1), [`0ced14d`](https://github.com/en-dash-consulting/n-dx/commit/0ced14d19973a1bc6d9d26f573959e1aa34bc0d5), [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc)]:
+  - @n-dx/llm-client@1.0.4
+  - @n-dx/rex@1.0.4
+  - @n-dx/sourcevision@1.0.4
+  - @n-dx/hench@1.0.4
+
 ## 1.0.3
 
 ### Patch Changes
