@@ -70,6 +70,8 @@ const told = JSON.parse(readFileSync(join(here, "told.json"), "utf-8"));
 const step = args.find((a) => a.startsWith("--task=")).slice("--task=".length);
 appendFileSync(join(here, "calls.jsonl"), JSON.stringify(args) + "\\n");
 const put = (path, text) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text); };
+// A test that failed after it "restarted" the server has nobody left to end its builds.
+setInterval(() => { if (!existsSync(here)) process.exit(1); }, 200).unref();
 if (args.includes("--resolve")) {
   const { refusals = [], warnings = [], vendor = "claude" } = told.resolve;
   console.log(JSON.stringify({ task: { id: step }, refusals, warnings, resolved: { vendor: { value: vendor } } }));
