@@ -418,7 +418,29 @@ Pair review needs a CLI on both sides: the executor and the reviewer must each b
 
 ### Files git ignored before the run
 
-`ndx work` never stages, commits or deletes a file git ignored before the run, with or without quick review. When the task or its tests take the ignore rule out and git shows such a file as uncommitted, the task is not completed and a loop stops. The error names the file: put the rule back, or commit the file yourself if it belongs in the repository, then complete the task. A file the agent committed itself is left as it is.
+`ndx work` does not stage, commit or delete a file git ignored before the run, with or without quick review, and no quick reviewer is shown one. When the task or its tests take the ignore rule out, or move or copy the file out of its reach, and git shows it as uncommitted, the task is not completed and a loop stops. The error names the file, and the name it had if that changed: put the rule or the file back, or commit the file yourself if it belongs in the repository, then complete the task. A file the agent committed itself is left as it is.
+
+Such a file is recognised:
+
+- by its path, whatever it holds now;
+- after a move or rename, under any new name, as long as the file system reports birth times (most do);
+- after a move, when a tool then wrote it again (`git stash`, `sed -i`), under any new name: the original is gone and a new file has the bytes it had before the run;
+- as a copy, when a new file has the same name and the same bytes as the original, and the original is still where it was. An original that is a link counts with the file it points to.
+
+Bytes the starting commit already holds, such as a licence, are not private, and an empty file is not matched. A new file that the project's build copies or links into an ignored folder is the task's own work, and is committed: the build wrote the ignored one last.
+
+Not recognised, and so treated as the task's own work:
+
+- a copy under another name while the original is there, or with contents that differ from the original;
+- a copy whose original was written again or touched after it, or was replaced by a new file and then linked instead of copied: that looks like a build;
+- a moved file whose contents a tool then changed by writing a new file, or that was written again while another file took its old name;
+- a moved file over 1 MiB that was written again, or one past the first 32 MiB of ignored files, smallest first: their contents are not read at the start;
+- a file moved over one that was there before the run;
+- a file moved or copied out of a folder protected as a whole (below).
+
+Check the diff of a task that handles such files.
+
+The reverse can happen too: the task is refused although the named file is its own work. That is so when an ignored build output from an earlier attempt already holds the new file's bytes and the build did not write it again, or when the task deleted an ignored file and added a new one with the same bytes. Commit the named file yourself, then complete the task.
 
 A new file the task adds to a folder git used to ignore is the task's own work, and is committed. Only the files that were in the folder before the run are protected. A folder that is a repository of its own, cannot be read, or holds more than 1,000 entries (`node_modules`, for example) is protected as a whole, new files included; so is a folder not fully read once 20,000 entries were recorded in all.
 
@@ -455,12 +477,12 @@ The fix gets one repair, for a failed validation or for a must-fix finding of th
 
 A file git ignored before the run or the fix and shows now, whether the fix or validation made it visible, counts as a failed validation, and so does a fix's edit of one the task committed; if validation shows one again after the undo, the run ends as failed and commits nothing more.
 
-A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, a failed call), the fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it.
+A should-fix finding of the check is deferred and starts no further fix. When the check cannot run (a cost limit, the token budget, a failed call), a finished fix is kept because validation passed, and the summary says it was not checked. Read such a fix yourself before you rely on it. A fix whose session did not finish (it crashed or hit a usage limit) may be half written, so it is undone unless its check ran and passed.
 
-**Kept, undone or held.** A fix that passes is kept and committed. When the full test gate fails with it, the fix is undone as above and the gate runs once more. A fix is held instead when undoing it is not safe or the run was stopped too early. The run then ends as failed, hench commits none of the fix's files and the task is not completed; the files stay as they are for you to look at, and the error names them and the patch with their changes, when it could be saved. A commit the Codex session made stays, so look for the fix in the last commit, the index and the working tree. A fix is held when:
+**Kept, undone or held.** A fix that passes is kept and committed. When the full test gate fails with it, the fix is undone as above and the gate runs once more. A fix is held instead when undoing it is not safe or the run was stopped too early. The run then ends as failed, hench commits none of the fix's files and the task is not completed; the files stay as they are for you to look at, what the task had staged of them stays staged, and the error names them and the patch with their changes, when it could be saved. A commit the Codex session made stays, so look for the fix in the last commit, the index and the working tree. A fix is held when:
 
 - it cannot be undone, its changes cannot be saved before an undo, or the checkout moved to another branch after it started;
-- the full test gate fails and a later review pass changed the same files, so the two changes cannot be told apart. Repairs the review made in other files are handled as after any failed gate;
+- the full test gate fails and a later review pass changed the same files, so the two changes cannot be told apart. At a terminal you are asked first, and a re-run that passes completes the task; skipping the gate does not. Repairs the review made in other files are handled as after any failed gate;
 - you stop the run while the fix session works, whatever passes afterwards;
 - you stop the run before the full test gate passes with the fix. When that gate is skipped (`--skip-test-gate`) or finds nothing to test, validation and the check must both have passed instead, with no later review change to the same files.
 

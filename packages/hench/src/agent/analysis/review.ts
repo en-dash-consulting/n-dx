@@ -78,12 +78,13 @@ export async function collectPairReviewScope(
   const ref = base ?? "HEAD";
   const exclude = bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
   const pathspec = ["--", ".", ...exclude];
-  const [diff, names, untracked] = await Promise.all([
+  const [diff, names, untracked, repoPrefix] =await Promise.all([
     execStdout("git", ["diff", ref, ...pathspec], { cwd: projectDir, timeout }),
     execStdout("git", ["diff", "--name-only", ref, ...pathspec], { cwd: projectDir, timeout }),
     listUntrackedPaths(projectDir, timeout),
+    repoRelativePrefix(projectDir),
   ]);
-  const isBookkeeping = (path: string): boolean => matchesProjectPath(path, bookkeepingPaths);
+  const isBookkeeping = (path: string): boolean => matchesProjectPath(path, bookkeepingPaths, repoPrefix);
   const changedFiles = [
     ...new Set([...names.split("\n").map((l) => l.trim()).filter(Boolean), ...untracked.filter((p) => !isBookkeeping(p))]),
   ].sort();

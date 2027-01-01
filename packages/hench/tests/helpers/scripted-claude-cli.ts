@@ -45,10 +45,12 @@ export interface CliInvocation {
  * way a live CLI does mid-task: it closes only when killed, reporting the
  * signal. That is what interrupt and limit tests need to observe.
  *
+ * `until` keeps the session working, silent, until it settles.
+ *
  * A string line is printed as it is, the way a wrapper prints a plain
  * diagnostic instead of stream-json.
  */
-export type ScriptedTurn = (call: CliInvocation) => { lines: (object | string)[]; code?: number; hang?: boolean };
+export type ScriptedTurn = (call: CliInvocation) => { lines: (object | string)[]; code?: number; hang?: boolean; until?: Promise<unknown> };
 
 function commandBase(command: string): string {
   return command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
@@ -113,13 +115,14 @@ export function createScriptedClaudeCli(actualSpawn: typeof nodeSpawn): Scripted
       const call: CliInvocation = { args: [...args], stdin, env };
       invocations.push(call);
       const turn = queue.shift();
-      setImmediate(() => {
+      setImmediate(async () => {
         if (!turn) {
           stderr.emit("data", Buffer.from(`scripted CLI: unexpected spawn #${invocations.length}`));
           proc.emit("close", 1, null);
           return;
         }
-        const { lines, code = 0, hang = false } = turn(call);
+        const { lines, code = 0, hang = false, until } = turn(call);
+        if (until) await until;
         const text = lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n") + "\n";
         stdout.emit("data", Buffer.from(text));
         if (hang) {

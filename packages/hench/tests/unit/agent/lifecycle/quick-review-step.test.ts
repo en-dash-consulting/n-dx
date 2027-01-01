@@ -1016,6 +1016,52 @@ describe("runQuickReviewStep: checking the fix", () => {
     }
   });
 
+  describe("a fix whose session did not finish", () => {
+    const crashed = { answer: undefined, error: "claude exited with code 1", unfinished: true };
+    const checkFails = async () => { throw new Error("usage limit reached"); };
+
+    it("is undone, naming both failures, when its check cannot run", async () => {
+      const { spies, stepDeps } = flow({ check: checkFails }, crashed);
+      const { record, standing } = await runQuickReviewStep(stepDeps);
+      expect(standing).toBeUndefined();
+      expect(spies.undo).toHaveBeenCalledTimes(1);
+      expect(spies.resume).not.toHaveBeenCalled();
+      expect(record.fix?.undone).toBe(
+        "the fix session did not finish (claude exited with code 1) and the check of the fix could not run (usage limit reached)");
+      expect(record.findings[0]!.outcome).toBe("deferred");
+    });
+
+    it("is undone when it was the repair that did not finish", async () => {
+      const { spies, stepDeps } = flow({
+        check: vi.fn<(prompt: string) => Promise<QuickReviewReply>>(checkFails)
+          .mockResolvedValueOnce(reply([finding("C", "must-fix")])),
+      });
+      spies.resume.mockResolvedValue({ vendor: "claude", model: "m", changedFiles: ["src/a.ts"], error: "it crashed", unfinished: true });
+      const { record, standing } = await runQuickReviewStep(stepDeps);
+      expect(standing).toBeUndefined();
+      expect(record.fix?.undone).toMatch(/^the fix session did not finish \(it crashed\) and .*usage limit reached/);
+    });
+
+    it("stands when its check passed", async () => {
+      const { spies, stepDeps } = flow({}, crashed);
+      const { standing } = await runQuickReviewStep(stepDeps);
+      expect(standing).toMatchObject({ finished: false, checked: true });
+      expect(spies.undo).not.toHaveBeenCalled();
+    });
+
+    it("is held, not undone, when a stop kept the check from running", async () => {
+      let stopped = false;
+      const { spies, stepDeps } = flow({
+        stopped: () => stopped,
+        check: async () => { stopped = true; throw new Error("interrupted"); },
+      }, crashed);
+      const { record, standing } = await runQuickReviewStep(stepDeps);
+      expect(standing).toBeUndefined();
+      expect(spies.undo).not.toHaveBeenCalled();
+      expect(record.fix?.held?.reason).toBe("was left as it is, because the run was stopped before its fix session finished");
+    });
+  });
+
   it("names the files left out of the check's diff to the check and on the record", async () => {
     const { spies, stepDeps } = flow({}, { diff: async () => ({ ...FIX_DIFF, omittedFiles: ["src/huge.ts"] }) });
     const { record } = await runQuickReviewStep(stepDeps);

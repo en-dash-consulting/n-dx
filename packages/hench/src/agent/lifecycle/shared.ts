@@ -57,9 +57,10 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs, repairPathspecs, stageRepairs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs, repairPathspecs, repoPathspec, stageRepairs } from "../analysis/review-repairs.js";
+import { snapshotIndex, unstageSince, type IndexSnapshot } from "../analysis/file-copies.js";
 import { formatHeldQuickFixRefusal, heldQuickFix } from "../analysis/quick-review.js";
-import { readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
+import { describeUnignored, readUnignored, stageable, withoutUnignored, type IgnoredBeforeRun } from "../analysis/ignored-before-run.js";
 import type { StandingQuickFix } from "./quick-review-step.js";
 import {
   formatMissingReviewRefusal,
@@ -1018,13 +1019,14 @@ export async function stageRunWork(
   if (candidates.length === 0) return { staged: [] };
 
   try {
-    // One `git add` per path, pathspec-literal: a path is a path here, never
+    // One `git add` per path, read from the repository root (the project may
+    // be a folder of it) and pathspec-literal: a path is a path here, never
     // a glob, and a file genuinely named with a bracket or star must stage as
     // itself. `--` additionally stops a leading-dash filename reading as a
     // flag. Deletions stage as deletions, which is what `git add` does for a
     // missing file given explicitly.
     for (const path of candidates) {
-      await execGitMutation(projectDir, ["add", "--", `:(literal)${path}`], 15_000);
+      await execGitMutation(projectDir, ["add", "--", repoPathspec(path)], 15_000);
     }
   } catch (err) {
     return { staged: [], error: err as Error };
@@ -2177,8 +2179,8 @@ async function commitOrphanedReviewRepairs(
   // discounted — the same discount the gate itself applies a moment later.
   const remaining = await findUncommittedWork({
     projectDir,
-    // Discounts are project-relative; repairs are repository-relative.
-    discountPaths: [...PRD_COMMIT_PATHS, ...projectRelativePaths(repairs, await repoRelativePrefix(projectDir))],
+    discountPaths: PRD_COMMIT_PATHS,
+    discountRepoPaths: repairs,
   });
   if (!remaining.clean) return undefined;
 
@@ -2452,7 +2454,8 @@ async function committedNodeIds(projectDir: string, rexDir: string, paths: strin
   const scratch = await mkdtemp(join(tmpdir(), "hench-placement-"));
   try {
     for (const path of [`${rexDir}/${V2_PRODUCT_DIRNAME}/index.md`, ...paths]) {
-      const shown = await exec("git", ["show", `:${path}`], { cwd: projectDir, timeout: 10_000 });
+      // `./`: git reads a bare `:path` from the repository root, and these are project-relative.
+      const shown = await exec("git", ["show", `:./${path}`], { cwd: projectDir, timeout: 10_000 });
       if (shown.exitCode !== 0) continue;
       await mkdir(join(scratch, dirname(path)), { recursive: true });
       await writeFile(join(scratch, path), shown.stdout, "utf-8");
@@ -3375,7 +3378,7 @@ async function keepAppliedCompletion(
   const mine = withoutUnignored(found.paths, run.unignored);
   const paths = mine.filter((p) => !preexisting.has(p));
   const preRun = mine.filter((p) => preexisting.has(p));
-  const deleted = deletedAmong(projectDir, paths);
+  const deleted = await deletedAmong(projectDir, paths);
   run.error = formatAppliedCompletionKept({
     cause: reason,
     changeId,
@@ -3384,7 +3387,7 @@ async function keepAppliedCompletion(
     deleted,
     files: await prepareRecoveryPathspecs(projectDir, paths, deleted, found.renames),
     preRun,
-    unignored: run.unignored?.paths,
+    unignored: describeUnignored(run.unignored),
   });
   info(`\n${run.error}`);
   await toolRexAppendLog(store, taskId, {
@@ -4048,13 +4051,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // The quick review's fix, until it is undone or held.
   let quickFix = opts.standingQuickFix;
   const stopped = (): boolean => opts.abortSignal?.aborted === true;
+  /** Whether the gate's last verdict rejected the fix. A re-run that could not start gives none. */
+  let gateRejectedFix = false;
   /** Why the fix must be held now, completing "the fix ...", or undefined when this run may commit it. */
   const quickFixHoldReason = (): string | undefined => {
     // Committed already: a stop after that changes nothing.
     if (!quickFix || run.quickReview?.fix?.commit) return undefined;
     const gate = run.testGate;
     const left = "was left as it is, because";
-    if (quickFix.laterChange && gate?.ran && !gate.passed) {
+    if (quickFix.laterChange && gateRejectedFix) {
       return `${left} the full test gate failed with it and ${quickFix.laterChange}`;
     }
     if (!stopped()) return undefined;
@@ -4138,8 +4143,6 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // Rerun loop: gate can fail and be retried multiple times
     let testGateAttempt = 0;
     let gateComplete = false;
-    /** A failed gate then holds the fix after the loop: no undo, re-run or prompt. */
-    const holdsQuickFix = (): boolean => quickFix !== undefined && (stopped() || quickFix.laterChange !== undefined);
 
     while (!gateComplete && testGateAttempt < 5 && run.status === "completed") {
       testGateAttempt++;
@@ -4209,6 +4212,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         // once it has run) but kept as a defensive fallback for callers that
         // hand back an empty array directly (tests, future runners).
         const noPackagesParsed = packageCount === 0;
+        gateRejectedFix = quickFix !== undefined && !testGate.passed;
 
         if (testGate.passed) {
           stream("Test Gate", `✓ All ${packageCount} package(s) passed`);
@@ -4266,7 +4270,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           // second failure is the task's own and is handled below. A stopped
           // run should end quickly, so it does neither; nor is a fix undone
           // whose files a later step changed.
-          if (quickFix && !holdsQuickFix()) {
+          if (quickFix && !stopped() && !quickFix.laterChange) {
             const { undo } = quickFix;
             quickFix = undefined;
             const failed = testGate.error ?? (failedPackages.join(", ") || "no per-package results were parsed");
@@ -4287,9 +4291,14 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
             break;
           }
 
-          // Prompt for action, unless the fix is about to be held: no answer
-          // could complete the task then.
-          const action = holdsQuickFix() ? "abort" : await promptTestGateFailure(testGate, yes, autonomous);
+          // Prompt for action, unless the run was stopped with a fix to hold.
+          // A fix a later step changed is held after the loop, whatever the
+          // answer, unless a re-run passes.
+          const holdsNow = quickFix !== undefined && stopped();
+          if (quickFix && !holdsNow && !isUnattendedGate(yes, autonomous)) {
+            info(`\nThe gate failed with the quick review fix, and ${quickFix.laterChange}. Only a re-run that passes completes the task.`);
+          }
+          const action = holdsNow ? "abort" : await promptTestGateFailure(testGate, yes, autonomous);
 
           if (action === "rerun") {
             // Loop will retry
@@ -4463,8 +4472,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // Only on the commit-prompt path: with autoCommit the agent has already
   // committed, and staging more here would hand the next commit files the
   // executor deliberately left out.
-  let stagedHere: string[] = [];
+  let indexBeforeStaging: IndexSnapshot | undefined;
   if (run.status === "completed" && opts.autoCommit !== true) {
+    if (quickFix) {
+      try {
+        indexBeforeStaging = await snapshotIndex(projectDir);
+      } catch (err) {
+        warn(`Could not read the index before staging the quick review fix: ${(err as Error).message}`);
+      }
+    }
     const staged = await stageRunWork(projectDir, opts.baselineDirty, opts.ignoredBefore);
     if (staged.error) {
       // Not fatal on its own. The gate below is about to look at the same
@@ -4476,7 +4492,6 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         run.diagnostics.notes.push(`stage_run_work_failed: ${staged.error.message}`);
       }
     } else if (staged.staged.length > 0) {
-      stagedHere = staged.staged;
       detail(
         `Staged ${staged.staged.length} file(s) the run changed but the agent had not staged`,
       );
@@ -4524,9 +4539,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       // No commit follows now, so what is staged counts as uncommitted too.
       const left = await findUncommittedWork({ projectDir, discountPaths: PRD_COMMIT_PATHS });
       const paths = withoutUnignored(left.paths, run.unignored);
-      const deleted = deletedAmong(projectDir, paths);
+      const deleted = await deletedAmong(projectDir, paths);
       await refuseUncommitted(formatUnignoredRefusal(
-        run.unignored.paths, paths, deleted, await prepareRecoveryPathspecs(projectDir, paths, deleted, left.renames),
+        describeUnignored(run.unignored), paths, deleted, await prepareRecoveryPathspecs(projectDir, paths, deleted, left.renames),
       ));
     } else if (opts.ignoredBefore && "wasIgnored" in opts.ignoredBefore) {
       await refuseUncommitted(
@@ -4554,14 +4569,11 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     const leaked = await findUncommittedWork({
       projectDir,
       stagedCommitFollows: commitPromptFollows,
-      // Discounts are project-relative; repairs are repository-relative.
-      discountPaths: [
-        ...PRD_COMMIT_PATHS,
-        ...projectRelativePaths(pendingRepairs, pendingRepairs.length > 0 ? await repoRelativePrefix(projectDir) : ""),
-      ],
+      discountPaths: PRD_COMMIT_PATHS,
+      discountRepoPaths: pendingRepairs,
     });
     if (!leaked.clean) {
-      const leakedDeleted = deletedAmong(projectDir, leaked.paths);
+      const leakedDeleted = await deletedAmong(projectDir, leaked.paths);
       const pathspecs = await prepareRecoveryPathspecs(projectDir, leaked.paths, leakedDeleted, leaked.renames);
       const refusal = repairCommitError
         ? formatReviewRepairsUncommittedRefusal(
@@ -4604,16 +4616,17 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
 
   await runPostTaskTestsIfNeeded(run, projectDir, testCommand, config?.testGate?.maxWorkers, validationSlot);
   // Asked again: these tests take time, and a stop during them comes before the commit.
-  if (run.status === "completed" && await holdQuickFix()) {
-    const heldFiles = heldQuickFix(run)?.held.files ?? [];
-    const unstage = stagedHere.filter((path) => heldFiles.includes(path));
-    if (unstage.length > 0) {
+  if (run.status === "completed" && quickFixHoldReason() !== undefined) {
+    // First take out what was staged above. The hold then goes further back,
+    // to the index from before the fix, unless HEAD moved since.
+    if (indexBeforeStaging) {
       try {
-        await execGitMutation(projectDir, ["reset", "-q", "--", ...unstage.map((path) => `:(top,literal)${path}`)], 15_000);
+        await unstageSince(indexBeforeStaging, run.quickReview?.fix?.changedFiles ?? []);
       } catch (err) {
         warn(`Could not unstage the quick review fix: ${(err as Error).message}`);
       }
     }
+    await holdQuickFix();
     await settleAfterTestGateFailure(opts, run, completionHold);
   }
   await noteUnignored();
@@ -4734,11 +4747,14 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
           paths: completionMetadata.paths ?? [],
           error: completionMetadata.error.message,
         };
+        // The record's paths are project-relative; the message's are the repository's.
+        const repoPrefix = await repoRelativePrefix(projectDir);
+        const pending = (completionMetadata.paths ?? []).map((p) => repoPrefix + p);
         info(`\n${formatRecordCommitPending(
-          completionMetadata.paths ?? [],
+          pending,
           run.taskId,
           completionMetadata.error.message,
-          await prepareRecoveryPathspecs(projectDir, completionMetadata.paths ?? []),
+          await prepareRecoveryPathspecs(projectDir, pending),
         )}`);
       }
     }
