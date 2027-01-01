@@ -2437,6 +2437,7 @@ async function spawnQuickFix(
       ...base,
       changedFiles: changed,
       ...(unknown ? { unknown } : {}),
+      ...(endedCleanly ? {} : { unfinished: true }),
       ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
       ...(answer !== undefined ? { answer } : {}),
       ...(spawned ? { tokenUsage: spawned.tokenUsage, turns: Math.max(1, spawned.turns) } : {}),
@@ -2921,7 +2922,7 @@ interface SuccessContext {
     run: RunRecord,
     validate: () => Promise<{ valid: boolean; reason?: string }>,
   ) => Promise<StandingQuickFix | undefined>;
-  /** Called with a fix the test gate may still undo: in the tree, its files unchanged by the review pass. */
+  /** Called after the review pass with a fix still in the tree; `laterChange` is set when that pass changed its files. */
   onStandingQuickFix?: (fix: StandingQuickFix) => void;
 }
 
@@ -3000,9 +3001,8 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
     // Quick review first: fresh reviewers read the validated diff. What it
     // found is recorded on the run and fails no task, unless its fix is held.
     const quickFix = await ctx.quickReview?.(run, revalidate);
-    // Files that cannot be read count as changed: an undo would be a guess.
     const quickFixContents = () => quickFix?.contents().catch(() => undefined);
-    const beforeReview = await quickFixContents();
+    const beforeReview = ctx.reviewPass && await quickFixContents();
     // finalizeRun refuses the completion then. A review could not be used, and
     // a rejected diff would be rolled back, which a person needs to recover.
     const fixHeld = heldQuickFix(run) !== undefined;
@@ -3023,8 +3023,15 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
       });
     }
     // Undoing a file the review pass changed too would take its repair away.
-    if (quickFix && beforeReview !== undefined && beforeReview === (await quickFixContents())) {
-      ctx.onStandingQuickFix?.(quickFix);
+    // Files that cannot be read count as changed: an undo would be a guess.
+    if (quickFix) {
+      const afterReview = ctx.reviewPass && await quickFixContents();
+      const laterChange = !ctx.reviewPass || (beforeReview !== undefined && beforeReview === afterReview)
+        ? undefined
+        : beforeReview === undefined || afterReview === undefined
+          ? "its files could not be read to tell whether a later review pass changed them"
+          : "a later review pass changed the same files";
+      ctx.onStandingQuickFix?.(laterChange ? { ...quickFix, laterChange } : quickFix);
     }
 
     // Diff-approval gate
@@ -3542,7 +3549,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // session of the run: its interrupt and time limit reach each call, and the
   // cost limits are checked before the first.
   const quickReviewOpts = opts.quickReview;
-  // Its fix, while the test gate may still undo it.
+  // Its fix, for finalizeRun to keep, undo or hold.
   const standingQuickFix: { fix?: StandingQuickFix } = {};
   // Its own record of the tree, taken before the agent starts: the baselines
   // above read a failed git as a clean tree, and would show the operator's work.
@@ -3594,6 +3601,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
               if (moved) return `the diff would be another checkout's: ${moved}`;
               return budgetReached() ?? (await spendGate?.())?.message;
             },
+            stopped: () => opts.abortSignal?.aborted === true,
             collect: async () => {
               // Refused above; never collect without the record.
               if ("unavailable" in treeBefore) throw new Error(treeBefore.unavailable);

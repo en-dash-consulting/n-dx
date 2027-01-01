@@ -995,10 +995,35 @@ describe("cliLoop — quick review", () => {
         let stop: AbortController;
         beforeEach(() => { stop = new AbortController(); });
 
-        const runStopped = async (check: ScriptedTurn = checked) => {
+        const runStopped = async (
+          check: ScriptedTurn = checked,
+          { fix = goodFix, review, skipGate = false }: { fix?: ScriptedTurn; review?: ScriptedTurn; skipGate?: boolean } = {},
+        ) => {
           if (autoCommit) await setAutoCommit();
-          cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, check);
-          return (await runLoop({ quickReview: { reviews: 1 }, abortSignal: stop.signal })).run;
+          cli.script(autoCommit ? workCommitsIt : workLeavesItUncommitted, reviewerSays(FINDINGS), fix, check, ...(review ? [review] : []));
+          const config = { ...(await loadConfig(henchDir)), ...(skipGate ? { skipFullTestGate: true } : {}) };
+          return (await runLoop({
+            config, quickReview: { reviews: 1 }, abortSignal: stop.signal, ...(review ? { reviewPass: true } : {}),
+          })).run;
+        };
+        /** A session stopped while it works: what it wrote so far stays, and it gives no answer. */
+        const stoppedSession = (session: string, edits: Record<string, string>): ScriptedTurn => () => {
+          for (const [path, content] of Object.entries(edits)) writeFileSync(join(projectDir, path), content, "utf-8");
+          setTimeout(() => stop.abort(new Error("interrupted")), 20);
+          return { lines: [initLine(session)], hang: true };
+        };
+        const stopsInCheck: ScriptedTurn = (call) => {
+          stop.abort(new Error("interrupted"));
+          return checked(call);
+        };
+        /** How the full gate answers: skipped, passing, or with no suite to run. */
+        const gateIs = async (gate: "skipped" | "passes" | "finds nothing"): Promise<{ skipGate: boolean }> => {
+          await gateRejects("nothing in the file");
+          if (gate === "finds nothing") {
+            writeFileSync(join(projectDir, "gate.js"), 'console.log("test-gate: selected-suites=");\n', "utf-8");
+            git("commit", "-qam", "test: a gate with nothing to test");
+          }
+          return { skipGate: gate === "skipped" };
         };
         /** Stop the run once it prints a matching line. */
         const stopAt = (line: RegExp): void => {
@@ -1008,22 +1033,27 @@ describe("cliLoop — quick review", () => {
         };
         const gitOut = (...args: string[]) => execFileSync("git", args, { cwd: projectDir, encoding: "utf-8" });
 
-        const expectLeftInTree = async (run: Awaited<ReturnType<typeof runStopped>>, first: RegExp): Promise<void> => {
-          expect(stop.signal.aborted).toBe(true);
+        const expectLeftInTree = async (
+          run: Awaited<ReturnType<typeof runStopped>>, first: RegExp,
+          { why = "the run was stopped before the full test gate passed with it", content = FIXED, isStopped = true } = {},
+        ): Promise<void> => {
+          expect(stop.signal.aborted).toBe(isStopped);
           const fix = run.quickReview!.fix!;
           expect(run.status).toBe("failed");
           expect(run.error).toMatch(first);
-          expect(run.error).toMatch(/\nThe quick review fix was left in the tree, because the run was stopped before the full test gate passed with it\nFiles: feature\.ts\n/);
+          expect(run.error).toContain(`The quick review fix was left in the tree, because ${why}\nFiles: feature.ts\n`);
           expect(run.error).toContain(fix.undonePatch!);
-          expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${FIXED}`);
+          expect(readFileSync(fix.undonePatch!, "utf-8")).toContain(`+${content}`);
           expect(fix.held!.files).toEqual(["feature.ts"]);
           expect([fix.undone, fix.commit]).toEqual([undefined, undefined]);
-          expect(run.quickReview!.findings[0]).toMatchObject({ outcome: "deferred", reason: expect.stringMatching(/the run was stopped/) });
+          expect(run.quickReview!.findings[0]!.outcome).toBe("deferred");
           expect(JSON.parse(readFileSync(run.quickReview!.reportPath!, "utf-8")).findings[0].outcome).toBe("deferred");
 
-          expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(FIXED);
-          expect(gitOut("diff", "--cached")).not.toContain(FIXED.trim());
-          expect(gitOut("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(FIXED.trim());
+          expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toBe(content);
+          for (const text of [FIXED.trim(), content.trim()]) {
+            expect(gitOut("diff", "--cached")).not.toContain(text);
+            expect(gitOut("log", "--format=", "-p", `${run.startHead}..HEAD`)).not.toContain(text);
+          }
           const { createStore } = await import("@n-dx/rex/dist/store/index.js");
           expect((await createStore("file", rexDir).getItem("task-1"))!.status).toBe("pending");
         };
@@ -1082,6 +1112,98 @@ describe("cliLoop — quick review", () => {
           expect(run.quickReview!.fix!.held).toBeUndefined();
           expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
         });
+
+        it.each(["skipped", "passes", "finds nothing"] as const)("holds a fix the stop cut short (gate %s)", async (gate) => {
+          const { skipGate } = await gateIs(gate);
+          const run = await runStopped(checked, { fix: stoppedSession(FIX_SESSION, { "feature.ts": FIXED }), skipGate });
+          // No check: the stopped session is the last call.
+          expect(cli.invocations).toHaveLength(3);
+          await expectLeftInTree(run, /^The quick review fix/, { why: "the run was stopped before its fix session finished" });
+        });
+
+        it.each(["skipped", "finds nothing"] as const)("holds a fix after a stop in its check (gate %s)", async (gate) => {
+          const { skipGate } = await gateIs(gate);
+          await expectLeftInTree(await runStopped(stopsInCheck, { skipGate }), /^The quick review fix/,
+            { why: "the run was stopped before the check of the fix passed" });
+        });
+
+        it("commits a fix the gate passes after a stop in its check", async () => {
+          await gateIs("passes");
+          const run = await runStopped(stopsInCheck);
+          expect([stop.signal.aborted, run.status, run.error]).toEqual([true, "completed", undefined]);
+          expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+        });
+
+        it("commits a checked fix when the stop comes after the check and the gate is skipped", async () => {
+          stopAt(/feature is a string/);
+          const run = await runStopped(checked, await gateIs("skipped"));
+          expect([stop.signal.aborted, run.status, run.error]).toEqual([true, "completed", undefined]);
+          expect(run.quickReview!.fix!.checks).toMatchObject([{ passed: true }]);
+          expect(gitOut("show", "HEAD:feature.ts")).toBe(FIXED);
+        });
+
+        it("holds a fix whose check could not run after a stop in the post-task tests", async () => {
+          const { skipGate } = await gateIs("skipped");
+          stopAt(/Post-Task Tests/);
+          await expectLeftInTree(await runStopped(reviewerFails, { skipGate }), /^The quick review fix/,
+            { why: "the run was stopped before the check of the fix passed" });
+        });
+
+        describe("and a later review pass changed the fix's file", () => {
+          const MIXED = "export const feature = 1; // repaired\n";
+          const mixedWhy = "the full test gate failed with it and a later review pass changed the same files";
+          const reviewRepairs = (edits: Record<string, string>): ScriptedTurn => (call) => {
+            for (const [path, content] of Object.entries(edits)) writeFileSync(join(projectDir, path), content, "utf-8");
+            const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
+            mkdirSync(dirname(path), { recursive: true });
+            writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: true, summary: "s", findings: [] }), "utf-8");
+            return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")] };
+          };
+
+          it("holds it when the gate fails, and handles a repair in another file as before", async () => {
+            await gateRejects("= 1;");
+            const run = await runStopped(checked, { review: reviewRepairs({ "feature.ts": MIXED, "old.ts": "repaired\n" }) });
+            expect(gateRuns()).toBe(1);
+            await expectLeftInTree(run, /^Test gate failed/, { why: mixedWhy, content: MIXED, isStopped: false });
+            expect(readFileSync(join(projectDir, "old.ts"), "utf-8")).toBe("repaired\n");
+            expect(gitOut("show", "HEAD:old.ts")).toBe(autoCommit ? "repaired\n" : "old\n");
+          });
+
+          it("holds it when the gate fails after a stop during the pass", async () => {
+            await gateRejects("= 1;");
+            const run = await runStopped(checked, { review: stoppedSession(WORK_SESSION, { "feature.ts": MIXED }) });
+            await expectLeftInTree(run, /^Test gate failed/, { why: mixedWhy, content: MIXED });
+          });
+
+          it("holds it when the gate is skipped and the stop comes during the pass", async () => {
+            const { skipGate } = await gateIs("skipped");
+            const run = await runStopped(checked, { skipGate, review: stoppedSession(WORK_SESSION, { "feature.ts": MIXED }) });
+            await expectLeftInTree(run, /^The quick review fix/, {
+              why: "the run was stopped before any test passed with it and a later review pass changed the same files", content: MIXED,
+            });
+          });
+
+          it("holds it when the gate fails after a stop while it ran", async () => {
+            await gateRejects("= 1;", 1_000);
+            const poll = setInterval(() => {
+              if (existsSync(join(projectDir, ".git", "gate-runs"))) stop.abort(new Error("interrupted"));
+            }, 20);
+            try {
+              await expectLeftInTree(await runStopped(checked, { review: reviewRepairs({ "feature.ts": MIXED }) }), /^Test gate failed/,
+                { why: mixedWhy, content: MIXED });
+            } finally {
+              clearInterval(poll);
+            }
+          });
+
+          it("commits both when the gate passes", async () => {
+            await gateIs("passes");
+            const run = await runStopped(checked, { review: reviewRepairs({ "feature.ts": MIXED, "old.ts": "repaired\n" }) });
+            expect([run.status, run.error]).toEqual(["completed", undefined]);
+            expect(gitOut("show", "HEAD:feature.ts")).toBe(MIXED);
+            expect(gitOut("show", "HEAD:old.ts")).toBe("repaired\n");
+          });
+        });
       });
 
       it("fails the task when the gate fails again without the fix", async () => {
@@ -1107,24 +1229,6 @@ describe("cliLoop — quick review", () => {
         expect(run.error).toMatch(/^Test gate failed/);
       });
 
-      it("keeps the fix when the review pass changed one of its files", async () => {
-        await gateRejects("= 1;");
-        const reviewRepairsFeature: ScriptedTurn = (call) => {
-          writeFileSync(join(projectDir, "feature.ts"), "export const feature = 1; // repaired\n", "utf-8");
-          const path = /(\S+[\\/]\.hench[\\/]reviews[\\/][\w-]+\.json)/.exec(call.stdin)![1]!;
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, JSON.stringify({ taskId: "task-1", fixesApplied: true, summary: "s", findings: [] }), "utf-8");
-          return { lines: [initLine(WORK_SESSION), resultLine(WORK_SESSION, "Report written.")] };
-        };
-        cli.script(workLeavesItUncommitted, reviewerSays(FINDINGS), goodFix, checked, reviewRepairsFeature);
-
-        const { run } = await runLoop({ quickReview: { reviews: 1 }, reviewPass: true });
-
-        expect(gateRuns()).toBe(1);
-        expect(run.status).toBe("failed");
-        expect(run.quickReview!.fix!.undone).toBeUndefined();
-        expect(readFileSync(join(projectDir, "feature.ts"), "utf-8")).toContain("// repaired");
-      });
     });
 
     describe("within the run's turn cap and token budget", () => {
