@@ -21,6 +21,7 @@ import { buildOf, buildsIn, callOff, isBusy, putBuild, type Build } from "./buil
 import type { JudgedRun } from "./builds.js";
 import { waitingHere, type Through } from "./hub-link.js";
 import type { PlanEdit } from "./plan-acts.js";
+import { besideChanges, replaceCopy } from "./plan-copy.js";
 import { momentSaid } from "./plan-limit.js";
 import { clip, planOf, textOf, type Plan } from "./plan.js";
 import type { ActRefused } from "./refusal.js";
@@ -39,7 +40,10 @@ export async function wanted(ctx: ServerContext, { id, without = [] }: AppActs["
   let plan: Plan;
   try {
     if (await prdLayout(ctx.rexDir) !== "v2") return rexDirHoldsPrd(ctx.rexDir) ? oldPlan() : planUnreadable(asked);
-    plan = planOf((await loadPrdModel(ctx.rexDir)).tree);
+    const { tree, warnings } = await loadPrdModel(ctx.rexDir);
+    plan = planOf(tree);
+    // The start route and the pages go by the copy, and a build that just ended wrote to the plan.
+    await replaceCopy(ctx, besideChanges(tree, warnings));
   } catch (err) {
     console.warn(`[app-build] the plan could not be read: ${errorMessage(err)}`);
     return planUnreadable(asked);

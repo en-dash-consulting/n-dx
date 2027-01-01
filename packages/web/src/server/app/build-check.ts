@@ -31,12 +31,12 @@ export function optionsOf(without: readonly BuildRisk[]): Record<string, true> {
 }
 
 /**
- * What the start route would answer now, as a refusal, or null. `released`: the
- * person accepted that it is marked as blocked, which is written last.
+ * What the start route would answer now, as a refusal, or null. `exceptBlocked`
+ * where the caller asks about a step that is marked as blocked itself.
  */
-export async function routeRefusal(ctx: ServerContext, asked: Asked, step: string, released = false): Promise<ActRefused | null> {
+export async function routeRefusal(ctx: ServerContext, asked: Asked, step: string, exceptBlocked = false): Promise<ActRefused | null> {
   const answer = await taskExecutionRefusal(ctx, { taskId: step, options: optionsOf(asked.without) });
-  if (!answer || (released && Array.isArray(answer.body.blockedBy))) return null;
+  if (!answer || (exceptBlocked && Array.isArray(answer.body.blockedBy))) return null;
   return readAnswer(ctx, asked, answer.status, answer.body);
 }
 

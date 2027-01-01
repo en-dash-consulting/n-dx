@@ -123,11 +123,14 @@ describe("a request that is marked as blocked", () => {
     expect(buildOf(p.ctx, id)).toBeUndefined();
     expect(p.started()).toEqual([]);
 
-    // Something else that is asked about after that carries nothing of it, and has released nothing.
+    // Whatever else is asked about comes first, so nobody is asked about this twice, and it carries nothing of it.
     p.says({ resolve: { warnings: [{ code: "no-test-command", message: "" }] } });
-    expect(await p.act("build-now", { id, without: ["blocked"] })).toMatchObject({
-      needs: "no-tests", ways: [{ act: "build-now", args: { id, without: ["no-tests"] } }],
-    });
+    for (const without of [[], ["blocked"]]) {
+      expect(await p.act("build-now", { id, without })).toMatchObject({
+        needs: "no-tests", ways: [{ act: "build-now", args: { id, without: ["no-tests"] } }],
+      });
+    }
+    expect(await p.act("build-now", { id, without: ["no-tests"] })).toEqual(BLOCKED(id, ["no-tests"]));
     expect(await statuses(id)).toEqual(["blocked", "pending", "pending"]);
 
     expect(await p.act("build-now", { id, without: ["no-tests", "blocked"] })).toEqual({ ok: true, id });

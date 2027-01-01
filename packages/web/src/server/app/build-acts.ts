@@ -92,8 +92,8 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, released
 
   const next = nextStep(now);
   if (next.of === "built") throw builtAlready(id);
-  const marked = markedAsBlocked(now, released);
-  if (marked) throw marked;
+  const unsettled = markedAsBlocked(now, true);
+  if (unsettled) throw unsettled;
   const busy = await inTheWay(ctx, through, now, next.of === "step" ? next.id : undefined);
   if (busy) throw busy;
   const left = await leftInTheWay(ctx, now);
@@ -104,7 +104,9 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, released
 
   // A step that failed too often is refused by the route until it is pending again, which is written last.
   const isRetry = next.status === "failing";
-  const refused = (isRetry ? null : await routeRefusal(ctx, asked, next.id, released)) ?? await aheadRefusal(ctx, asked, next.id);
+  // That it is marked as blocked is asked last: the answer holds for one press, and nothing else is to be asked after it.
+  const refused = (isRetry ? null : await routeRefusal(ctx, asked, next.id, true)) ?? await aheadRefusal(ctx, asked, next.id)
+    ?? markedAsBlocked(now, released);
   if (refused) throw refused;
   // The later ones too: nobody presses anything between two steps.
   const failing = (now.request.children ?? []).filter((step) => isStep(step) && step.status === "failing").map((step) => step.id);

@@ -18,13 +18,11 @@
  * @module web/server/app/routes-app-act
  */
 
-import { rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { APP_ACT_PATH } from "../../shared/index.js";
 import type { ActReply, AppActs, WayOn } from "../../shared/index.js";
-import { prdCopyPath, refreshPRDCache } from "../prd-io.js";
 import { errorMessage, jsonResponse, readJsonObject } from "../response-utils.js";
-import { resolveStore, withPrdModelTransaction } from "../rex-gateway.js";
+import { withPrdModelTransaction } from "../rex-gateway.js";
 import type { V2Tree } from "../rex-gateway.js";
 import { appendLog } from "../routes-rex/rex-route-helpers.js";
 import { stopsAskedIn } from "../run-slot.js";
@@ -39,6 +37,7 @@ import { CantReadHere } from "./cant-read.js";
 import { filesBack, filesFine } from "./file-acts.js";
 import { prefixOf, type Through } from "./hub-link.js";
 import { agree, buildSooner, saveDraft, sortInto, type PlanEdit } from "./plan-acts.js";
+import { besideChanges, replaceCopy } from "./plan-copy.js";
 import { factsOf, readTyped } from "./read-request.js";
 import { ActRefused, SEE_PENDING, saveAsItIs, type Refusal } from "./refusal.js";
 import type { ReadPlan } from "./state.js";
@@ -182,28 +181,17 @@ async function writePlan(
   const now = new Date();
   const { result } = await withPrdModelTransaction(ctx.rexDir, (model) => {
     const { tree, id, log } = edit(model.tree, now);
-    return { tree, result: { id, log, product: tree.product, unread: model.warnings.filter((w) => w.skipped).length } };
+    return { tree, result: { id, log, beside: besideChanges(tree, model.warnings) } };
   }, { now: () => now, ...(lock ? { lock } : {}) }).catch(async (err: unknown) => {
     // The page may show an older plan than the one it was refused over, and its way on opens the newer.
     if (err instanceof ActRefused) await replaceCopy(ctx);
     throw err;
   });
 
-  const { id, log, product, unread } = result;
+  const { id, log, beside } = result;
   const timestamp = now.toISOString();
-  await replaceCopy(ctx, { product, ...(unread > 0 ? { unread } : {}) });
+  await replaceCopy(ctx, beside);
   appendLog(ctx, { timestamp, event: log.event, itemId: id, detail: log.detail });
   broadcast?.({ type: "rex:prd-changed", timestamp });
   return id;
-}
-
-/** Replace the server's parsed copy of the plan with what its files hold now. `beside` is what the store does not read. */
-async function replaceCopy({ rexDir }: ServerContext, beside: Partial<Parameters<typeof refreshPRDCache>[1]> = {}): Promise<void> {
-  try {
-    refreshPRDCache(rexDir, { ...await (await resolveStore(rexDir)).loadDocument(), ...beside });
-  } catch (err) {
-    console.warn(`[app-act] the plan could not be read back: ${errorMessage(err)}`);
-    // Without the old copy, the next read of the state is from the plan's files.
-    await rm(prdCopyPath(rexDir), { force: true }).catch(() => {});
-  }
 }
