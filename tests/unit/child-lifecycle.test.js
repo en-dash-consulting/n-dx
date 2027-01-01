@@ -6,6 +6,7 @@ import {
   installTrackedChildProcessHandlers,
   isLifecycleDebugEnabled,
   terminateTree,
+  terminateTreeByPid,
   treeKillSpawnOptions,
 } from "../../packages/core/child-lifecycle.js";
 
@@ -257,24 +258,68 @@ describe("terminateTree — Windows taskkill strategy", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("warns that the kill was incomplete when taskkill exits non-zero and only the fallback stops the child", async () => {
-    const child = new FakeChildProcess();
-    child.pid = 9876;
+  /** What the warning must say, whether or not the fallback then works. */
+  const INCOMPLETE_KILL_WARNING =
+    "[child-lifecycle] The process tree kill `taskkill /PID 9876 /T /F` failed (exit 1); " +
+    "the fallback targets only the direct child, and the process tree may still be running.\n";
+
+  async function captureStderr(run) {
     const writes = [];
     const originalWrite = process.stderr.write;
     process.stderr.write = (chunk) => { writes.push(String(chunk)); return true; };
     try {
-      await terminateTree(child, {
-        forceKillTimeoutMs: 5,
-        platform: "win32",
-        spawnCliImpl: makeFakeSpawn({ exitCode: 1 }),
-      });
+      await run();
     } finally {
       process.stderr.write = originalWrite;
     }
+    return writes.join("");
+  }
 
-    expect(child.killSignals).toEqual(["SIGTERM", "SIGKILL"]);
-    expect(writes.join("")).toContain("`taskkill /PID 9876 /T /F` failed (exit 1)");
+  it.each([
+    { fallback: "has no effect", onKill: undefined, signals: ["SIGTERM", "SIGKILL"] },
+    { fallback: "is refused", onKill: () => { throw new Error("EPERM"); }, signals: ["SIGTERM"] },
+    { fallback: "stops the child", onKill: (signal, child) => child.close(null, signal), signals: ["SIGTERM"] },
+  ])("warns that the kill was incomplete when taskkill exits non-zero and the fallback $fallback", async ({ onKill, signals }) => {
+    const child = new FakeChildProcess(onKill);
+    child.pid = 9876;
+
+    const stderr = await captureStderr(() => terminateTree(child, {
+      forceKillTimeoutMs: 5,
+      platform: "win32",
+      spawnCliImpl: makeFakeSpawn({ exitCode: 1 }),
+      env: {},
+    }));
+
+    expect(child.killSignals).toEqual(signals);
+    expect(stderr).toBe(INCOMPLETE_KILL_WARNING);
+  });
+
+  it.each([
+    { fallback: "is refused", stops: false },
+    { fallback: "stops the process", stops: true },
+  ])("gives the same warning for a bare pid when the fallback $fallback", async ({ stops }) => {
+    let alive = true;
+    const signals = [];
+    const killImpl = (pid, signal) => {
+      if (!alive) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      if (signal === 0) return;
+      signals.push(signal);
+      if (!stops) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      alive = false;
+    };
+
+    const stderr = await captureStderr(() => terminateTreeByPid(9876, {
+      forceKillTimeoutMs: 5,
+      pollIntervalMs: 1,
+      platform: "win32",
+      spawnCliImpl: makeFakeSpawn({ exitCode: 1 }),
+      killImpl,
+      env: {},
+    }));
+
+    expect(signals[0]).toBe("SIGTERM");
+    expect(alive).toBe(!stops);
+    expect(stderr).toBe(INCOMPLETE_KILL_WARNING);
   });
 
   it("stays silent when taskkill exits non-zero after the child had already exited", async () => {

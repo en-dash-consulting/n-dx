@@ -418,7 +418,7 @@ async function runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl) {
  * Why a taskkill that ran left the tree kill incomplete, or null when it did not.
  *
  * Incomplete only when taskkill exited non-zero AND the target was still running
- * after the wait, so the direct fallback had to stop it: processes beneath it may
+ * after the wait, which leaves only the direct fallback: the process tree may
  * still be running. A non-zero exit after the target had exited is the usual
  * "process not found" race and counts as complete.
  *
@@ -436,8 +436,8 @@ export function taskkillExitFailure(exitCode, targetOutlivedTaskkill) {
 }
 
 /**
- * Called when the target outlived taskkill and the direct fallback is about to
- * stop it. Warns, whatever the debug gate, when taskkill ran and failed — the
+ * Called when the target outlived taskkill, before the direct fallback runs, so
+ * the text must hold whether or not that fallback works. Warns, whatever the debug gate, when taskkill ran and failed — the
  * core counterpart of llm-client's `describeIncompleteTreeKill`, since
  * `terminateTree` resolves no result.
  */
@@ -448,7 +448,7 @@ function warnIfTaskkillFailed(pid, exitCode) {
   const { command, args } = treeKillCommand(pid);
   process.stderr.write(
     `[child-lifecycle] The process tree kill \`${[command, ...args].join(" ")}\` failed (${reason}); ` +
-      "only the direct child was stopped, and processes it started may still be running.\n",
+      "the fallback targets only the direct child, and the process tree may still be running.\n",
   );
 }
 

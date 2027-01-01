@@ -707,8 +707,21 @@ describe("terminateProcessTree — Windows", () => {
     expect(result.failedLookups).toEqual([]);
   });
 
-  it("reports an incomplete kill when taskkill exits non-zero and only the fallback stops the child", async () => {
+  it.each([
+    { fallback: "has no effect", onKill: () => true, kills: ["SIGTERM", "SIGKILL"] },
+    { fallback: "is refused", onKill: () => { throw new Error("EPERM"); }, kills: ["SIGTERM"] },
+    {
+      fallback: "stops the child",
+      onKill: (child: ReturnType<typeof fakeChild>) => { child.simulateExit(); return true; },
+      kills: ["SIGTERM"],
+    },
+  ])("reports an incomplete kill when taskkill exits non-zero and the fallback $fallback", async ({ onKill, kills }) => {
     const child = fakeChild(777);
+    const recordKill = child.kill.bind(child);
+    child.kill = (signal) => {
+      recordKill(signal);
+      return onKill(child);
+    };
     const spawnImpl = (() => {
       const killer = new EventEmitter();
       setTimeout(() => killer.emit("close", 1), 5);
@@ -717,13 +730,16 @@ describe("terminateProcessTree — Windows", () => {
 
     const result = await terminateProcessTree(child, { ...win, spawnImpl });
 
-    expect(child.kills).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(child.kills).toEqual(kills);
     expect(result).toMatchObject({
       complete: false,
       treeWalkFailed: true,
       failedLookups: [{ command: "taskkill /PID 777 /T /F", reason: "exit 1" }],
     });
-    expect(describeIncompleteTreeKill(result)).toContain("`taskkill /PID 777 /T /F` failed (exit 1)");
+    expect(describeIncompleteTreeKill(result)).toBe(
+      "The process tree kill `taskkill /PID 777 /T /F` failed (exit 1); the fallback targets only the direct child, " +
+        "and the process tree may still be running.",
+    );
   });
 
   it("stays complete when taskkill exits zero but only the fallback stops the child", async () => {
@@ -1577,8 +1593,8 @@ describe("describeIncompleteTreeKill", () => {
       treeWalkFailed: true,
     });
     expect(text).toBe(
-      "The process tree kill could not run `taskkill /PID 777 /T /F` (ENOENT); only the direct child was stopped, " +
-        "and processes it started may still be running.",
+      "The process tree kill could not run `taskkill /PID 777 /T /F` (ENOENT); the fallback targets only the direct child, " +
+        "and the process tree may still be running.",
     );
     expect(text).not.toContain("process table");
   });

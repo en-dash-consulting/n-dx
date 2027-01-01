@@ -307,8 +307,8 @@ async function within<T>(work: Promise<T>, deadline: number, bound: number, step
  * Windows: `taskkill /T /F` through {@link terminateProcessTree}, which is
  * asynchronous and bounded. SIGTERM there is TerminateProcess anyway, so no
  * graceful shutdown is lost. The stop rejects when taskkill could not run, or
- * exited non-zero while the dashboard kept running so only the direct-child
- * fallback stopped it. A non-zero exit after the dashboard had exited is
+ * exited non-zero while the dashboard kept running, leaving only the
+ * direct-child fallback. A non-zero exit after the dashboard had exited is
  * taskkill's "process not found" race and passes. Only the dashboard's own exit
  * is awaited, so a descendant taskkill missed while exiting 0 goes unnoticed:
  * listing them would need a PowerShell process query, which can block the test

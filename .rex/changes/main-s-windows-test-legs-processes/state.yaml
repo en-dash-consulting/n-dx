@@ -83,7 +83,14 @@ items:
     lastModified: "2026-12-18T20:26:08.054Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "eaa1421b-71f8-4e46-b906-6303b3051f50":
-    lastModified: "2027-01-01T00:05:11.363Z"
+    status: "completed"
+    startedAt: "2027-01-01T00:32:49.751Z"
+    completedAt: "2027-01-01T00:36:01.747Z"
+    endedAt: "2027-01-01T00:36:01.747Z"
+    activeIntervals: [{"end":"2027-01-01T00:36:01.747Z","start":"2027-01-01T00:32:49.751Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Both tree-kill warnings now say the fallback targets only the direct child and the process tree may still be running; tests cover ineffective, refused and working fallbacks."
+    lastModified: "2027-01-01T00:36:01.747Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fc8a9580-7494-449d-afae-efb740f5922e":
     status: "completed"

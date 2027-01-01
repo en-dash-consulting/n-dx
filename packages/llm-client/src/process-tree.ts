@@ -383,8 +383,8 @@ export interface TreeKillResult {
   /**
    * Windows: `taskkill /T` did not run, or ran and exited non-zero while the
    * child kept running (`failedLookups` names the command and why: an error
-   * code, `timeout`, or `exit <code>`), so only the direct child was stopped
-   * and processes it started may still be running. A non-zero exit after the
+   * code, `timeout`, or `exit <code>`). The fallback targets only the direct
+   * child and may itself fail, so the process tree may still be running. A non-zero exit after the
    * child had exited is taskkill's "process not found" race and is not set. `table` stays `not-needed`: Windows reads no table.
    * `complete` is false whenever this is set.
    */
@@ -816,8 +816,8 @@ export function describeIncompleteTreeKill(result: TreeKillResult | undefined): 
     const failures = result.failedLookups.map((f) =>
       /^(exit |no exit code$)/.test(f.reason) ? `\`${f.command}\` failed (${f.reason})` : `could not run \`${f.command}\` (${f.reason})`);
     const what = failures.length > 0 ? failures.join("; ") : "could not walk the process tree";
-    return `The process tree kill ${what}; only the direct child was stopped, ` +
-      "and processes it started may still be running.";
+    return `The process tree kill ${what}; the fallback targets only the direct child, ` +
+      "and the process tree may still be running.";
   }
   if (result.leaderExited) {
     return "The command had already exited while processes it started were still running; " +
@@ -1169,9 +1169,9 @@ async function terminateWindowsTree(
  * Why a taskkill that ran left the tree kill incomplete, or null when it did not.
  *
  * Incomplete only when taskkill exited non-zero AND the child was still running
- * after the wait, so the direct-child fallback had to stop it: taskkill reported
- * its own failure and the surviving child confirms it, so processes beneath it
- * may still be running. A non-zero exit after the child had exited is the usual
+ * after the wait, which leaves only the direct-child fallback: taskkill reported
+ * its own failure and the surviving child confirms it, so the process tree may
+ * still be running. A non-zero exit after the child had exited is the usual
  * "process not found" race and counts as complete.
  *
  * TWIN: mirrored by `taskkillExitFailure` in `packages/core/child-lifecycle.js`;
@@ -1329,7 +1329,7 @@ export async function terminateProcessTree(
   return failed ? treeWalkFailed(failed) : notNeeded();
 }
 
-/** Windows: taskkill did not run or did not stop the child, so only the direct child was stopped. */
+/** Windows: taskkill did not run or did not stop the child, leaving only the direct-child fallback. */
 function treeWalkFailed(failed: FailedProcessLookup): TreeKillResult {
   return { ...notNeeded(), failedLookups: [failed], complete: false, treeWalkFailed: true };
 }
