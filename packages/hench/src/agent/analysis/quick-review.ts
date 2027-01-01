@@ -284,8 +284,8 @@ export interface CollectQuickReviewDiffOptions extends Partial<QuickReviewBaseli
 }
 
 /**
- * Read all quick review needs to know about the tree before the run. Every
- * read is checked: a list that failed to arrive looks like a clean tree, and
+ * Read all quick review needs to know about the tree before the run: the whole
+ * repository, which `git status` lists whatever folder it runs in. Every read is checked: a list that failed to arrive looks like a clean tree, and
  * the operator's own files would then be shown as the run's.
  *
  * @param ignoredBefore The run's own read of what git ignores, when it has one.
@@ -349,7 +349,8 @@ async function isOnDisk(abs: string): Promise<boolean> {
 /**
  * Collect the change against `base` (the commit the run started at, else
  * `HEAD`): tracked files from `git diff`, and the run's untracked files with
- * their contents. Files that held changes before the run are named when git
+ * their contents, anywhere in the repository, also when the project is a
+ * folder in it. Files that held changes before the run are named when git
  * tracks them and left out in silence when they were untracked.
  *
  * When one of them was on disk at the start and is gone now, any file the run
@@ -370,18 +371,20 @@ export async function collectQuickReviewDiff(
   opts: CollectQuickReviewDiffOptions,
 ): Promise<QuickReviewDiff> {
   const limit = opts.limit ?? QUICK_REVIEW_DIFF_CHAR_LIMIT;
-  // Pathspecs are relative to the project; the names git prints are relative
-  // to the repository.
+  // The whole repository, as `stageRunWork` commits and the baseline's `git status` lists.
+  // The bookkeeping paths are relative to the project, so only its own are left out;
+  // the names git prints are relative to the repository.
+  const wholeRepo = ":(top)";
   const exclude = opts.bookkeepingPaths.map((path) => `:(exclude)${path.replace(/\/$/, "")}`);
   const diffArgs = (...extra: string[]) =>
-    ["-c", "core.quotePath=false", "diff", ...QUICK_REVIEW_GIT_DIFF_ARGS, ...extra, base ?? "HEAD", "--", ".", ...exclude];
+    ["-c", "core.quotePath=false", "diff", ...QUICK_REVIEW_GIT_DIFF_ARGS, ...extra, base ?? "HEAD", "--", wholeRepo, ...exclude];
   // Checked reads only: `repoRelativePrefix` and `listUntrackedPaths` read a failed git as an empty answer.
   const [top, prefix, diff, nameStatus, others] = await Promise.all([
     readGit(projectDir, ["rev-parse", "--show-toplevel"]),
     readGit(projectDir, ["rev-parse", "--show-prefix"]),
     readGit(projectDir, diffArgs()),
     readGit(projectDir, diffArgs("--name-status", "-z")),
-    readGit(projectDir, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"]),
+    readGit(projectDir, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z", "--", wholeRepo]),
   ]);
   const root = top.trim();
   const repoPrefix = prefix.replace(/\r?\n$/, "");

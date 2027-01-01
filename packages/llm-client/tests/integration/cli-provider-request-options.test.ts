@@ -368,6 +368,32 @@ describe("a process that will not let the call go", () => {
     await expectHolderAlive();
   });
 
+  it.each(["timeout", "abort"] as const)("Claude: an %s keeps the usage already printed", async (stop) => {
+    const printed = JSON.stringify({ type: "result", result: "", usage: { input_tokens: 10, output_tokens: 4 } });
+    const binary = writeFakeCli(dir, {
+      name: "claude",
+      script: `
+        import fs from 'node:fs';
+        fs.writeSync(1, ${JSON.stringify(printed)});
+        fs.writeFileSync(${JSON.stringify(ready)}, String(process.pid));
+        setTimeout(() => {}, ${LIVE_MS});
+      `,
+    });
+    const client = createCliClient({ claudeConfig: { cli_path: binary }, maxRetries: 2, baseDelayMs: 1 });
+    await limitFromReady(ready);
+    const controller = new AbortController();
+    const call = client.complete({
+      prompt: "hi",
+      model: "m",
+      ...(stop === "timeout" ? { timeoutMs: 100 } : { signal: controller.signal }),
+    }).catch((e: unknown) => e);
+    if (stop === "abort") controller.abort();
+    expect(await call).toMatchObject({
+      message: stop === "timeout" ? "claude call timed out after 100ms" : "claude call aborted",
+      tokenUsage: { input: 10, output: 4 },
+    });
+  });
+
   it("Claude: returns the result of a finished call while a process it left behind holds the pipes", async () => {
     const binary = writeFakeCli(dir, {
       name: "claude",
