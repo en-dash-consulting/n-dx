@@ -114,6 +114,7 @@ describe("what the pages are told", () => {
   const EARLY = "It ended before it could be opened.", LATER = "It ran for a while and then ended by itself.";
   it.each<[string, Partial<RunCommandStatus>, number, string]>([
     ["its program is missing", { exitCode: null, error: "Could not run npm: spawn npm ENOENT" }, 0, NOT_HERE],
+    ["it was never started", { exitCode: null, error: "Could not start npm run dev: spawn EMFILE" }, 0, "It could not be started."],
     ["what the script starts is missing", { exitCode: 127, output: "sh: vite: command not found\n" }, 1, NOT_HERE],
     ["the same on Windows", { output: "'vite' is not recognized as an internal or external command,\r\n" }, 1, NOT_HERE],
     ["its port is taken", { output: "Error: listen EADDRINUSE: address already in use :::3000\n" }, 1, PORT],

@@ -220,6 +220,62 @@ describe("trying it", () => {
   });
 });
 
+describe("an app that runs", () => {
+  const UP = { state: "running", url: "http://localhost:4000/" };
+  const noPlan = (): AppState => ({
+    ...withApp(UP, buildOf({ request: { id: "other", stage: "ready" } })), gaps: [{ about: "plan", said: "The plan could not be read." }],
+  });
+
+  it.each<[string, AppState]>([
+    ["while a tweak is built", withApp(UP, result({ stage: "building" }))],
+    ["when it was set aside", withApp(UP, result({ stage: "out", outWas: "trying" }))],
+    ["when it was never built", withApp(UP, result({ stage: "ready" }))],
+    ["when the request isn't there", withApp(UP, buildOf({ request: { id: "other", stage: "ready" } }))],
+    ["when the plan can't be read", noPlan()],
+  ])("can be stopped, and only that, %s", async (_, state) => {
+    await open(state);
+    expect(panel("Your app")!.textContent).toContain("Your app is running.");
+    await drawn.press("Stop it");
+    expect(sentTo("stop-trying")).toEqual([{}]);
+    // It isn't started from here: there is no result to try.
+    expect(panel("Your app")).toBeUndefined();
+    expect(drawn.buttons()).not.toContain("Start it");
+  });
+
+  it("keeps its button when the request leaves the list while the page is open", async () => {
+    await open(withApp(UP));
+    drawn.server.change(noPlan());
+    await drawn.look();
+    expect(text()).toContain("This request isn't in the list anymore.");
+    expect(drawn.buttons()).toContain("Stop it");
+  });
+
+  it("has no button where the server can't stop it", async () => {
+    await open({ ...withApp(UP, result({ stage: "building" })), can: [] });
+    expect(panel("Your app")).toBeUndefined();
+  });
+
+  it("says there why it could not be stopped", async () => {
+    await open(withApp(UP, result({ stage: "building" })));
+    drawn.server.replies["stop-trying"] = {
+      ok: false, said: "Part of your app is still running.", ways: [{ label: "Try again", act: "stop-trying", args: {} }],
+    };
+    await drawn.press("Stop it");
+    expect(panel("Your app")!.querySelector('[role="alert"]')!.textContent).toContain("Part of your app is still running.");
+  });
+
+  it("says nothing of a start that was refused before the tweak was built", async () => {
+    await open(withApp({ state: "stopped" }));
+    drawn.server.replies["try-it"] = { ok: false, said: "Nobody has agreed to that yet.", ways: [] };
+    await drawn.press("Start it");
+    for (const stage of ["building", "trying"]) {
+      drawn.server.change(result({ stage }));
+      await drawn.look();
+      expect(panel("Try it")).toBeUndefined();
+    }
+  });
+});
+
 describe("where it is", () => {
   it.each([
     [{ where: "here" }, /only on this computer/i], [{ where: "pushed" }, /shared copy/i],

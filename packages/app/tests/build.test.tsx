@@ -332,6 +332,24 @@ describe("the page of builds", () => {
     expect(violations.map((v) => v.id)).toEqual([]);
   });
 
+  it("has one line with a way to stop an app that runs, also when the plan can't be read", async () => {
+    const line = () => [...main().querySelectorAll(".nx-strip")].find((s) => s.textContent!.includes("Your app"));
+    await open(fixture, "/building");
+    expect(line()).toBeUndefined();
+    drawn!.server.app({ state: "starting" });
+    await drawn!.look();
+    expect(line()!.textContent).toBe("Your app is starting.Stop your app");
+    drawn!.server.change({
+      nodes: fixture.nodes.filter((n) => n.kind === "project"), edges: [], gaps: [{ about: "plan", said: "The plan could not be read." }],
+    });
+    drawn!.server.app({ state: "running" });
+    await drawn!.look();
+    expect(line()!.textContent).toBe("Your app is running.Stop your app");
+    await drawn!.press("Stop your app");
+    expect(drawn!.server.asked.some((a) => a.path.endsWith("/act/stop-trying"))).toBe(true);
+    expect(line()).toBeUndefined();
+  });
+
   it("says nothing is being built only when that could be read", async () => {
     await open(buildOf({ request: { stage: "ready" } }), "/building");
     expect(text()).toContain("Nothing is being built right now.");

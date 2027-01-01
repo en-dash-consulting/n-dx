@@ -202,6 +202,16 @@ describe("findLocalUrl", () => {
     expect(findLocalUrl(said)).toBe(url);
   });
 
+  it.each([
+    ["http://localhost:3000/docs/Foo_(bar)", "http://localhost:3000/docs/Foo_(bar)"],
+    ["(http://localhost:3000/docs/Foo_(bar))", "http://localhost:3000/docs/Foo_(bar)"],
+    ["See http://localhost:3000/docs/Foo_(bar).", "http://localhost:3000/docs/Foo_(bar)"],
+    ["[http://localhost:3000/a?x[]=1&y[]]", "http://localhost:3000/a?x[]=1&y[]"],
+    ["at http://localhost:3000/a)b(c)", "http://localhost:3000/a)b(c)"],
+  ])("keeps a bracket that the address itself opened: %s", (said, url) => {
+    expect(findLocalUrl(said)).toBe(url);
+  });
+
   it.each(["http://localhost:8888/lab?token=a1b2", "http://localhost:8888?token=a1b2", "http://localhost:8888/#/start"])(
     "keeps the query and the part after #: %s", (url) => expect(findLocalUrl(`at ${url}\n`)).toBe(url),
   );

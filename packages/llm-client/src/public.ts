@@ -541,6 +541,7 @@ export {
   repoTrustRecordPath,
   readRepoTrustRecord,
   recordRepoTrust,
+  RepoTrustMovedError,
   clearRepoTrust,
   evaluateRepoTrust,
   isRepoRestricted,
@@ -552,6 +553,7 @@ export {
 } from "./repo-trust.js";
 export type {
   LocalConfigTrackOptions,
+  RecordRepoTrustOptions,
   GuardBaseline,
   DetectedRepoLanguage,
   RepoMcpServer,

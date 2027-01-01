@@ -247,7 +247,25 @@ const ADDRESSES = /[a-z][a-z0-9+.-]{0,30}:\/\/(?:(?![,;|)>\]][a-z][a-z0-9+.-]{0,
 const LOCAL = /^(https?):\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):(\d{2,5})(?!\d)([/?#].*)?/i;
 /** What a sentence puts after an address. */
 const AFTER = [")", ">", "]", ",", ";", "."];
+/** Closing bracket → the one that opens it. */
+const OPENS = new Map([[")", "("], [">", "<"], ["]", "["]]);
 const MAX_ADDRESS = 2_000;
+
+/** Where an address ends, without what the sentence around it put there. A bracket the address opened itself is its own. */
+function endOfAddress(text: string): number {
+  const open = new Map<string, number>(), own = new Set<number>();
+  for (let i = 0; i < text.length; i++) {
+    const char = text.charAt(i), opener = OPENS.get(char);
+    if (opener === undefined) open.set(char, (open.get(char) ?? 0) + 1);
+    else if (open.get(opener)) {
+      open.set(opener, open.get(opener)! - 1);
+      own.add(i);
+    }
+  }
+  let end = text.length;
+  while (AFTER.includes(text.charAt(end - 1)) && !own.has(end - 1)) end--;
+  return end;
+}
 
 /**
  * The first localhost URL a process advertises in its output.
@@ -267,9 +285,7 @@ const MAX_ADDRESS = 2_000;
  */
 export function findLocalUrl(output: string): string | null {
   for (const [address] of stripAnsi(output).matchAll(ADDRESSES)) {
-    let end = address.length;
-    while (AFTER.includes(address.charAt(end - 1))) end--;
-    const local = LOCAL.exec(address.slice(0, end));
+    const local = LOCAL.exec(address.slice(0, endOfAddress(address)));
     if (!local) continue;
     const [, scheme = "", digits, rest = ""] = local, port = Number(digits);
     if (port < 1 || port > 65535) continue;

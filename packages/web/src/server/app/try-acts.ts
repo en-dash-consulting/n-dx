@@ -81,6 +81,7 @@ const PORT_TAKEN = /EADDRINUSE|address already in use|port \d+ is already |alrea
 
 function whyItEnded({ error, exitCode, output }: Readonly<RunCommandStatus>, ran: boolean): string {
   if (ran) return "It ran for a while and then ended by itself.";
+  if (error?.startsWith("Could not start")) return "It could not be started.";
   if (error?.startsWith("Could not run") || NOT_FOUND_CODES.includes(exitCode) || NOT_FOUND.test(output)) {
     return "The program that starts it isn't on this computer.";
   }
