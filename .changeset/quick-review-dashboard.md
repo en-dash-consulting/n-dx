@@ -11,4 +11,4 @@ In `Robot Wrangler`, a switch below the review modes saves `hench.quickReview.en
 
 `ndx work --task=<id> --resolve .` lists the step under `resolved.quickReview`, and names the value the API provider skipped in `skipped`.
 
-When a config file holds an invalid value, `Robot Wrangler` now shows the connection, model, review and quick review settings `ndx work` really uses: that file's whole setting is ignored, not only the invalid value.
+When a config file holds an invalid value, `Robot Wrangler` now shows the connection, model, review and quick review settings `ndx work` really uses: that file's whole setting is ignored, not only the invalid value. For quick review the page also says which file and value are ignored and what is used instead, and saving the switch or the number there saves both, which replaces an invalid value in the project config. A quick review change the next run would not use, because of such a value or because `.n-dx.local.json` sets the same key, is refused with the reason and nothing is written.

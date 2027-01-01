@@ -49,6 +49,7 @@ import {
   deepMerge,
   isLLMVendor,
   parseLLMConfig,
+  relativeToRoot,
   resolveLayout,
   resolveModel,
   resolveTaskModel,
@@ -178,8 +179,13 @@ export interface ConfigSnapshot {
    * The `hench` sections of `.n-dx.json` and `.n-dx.local.json`, lowest first.
    * Apart, because hench judges each file on its own; see {@link layeredSetting}.
    */
-  henchOverrides: Record<string, unknown>[];
+  henchOverrides: { origin: "shared" | "local"; config: Record<string, unknown> }[];
+  /** Each file's name as the page shows it, relative to the project root. */
+  fileNames: Record<ConfigOrigin, string>;
 }
+
+/** One of the three files a hench setting can be saved in. */
+export type ConfigOrigin = "hench" | "shared" | "local";
 
 /** The two files edits are written to, before the local overlay is merged over the first. */
 export interface EditableSources {
@@ -216,7 +222,13 @@ export function readConfigSnapshot(
   return {
     ndx: Object.keys(local).length === 0 ? sources.shared : deepMerge(sources.shared, local),
     hench: sources.hench,
-    henchOverrides: [sources.shared["hench"], local["hench"]].filter(isRecord),
+    henchOverrides: ([["shared", sources.shared["hench"]], ["local", local["hench"]]] as const)
+      .flatMap(([origin, config]) => (isRecord(config) ? [{ origin, config }] : [])),
+    fileNames: {
+      hench: relativeToRoot(layout, join(layout.henchDir, "config.json")),
+      shared: relativeToRoot(layout, layout.configFile),
+      local: relativeToRoot(layout, layout.localConfigFile),
+    },
   };
 }
 
@@ -234,21 +246,30 @@ function layeredSetting<T>(
   snapshot: ConfigSnapshot,
   key: string,
   accepts: (value: unknown) => value is T,
-): { value: T | undefined; layers: { written: T; source: SavedSettingSource }[] } {
+): {
+  value: T | undefined;
+  layers: { written: T; origin: ConfigOrigin }[];
+  /** What each refused file wrote, lowest first. */
+  ignored: { written: unknown; origin: ConfigOrigin }[];
+} {
   let value: T | undefined;
-  const layers: { written: T; source: SavedSettingSource }[] = [];
-  const files: { config: Record<string, unknown>; source: SavedSettingSource }[] = [
-    { config: snapshot.hench, source: "hench-config" },
-    ...snapshot.henchOverrides.map((config) => ({ config, source: "project-config" as const })),
+  const layers: { written: T; origin: ConfigOrigin }[] = [];
+  const ignored: { written: unknown; origin: ConfigOrigin }[] = [];
+  const files: { config: Record<string, unknown>; origin: ConfigOrigin }[] = [
+    { config: snapshot.hench, origin: "hench" },
+    ...snapshot.henchOverrides,
   ];
-  for (const { config, source } of files) {
+  for (const { config, origin } of files) {
     // hench judges the merged value; the layers below are valid, so this file's part decides.
     const written = config[key];
-    if (!accepts(written)) continue;
-    value = isRecord(value) && isRecord(written) ? (deepMerge(value, written) as T) : written;
-    layers.push({ written, source });
+    if (accepts(written)) {
+      value = isRecord(value) && isRecord(written) ? (deepMerge(value, written) as T) : written;
+      layers.push({ written, origin });
+    } else if (written !== undefined) {
+      ignored.push({ written, origin });
+    }
   }
-  return { value, layers };
+  return { value, layers, ignored };
 }
 
 /**
@@ -355,12 +376,6 @@ export interface HenchReviewSettings {
   rounds?: { value: number; source: ReviewSettingSource };
 }
 
-/** `hench.quickReview.*`, resolved as {@link HenchReviewSettings} is. */
-export interface HenchQuickReviewSettings {
-  enabled?: { value: boolean; source: ReviewSettingSource };
-  reviews?: { value: number; source: ReviewSettingSource };
-}
-
 /**
  * Bounds and default of `hench.quickReview.reviews`: hench's
  * `MIN_/MAX_/DEFAULT_QUICK_REVIEWS`, restated because web cannot import hench.
@@ -376,6 +391,21 @@ const REVIEWERS: readonly string[] = ["claude", "codex"];
 type FieldChecks<T> = { [K in keyof T]-?: (value: unknown) => value is NonNullable<T[K]> };
 type SourcedFields<T> = { [K in keyof T]?: { value: NonNullable<T[K]>; source: ReviewSettingSource } };
 
+/** A file whose whole section hench ignores, with the values that make it do so. */
+export interface IgnoredSection {
+  origin: ConfigOrigin;
+  refused: { key: string; value: unknown }[];
+}
+
+/** One `hench` section as hench resolves it. */
+export interface SectionReading<T> {
+  settings: SourcedFields<T>;
+  /** The file each setting came from. */
+  setIn: { [K in keyof T]?: ConfigOrigin };
+  /** Files left out of `settings`, lowest first. */
+  ignored: IgnoredSection[];
+}
+
 /**
  * Read `hench.<section>` through {@link layeredSetting}. The section is valid
  * when it is an object and every field in `checks` is absent or passes; each
@@ -385,19 +415,33 @@ function readSection<T extends object>(
   snapshot: ConfigSnapshot,
   section: "review" | "quickReview",
   checks: FieldChecks<T>,
-): SourcedFields<T> {
+): SectionReading<T> {
   const fields = Object.keys(checks) as (keyof T & string)[];
-  const accepts = (value: unknown): value is T =>
-    isRecord(value) && fields.every((field) => value[field] === undefined || checks[field](value[field]));
+  const refused = (value: Record<string, unknown>) =>
+    fields.filter((field) => value[field] !== undefined && !checks[field](value[field]));
+  const accepts = (value: unknown): value is T => isRecord(value) && refused(value).length === 0;
 
   const settings: SourcedFields<T> = {};
-  for (const { written, source } of layeredSetting(snapshot, section, accepts).layers) {
+  const setIn: SectionReading<T>["setIn"] = {};
+  const { layers, ignored } = layeredSetting(snapshot, section, accepts);
+  for (const { written, origin } of layers) {
     for (const field of fields) {
       const value = written[field];
-      if (value !== undefined && value !== null) settings[field] = { value, source };
+      if (value === undefined || value === null) continue;
+      settings[field] = { value, source: origin === "hench" ? "hench-config" : "project-config" };
+      setIn[field] = origin;
     }
   }
-  return settings;
+  return {
+    settings,
+    setIn,
+    ignored: ignored.map(({ written, origin }) => ({
+      origin,
+      refused: isRecord(written)
+        ? refused(written).map((field) => ({ key: `hench.${section}.${field}`, value: written[field] }))
+        : [{ key: `hench.${section}`, value: written }],
+    })),
+  };
 }
 
 /** `hench.review.*` as `ndx work` resolves it with no flags. */
@@ -406,7 +450,7 @@ export function readHenchReviewSettings(snapshot: ConfigSnapshot): HenchReviewSe
     mode: (v): v is string => typeof v === "string" && REVIEW_MODES.includes(v),
     vendor: (v): v is string => typeof v === "string" && REVIEWERS.includes(v),
     rounds: (v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 3,
-  });
+  }).settings;
 }
 
 /** Whether a value is a reviewer count hench accepts. */
@@ -414,8 +458,8 @@ export function isQuickReviewCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= MIN_QUICK_REVIEWS && value <= MAX_QUICK_REVIEWS;
 }
 
-/** `hench.quickReview.*` as `ndx work` resolves it with no flags. */
-export function readHenchQuickReviewSettings(snapshot: ConfigSnapshot): HenchQuickReviewSettings {
+/** `hench.quickReview.*` as `ndx work` resolves it with no flags, and the files it ignores on the way. */
+export function readHenchQuickReview(snapshot: ConfigSnapshot): SectionReading<{ enabled?: boolean; reviews?: number }> {
   return readSection<{ enabled?: boolean; reviews?: number }>(snapshot, "quickReview", {
     enabled: (v): v is boolean => typeof v === "boolean",
     reviews: isQuickReviewCount,

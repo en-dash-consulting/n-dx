@@ -228,7 +228,14 @@ items:
     lastModified: "2026-12-31T01:48:04.832Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "cdf4a583-9393-4c17-891f-ba0237a1e553":
-    lastModified: "2027-01-01T02:17:44.767Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:20:12.589Z"
+    completedAt: "2027-01-01T02:34:49.395Z"
+    endedAt: "2027-01-01T02:34:49.395Z"
+    activeIntervals: [{"end":"2027-01-01T02:34:49.395Z","start":"2027-01-01T02:20:12.589Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "PUT and preview refuse a quick review value the next run would not use; the page warns about ignored settings and saves the switch and number together to correct them."
+    lastModified: "2027-01-01T02:34:49.395Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2195426-3ec9-431c-a087-d8e43f980526":
     status: "completed"

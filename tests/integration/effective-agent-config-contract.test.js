@@ -58,7 +58,7 @@ import {
 } from "../../packages/hench/dist/public.js";
 import {
   readConfigSnapshot,
-  readHenchQuickReviewSettings,
+  readHenchQuickReview,
   readHenchReviewSettings,
   resolveEffectiveAgentConfig,
   resolveEffectiveHenchRexDir,
@@ -512,7 +512,7 @@ describe("web's review and quickReview readers agree with hench's loadConfig", (
       invalid: { mode: "off", rounds: 9 },
     },
     quickReview: {
-      read: readHenchQuickReviewSettings,
+      read: (snapshot) => readHenchQuickReview(snapshot).settings,
       base: { enabled: true, reviews: 5 },
       partial: { reviews: 2 },
       invalid: { enabled: false, reviews: 9 },
@@ -544,12 +544,25 @@ describe("web's review and quickReview readers agree with hench's loadConfig", (
         await seed({ hench: section(shared) }, section(hench), { hench: section(local) });
 
         // Vacuity guard: the oracle resolves what the case says, not a fallback for a failed load.
-        const config = await loadConfig(join(projectDir, ".hench"), { onInvalid: "use-defaults" });
+        const warnings = [];
+        const config = await loadConfig(join(projectDir, ".hench"), {
+          onInvalid: "use-defaults",
+          // The seeded base also lacks fields hench requires, which warns on its own.
+          onWarning: (message) => { if (message.includes(key)) warnings.push(message); },
+        });
         expect(config[key]).toEqual(expected);
 
-        const settings = read(readConfigSnapshot(projectDir));
+        const snapshot = readConfigSnapshot(projectDir);
+        const settings = read(snapshot);
         const values = Object.fromEntries(Object.entries(settings).map(([field, { value }]) => [field, value]));
         expect(values).toEqual(config[key] ?? {});
+
+        // The files web says hench ignores are the ones hench warns about, in the same order.
+        if (key === "quickReview") {
+          const { ignored } = readHenchQuickReview(snapshot);
+          expect(warnings).toHaveLength(ignored.length);
+          ignored.forEach(({ origin }, i) => expect(warnings[i]).toContain(` in ${snapshot.fileNames[origin]} `));
+        }
       });
     }
   }

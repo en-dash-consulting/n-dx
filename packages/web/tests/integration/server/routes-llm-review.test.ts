@@ -219,6 +219,104 @@ describe("PUT /api/llm/config — quick review keys", () => {
   });
 });
 
+describe("quick review settings that would not take effect", () => {
+  const SHARED_COUNT =
+    "In .n-dx.json, hench.quickReview.reviews is 9, and hench ignores that file's quick review settings until it is a whole number from 1 to 5.";
+
+  const readBack = (file: string) => readFile(join(projectDir, file), "utf-8");
+  async function quickReview(): Promise<QuickReviewInfo> {
+    return (await (await fetch(`${baseUrl}/api/llm/config`)).json()).quickReview;
+  }
+  async function preview(changes: Record<string, unknown>) {
+    const res = await fetch(`${baseUrl}/api/llm/config/preview`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ changes }),
+    });
+    expect(res.status).toBe(200);
+    return res.json();
+  }
+  /** PUT and the preview refuse with one sentence, and no file changes. */
+  async function expectRefused(changes: Record<string, unknown>, path: string, message: string) {
+    const files = [".n-dx.json", ".n-dx.local.json", join(".hench", "config.json")];
+    const contents = () => Promise.all(files.map((file) => readBack(file).catch(() => null)));
+    const before = await contents();
+    const res = await put(changes);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(message);
+    expect((await preview(changes)).editProblems).toContainEqual({ path, message });
+    expect(await contents()).toEqual(before);
+  }
+
+  describe("with an invalid count in .n-dx.json", () => {
+    beforeEach(async () => {
+      await writeHenchConfig({ quickReview: { enabled: true, reviews: 5 } });
+      await writeNdxConfig({ hench: { quickReview: { enabled: true, reviews: 9 } } });
+    });
+
+    it("refuses to turn it off alone", async () => {
+      await expectRefused({ "hench.quickReview.enabled": false }, "hench.quickReview.enabled", `Quick review would stay on. ${SHARED_COUNT}`);
+    });
+
+    it("warns in the GET and preview answers", async () => {
+      const ignoredReason = `${SHARED_COUNT} Until then quick review is on, set to 5 reviewers.`;
+      expect((await quickReview()).ignoredReason).toBe(ignoredReason);
+      expect((await preview({})).quickReview.ignoredReason).toBe(ignoredReason);
+    });
+
+    it("saves the switch with a valid count, and stops warning", async () => {
+      const changes = { "hench.quickReview.enabled": false, "hench.quickReview.reviews": "4" };
+      expect((await preview(changes)).editProblems).toEqual([]);
+      const res = await put(changes);
+      expect(res.status).toBe(200);
+      const { config } = await res.json();
+      expect(config.quickReview).toMatchObject({ enabled: { value: false }, reviews: { value: 4 } });
+      expect(config.quickReview.ignoredReason).toBeUndefined();
+    });
+
+    it("never refuses a removed key", async () => {
+      expect((await put({ "hench.quickReview.enabled": null })).status).toBe(200);
+      expect(JSON.parse(await readBack(".n-dx.json")).hench.quickReview).toEqual({ reviews: 9 });
+    });
+  });
+
+  it("refuses a count while the saved switch is invalid", async () => {
+    await writeNdxConfig({ hench: { quickReview: { enabled: "yes" } } });
+    await expectRefused(
+      { "hench.quickReview.reviews": 4 },
+      "hench.quickReview.reviews",
+      'The number of quick reviewers would stay 3. In .n-dx.json, hench.quickReview.enabled is "yes", and hench ignores that file\'s quick review settings until it is true or false.',
+    );
+  });
+
+  it("refuses a value .n-dx.local.json overrides", async () => {
+    await writeNdxConfig({});
+    await writeLocalConfig({ hench: { quickReview: { enabled: true } } });
+    await expectRefused(
+      { "hench.quickReview.enabled": false },
+      "hench.quickReview.enabled",
+      "Quick review would stay on. .n-dx.local.json sets hench.quickReview.enabled to true, and hench uses that file's value over .n-dx.json. Change it there, or remove it.",
+    );
+    expect((await put({ "hench.quickReview.reviews": 2 })).status).toBe(200);
+  });
+
+  it("replaces a section that is not an object", async () => {
+    await writeNdxConfig({ hench: { quickReview: [] } });
+    expect((await quickReview()).ignoredReason).toContain("hench.quickReview is [], and hench ignores");
+    expect((await put({ "hench.quickReview.enabled": true })).status).toBe(200);
+    expect(JSON.parse(await readBack(".n-dx.json")).hench.quickReview).toEqual({ enabled: true });
+  });
+
+  it("warns about .hench/config.json until both settings are saved above it", async () => {
+    await writeHenchConfig({ quickReview: { enabled: true, reviews: 9 } });
+    expect((await quickReview()).ignoredReason).toMatch(/^In \.hench\/config\.json, .* Until then quick review is off, set to 3 reviewers\.$/);
+    expect((await put({ "hench.quickReview.enabled": true })).status).toBe(200);
+    expect((await quickReview()).ignoredReason).toBeDefined();
+    expect((await put({ "hench.quickReview.reviews": 1 })).status).toBe(200);
+    expect((await quickReview()).ignoredReason).toBeUndefined();
+  });
+});
+
 describe("PUT /api/llm/config — review keys", () => {
   it("saves the four review keys", async () => {
     const res = await put({

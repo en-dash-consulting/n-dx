@@ -344,6 +344,52 @@ describe("Robot Wrangler review section", () => {
       expect(root.querySelector(".settings-frame-indicator")?.textContent).toContain("1 unsaved change");
     });
 
+    describe("while hench ignores a file's settings", () => {
+      const ignoredReason = "In .n-dx.json, hench.quickReview.reviews is 9, and hench ignores that file's quick review settings.";
+      const ignored = (on: boolean) => config({
+        quickReview: quickReview({ enabled: { value: on, source: "hench-config" }, ignoredReason }),
+      });
+
+      it("warns on first load, with the switch usable and the number shown while it is off", async () => {
+        await mount(ignored(false));
+        expect(group().querySelector("[role=alert]")?.textContent).toBe(ignoredReason);
+        expect(toggle().disabled).toBe(false);
+        expect(counts()).toHaveLength(5);
+        expect(root.querySelector(".settings-frame-indicator")?.textContent).toBe("All changes saved");
+      });
+
+      it("sends the number shown with the switch", async () => {
+        const { puts } = await mount(ignored(true));
+        await click(toggle());
+        await save();
+        expect(puts).toEqual([{ changes: { "hench.quickReview.enabled": false, "hench.quickReview.reviews": "3" } }]);
+      });
+
+      it("sends the switch shown with a picked number, the one in use included", async () => {
+        const { puts } = await mount(ignored(false));
+        await click(counts()[2]);
+        await save();
+        expect(puts).toEqual([{ changes: { "hench.quickReview.enabled": false, "hench.quickReview.reviews": "3" } }]);
+      });
+    });
+
+    it("shows why a save was refused and keeps the edit", async () => {
+      const message = "Quick review would stay on. .n-dx.local.json sets hench.quickReview.enabled to true.";
+      const saved = config({ quickReview: quickReview({ enabled: { value: true, source: "project-config" } }) });
+      await mount(saved, { ...saved, editProblems: [{ path: "hench.quickReview.enabled", message }] });
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) =>
+        init?.method === "PUT"
+          ? new Response(JSON.stringify({ error: message }), { status: 400 })
+          : answer(url, init));
+      await click(toggle());
+      await vi.waitFor(() => expect(root.querySelector(".llm-runcard-edit-problem")?.textContent).toBe(`Not applied: ${message}`), 2000);
+      await save();
+      expect(root.querySelector(".settings-frame-error")?.textContent).toBe(message);
+      expect(toggle().checked).toBe(false);
+      expect(root.querySelector(".settings-frame-indicator")?.textContent).toContain("1 unsaved change");
+    });
+
     it("is absent when the server reports no quick review block", async () => {
       await mount(config());
       expect(root.querySelector(".llm-quick-review")).toBeNull();

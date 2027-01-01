@@ -60,7 +60,6 @@ import {
   resolveEffectiveAgentModel,
   resolveEffectiveProvider,
   readHenchAgentSettings,
-  readHenchQuickReviewSettings,
   readHenchReviewSettings,
 } from "./effective-agent-config.js";
 import type { ConfigSnapshot } from "./effective-agent-config.js";
@@ -69,10 +68,12 @@ import {
   REVIEW_MODEL_PATH,
   buildQuickReviewInfo,
   buildReviewInfo,
+  findShadowedQuickReviewChanges,
   validateQuickReviewChange,
   validateReviewChange,
 } from "./llm-review.js";
 import type { QuickReviewInfo, ReviewInfo } from "./llm-review.js";
+import { isRecord } from "../shared/index.js";
 import {
   getLiveVendorProbe,
   clearLlmCatalogCache,
@@ -490,9 +491,8 @@ function setByPath(obj: Record<string, unknown>, path: string, value: unknown): 
   let current: Record<string, unknown> = obj;
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
-    if (current[part] == null || typeof current[part] !== "object") {
-      current[part] = {};
-    }
+    // An array too: a key set on one is lost when the file is written as JSON.
+    if (!isRecord(current[part])) current[part] = {};
     current = current[part] as Record<string, unknown>;
   }
   current[parts[parts.length - 1]] = value;
@@ -727,7 +727,7 @@ function resolveLlmConfig(snapshot: ConfigSnapshot): LlmResolution {
     tiers: buildTierTable(effective.vendor, llmConfig, effective),
     failover: buildFailoverInfo(effective, llmConfig, effectiveProblems),
     review: buildReviewInfo(effective, llmConfig, readHenchReviewSettings(snapshot)),
-    quickReview: buildQuickReviewInfo(effective, readHenchQuickReviewSettings(snapshot)),
+    quickReview: buildQuickReviewInfo(effective, snapshot),
   };
 }
 
@@ -1371,6 +1371,7 @@ function previewLlmConfig(projectDir: string, body: LlmPreviewBody): LlmPreviewR
     if (provider === null) delete sources.hench["provider"];
     else if (provider !== undefined) sources.hench["provider"] = provider;
   });
+  editProblems.push(...findShadowedQuickReviewChanges(Object.fromEntries(accepted), snapshot));
   return { ...resolveLlmConfig(snapshot), editProblems };
 }
 
@@ -1584,6 +1585,12 @@ export async function handleLlmRoute(
       for (const [path, value] of Object.entries(parsed.changes)) {
         applyLlmChange(config, path, value);
         applied.push(path);
+      }
+      const snapshot = readConfigSnapshot(ctx.projectDir, (sources) => { sources.shared = config; });
+      const [shadowed] = findShadowedQuickReviewChanges(parsed.changes, snapshot);
+      if (shadowed) {
+        errorResponse(res, 400, shadowed.message);
+        return true;
       }
 
       writeNdxConfig(ctx.projectDir, config);
