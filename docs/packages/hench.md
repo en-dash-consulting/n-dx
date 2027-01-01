@@ -268,7 +268,8 @@ passwords.
 - A run that ends without its commit unstages its own work; its files stay. A
   version or a permission that was staged while it ran, also by a commit hook,
   and is neither in the last commit nor in the file stays staged: the run names
-  the file, and a loop ends there.
+  the file, and a loop ends there. A `git rm --cached` made while it ran is
+  undone without a word: the file is there, so nothing is lost.
 - While somebody is in the middle of a merge, a rebase, a cherry-pick or the
   like, or the index got conflicts since the start, n-dx commits nothing, the run
   fails, and git's index stays as it is: the next commit takes what is in it. The
@@ -276,9 +277,12 @@ passwords.
   ignored before and are staged now. `git merge --squash` and a clean
   `git cherry-pick --no-commit` leave nothing open, so what they staged is
   unstaged like the run's own work; the files stay.
-- When somebody makes a new commit while a hook of n-dx's commit runs, both
-  commits stay as they are, and the run fails when n-dx's holds a file that was
-  unsaved or ignored before.
+- When somebody makes a new commit while a hook of n-dx's commit runs, or amends
+  n-dx's or makes it again, every commit stays as it is, and the run fails when
+  one holds a file that was unsaved or ignored before. A hook that amends n-dx's
+  commit counts as somebody. One that stashes, or resets to where it is, does
+  not. Git's reflog says so; without one, only a commit that follows n-dx's is
+  recognized.
 - A new file that holds the same as one that was unsaved is part of the build's
   work: it is committed, and the run names it and stays completed. Content git
   had before the run does not count. One a commit hook adds is taken out of the
@@ -319,11 +323,13 @@ passwords.
 
 Ctrl-C ends such a run without a question, and nothing is reverted. The first
 one stops the AI and git, waits for both, and then unstages the run's work and
-checks the files. The second one ends the AI at once and leaves that clean-up
-five seconds. The third one ends n-dx immediately. `SIGTERM` and a terminal that
-closes count as the first one, and the second follows by itself after 30
-seconds. When it ends without the clean-up, it says that what the build staged
-may still be staged. `ndx work` says so too when something else killed the run.
+checks the files. The second one ends the AI at once, and a second later what a
+commit hook left running, and leaves that clean-up five seconds. The third one
+ends n-dx immediately. `SIGTERM` and a terminal that closes count as the first
+one, and the second follows by itself after 30 seconds. When it ends without the
+clean-up, it says that what the build staged may still be staged, and that its
+last commit can hold files of yours when it had not taken them out yet.
+`ndx work` says so too when something else killed the run.
 
 The copy goes away when every file is as it was at the end. Otherwise it stays
 until you are done with it, also after later runs:

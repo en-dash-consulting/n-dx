@@ -184,6 +184,20 @@ describe.skipIf(process.platform === "win32")("Ctrl-C during ndx work", () => {
       expect(stderr).not.toContain("may still be staged");
     }, 30_000);
 
+    it("a signal that comes while ndx starts hench is not lost", async () => {
+      let code;
+      const child = spawn(process.execPath, [CLI_PATH, "work", "--task=t1", "--keep-unsaved", dir], {
+        cwd: dir, stdio: "ignore", env: { ...envFor(), NDX_T_AT_START: "SIGHUP" },
+      });
+      child.on("close", (exitCode) => { code = exitCode; });
+      try {
+        await vi.waitFor(() => expect(code).toBe(129), { timeout: 15_000, interval: 50 });
+      } finally {
+        // Without the signal both would wait for ever.
+        if (code === undefined) for (const pid of [Number(log()[0]?.split(" ")[1]), child.pid]) if (pid) process.kill(pid, "SIGKILL");
+      }
+    }, 30_000);
+
     it("a third Ctrl-C ends both at once, and ndx says what may be left", async () => {
       const { child, ended, hench } = await work();
 

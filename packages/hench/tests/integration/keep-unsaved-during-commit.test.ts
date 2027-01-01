@@ -1,6 +1,6 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 
@@ -45,6 +45,22 @@ const COMMITS_KEEP = ["git commit -q --no-verify -m 'my own work' -- keep.txt", 
 const COMMITS_MINE = [
   "echo mine > mine.txt", "git add mine.txt",
   "git commit -q --no-verify -m 'my own work' -- mine.txt", "git rev-parse HEAD > .git/persons",
+];
+/** What they do with n-dx's commit itself, once it is made: a file of theirs goes in, or one of their own takes its place. */
+const TAKES_OVER: ReadonlyArray<[string, string[]]> = [
+  ["amend n-dx's", ["git add notes.txt", "git commit -q --amend --no-edit --no-verify", "git rev-parse HEAD > .git/persons"]],
+  ["make n-dx's again", [
+    "git reset -q --soft HEAD~1", "git add notes.txt", "git commit -q --no-verify -m 'my own work'", "git rev-parse HEAD > .git/persons",
+  ]],
+];
+/** What moves HEAD and makes no commit, by the hook it happens in: n-dx's commit is still its own. */
+const MOVES_ONLY: ReadonlyArray<[string, "pre-commit" | "post-commit", string[]]> = [
+  ["a hook stashes what is not staged, and takes it back", "pre-commit", ["git stash push -q --keep-index", "git stash pop -q"]],
+  ["a hook resets the index", "pre-commit", ["git reset -q"]],
+  ["somebody stashes their files, and takes them back", "post-commit", person("git stash -q", "git stash pop -q --index")],
+  ["somebody looks at another branch", "post-commit", person(
+    "git stash -q", "git switch -q --detach HEAD~1", "git switch -q -", "git stash pop -q --index",
+  )],
 ];
 const inCommit = (commit: string): string[] =>
   p.git("show", "--no-renames", "--name-only", "--format=", commit).split("\n")
@@ -130,6 +146,59 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
     expect(p.output()).not.toContain("out of it.");
   });
 
+  it.each(TAKES_OVER)("stays as they made it when they %s", async (_how, lines) => {
+    p.leaveUnsavedFiles();
+    p.hook("post-commit", ...once(...lines));
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(p.head()).toBe(personsCommit());
+    expect(inCommit("HEAD")).toContain("notes.txt");
+    expect(run.status).toBe("failed");
+    expect(run.error).toMatch(/committed while it was running:\n[^]* {2}notes\.txt/);
+    expect(p.output()).not.toContain("out of it.");
+  });
+
+  it.each(MOVES_ONLY)("is not what n-dx takes its own for when %s", async (_what, hook, lines) => {
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", ...(hook === "pre-commit" ? lines : []), "git add -A");
+    if (hook === "post-commit") p.hook(hook, ...once(...lines));
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status, run.error).toBe("completed");
+    expect(inCommit("HEAD").filter((path) => /keep|other|notes/.test(path))).toEqual([]);
+    expect(p.output()).toContain("out of it.");
+  });
+
+  it("is not needed for their files to stay in n-dx's: a branch they made there keeps it, and the run says so", async () => {
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", "git add -A");
+    p.hook("post-commit", ...once("git switch -q -c other"));
+    const branch = p.git("symbolic-ref", "--short", "HEAD").trim();
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([inCommit(branch), run.status]).toEqual([expect.arrayContaining(["notes.txt"]), "failed"]);
+    expect(run.error).toContain("  notes.txt");
+  });
+
+  it("is told from n-dx's also where git keeps no reflog, by what it follows", async () => {
+    p.git("config", "core.logAllRefUpdates", "false");
+    rmSync(join(p.projectDir, ".git/logs"), { recursive: true, maxRetries: 10, retryDelay: 100 });
+    p.leaveUnsavedFiles();
+    p.hook("pre-commit", "git add -A");
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("completed");
+    expect(inCommit("HEAD")).not.toContain("notes.txt");
+  });
+
   it("stays as it is when it came first and git refuses n-dx's", async () => {
     p.leaveUnsavedFiles();
     p.hook("pre-commit", ...once(...COMMITS_KEEP));
@@ -203,6 +272,15 @@ describe("the commit of the plan before the build", () => {
     p.hook("post-commit", ...once(...COMMITS_MINE));
 
     await expect(p.start()).rejects.toThrow(/The build did not start\.\n[^]*committed while it was running:\n[^]*other\.txt/);
+
+    expect(p.head()).toBe(personsCommit());
+    await p.end();
+  });
+
+  it.each(TAKES_OVER)("stays as they made it when they %s, and the build does not start", async (_how, lines) => {
+    p.hook("post-commit", ...once(...lines));
+
+    await expect(p.start()).rejects.toThrow(/The build did not start\.\n[^]*committed while it was running:\n[^]*notes\.txt/);
 
     expect(p.head()).toBe(personsCommit());
     await p.end();

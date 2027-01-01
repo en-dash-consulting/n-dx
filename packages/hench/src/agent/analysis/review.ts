@@ -1,6 +1,7 @@
 import { readdir, lstat, rmdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { createInterface } from "node:readline";
+import { hearClosedTerminal } from "../../process/careful-stop.js";
 import { exec, execStdout } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { PRD_TREE_DIRNAME } from "../../prd/rex-gateway.js";
@@ -132,6 +133,7 @@ export async function promptReview(
 
 function defaultPrompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
       rl.close();

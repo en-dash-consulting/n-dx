@@ -102,14 +102,16 @@ export function slowGit(p: KeepUnsavedProject): () => void {
 /**
  * Once the agent or a hook has said its id as "ready", the `nth` git command
  * with `word` among its arguments says its own as "git" and waits a second.
+ * With `lasting` so do the ones after it, as "git2" and so on.
  */
-export function pauseGitAt(p: KeepUnsavedProject, word: string, nth = 1): void {
+export function pauseGitAt(p: KeepUnsavedProject, word: string, nth = 1, lasting = false): void {
   const [ready, paused, seen] = ["ready", "git", "seen"].map((name) => announced(p, name));
   script(
     p, "git",
     `if [ -e '${ready}' ]; then case " $* " in *' ${word} '*)`,
     `  echo "$*" >> '${seen}'`,
-    `  if [ "$(wc -l < '${seen}')" -eq ${nth} ]; then echo $$ > '${paused}'; sleep 1; fi;;`,
+    `  n=$(($(wc -l < '${seen}') - ${nth} + 1))`,
+    `  if [ $n -eq 1 ]; then echo $$ > '${paused}'; sleep 1; elif [ $n -gt 1 ] && ${lasting}; then echo $$ > '${paused}'$n; sleep 1; fi;;`,
     "esac; fi",
     `exec '${realGit()}' "$@"`,
   );
@@ -130,9 +132,23 @@ export function hasTerminal(): boolean {
   return probe.stdout?.includes("READY") ?? false;
 }
 
-/** {@link startRealRun} in a terminal of its own, which `close` closes. */
+/**
+ * {@link startRealRun} in a terminal of its own, which `close` closes. Turning
+ * raw mode off once it is closed always fails, as it does now and then by
+ * itself, and says so as "closed", for {@link pidOf}.
+ */
 export function openTerminal(p: KeepUnsavedProject, turn: readonly string[], ...flags: string[]): { output(): string; close(): void } {
   const { args, env } = realRun(p, turn, ...flags);
+  const preload = `import { writeFileSync } from "node:fs";
+    import { ReadStream } from "node:tty";
+    const real = ReadStream.prototype.setRawMode;
+    ReadStream.prototype.setRawMode = function (isRaw) {
+      if (isRaw || !this.readableEnded) return real.call(this, isRaw);
+      writeFileSync(${JSON.stringify(announced(p, "closed"))}, String(process.pid));
+      this.emit("error", Object.assign(new Error("setRawMode EBADF"), { code: "EBADF", syscall: "setRawMode" }));
+      return this;
+    };`;
+  env.NODE_OPTIONS = `--import=data:text/javascript,${encodeURIComponent(preload)}`;
   const quoted = [process.execPath, ...args].map((arg) => `'${arg}'`).join(" ");
   const command = script(p, "in-terminal", `exec ${quoted}`);
   const inTerminal = isMac ? `/bin/cat | ${SCRIPT} -q /dev/null '${command}'` : `/bin/cat | ${SCRIPT} -qec '${command}' /dev/null`;

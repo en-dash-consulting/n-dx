@@ -146,6 +146,12 @@ async function tellOlderCopies(projectDir: string): Promise<void> {
 /** The files a copy holds: of one git ignored it only knows that it was taken out of git. */
 const pathsHeldBy = (copy: CopyList): string[] => copy.files.filter((file) => !file.ignored).map((file) => file.path);
 
+interface Touched {
+  changed: string[];
+  committed: string[];
+  ignored: string[];
+}
+
 /** What the invocation is held to, and the steps around it. */
 export interface KeepUnsavedInvocation {
   /** The files that were unsaved, the plan's own left out: those are committed first. */
@@ -233,21 +239,40 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     return uncommitted;
   };
 
+  /** What commits since the start hold of the person's. Empty while HEAD is where it was. */
+  const readCommitted = async (): Promise<{ committed: string[]; ignored: string[] }> => {
+    if (getCurrentHead(projectDir) === head) return { committed: [], ignored: [] };
+    const before = { ...history, tips: [...head ? [head] : [], ...history.tips] };
+    return {
+      committed: await committedUnsavedFiles(projectDir, before, theirs, objects),
+      ignored: await committedIgnoredFiles(projectDir, before, theirs),
+    };
+  };
+
+  /**
+   * Which of `files` are not as they were, and what a commit holds: that is
+   * read from the commits, so nothing in one is said not to be committed.
+   */
+  const readTouched = async (files: readonly CopiedFile[]): Promise<Touched> => {
+    await putModesBack(projectDir, files);
+    const { committed, ignored } = await readCommitted();
+    const changed = (await changedCopiedFiles(projectDir, files)).filter((path) => !committed.includes(path));
+    return { changed, committed, ignored };
+  };
+  const noteOf = async ({ changed, committed, ignored }: Touched): Promise<string> => [
+    await formatUnsavedFilesTouched(projectDir, { changed, committed, stashed: await stashedSinceStart(projectDir) }),
+    formatIgnoredFilesRefusal([], ignored),
+  ].filter(Boolean).join("\n");
+
   endings.set(projectDir, { end: async () => {
     try {
       await unstageOwnWork(projectDir, [...unsavedBefore, ...await putPlanEntriesBack()]);
-      if (!copy || copy.files.length === 0) return;
-      await putModesBack(projectDir, copy.files);
-      const changed = await changedCopiedFiles(projectDir, copy.files);
-      if (changed.length === 0) {
-        await removeCopy(projectDir, runId);
-        return;
-      }
+      const { changed, committed, ignored } = await readTouched(copy?.files ?? []);
+      if (copy && copy.files.length > 0 && changed.length + committed.length === 0) await removeCopy(projectDir, runId);
       const told = keepUnsavedStart(projectDir)?.told;
-      const untold = changed.filter((path) => !told?.has(path));
-      if (untold.length === 0) return;
-      const note = await formatUnsavedFilesTouched(projectDir, { changed: untold, stashed: await stashedSinceStart(projectDir) });
-      warn(withPutBackHint(projectDir, note));
+      const untold = (names: string[]): string[] => names.filter((name) => !told?.has(name));
+      const note = await noteOf({ changed: untold(changed), committed: untold(committed), ignored: untold(ignored) });
+      if (note) warn(withPutBackHint(projectDir, note));
     } catch (err) {
       // The copy stays: nobody could say the files are as they were.
       warn(`The unsaved files could not be checked at the end, so n-dx keeps its copy of them: ${(err as Error).message}`);
@@ -273,32 +298,16 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   };
   setKeepUnsavedStart(projectDir, start);
 
-  /** What commits before the build hold of the person's. Empty while HEAD is where it was. */
-  const readCommitted = async (): Promise<{ committed: string[]; ignored: string[] }> => {
-    if (getCurrentHead(projectDir) === head) return { committed: [], ignored: [] };
-    const before = { ...history, tips: [...head ? [head] : [], ...history.tips] };
-    return {
-      committed: await committedUnsavedFiles(projectDir, before, theirs, objects),
-      ignored: await committedIgnoredFiles(projectDir, before, theirs),
-    };
-  };
-
   /**
    * Refuse when one of `files` is not as it was, or a commit holds one. n-dx
    * takes them out of its own commit again, but not when somebody made one after it.
    */
   const refuseTouched = async (files: readonly CopiedFile[]): Promise<void> => {
-    await putModesBack(projectDir, files);
-    const { committed, ignored } = await readCommitted();
-    const changed = (await changedCopiedFiles(projectDir, files)).filter((path) => !committed.includes(path));
-    if (changed.length + committed.length + ignored.length === 0) return;
-    for (const path of [...changed, ...committed]) start.told.add(path);
-    const stashed = await stashedSinceStart(projectDir);
-    const note = [
-      await formatUnsavedFilesTouched(projectDir, { changed, committed, stashed }),
-      formatIgnoredFilesRefusal([], ignored),
-    ].filter(Boolean).join("\n");
-    throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, note)}`);
+    const touched = await readTouched(files);
+    const names = [...touched.changed, ...touched.committed, ...touched.ignored];
+    if (names.length === 0) return;
+    for (const name of names) start.told.add(name);
+    throw new KeepUnsavedRefusal(`The build did not start.\n${withPutBackHint(projectDir, await noteOf(touched))}`);
   };
 
   return {

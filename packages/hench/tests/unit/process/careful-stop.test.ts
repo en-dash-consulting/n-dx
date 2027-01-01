@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askAgain, CarefulStop, carefulStop, startStep, toItsEnd, type CarefulStopOptions } from "../../../src/process/careful-stop.js";
+import {
+  askAgain, CarefulStop, carefulStop, hearClosedTerminal, startStep, toItsEnd, type CarefulStopOptions,
+} from "../../../src/process/careful-stop.js";
 import { installRunInterrupt, RunInterruptedError, runStopsFor } from "../../../src/process/run-interrupt.js";
 
 /** Nothing here starts a process: the signals, the exit and the clean-up are stand-ins. */
@@ -135,6 +137,19 @@ describe("the signals of a run that keeps the person's unsaved files", () => {
     expect(cleanUp).toHaveBeenCalledOnce();
   });
 
+  it("a question that fails because its terminal closed is a closed terminal", async () => {
+    install();
+    const run = installRunInterrupt();
+    const question = new EventEmitter();
+    hearClosedTerminal(question);
+
+    question.emit("error", new Error("setRawMode EBADF"));
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(run.stopping).toBe(true);
+    expect([cleanUp.mock.calls.length, exit.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it("a process that runs out of work with the clean-up undone does it first", async () => {
     install();
 
@@ -162,6 +177,25 @@ describe("git after a signal", () => {
     const next = vi.fn(async () => {});
     await expect(stop.git("hooks", next)).rejects.toBeInstanceOf(RunInterruptedError);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["is ended for good once git is gone", { isGitAlive: false, isLocked: false }, 1],
+    ["goes on while git itself still runs", { isGitAlive: true, isLocked: false }, 0],
+    ["goes on while a git writes the index", { isGitAlive: false, isLocked: true }, 0],
+  ])("what a stopped commit's hook left running %s", async (_what, { isGitAlive, isLocked }, times) => {
+    install({ isIndexLocked: () => isLocked });
+    const kill = vi.spyOn(process, "kill").mockImplementation((pid) => {
+      if (pid > 0 && !isGitAlive) throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      return true;
+    });
+    void stop.git("hooks", ({ onSpawn }) => { onSpawn({ pid: 4242, group: true }); return never(); });
+
+    target.emit("SIGINT");
+    target.emit("SIGINT");
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(kill.mock.calls.filter(([pid, signal]) => pid === -4242 && signal === "SIGKILL")).toHaveLength(times);
   });
 
   it("other git goes on after the first, and only in the clean-up after the second", async () => {
