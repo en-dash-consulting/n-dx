@@ -172,7 +172,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "9fb2c1b2-3ae0-404d-bdf9-df99d1989215":
     createdAt: "2026-12-31T00:24:24.949Z"
-    lastModified: "2027-01-01T01:34:50.322Z"
+    lastModified: "2027-01-01T02:17:54.336Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a1b6ec5f-bc3d-4aeb-bf94-23490b048937":
     status: "completed"
@@ -226,6 +226,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Codex spawnOnce re-checks the signal right before spawn; hench review pending names the run record and omits quick.reportPath when no quick report was written. Commit f4d4f85c7."
     lastModified: "2026-12-31T01:48:04.832Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "cdf4a583-9393-4c17-891f-ba0237a1e553":
+    lastModified: "2027-01-01T02:17:44.767Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d2195426-3ec9-431c-a087-d8e43f980526":
     status: "completed"
@@ -322,6 +325,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "Claude reviewers get QUICK_REVIEW_PROMPT as --system-prompt (file on Windows) with --no-session-persistence; diff collected with pinned git flags and names from --name-only -z; subfolder bookkeeping filter uses repoPrefix; Codex caller timeout not retried; unusable replies saved; pre-check throw recorded as not run."
     lastModified: "2026-12-31T01:35:25.921Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f8761c5f-28f0-4c2d-b3c6-450f369d3b59":
+    lastModified: "2027-01-01T02:18:15.356Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f9a02bd3-0b9f-4fcd-bd56-62fc8867b4da":
     status: "completed"
