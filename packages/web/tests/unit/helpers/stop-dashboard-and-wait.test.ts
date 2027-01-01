@@ -264,17 +264,38 @@ describe("stopDashboardAndWait on POSIX", () => {
   });
 
   it("waits for the dashboard's exit with the budget left after the query, not a fresh bound", async () => {
+    useFakeClock();
     answeringPs("", 60);
     const dashboard = fakeDashboard();
+    const settled = vi.fn();
+    const stop = stopDashboardAndWait(dashboard, 100);
+    stop.then(settled, settled);
 
-    const err: Error = await stopDashboardAndWait(dashboard, 100).then(
-      () => { throw new Error("stop resolved although the dashboard never exited"); },
-      (e: Error) => e,
-    );
-    expect(err.message).toMatch(/dashboard exit did not finish within 100ms/);
-    const budget = Number(/this step had the last (\d+)ms/.exec(err.message)?.[1]);
-    // The query took at least 60 of the 100 ms, so the exit wait had at most 40.
-    expect(budget).toBeLessThanOrEqual(40);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(dashboard.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(settled).not.toHaveBeenCalled();
+
+    // The query took 60 of the 100 ms, so the exit wait gets exactly the other 40.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledOnce();
+    await expect(stop).rejects.toThrow(/dashboard exit did not finish within 100ms \(this step had the last 40ms\)/);
+  });
+
+  it("succeeds when the dashboard exits inside the budget left after the query", async () => {
+    useFakeClock();
+    answeringPs("", 60);
+    // Signalled at 60 ms, once the query answers, so it exits at 90 of the 100 ms.
+    const dashboard = fakeDashboard((proc) => setTimeout(() => proc.exit(0), 30));
+    const settled = vi.fn();
+    const stop = stopDashboardAndWait(dashboard, 100);
+    stop.then(settled, settled);
+
+    await vi.advanceTimersByTimeAsync(89);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledOnce();
+    await stop;
+    expect(dashboard.exitCode).toBe(0);
   });
 
   it("rejects naming a descendant that outlives the wait, after the dashboard itself exits", async () => {

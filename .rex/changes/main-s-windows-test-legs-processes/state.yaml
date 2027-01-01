@@ -81,5 +81,12 @@ items:
     lastModified: "2027-01-01T00:05:11.363Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fc8a9580-7494-449d-afae-efb740f5922e":
-    lastModified: "2027-01-01T00:05:08.275Z"
+    status: "completed"
+    startedAt: "2027-01-01T00:24:08.924Z"
+    completedAt: "2027-01-01T00:26:29.855Z"
+    endedAt: "2027-01-01T00:26:29.855Z"
+    activeIntervals: [{"end":"2027-01-01T00:26:29.855Z","start":"2027-01-01T00:24:08.924Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The budget test runs on the fake clock: pending at 99 ms, rejects at 100 ms naming 40 ms. A new case exits at 90 ms and succeeds."
+    lastModified: "2027-01-01T00:26:29.855Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
