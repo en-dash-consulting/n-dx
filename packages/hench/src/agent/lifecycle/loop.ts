@@ -18,6 +18,7 @@ import { startHostIdentityLookup, validationSlotFromConfig, type ValidationSlotR
 import { isFinalizeReadyParent } from "../../validation/finalize-ready.js";
 import { discoverChangedFiles, type DiscoverChangedFilesOptions } from "../../validation/changed-files.js";
 import { SystemMemoryMonitor } from "../../process/memory-monitor.js";
+import { carefulStop } from "../../process/careful-stop.js";
 import {
   loadClaudeConfig,
   loadLLMConfig,
@@ -615,7 +616,8 @@ function announceApiRun(model: string, opts: AgentLoopOptions): void {
 function trapCancellation(onCancel?: () => void): { readonly requested: boolean; release(): void } {
   let requested = false;
   const handleSignal = () => {
-    // Second Ctrl+C: force exit
+    // Second Ctrl+C: force exit. With --keep-unsaved its clean-up comes first, and exits.
+    if (requested && carefulStop()) return;
     if (requested) process.exit(1);
     requested = true;
     onCancel?.();

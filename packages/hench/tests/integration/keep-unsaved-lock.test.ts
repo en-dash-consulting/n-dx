@@ -235,7 +235,7 @@ describe("the lock is given back", () => {
     expect(locks()).toEqual([]);
   });
 
-  it.skipIf(!posix)("when Ctrl-C ends a build that is still starting, whose copy stays", async () => {
+  it.skipIf(!posix)("when Ctrl-C ends a build that is still starting, and its copy goes, since every file is as it was", async () => {
     const hold = await holdTheStart();
     p.leaveUnsavedFiles();
     let stop: ((signal: NodeJS.Signals) => void) | undefined;
@@ -255,7 +255,7 @@ describe("the lock is given back", () => {
       clearInterval(poll);
       hold.go();
     }
-    expect([locks(), p.copies().length]).toEqual([[], 1]);
+    expect([locks(), p.copies()]).toEqual([[], []]);
     expect(p.read("other.txt")).toBe("the person's edit\n");
   });
 });

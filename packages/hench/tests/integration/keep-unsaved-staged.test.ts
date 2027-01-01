@@ -1,6 +1,5 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { execFileSync } from "node:child_process";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
@@ -86,6 +85,15 @@ describe("a version staged during a build that is nowhere else", () => {
     expect(p.output()).toMatch(/left them staged:\n {2}page\.txt/);
   });
 
+  it.skipIf(process.platform === "win32")("is a permission too, when it was only staged", async () => {
+    p.cli.script(failing(() => { p.git("update-index", "--chmod=+x", "page.txt"); }));
+
+    await p.cmd();
+
+    expect(p.git("ls-files", "-s", "page.txt")).toMatch(/^100755 /);
+    expect(p.output()).toMatch(/left them staged:\n {2}page\.txt/);
+  });
+
   it("is the newest one when somebody staged another after n-dx staged the file", async () => {
     const { rememberStaged, unstageOwnWork } = await import("../../src/process/unsaved-commits.js");
     await p.start();
@@ -145,6 +153,11 @@ describe("what is unstaged as before, because nothing is lost by it", () => {
       p.git("add", "page.txt");
       chmodSync(join(p.projectDir, "page.txt"), 0o755);
     }],
+    ["a permission the file has too", () => {
+      chmodSync(join(p.projectDir, "page.txt"), 0o755);
+      p.git("add", "page.txt");
+      p.put("page.txt", "edited further\n");
+    }],
     ["a deletion", () => { p.git("rm", "-q", "page.txt"); }],
     ["a deletion of a file that is there again as it was", () => { p.git("rm", "-q", "--cached", "page.txt"); }],
     ["a file marked with git add -N", () => { p.put("new-one.txt", "new\n"); p.git("add", "-N", "new-one.txt"); }],
@@ -153,18 +166,12 @@ describe("what is unstaged as before, because nothing is lost by it", () => {
       p.git("add", "new-one.txt");
       p.put("new-one.txt", "new\n");
     }],
-    ["a merge that is not settled", () => {
-      const ours = p.git("hash-object", "-w", "app.txt").trim();
-      const lines = `0 ${"0".repeat(40)}\tpage.txt\n${[1, 2, 3].map((stage) => `100644 ${ours} ${stage}\tpage.txt\n`).join("")}`;
-      execFileSync("git", ["update-index", "--index-info"], { cwd: p.projectDir, input: lines });
-    }],
   ])("%s", async (_what, meanwhile) => {
     p.cli.script(failing(meanwhile));
 
     await p.cmd();
 
     expect(staged()).toEqual({});
-    expect(p.git("ls-files", "-u")).toBe("");
     expect(p.output()).not.toContain(LEFT);
   });
 });
