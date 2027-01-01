@@ -298,7 +298,7 @@ function smokeTest(name, entry) {
       windowsHide: true,
     });
   } catch (err) {
-    const lines = String(err.stderr || err.message).trim().split("\n");
+    const lines = String(err.stderr || err.message).trim().split(/\r?\n/);
     // Node ends a crash with a stack and its version; the error line says what broke.
     const detail = lines.find((l) => /^\w*Error\b/.test(l.trim())) ?? lines.at(-1);
     throw new Error(`the @n-dx/${name} bundle does not start (${detail})`);

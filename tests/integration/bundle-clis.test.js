@@ -280,7 +280,7 @@ function landedChangeRepo(repo) {
   git(repo, "checkout", "-q", "-b", "feature");
   writeFileSync(join(repo, "work.txt"), "work\n");
   git(repo, "add", "work.txt");
-  git(repo, "commit", "-q", "-m", `Add Apple Pay\n\nN-DX-Item: ${change}`);
+  git(repo, "commit", "-q", "-m", "Add Apple Pay", "-m", `N-DX-Item: ${change}`);
   git(repo, "checkout", "-q", "main");
   git(repo, "merge", "--no-ff", "-q", "-m", "Merge feature", "feature");
   return change;
@@ -365,11 +365,17 @@ describe("rex and hench packed with bundles", () => {
   });
 
   it("still imports @n-dx/rex and @n-dx/hench as libraries, with the checkout's exports", async () => {
-    const script = [
-      "const names = async (s) => Object.keys(await import(s)).sort();",
-      'console.log(JSON.stringify({ rex: await names("@n-dx/rex"), hench: await names("@n-dx/hench") }));',
-    ].join("\n");
-    const res = spawnSyncCli(process.execPath, ["--input-type=module", "-e", script], {
+    // A file beside node_modules, so both packages resolve from the install.
+    // Not `-e`: cmd.exe cannot take an argument with a line break.
+    const script = join(dirname(modules), "library-exports.mjs");
+    writeFileSync(
+      script,
+      [
+        "const names = async (s) => Object.keys(await import(s)).sort();",
+        'console.log(JSON.stringify({ rex: await names("@n-dx/rex"), hench: await names("@n-dx/hench") }));',
+      ].join("\n"),
+    );
+    const res = spawnSyncCli(process.execPath, [script], {
       cwd: dirname(modules),
       encoding: "utf8",
       timeout: 60_000,
@@ -502,9 +508,24 @@ describe("bundleClis refusals and failures", () => {
     }
   });
 
-  it("is a release workflow step after the build and before publishing", () => {
-    const workflow = readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8");
-    const job = workflow.slice(workflow.indexOf("\n  release:\n"), workflow.indexOf("\n  validate-oidc:\n"));
+  const toLf = (text) => text.replace(/\r\n/g, "\n");
+  const releaseWorkflow = () => toLf(readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8"));
+
+  /** The `release` job of a release.yml, up to the job after it, with LF line endings. */
+  function releaseJob(workflow) {
+    const text = toLf(workflow);
+    const [start, end] = ["release", "validate-oidc"].map((name) => {
+      const i = text.indexOf(`\n  ${name}:\n`);
+      expect(i, `release.yml has no "${name}" job`).toBeGreaterThan(-1);
+      return i;
+    });
+    expect(end, 'the "validate-oidc" job must follow "release"').toBeGreaterThan(start);
+    return text.slice(start, end);
+  }
+
+  // Windows checks release.yml out with CRLF.
+  it.each([["LF", "\n"], ["CRLF", "\r\n"]])("is a release workflow step after the build and before publishing (%s)", (_label, eol) => {
+    const job = releaseJob(releaseWorkflow().replaceAll("\n", eol));
     const at = (text) => {
       const i = job.indexOf(text);
       expect(i, text).toBeGreaterThan(-1);
@@ -516,6 +537,11 @@ describe("bundleClis refusals and failures", () => {
     // A failing step must stop the job.
     const step = job.slice(job.lastIndexOf("- name:", bundle), bundle);
     expect(step).not.toMatch(/continue-on-error/);
+  });
+
+  it.each(["release", "validate-oidc"])("names the %s job when release.yml no longer has it", (name) => {
+    const renamed = releaseWorkflow().replace(`\n  ${name}:\n`, `\n  ${name}-renamed:\n`);
+    expect(() => releaseJob(renamed)).toThrow(`release.yml has no "${name}" job`);
   });
 
   it("installs nothing when one bundle cannot be made", async () => {
@@ -547,6 +573,15 @@ describe("bundleClis refusals and failures", () => {
     await expect(bundleClis(modules, { esbuild, log: quiet })).rejects.toThrow(/the @n-dx\/hench bundle does not start .*boom/);
     expect(readEntries(modules)).toEqual(originals);
     for (const name of BUNDLED_CLIS) expect(existsSync(chunkDir(modules, name))).toBe(false);
+  });
+
+  it("reports the error line without a carriage return when stderr uses CRLF", async () => {
+    const modules = fakeInstall(temp("ndx-bundle-clis-crlf-"));
+    const stderr = "file.js:1\r\nError: boom\r\n    at file.js:1\r\n";
+    const esbuild = fakeEsbuild({ hench: `process.stderr.write(${JSON.stringify(stderr)});\nprocess.exitCode = 1;\n` });
+    await expect(bundleClis(modules, { esbuild, log: quiet })).rejects.toThrow(
+      /^the @n-dx\/hench bundle does not start \(Error: boom\)$/,
+    );
   });
 
   it("undoes both packages when hench's entry cannot be written, and succeeds once that is cleared", async () => {
