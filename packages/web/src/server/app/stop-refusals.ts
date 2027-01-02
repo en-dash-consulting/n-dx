@@ -119,6 +119,9 @@ export const filesOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kep
 /** Those that were saved in the project while it was built. The person had not done that. */
 export const savedOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kept.flatMap((k) => k.saved ?? []))];
 
+/** Those of which only what is staged is not as it was. They are in the way of nothing. */
+export const stagedOf = (kept: readonly KeptFiles[]): string[] => [...new Set(kept.flatMap((k) => k.staged ?? []))];
+
 export const putThemBack = (id: string): WayOn => ({
   label: "Put them back as they were", act: "files-back", args: { id },
   note: "What you changed in them yourself since the build began goes out of the folder too. "
@@ -134,22 +137,24 @@ const theirs = (files: readonly string[]): string =>
 
 /** What the record says of the person's own files. Undefined when there is nothing to say. */
 export function keptSaid(kept: readonly KeptFiles[]): string | undefined {
-  const files = filesOf(kept), saved = savedOf(kept);
+  const files = filesOf(kept), saved = savedOf(kept), staged = stagedOf(kept).filter((path) => !saved.includes(path));
   const said = [
     ...(saved.length > 0 ? [`${theirs(saved)} ${verb(saved, "was", "were")} saved in the project while this was being built, `
       + `though you had not saved ${verb(saved, "it", "them")} yet.`] : []),
     ...(files.length > 0 ? [`${theirs(files)} changed while this was being built. `
       + `n-dx kept a copy of ${verb(files, "it as it was", "them as they were")}, on this computer.`] : []),
+    ...(staged.length > 0 ? [`What is staged for ${listed(staged)} changed while this was being built. `
+      + "n-dx kept a copy of it as it was, on this computer."] : []),
   ];
-  const newer = [...new Set(kept.flatMap((k) => k.newer))], staged = [...new Set(kept.flatMap((k) => k.stagedBack ?? []))];
+  const newer = [...new Set(kept.flatMap((k) => k.newer))], back = [...new Set(kept.flatMap((k) => k.stagedBack ?? []))];
   if (said.length === 0 && newer.length > 0) {
     said.push(newer.length === 1
       ? `${newer[0]} is as you had it. The project has a newer version of it by now, so look at both before you save it.`
       : `${listed(newer)} are as you had them. The project has newer versions of them by now, so look at both before you save them.`);
   }
-  if (staged.length > 0) {
-    said.push(`What you had staged for ${listed(staged)} is back. n-dx has ${verb(staged, "no copy of the file itself", "no copies of the files themselves")}, `
-      + `because git ignores ${verb(staged, "it", "them")}, so check that ${verb(staged, "it is as you had it", "they are as you had them")}.`);
+  if (back.length > 0) {
+    said.push(`What you had staged for ${listed(back)} is back. n-dx has ${verb(back, "no copy of the file itself", "no copies of the files themselves")}, `
+      + `because git ignores ${verb(back, "it", "them")}, so check that ${verb(back, "it is as you had it", "they are as you had them")}.`);
   }
   return said.length > 0 ? said.join(" ") : undefined;
 }

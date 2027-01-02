@@ -12,7 +12,7 @@ import { inTheWay, wanted } from "./build-folder.js";
 import { mayStillWork } from "./build-refusals.js";
 import { buildOf, endBuild, putBuild, type Build, type BuildPhase, type KeptFiles } from "./build-store.js";
 import type { Through } from "./hub-link.js";
-import { letGo, putFilesBack, readKept, type PutBack } from "./own-files.js";
+import { isOpen, letGo, putFilesBack, readKept, type PutBack } from "./own-files.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
 import { filesOf, IN_FOLDER, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
@@ -38,7 +38,7 @@ export async function filesBack(ctx: ServerContext, through: Through, id: string
   if (!build) return { ok: true, id };
   const failed: string[] = [], back = new Map<string, PutBack>();
   // The oldest copy first, so the newest one decides about a file that is in both.
-  for (const { run } of build.kept.filter((k) => k.files.length > 0)) {
+  for (const { run } of build.kept.filter(isOpen)) {
     const result = await putFilesBack(ctx.projectDir, run);
     if (result === null || result === "busy") {
       const ways = [putThemBack(id), leaveThem(id, build.kept)];
@@ -72,7 +72,7 @@ export async function filesFine(ctx: ServerContext, through: Through, id: string
   const left: KeptFiles[] = [];
   let isBusy = false;
   // A copy with nothing changed was not told of, so it is not what the person decides about.
-  const isTold = (copy: KeptFiles): boolean => copy.files.length > 0 || copy.saved !== undefined || copy.replaced;
+  const isTold = (copy: KeptFiles): boolean => isOpen(copy) || copy.saved !== undefined || copy.replaced;
   for (const copy of build.kept.filter(isTold)) {
     const gone = await letGo(ctx.projectDir, copy.run);
     if (gone !== true) left.push(copy);

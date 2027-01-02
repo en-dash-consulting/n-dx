@@ -87,7 +87,7 @@ export interface AskedBuild {
   stillInFolder?: true;
   /** What a finished step made is not saved in the project yet. */
   notSaved?: true;
-  /** The person's own files that were changed, or saved in the project, while it was built. */
+  /** The person's own files that were changed, saved in the project, or staged otherwise, while it was built. */
   filesKept?: string[];
   /** What there is to say of them. */
   filesSaid?: string;

@@ -6,7 +6,7 @@
  * @see src/server/app/build-left.ts, build-acts.ts and build-stop.ts
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lines } from "../../../hench/tests/helpers/request-repo.js";
 import { isAsked } from "../../src/server/app/build-acts.js";
@@ -105,6 +105,50 @@ describe("what can't be set aside anymore", () => {
     expect(await p.act("carry-on", { id })).toMatchObject({ ways: [aside(id)] });
     expect(await p.act("files-fine", { id })).toEqual({ ok: true, id });
     expect(await p.act("carry-on", { id })).toMatchObject({ ways: [aside(id), anyway(id)] });
+  });
+});
+
+describe("what the person had staged, when the build staged over it", () => {
+  /** In part, and with nothing of it in the folder: git's list is the only place it is in. */
+  async function stagedOver(): Promise<string> {
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.repo.put("app.txt", "staged\n");
+    p.repo.put("only/new.txt", "only staged\n");
+    p.repo.git("add", "app.txt", "only/new.txt");
+    p.repo.put("app.txt", "in the folder\n");
+    rmSync(p.repo.at("only"), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    p.says({ steps: { [steps[0]!]: { writes: { only: "the build's\n" }, stages: ["app.txt", "only"], then: "fails" } } });
+    expect(await p.act("build-now", { id, without: OVER })).toEqual({ ok: true, id });
+    await p.until(id, (r) => r.filesKept !== undefined);
+    return id;
+  }
+  const staged = () => [p.repo.git("show", ":app.txt"), p.repo.git("show", ":only/new.txt")];
+
+  it("is said, and is staged again when the person says so", async () => {
+    const id = await stagedOver();
+    expect(await p.request(id)).toMatchObject({
+      filesKept: ["app.txt", "only/new.txt"],
+      troubleWhy: "What is staged for app.txt and only/new.txt changed while this was being built. n-dx kept a copy of it as it was, on this computer.",
+    });
+    expect(await p.act("files-back", { id })).toEqual({ ok: true, id });
+    expect(staged()).toEqual(["staged\n", "only staged\n"]);
+    expect(p.repo.read("app.txt")).toBe("in the folder\n");
+    expect((await p.request(id)).filesKept).toBeUndefined();
+  });
+
+  it("is staged again with the step set aside, and then there is nothing to say of it", async () => {
+    const id = await stagedOver();
+    expect(await p.act("stop-build", { id })).toEqual({ ok: true, id });
+    expect(staged()).toEqual(["staged\n", "only staged\n"]);
+    expect((await p.request(id)).filesKept).toBeUndefined();
+  });
+
+  it("is left as it is when the person says that it is fine", async () => {
+    const id = await stagedOver();
+    expect(await p.act("files-fine", { id })).toEqual({ ok: true, id });
+    expect(p.repo.git("show", ":app.txt")).toBe("in the folder\n");
+    expect((await p.request(id)).filesKept).toBeUndefined();
+    expect(p.copies()).toEqual([]);
   });
 });
 

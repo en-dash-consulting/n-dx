@@ -37,6 +37,8 @@ export interface StepWork {
   waitsFor?: string;
   /** Files it writes. */
   writes?: Record<string, string>;
+  /** It stages these as they are in the folder now, whoever had something else staged. */
+  stages?: string[];
   /** Of what is in the folder now, it commits these: an AI may, long before its step is finished. */
   saves?: string[];
   /** Files it writes after that. */
@@ -94,6 +96,7 @@ const record = (more) => put(".hench/runs/" + id + ".json", JSON.stringify({
   vendor: "claude", model: "m", turns: 1, toolCalls: [], tokenUsage: { input: 1, output: 1 }, ...more,
 }));
 for (const [path, text] of Object.entries(work.writes ?? {})) put(path, text);
+if (work.stages) execFileSync("git", ["add", "--", ...work.stages], { cwd: dir });
 if (work.saves) {
   execFileSync("git", ["add", "-A", "--", ...work.saves], { cwd: dir });
   execFileSync("git", ["commit", "-qm", "half of " + step, "--", ...work.saves], { cwd: dir });

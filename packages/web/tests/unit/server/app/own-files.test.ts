@@ -59,10 +59,19 @@ describe("a refusal of hench's", () => {
   });
 });
 
+it("a file that is as it was is named when what is staged for it is not", async () => {
+  const same = { file: "same", index: "same" }, other = { file: "same", index: "changed" };
+  hench.answers.list = { stdout: copies({ files: [{ path: "app.txt", ...other }, { path: "notes.txt", ...same }, { path: ".rex/a.md", ...other }] }) };
+  expect(await readKept("/shop", KNOWN)).toEqual([{ run: RUN, files: [], staged: ["app.txt"], newer: [], replaced: false }]);
+  // Once all was put back, what differs is what the person did since.
+  hench.answers.list = { stdout: copies({ files: [{ path: "app.txt", ...other }], replaced: 1 }) };
+  expect(await readKept("/shop", [{ ...KNOWN[0]!, files: [], replaced: true }])).toEqual([{ run: RUN, files: [], newer: [], replaced: true }]);
+});
+
 describe("a file git ignores, of which there is no copy", () => {
   it("keeps the copy while what was staged for it is not as it was", async () => {
     hench.answers.list = { stdout: copies({ notKept: [{ path: "settings.json", index: "changed" }] }) };
-    expect(await readKept("/shop", KNOWN)).toEqual([{ run: RUN, files: [], newer: [], replaced: false, noCopy: ["settings.json"] }]);
+    expect(await readKept("/shop", KNOWN)).toEqual([{ run: RUN, files: [], newer: [], replaced: false, staged: ["settings.json"], noCopy: ["settings.json"] }]);
     expect(hench.asked).toEqual([["list"]]);
   });
 

@@ -34,6 +34,8 @@ export interface KeptFiles {
   run: string;
   /** Those that are not as they were. */
   files: string[];
+  /** Of the others, those with something else staged than before, or nothing. */
+  staged?: string[];
   /** Those that were saved in the project while it was built, though they were unsaved before it. */
   saved?: string[];
   /** Files put back that the project has a newer version of. */

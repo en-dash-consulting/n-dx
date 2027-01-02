@@ -73,15 +73,19 @@ async function copiesOf(projectDir: string): Promise<Copy[] | null> {
   if (!isRecord(answer)) return null;
   return records(answer.copies).flatMap((copy): Copy[] => {
     if (typeof copy.run !== "string") return [];
-    const files = theirsIn(copy.files), notKept = theirsIn(copy.notKept);
+    const files = theirsIn(copy.files), notKept = theirsIn(copy.notKept), asTheyWere = files.filter((f) => f.file === "same");
+    const staged = pathsOf([...asTheyWere, ...notKept].filter((f) => f.index !== "same"));
     return [{
       run: copy.run, createdAt: typeof copy.createdAt === "string" ? copy.createdAt : "", all: pathsOf([...files, ...notKept]),
-      files: pathsOf(files.filter((f) => f.file !== "same")),
-      same: files.every((f) => f.file === "same" && f.index === "same") && notKept.every((f) => f.index === "same"),
+      files: pathsOf(files.filter((f) => f.file !== "same")), ...(staged.length > 0 ? { staged } : {}),
+      same: asTheyWere.length === files.length && staged.length === 0,
       newer: [], replaced: Number(copy.replaced) > 0, ...(notKept.length > 0 ? { noCopy: pathsOf(notKept) } : {}),
     }];
   });
 }
+
+/** Something in it is not as it was, and the person has not decided on it yet. */
+export const isOpen = ({ files, staged }: KeptFiles): boolean => files.length > 0 || staged !== undefined;
 
 /**
  * What is kept of the builds in `known`, and of any started since `since`, oldest first. A
@@ -97,16 +101,16 @@ export async function readKept(
   const copies = await copiesOf(projectDir);
   if (!copies) return null;
   const kept: KeptFiles[] = [];
-  for (const { createdAt, all, same, ...copy } of copies) {
+  for (const { createdAt, all, same, staged, ...copy } of copies) {
     const before = known.find((k) => k.run === copy.run);
     if (!before && !(since !== undefined && createdAt >= since)) continue;
     const theirs = before?.saved ?? all.filter((path) => saved.includes(path));
     const isNeeded = !same || theirs.length > 0 || copy.replaced;
     if (!isNeeded && await hasEnded(projectDir, copy.run) && await letGo(projectDir, copy.run) === true) continue;
     // Once its files were all put back, what differs from it is what the person did since.
-    const isSettled = before !== undefined && before.replaced && before.files.length === 0;
+    const isSettled = before !== undefined && before.replaced && !isOpen(before);
     kept.push({
-      ...copy, files: isSettled ? [] : copy.files, newer: before?.newer ?? [], ...(theirs.length > 0 ? { saved: theirs } : {}),
+      ...copy, files: isSettled ? [] : copy.files, ...(staged && !isSettled ? { staged } : {}), newer: before?.newer ?? [], ...(theirs.length > 0 ? { saved: theirs } : {}),
       ...(before?.stagedBack ? { stagedBack: before.stagedBack } : {}),
     });
   }

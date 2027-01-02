@@ -323,6 +323,12 @@ describe("the person's own files", () => {
     expect(keptSaid([{ ...kept[0]!, files: [], newer: ["a"] }]))
       .toBe("a is as you had it. The project has a newer version of it by now, so look at both before you save it.");
   });
+  it("are told of when only what is staged for them changed", () => {
+    const staged = { ...kept[0]!, files: [], staged: ["a"] };
+    expect(keptSaid([staged])).toBe("What is staged for a changed while this was being built. n-dx kept a copy of it as it was, on this computer.");
+    // That it was saved says it already.
+    expect(keptSaid([{ ...staged, saved: ["a"] }])).toBe("a, a file of your own, was saved in the project while this was being built, though you had not saved it yet.");
+  });
   it("are said to be back only as far as n-dx knows, when git ignores them", () => {
     const back = { ...kept[0]!, files: [], stagedBack: ["a"] };
     expect(keptSaid([back])).toBe("What you had staged for a is back. n-dx has no copy of the file itself, because git ignores it, "
