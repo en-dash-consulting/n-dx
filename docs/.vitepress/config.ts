@@ -93,6 +93,7 @@ export default defineConfig({
             { text: "Public Surface", link: "/architecture/public-surface" },
             { text: "PRD Write Concurrency", link: "/architecture/prd-write-concurrency" },
             { text: "Graview Projection", link: "/architecture/graview-projection" },
+            { text: "Desktop New Look", link: "/architecture/desktop-new-look" },
             { text: "Extensions", link: "/architecture/extensions" },
             { text: "Sidecar Connections", link: "/architecture/sidecar-connections" },
           ],
