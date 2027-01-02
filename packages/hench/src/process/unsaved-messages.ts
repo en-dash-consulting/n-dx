@@ -8,7 +8,7 @@
  * @module hench/process/unsaved-messages
  */
 
-import type { DraftCopy, IgnoredUnchecked } from "../schema/index.js";
+import type { DraftCopy, HookVersion, IgnoredUnchecked } from "../schema/index.js";
 import { getCurrentHead } from "./exec.js";
 import { lostFromCopy } from "./unsaved-copy.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
@@ -73,13 +73,14 @@ export function formatOnlyStaged(names: readonly string[]): string {
     "n-dx did not commit.";
 }
 
-interface HookVersion { path: string; name: string; object: string }
+/** With how its file is named. */
+interface NamedVersion extends HookVersion { name: string }
 
 /**
  * {@link formatOnlyStaged}, and where each version is now: `left` is staged,
  * and git has the others under the name of their object.
  */
-export function formatHookVersions(left: readonly HookVersion[], others: readonly HookVersion[]): string {
+export function formatHookVersions(left: readonly NamedVersion[], others: readonly NamedVersion[]): string {
   const parts = [formatOnlyStaged([...left, ...others].map(({ name }) => name).sort())];
   if (left.length > 0) {
     parts.push("These are still staged. Save them somewhere before you unstage them:", list(left.map(({ path }) => path).sort()));

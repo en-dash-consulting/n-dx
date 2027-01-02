@@ -36,6 +36,11 @@ export class IgnoredContents {
    * commit can have one of them already.
    */
   readonly inFolders = new Map<string, readonly string[]>();
+  /**
+   * For each object of {@link held}, those its file was added with: the same content with other line ends. What a
+   * filter makes of a file is added by itself, because it can lack a part.
+   */
+  readonly sameButLineEnds = new Map<string, readonly string[]>();
   /** Files too large to be read, as they were. They are read when something has a size they can be committed with. */
   readonly past = new Map<string, { stamps: Stamps; isInFolder: boolean }>();
 
@@ -52,6 +57,7 @@ export class IgnoredContents {
       // The rule for a single file is the stricter one, so those come first.
       if (this.held.has(object)) continue;
       this.held.set(object, path);
+      this.sameButLineEnds.set(object, objects);
       if (isInFolder) this.inFolders.set(object, objects);
     }
     return true;

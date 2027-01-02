@@ -300,10 +300,13 @@ passwords.
   repairs or in the one `hench.commitMsgTimeoutMs` makes: git gets no such commit.
 - When a hook staged such a version and no file holds it any more, n-dx does not
   commit: the run fails and names it. It stays staged where nothing else was
-  staged of that file. Otherwise what you staged stays, and the message has the
-  command that shows the hook's version, which git keeps for a while. The run
-  also fails without a commit when n-dx cannot finish that look, unless a later
-  commit of its work goes through.
+  staged of that file, or above or below its path. Otherwise what you staged
+  stays, and the message has the command that shows the hook's version,
+  `git cat-file -p <object>`; git keeps it for a while. The run record lists each
+  version that did not stay staged in `hookVersions`, with its `path` and
+  `object`, also when a later commit went through and the run is completed. The
+  run also fails without a commit when n-dx cannot finish that look, unless a
+  later commit of its work goes through.
 - A file git ignored before the run is never committed, and what it held at the
   start is not committed under another name either: the run fails and names it,
   also when it is only staged and no longer in the folder.
@@ -333,8 +336,10 @@ passwords.
 - Right before a `pre-commit` hook runs, what ignored files hold by then counts
   as well, for that commit alone and except for what the commit has anyway.
 - Not recognized under another name: what an ignored file got while the build
-  ran, other than by such a hook, and a copy that was changed. A new file is
-  committed when the build adds it although git's ignore rules name it. Look at
+  ran, other than by such a hook, and a copy that was changed. Nor is what an
+  unsaved file gets while a commit hook runs, when that hook then copies it: the
+  copy is committed, and the run fails and names the unsaved file, but not the
+  copy. A new file is committed when the build adds it although git's ignore rules name it. Look at
   a build's commit before you share it.
 - Commits on other branches, tags and refs made during the run are read too, by
   what they hold: one that holds what a file held that was unsaved or ignored

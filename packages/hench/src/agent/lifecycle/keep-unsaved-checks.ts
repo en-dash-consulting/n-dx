@@ -288,11 +288,16 @@ export class KeepUnsavedChecks {
     await this.refuseElsewhere();
   }
 
-  /** At the end: what the run staged and did not commit is unstaged, and ignored files it wrote are named. */
+  /**
+   * At the end: what the run staged and did not commit is unstaged, and ignored files it wrote are named. Versions
+   * only git still holds go onto the record, also when a later commit took back the refusal that named them.
+   */
   async atTheEnd(): Promise<void> {
     const { run, projectDir } = this.opts;
     const start = keepUnsavedStart(projectDir);
     if (!start) return;
+    if (start.hookVersions.size > 0) run.hookVersions = [...start.hookVersions.values()];
+    start.hookVersions.clear();
     try {
       await this.read(() => unstageOwnWork(projectDir, run.unsavedBefore ?? []));
     } catch (err) {
