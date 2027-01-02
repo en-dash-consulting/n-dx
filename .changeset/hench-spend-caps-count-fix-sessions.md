@@ -10,4 +10,4 @@ Before, a run's spend counted the executor's work and the reviews but left out t
 
 When a limit stops a fix session or a later review, the run fails, its review result names the limit, and the task is not completed. The work is kept. With `--review-optional` the run can still complete if the limit stopped a review, but not if it stopped a fix session, because must-fix findings are still open.
 
-Runs without fix rounds are unaffected: they reach both limits at the same cost as before.
+Runs without fix rounds count the same usage as before. The rounding fix also applies to them when their spend lands exactly on a limit.
