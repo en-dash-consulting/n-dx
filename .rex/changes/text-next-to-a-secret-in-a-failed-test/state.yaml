@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "80c093b0-9c2a-4fad-9a37-18d74f851bbc":
+    status: "completed"
+    startedAt: "2027-01-01T21:32:15.895Z"
+    completedAt: "2027-01-01T21:48:33.953Z"
+    endedAt: "2027-01-01T21:48:33.953Z"
+    activeIntervals: [{"end":"2027-01-01T21:48:33.953Z","start":"2027-01-01T21:32:15.895Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "stripAndRedact in completion.ts redacts the output with terminal codes removed and with a space for them, and keeps the more masked copy of each line."
+    appliedAt: "2027-01-01T21:48:33.953Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2027-01-01T21:31:10.275Z"
+    lastModified: "2027-01-01T21:48:33.953Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

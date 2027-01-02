@@ -241,11 +241,9 @@ describe("validateCompletion", () => {
     expect(callArgs[1]).toContain("abc123");
   });
 
-  it("uses error message as reason when test command fails with empty stderr", async () => {
+  it("names the command when it fails without printing anything", async () => {
     const { validateCompletion } = await import("../../../src/agent/completion.js");
 
-    // Empty stderr on failure: the reason has to come from the error's message,
-    // which exec synthesizes as "Command failed: <command>\n<stderr>".
     mockExecFileSequence(
       { stdout: " src/foo.ts | 5 +++--\n 1 file changed\n", stderr: "", code: 0 },
       { stdout: "", stderr: "", code: 1 },
@@ -258,9 +256,6 @@ describe("validateCompletion", () => {
     expect(result.valid).toBe(false);
     expect(result.testsRan).toBe(true);
     expect(result.testsPassed).toBe(false);
-    // stderr was empty, so the reason can only have come from the error's message.
-    // Not pinned to execFile's exact wording ("Command failed with exit code 1"):
-    // exec synthesizes its own now, as "Command failed: <command>\n<stderr>".
     expect(result.reason).toMatch(/^Tests failed: /);
     expect(result.reason).toContain("npm test");
   });
@@ -520,6 +515,6 @@ describe("formatValidationResult", () => {
     const lines = text.split("\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe("Changes detected: src/app.ts | 4 ++--");
-    expect(lines[1]).toBe("Tests failed: Tests failed: FAIL src/app.test.ts");
+    expect(lines[1]).toBe("Tests failed: FAIL src/app.test.ts");
   });
 });
