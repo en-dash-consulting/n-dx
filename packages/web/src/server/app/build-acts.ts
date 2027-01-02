@@ -17,9 +17,9 @@ import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { takeBack, type Begun } from "./build-begun.js";
 import { aheadRefusal, routeRefusal } from "./build-check.js";
-import { begin, inTheWay, isGoingOn, markedAround, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
+import { begin, busyNow, inTheWay, isGoingOn, markedAround, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { leftInTheWay } from "./build-left.js";
-import { builtAlready, busyWith, notStarted, restricted } from "./build-refusals.js";
+import { builtAlready, notStarted, restricted } from "./build-refusals.js";
 import { finishHalfDone, startStep } from "./build-start.js";
 import { buildOf, isBusy } from "./build-store.js";
 import type { Through } from "./hub-link.js";
@@ -68,7 +68,7 @@ async function press(ctx: ServerContext, through: Through, args: AppActs["build-
   if (other) {
     // Pressing twice is not a mistake: the second press gets the first one's answer.
     if (other.id === id) return other.answer;
-    throw busyWith(now.asked, now.asked.requestOf(other.id) ?? null);
+    throw await busyNow(ctx, now, now.asked.requestOf(other.id) ?? null);
   }
   const answer = build(ctx, through, now, released, write).finally(() => pressed.delete(ctx.projectDir));
   pressed.set(ctx.projectDir, { id, answer });

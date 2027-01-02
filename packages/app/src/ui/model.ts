@@ -73,7 +73,7 @@ export interface Req {
   /** Where it comes in the plan's own order. */
   order?: number;
   /** Its turn in the plan, or what keeps it from having one. */
-  turn?: number; held?: "failed" | "put off" | "blocked" | "waits" | "no part";
+  turn?: number; held?: "failed" | "no steps" | "no part" | "put off" | "blocked" | "waits" | "nothing to wait for";
   /** Its number in line: its turn, when it is ready to build. A request that isn't can have a turn between two of these. */
   rank?: number;
   steps: Step[];
@@ -167,11 +167,11 @@ function standingOf(r: Rec, { part, after, run, ai, sorted }: Around): Standing 
 }
 
 /** What keeps a request from starting on its own, though not when a person asks for it. Of a blocked one they are asked once more. */
-const ON_A_PRESS = new Set<Req["held"]>(["failed", "put off", "blocked"]);
+const ON_A_PRESS = new Set<Req["held"]>(["failed", "put off", "blocked", "nothing to wait for"]);
 /** Whether a person can have it started. One that waits or is in no part would only be refused. */
 export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || ON_A_PRESS.has(held);
 /** Whether something keeps it from being built that doesn't end when what it waits for is kept. */
-export const isBarred = ({ held }: Pick<Req, "held">) => held === "no part";
+export const isBarred = ({ held }: Pick<Req, "held">) => held === "no part" || held === "no steps";
 /** Whether there is a "Build it" for a request that was agreed on. */
 export const canBuild = (r: Req) => (r.standing === "ready" || r.standing === "parked") && isStartable(r);
 

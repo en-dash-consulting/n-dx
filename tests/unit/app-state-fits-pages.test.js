@@ -48,6 +48,8 @@ const tree = {
     // "seeds" is the one that only waits for its turn.
     ...["glaze", "sugar", "salt", "seeds"].map((id) => node("change", id, { acceptanceCriteria: ["It is on"] })),
     node("change", "starter", { status: "in_progress", acceptanceCriteria: ["It rises"], children: [node("task", "feed", { status: "completed" })] }),
+    node("change", "crumb", { acceptanceCriteria: ["It is gone"], children: [node("task", "sweep", { status: "cancelled" })] }),
+    node("change", "ash", { acceptanceCriteria: ["It is out"], blockedBy: ["smoke"] }),
     node("change", "door", { status: "completed", completedAt: "2026-03-02T10:00:00.000Z", acceptanceCriteria: ["It shuts"] }),
     node("change", "smoke", { status: "cancelled", endedAt: "2026-03-03T10:00:00.000Z" }),
   ],

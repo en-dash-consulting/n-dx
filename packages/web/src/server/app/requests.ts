@@ -32,8 +32,8 @@ export const CLOSED_REQUESTS_SENT = 200;
 export const PRIORITIES = ["critical", "high", "medium", "low"] as const;
 const PRIORITY_WORD = { critical: "High", high: "High", medium: "Medium", low: "Low" } as const;
 
-/** Why an open request would not be started now. The first that applies is said. */
-const HOLDS = ["put off", "blocked", "waits", "no part"] as const;
+/** Why an open request would not be started now. The first that applies is said, so what no press gets past comes first. */
+const HOLDS = ["no steps", "no part", "put off", "blocked", "waits", "nothing to wait for"] as const;
 
 interface Hold {
   why: (typeof HOLDS)[number];
@@ -325,7 +325,7 @@ export function pendingInOrder(plan: Plan, startable: readonly RuleNode[] = star
 }
 
 /** The requests rex would start, the next one first. */
-function startableIn(plan: Plan): RuleNode[] {
+export function startableIn(plan: Plan): RuleNode[] {
   return [...new Set<RuleNode>(findActionableWork(plan.tree).map((unit) => unit.change))];
 }
 
@@ -384,18 +384,24 @@ export function withEnclosing(plan: Plan, change: RuleNode): RuleNode[] {
  */
 function holdsOf(plan: Plan, change: RuleNode, steps: readonly RuleNode[]): Hold[] {
   if (steps.length === 0 && changeWorkShape(change) === "container") return [];
+  if (hasOnlyCalledOff(change)) return [{ why: "no steps", id: change.id }];
   const holds = withEnclosing(plan, change).flatMap((node) => holdsOn(plan, node))
     // What it still needs says why, so its own hold is not said beside that.
     .filter(({ why, id }) => why !== "blocked" || id !== change.id || !isHeldAsIdea(change));
   return holds.length > 0 ? holds : steps.filter((s) => s.status !== "completed").flatMap((step) => holdsOn(plan, step));
 }
 
-function holdsOn({ index }: Plan, node: RuleNode): Hold[] {
-  const { id, status, blockedBy = [] } = node as ChangeNode;
+/** It was split, and every step of it was called off. Rex starts none of it then, not even the request itself. */
+export const hasOnlyCalledOff = (change: RuleNode): boolean => changeWorkShape(change) === "tasks" && !(change.children ?? []).some(isStep);
+
+function holdsOn(plan: Plan, node: RuleNode): Hold[] {
+  const { index } = plan, { id, status, blockedBy = [] } = node as ChangeNode;
+  // Rex goes on waiting for one that was called off, which nobody will ever finish.
+  const before = blockedBy.map((ref) => index.resolve(ref)).filter((other) => other?.status !== "completed");
   const why: Array<Hold["why"] | false> = [
     status === "deferred" && "put off",
     status === "blocked" && "blocked",
-    blockedBy.some((ref) => index.resolve(ref)?.status !== "completed") && "waits",
+    before.length > 0 && (before.every((other) => isOver(plan, other)) ? "nothing to wait for" : "waits"),
     awaitsPlacement(index, node) && "no part",
   ];
   return why.flatMap((w) => (w ? [{ why: w, id }] : []));
@@ -467,7 +473,8 @@ function requestEdges(plan: Plan, node: RuleNode): AppEdge[] {
   const about = partOfRequest(plan, node);
   if (about) edges.push({ kind: "about", from: node.id, to: about.id });
 
-  const after = new Set(blockedBy.flatMap((ref) => requestOf(plan, plan.index.resolve(ref))?.id ?? []));
+  const before = blockedBy.map((ref) => plan.index.resolve(ref)).filter((other) => other?.status === "completed" || !isOver(plan, other));
+  const after = new Set(before.flatMap((other) => requestOf(plan, other)?.id ?? []));
   for (const id of after) if (id !== node.id) edges.push({ kind: "after", from: node.id, to: id });
 
   const adds = new Set(addedAbilities(node).map(({ target }) => plan.index.resolve(target)?.id ?? target));
@@ -480,6 +487,12 @@ export function requestOf(plan: Plan, node: RuleNode | undefined): RuleNode | un
   let current = node;
   while (current && current.type !== "change") current = plan.parentOf.get(current);
   return current;
+}
+
+/** Nothing can wait for it anymore: it is finished, was called off or is gone, or the request it is a step of is closed. */
+export function isOver(plan: Plan, node: RuleNode | undefined): boolean {
+  const request = requestOf(plan, node);
+  return !node || !request || node.status === "completed" || isCalledOff(node) || isClosed(request);
 }
 
 function isCalledOff(node: RuleNode): boolean {

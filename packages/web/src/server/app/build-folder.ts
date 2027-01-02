@@ -12,21 +12,21 @@ import type { ChangeNode, RuleNode, V2Tree } from "../rex-gateway.js";
 import { dashboardExecutionsFor, isTaskStarting } from "../routes-hench.js";
 import { shownTitle } from "../prd-io.js";
 import type { ServerContext } from "../types.js";
-import { runsNow } from "./app-groups.js";
+import { notInLine, runsNow } from "./app-groups.js";
 import { put, takeBack, type Begun } from "./build-begun.js";
 import {
   builtAlready, busyWith, hasQuestion, inTheProject, markedBlocked, mayStillWork, noFinishLine, notInPlan, notStarted, oldPlan, planUnreadable,
-  waitsForSomething, waitsUntil, type Asked, type Named,
+  waitsForSomething, waitsUntil, withoutSteps, type Asked, type Named,
 } from "./build-refusals.js";
 import { buildOf, buildsIn, callOff, isBusy, putBuild, type Build } from "./build-store.js";
 import type { JudgedRun } from "./builds.js";
 import { waitingHere, type Through } from "./hub-link.js";
-import type { PlanEdit } from "./plan-acts.js";
+import { canGoSooner, type PlanEdit } from "./plan-acts.js";
 import { besideChanges, replaceCopy } from "./plan-copy.js";
 import { momentSaid } from "./plan-limit.js";
 import { clip, planOf, textOf, type Plan } from "./plan.js";
 import type { ActRefused } from "./refusal.js";
-import { finishLine, inBuildOrder, isAgreed, isClosed, isStep, requestOf, withEnclosing } from "./requests.js";
+import { finishLine, hasOnlyCalledOff, inBuildOrder, isAgreed, isClosed, isStep, requestOf, withEnclosing } from "./requests.js";
 
 /** The request a build is of, with the plan it is in. */
 export interface Wanted {
@@ -55,8 +55,9 @@ export async function wanted(ctx: ServerContext, { id, without = [] }: AppActs["
 }
 
 function namedIn(plan: Plan, task: string): Named | undefined {
-  const request = requestOf(plan, plan.index.resolve(task));
-  return request && { id: request.id, label: clip(shownTitle(request), 80) };
+  const request = requestOf(plan, plan.index.resolve(task)), steps = (request?.children ?? []).filter(isStep);
+  const isBuilt = steps.length > 0 && steps.every((step) => step.status === "completed");
+  return request && { id: request.id, label: clip(shownTitle(request), 80), isBuilt };
 }
 
 /** Why nothing is built for this request as it stands, or null. */
@@ -83,6 +84,7 @@ export function nextStep({ asked, plan, request }: Wanted): Next {
   if (before.length > 0) return waitsFor(before);
 
   const steps = inBuildOrder(plan, (request.children ?? []).filter(isStep));
+  if (hasOnlyCalledOff(request)) return { of: "waits", refusal: withoutSteps(request.id) };
   if (steps.length === 0) return { of: "step", id: request.id, status: request.status };
   const left = steps.filter((step) => step.status !== "completed");
   if (left.length === 0) return { of: "built" };
@@ -151,6 +153,11 @@ export function begin(
   return { tree: next, id, log, step: first, begun };
 }
 
+/** Why this one is not started while `other` is built, or null for one that is not in the plan. */
+export async function busyNow(ctx: ServerContext, { asked, plan }: Pick<Wanted, "asked" | "plan">, other: Named | null): Promise<ActRefused> {
+  return busyWith(asked, other, other !== null && canGoSooner(plan.tree, asked.id, await notInLine(ctx, new Date())));
+}
+
 /** It works on this computer, as far as can be told. One of another computer changes nothing here. */
 const worksHere = (run: JudgedRun): boolean => run.liveness === "live" || (run.liveness === "unknown" && run.pid !== null);
 
@@ -190,11 +197,12 @@ export async function isGoingOn(ctx: ServerContext, known: Build): Promise<boole
  * request that is not one of ours. `own` is the step that is ours to start.
  */
 export async function inTheWay(
-  ctx: ServerContext, through: Through, { asked, plan, request }: Wanted, own?: string,
+  ctx: ServerContext, through: Through, now: Wanted, own?: string,
 ): Promise<ActRefused | null> {
+  const { asked, plan, request } = now;
   for (const { request: id } of buildsIn(ctx)) {
     const other = id === request.id ? undefined : buildOf(ctx, id);
-    if (other && isBusy(other) && await isGoingOn(ctx, other)) return busyWith(asked, asked.requestOf(other.step) ?? null);
+    if (other && isBusy(other) && await isGoingOn(ctx, other)) return busyNow(ctx, now, asked.requestOf(other.step) ?? null);
   }
 
   const going = new Map<string, JudgedRun | undefined>(dashboardExecutionsFor(ctx.projectDir).map((e) => [e.taskId, undefined]));
@@ -202,9 +210,9 @@ export async function inTheWay(
   for (const [task, run] of going) {
     const its = asked.requestOf(task);
     if (its?.id === request.id) return mayStillWork(request.id, whenStarted(run));
-    return busyWith(asked, its ?? null);
+    return busyNow(ctx, now, its ?? null);
   }
   const waiting = through.prefix ? await waitingHere(through) ?? [] : [];
   const next = waiting.find((task) => task !== own && requestOf(plan, plan.index.resolve(task)) !== request);
-  return next === undefined ? null : busyWith(asked, asked.requestOf(next) ?? null);
+  return next === undefined ? null : busyNow(ctx, now, asked.requestOf(next) ?? null);
 }

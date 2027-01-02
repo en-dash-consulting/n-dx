@@ -18,7 +18,9 @@ const RUN = "0f8f2c1e-1111-4222-8333-444455556666";
 const DIRT = `Run 'ndx work --task=${RUN}' in /Users/ann/shop, or git stash`;
 const asked: Asked = {
   id: "R", without: ["no-tests"],
-  requestOf: (task) => ({ other: { id: "O", label: "Vouchers" }, own: { id: "R", label: "Gift cards" } })[task],
+  requestOf: (task) => ({
+    other: { id: "O", label: "Vouchers" }, own: { id: "R", label: "Gift cards" }, built: { id: "B", label: "Opening hours", isBuilt: true },
+  })[task],
 };
 const again = { label: "Try again", act: "build-now", args: { id: "R", without: ["no-tests"] } };
 const BLOCKED = "This is marked as blocked. Somebody may have done that on purpose.";
@@ -57,10 +59,12 @@ describe("an answer of the start route", () => {
       "Another copy of this project has work on this that is not saved yet.", "busy", [computer]],
     ["another task here", 409, { error: "task other is already running in this checkout, and two runs collide", taskId: "other" },
       "n-dx is building \"Vouchers\" in this project. It builds one thing at a time here.", "busy",
-      [{ label: "See that build", open: "/building/O" }, { label: "Put this first in line", act: "build-sooner", args: { id: "R" } }]],
+      [{ label: "See that build", open: "/building/O" }, again]],
     ["blocked by another", 409, { blockedBy: [{ id: "own", status: "pending" }, { id: "other", status: "pending" }] },
       "This waits until \"Vouchers\" is finished.", undefined,
       [{ label: "Build that first", act: "build-now", args: { id: "O" } }, pending]],
+    ["blocked by one that is built", 409, { blockedBy: [{ id: "built", status: "in_progress" }] },
+      "This waits until \"Opening hours\" is kept.", undefined, [{ label: "See the result", open: "/result/B" }, pending]],
     ["blocked by something that isn't in the plan", 409, { blockedBy: [{ id: "gone" }] },
       "This is marked as waiting for something.", undefined, [pending]],
     ["blocked by nothing", 409, { blockedBy: [] }, BLOCKED, "blocked", [anyway]],

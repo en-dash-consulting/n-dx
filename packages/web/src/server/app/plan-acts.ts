@@ -16,7 +16,7 @@ import { answersIn } from "./act-args.js";
 import { areaOf, clip, oneLine, planOf, textOf, type Plan } from "./plan.js";
 import { ActRefused, changedSince } from "./refusal.js";
 import {
-  APP_SOURCE, finishLine, isAgreed, isClosed, isHeldAsIdea, isStep, partOfRequest, pendingInOrder, PRIORITIES,
+  APP_SOURCE, finishLine, isAgreed, isClosed, isHeldAsIdea, isStep, partOfRequest, pendingInOrder, PRIORITIES, startableIn,
 } from "./requests.js";
 
 export interface PlanEdit {
@@ -292,6 +292,17 @@ export function buildSooner(tree: V2Tree, { id: ref }: AppActs["build-sooner"], 
     if (waitingBehind(plan) < before) return edit(next, `Priority set to ${priority} to build it sooner`);
   }
   throw new ActRefused(409, "This request can't go any sooner. What comes before it is just as urgent, or has to be built first.");
+}
+
+/** Whether moving this request up does something for it: it is in line, and {@link buildSooner} would not refuse. */
+export function canGoSooner(tree: V2Tree, id: string, notInLine: ReadonlySet<string>): boolean {
+  if (!startableIn(planOf(tree)).some((request) => request.id === id)) return false;
+  try {
+    buildSooner(tree, { id }, notInLine);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 interface ActCall { act: AppActName; args: Record<string, unknown> }

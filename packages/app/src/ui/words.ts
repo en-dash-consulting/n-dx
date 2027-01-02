@@ -164,7 +164,9 @@ const NOT_IN_LINE: Record<NonNullable<Req["held"]>, string> = {
   "put off": "It was put off, so it won't start on its own.",
   blocked: "It is marked as blocked, so it won't start on its own.",
   waits: "It waits for something that isn't finished yet.",
+  "nothing to wait for": "What it waited for won't be built anymore, so it won't start on its own.",
   "no part": "It isn't in a part of the project yet, so it can't be built yet.",
+  "no steps": "Every step of it was called off, so there is nothing to build.",
 };
 /** Why a request that was agreed on has no number in line. Empty when it has one, or when its page says all there is to say already. */
 export function whyNotInLine({ standing, held, stuck }: Pick<Req, "standing" | "held" | "stuck">): string {

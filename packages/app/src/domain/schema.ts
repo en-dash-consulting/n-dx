@@ -115,7 +115,7 @@ export const request = defineNode("request", {
     /** Its turn among the requests that would be started now, from 1. */
     turn: z.number().int().min(1).optional(),
     /** What keeps it from being started when it has no turn. "failed" is one that was put off because its build failed. */
-    held: z.enum(["failed", "put off", "blocked", "waits", "no part"]).optional(),
+    held: z.enum(["failed", "no steps", "no part", "put off", "blocked", "waits", "nothing to wait for"]).optional(),
     /** Who has it, when that is not the person at this computer. */
     holder: z.string().optional(),
     keptOn: isoDate.optional(),

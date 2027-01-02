@@ -78,6 +78,23 @@ describe("build-now", () => {
     expect((await p.request(two.id)).stage).toBe("ready");
   });
 
+  it.each([
+    ["marked as blocked", { status: "blocked" }], ["put off", { status: "deferred" }], ["waiting for another", {}],
+    ["already as urgent as what comes before it", { priority: "critical" }],
+  ])("doesn't offer to put one first in line that is %s", async (why, fields) => {
+    const one = await p.ask("Gift cards"), first = await p.ask("Opening hours"), two = await p.ask("Vouchers");
+    await p.edit((changes) => {
+      Object.assign(changes.find((c) => c.id === first.id)!, { priority: "critical" });
+      Object.assign(changes.find((c) => c.id === two.id)!, why.startsWith("waiting") ? { blockedBy: [first.id] } : fields);
+    });
+    p.says({ steps: { [one.steps[0]!]: { then: "waits" } } });
+    await p.act("build-now", { id: one.id });
+    await isRunning(one.id);
+    expect(no(await p.act("build-now", { id: two.id })).ways).toEqual([
+      { label: "See that build", open: `/building/${one.id}` }, { label: "Try again", act: "build-now", args: { id: two.id } },
+    ]);
+  });
+
   it("lets only one of two that are pressed together start", async () => {
     const one = await p.ask("Gift cards"), two = await p.ask("Vouchers");
     p.says({ steps: { [one.steps[0]!]: { then: "waits" }, [two.steps[0]!]: { then: "waits" } } });
@@ -127,6 +144,38 @@ describe("build-now", () => {
       ok: false, said: "This waits until \"Gift cards\" is finished.",
       ways: [{ label: "Build that first", act: "build-now", args: { id: one.id } }, { label: "See pending work", open: "/pending" }],
     });
+  });
+
+  it("leads to the result of the one it waits for once that is built", async () => {
+    const one = await p.ask("Gift cards"), two = await p.ask("Vouchers");
+    await p.edit((changes) => {
+      const built = changes.find((c) => c.id === one.id)!;
+      built.status = "in_progress";
+      for (const step of built.children!) step.status = "completed";
+      changes.find((c) => c.id === two.id)!.blockedBy = [one.id];
+    });
+    expect(no(await p.act("build-now", { id: two.id }))).toEqual({
+      ok: false, said: "This waits until \"Gift cards\" is kept.",
+      ways: [{ label: "See the result", open: `/result/${one.id}` }, { label: "See pending work", open: "/pending" }],
+    });
+  });
+
+  it.each(["pending", "blocked"] as const)("says of a %s one that every step of it was called off", async (status) => {
+    const { id } = await p.ask("Gift cards", ["Alpha", "Beta"]);
+    await p.edit((changes) => {
+      const request = changes.find((c) => c.id === id)!;
+      request.status = status;
+      for (const step of request.children!) step.status = "cancelled";
+    });
+    const before = JSON.stringify(await p.plan());
+    for (const without of [undefined, ["blocked"]]) {
+      expect(no(await p.act("build-now", { id, without }))).toEqual({
+        ok: false, said: "Every step of this was called off, so there is nothing to build.",
+        ways: [{ label: "See the request", open: `/requests/${id}` }, { label: "See pending work", open: "/pending" }],
+      });
+    }
+    expect(JSON.stringify(await p.plan())).toBe(before);
+    expect(p.started()).toEqual([]);
   });
 
   it("offers to build anyway over unsaved files, says that a copy is kept, and leaves them alone to the end", async () => {

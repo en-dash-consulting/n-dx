@@ -216,6 +216,34 @@ describe("when a request would be started", () => {
     expect(started.map((id) => when[id])).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  it("says first what nobody's press gets past", () => {
+    const off = change("off", { status: "cancelled" });
+    expect(whenOf([
+      off, change("low"),
+      change("loose", { needsPlacement: true, status: "blocked" }),
+      change("loose-later", { needsPlacement: true, status: "deferred" }),
+      change("no-steps", { children: [node("task", "t1", { status: "cancelled" }), node("task", "t2", { status: "deleted" })] }),
+      change("no-steps-stopped", { status: "blocked", children: [node("task", "t3", { status: "cancelled" })] }),
+      change("some-steps", { children: [node("task", "t4", { status: "cancelled" }), node("task", "t5")] }),
+    ])).toMatchObject({
+      loose: "no part", "loose-later": "no part", "no-steps": "no steps", "no-steps-stopped": "no steps", "some-steps": expect.any(Number),
+    });
+  });
+
+  it("is not said to wait for one that was called off, or that is not in the plan anymore", () => {
+    const changes = [
+      change("off", { status: "cancelled" }), change("open"),
+      change("for-nothing", { blockedBy: ["off"] }), change("for-gone", { blockedBy: ["gone"] }),
+      change("stopped", { status: "blocked", blockedBy: ["off"] }), change("for-both", { blockedBy: ["off", "open"] }),
+      change("step", { children: [node("task", "t1", { blockedBy: ["off"] })] }),
+    ];
+    expect(whenOf(changes)).toMatchObject({
+      "for-nothing": "nothing to wait for", "for-gone": "nothing to wait for", stopped: "blocked", "for-both": "waits", step: "nothing to wait for",
+    });
+    const after = compose(changes, product).edges.filter((e) => e.kind === "after");
+    expect(after).toEqual([{ kind: "after", from: "for-both", to: "open" }]);
+  });
+
   it("has neither once it is closed", () => {
     const { nodes } = compose([change("k", { status: "completed" }), change("x", { status: "cancelled" })]);
     for (const n of nodes) for (const field of ["turn", "held"]) expect(n).not.toHaveProperty(field);

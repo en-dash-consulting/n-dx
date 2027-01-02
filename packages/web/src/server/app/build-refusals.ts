@@ -30,6 +30,8 @@ export interface Asked {
 export interface Named {
   id: string;
   label: string;
+  /** Every step of it is finished, and what came of it waits to be kept. */
+  isBuilt?: boolean;
 }
 
 type Body = Record<string, unknown>;
@@ -81,18 +83,22 @@ export const waitsForSomething = (): ActRefused => refuse("This is marked as wai
 export const markedBlocked = ({ id, without }: Asked, around?: Named): ActRefused => refuse(
   `${around ? `This is part of "${around.label}", which is marked as blocked.` : "This is marked as blocked."} Somebody may have done that on purpose.`, [buildAgain(id, [...without, "blocked"], "Build it anyway")], "blocked",
 );
-export const waitsUntil = (other: Named): ActRefused => refuse(`This waits until "${other.label}" is finished.`, [
-  buildAgain(other.id, [], "Build that first"), SEE_PENDING,
+export const waitsUntil = ({ id, label, isBuilt }: Named): ActRefused => refuse(`This waits until "${label}" is ${isBuilt ? "kept" : "finished"}.`, [
+  isBuilt ? open("See the result", `/result/${id}`) : buildAgain(id, [], "Build that first"), SEE_PENDING,
 ]);
+export const withoutSteps = (id: string): ActRefused => refuse(
+  "Every step of this was called off, so there is nothing to build.", [open("See the request", `/requests/${id}`), SEE_PENDING],
+);
 
-/** `other` is null when what is built is not in the plan this server reads. */
-export function busyWith(asked: Asked, other: Named | null): ActRefused {
+/** `other` is null when what is built is not in the plan this server reads. `canGoSooner` once it is known that `build-sooner` would do it. */
+export function busyWith(asked: Asked, other: Named | null, canGoSooner = false): ActRefused {
   if (!other) {
     const said = "n-dx is building something else in this project. It builds one thing at a time here.";
     return refuse(said, [SEE_COMPUTER, again(asked)], "busy");
   }
   return refuse(`n-dx is building "${other.label}" in this project. It builds one thing at a time here.`, [
-    open("See that build", `/building/${other.id}`), { label: "Put this first in line", act: "build-sooner", args: { id: asked.id } },
+    open("See that build", `/building/${other.id}`),
+    canGoSooner ? { label: "Put this first in line", act: "build-sooner", args: { id: asked.id } } : again(asked),
   ], "busy");
 }
 

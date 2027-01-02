@@ -33,11 +33,13 @@ const ON_A_PRESS: [string | undefined, string][] = [
   ["failed", "It won't start on its own again."],
   ["put off", "It was put off, so it won't start on its own."],
   ["blocked", "It is marked as blocked, so it won't start on its own."],
+  ["nothing to wait for", "What it waited for won't be built anymore, so it won't start on its own."],
 ];
 /** A build of these would be refused, whoever asks for it. */
 const NOT_AT_ALL: [string | undefined, string][] = [
   ["waits", "It waits for something that isn't finished yet."],
   ["no part", "It isn't in a part of the project yet, so it can't be built yet."],
+  ["no steps", "Every step of it was called off, so there is nothing to build."],
   [undefined, "It has no place in line."],
 ];
 /** One that is in no part can be put in one right there, so those two pages say that instead. */

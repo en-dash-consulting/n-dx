@@ -88,7 +88,9 @@ describe("a request nobody agreed to", () => {
   it("stays blocked when somebody blocks it after it was agreed on elsewhere, whatever an open page still sends", () => {
     const { tree, id } = saveDraft(plan(), { said: SAID }, NOW);
     Object.assign(find(tree, id), { acceptanceCriteria: DONE, status: "blocked" });
-    expect(shown(tree, id).held).toBe("blocked");
+    // It has to be put in a part either way, and is said to be blocked from then on.
+    expect(shown(tree, id).held).toBe("no part");
+    expect(shown(sortInto(tree, { id, part: "account", fix: false }, NOW).tree, id).held).toBe("blocked");
     expect(find(agree(tree, { id, done: DONE }).tree, id).status).toBe("blocked");
     expect(picked(agree(tree, { id, done: DONE }).tree)).toEqual([]);
   });
