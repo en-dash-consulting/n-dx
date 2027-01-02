@@ -26,11 +26,13 @@ import { basename, dirname, join } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { knownRepoPrefix } from "../store/artifacts.js";
-import { buildRunsIn } from "./checkout-builds.js";
+import { findBuild } from "./checkout-builds.js";
 import { getCurrentHead } from "./exec.js";
 import { listAfresh } from "./fresh-status.js";
+import { repositoryAbove } from "./known-tree.js";
 import { readSpelling } from "./path-spelling.js";
 import { isPidAlive } from "./run-liveness.js";
+import { gitUnread, SavePointRefused, withOutcome } from "./save-point-refusal.js";
 import { ABSENT, readTreeFacts } from "./tree-files.js";
 import {
   clearUnfinishedIn, createIn, gitDirOf, isOfWorktree, originOf, readLists, removeIn, UnsavedCopyError, worktreeDirName, worktreeOf,
@@ -38,7 +40,7 @@ import {
 } from "./unsaved-copy.js";
 import {
   hashUnsaved, isInnerRepository, readIndexEntries, readList, recordUnsavedEntries, unsavedRepositories,
-  UnsavedFilesUnreadableError, type IndexEntry, type RecordedEntry,
+  type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
 import { leaveOutIgnored, readIgnored, wasIgnored } from "./unsaved-ignored.js";
 
@@ -133,52 +135,10 @@ export interface AsidePoint extends SavePointBase {
 
 export type SavePoint = BeforePoint | AsidePoint;
 
-export type RefusalCode =
-  | "usage" | "needs-yes" | "not-found" | "other-folder" | "no-repository" | "build-running" | "git-busy"
-  | "unreadable" | "not-saved" | "files-differ" | "repository-changed" | "in-the-way" | "changed-meanwhile" | "half-done"
-  | "not-set-up" | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed";
-
-/**
- * Nothing was done, or all of it was undone but for what somebody changed
- * meanwhile, unless the code is `not-undone` or `not-noted` (all of it was
- * done). The message is a sentence for people, and
- * `advice` what they can do; {@link withOutcome} puts the two together with what became of the folder.
- */
-export class SavePointRefused extends Error {
-  constructor(
-    readonly code: RefusalCode, message: string, readonly files: readonly string[] = [], cause?: unknown, readonly advice = "",
-  ) {
-    super(message, cause === undefined ? undefined : { cause });
-    this.name = "SavePointRefused";
-  }
-}
-
-/** Any error as a refusal that also says what became of the folder. Say there only what was looked at. */
-export function withOutcome(err: unknown, outcome: string, code?: RefusalCode): SavePointRefused {
-  const { message, files, advice, ...refusal } = asRefusal(err);
-  return new SavePointRefused(code ?? refusal.code, `${message.replace(/\.$/, "")}${outcome}${advice && ` ${advice}`}`, files, err);
-}
-
-export const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).trim().replace(/\.$/, "");
-
-const cannotRead = (paths: readonly string[], cause: unknown): SavePointRefused =>
-  new SavePointRefused("unreadable", "Some files or folders can't be read.", paths, cause);
-
-/** Any error of the functions here as a refusal. */
-export function asRefusal(err: unknown): SavePointRefused {
-  if (err instanceof SavePointRefused) return err;
-  if (err instanceof UnsavedFilesUnreadableError) return cannotRead(err.paths, err);
-  if (err instanceof UnsavedCopyError) {
-    if (err.cause instanceof SavePointRefused) return err.cause;
-    if (err.cause instanceof UnsavedFilesUnreadableError) return cannotRead(err.paths.length > 0 ? err.paths : err.cause.paths, err);
-    return new SavePointRefused("not-saved", `The save point could not be made: ${reasonOf(err)}.`, err.paths, err);
-  }
-  return new SavePointRefused("failed", `It did not work: ${reasonOf(err)}.`, [], err);
-}
-
 /** Where the save points of this repository are. */
 export function savePointsDir(projectDir: string): string {
   const common = getGitCommonDir(projectDir);
+  if (!common && repositoryAbove(projectDir)) throw gitUnread();
   if (!common) throw new SavePointRefused("no-repository", "This folder is not in a git repository, so it has no save points.");
   return join(common, "ndx", "save-points");
 }
@@ -191,13 +151,15 @@ export async function placeIn(projectDir: string): Promise<{ root: string; track
   const { root, trackMode, inRepository } = await readTreeFacts(projectDir);
   const prefix = await knownRepoPrefix(projectDir);
   if (inRepository && prefix !== undefined) return { root, trackMode, prefix };
-  throw new SavePointRefused("failed", "Git did not say where this folder is in its repository.", [], undefined, "Try again.");
+  throw gitUnread();
 }
 
 /** Refuse while a build runs in this copy of the repository: it changes files, and is held to what others were. */
 export async function refuseDuringBuild(projectDir: string): Promise<void> {
-  if (!(await buildRunsIn(projectDir))) return;
-  throw new SavePointRefused("build-running", "A build is running in this folder. Wait until it has ended, then try again.");
+  const build = await findBuild(projectDir);
+  if (!build) return;
+  const where = build.isHere ? "this folder" : `another project of this repository, ${build.folder}`;
+  throw new SavePointRefused("build-running", `A build is running in ${where}. Wait until it has ended, then try again.`);
 }
 
 const IN_USE = "n-dx is already working on the files of this folder or on copies of them. Wait until that has ended, then try again.";
@@ -354,10 +316,10 @@ export interface FolderNow {
 /**
  * Read the project's folder, and change nothing in it. `dir` is a folder of
  * ours to write in. A file git ignored at `earlier` and still does not track is
- * left out, also when `.gitignore` changed since; an ignore file that is new
- * since then and ignored, as one with only `*` ignores itself, is not, unless
- * all else in its folder is ignored too, as in the caches of pytest and others.
- * `env` can name another index than the real one.
+ * left out, also when `.gitignore` changed since, unless `earlier` holds a copy
+ * of it; an ignore file that is new since then and ignored, as one with only `*`
+ * ignores itself, is not, unless all else in its folder is ignored too, as in
+ * the caches of pytest and others. `env` can name another index than the real one.
  */
 export async function readFolder(
   projectDir: string, dir: string, earlier?: BeforePoint, env?: NodeJS.ProcessEnv,
@@ -365,10 +327,13 @@ export async function readFolder(
   const { root, trackMode, prefix } = await placeIn(projectDir);
   const tracked = await readIndexEntries(root, env);
   const before = earlier && ignoredIn(earlier);
-  const isOurs = (path: string): boolean => path.startsWith(prefix) && !(before && !tracked.has(path) && wasIgnored(before, path));
+  const held = new Map(earlier?.files.filter((file) => !file.ignored).map(({ path, file }) => [path, file]));
+  const isOurs = (path: string): boolean => path.startsWith(prefix)
+    && (held.has(path) || tracked.has(path) || !before || !wasIgnored(before, path));
 
   const listed = await listAfresh({ projectDir, root, prefix, dir, ...(env ? { env } : {}) });
-  const recorded = await leaveOutIgnored(root, await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) }), env);
+  const unsaved = await recordUnsavedEntries(projectDir, isOurs, { listed, ...(env ? { env } : {}) });
+  const recorded = await leaveOutIgnored(root, unsaved, env, ({ path, file }) => held.get(path) === file);
   const byPath = new Map(recorded.map((entry) => [entry.path, entry]));
   const repositories: InnerRepository[] = [];
   for (const path of await unsavedRepositories(projectDir, recorded, env)) {
@@ -437,6 +402,10 @@ export const isOfFolder = (point: SavePoint, here: Worktree, project: string): b
 export const projectFolderOf = ({ folder, project = "" }: Pick<SavePoint, "folder"> & { project?: string }): string =>
   join(folder, project).replace(/(?<=.)[/\\]$/, "");
 
+/** Whether a save point is of a worktree that stood where `here` does, and was removed or moved since. */
+export const isOfEarlier = (point: SavePoint, here: Worktree, project: string): boolean =>
+  !isOfWorktree(point, here) && point.folder === here.folder && point.project === project;
+
 /** A step that was set aside or brought back only in part: which files are its own can't be told from the folder. */
 export const isHalfDone = (point: SavePoint): point is AsidePoint => point.kind === "aside" && (!point.finished || point.bringing === true);
 
@@ -449,13 +418,14 @@ export const halfDone = ({ id, before }: AsidePoint): SavePointRefused => new Sa
 export async function findSavePoint(projectDir: string, id: string): Promise<SavePoint> {
   const point = (await readSavePoints(projectDir)).find((candidate) => candidate.id === id);
   if (!point) throw new SavePointRefused("not-found", "There is no such save point. It may have been deleted.");
-  if (!isOfFolder(point, await worktreeOf(projectDir), (await placeIn(projectDir)).prefix)) {
-    // One without a project folder is from an n-dx that did not say which.
-    throw new SavePointRefused("other-folder", point.project === undefined
-      ? "This save point does not say which project folder it is of, so nothing was changed."
+  const [here, { prefix }] = [await worktreeOf(projectDir), await placeIn(projectDir)];
+  if (isOfFolder(point, here, prefix)) return point;
+  // One without a project folder is from an n-dx that did not say which.
+  throw new SavePointRefused("other-folder", point.project === undefined
+    ? "This save point does not say which project folder it is of, so nothing was changed."
+    : isOfEarlier(point, here, prefix)
+      ? "This save point belongs to an earlier copy of the project that stood in this folder. Nothing was changed."
       : `This save point is of another folder: ${projectFolderOf(point)}. Nothing was changed.`);
-  }
-  return point;
 }
 
 /** Delete the oldest save points from before a build. One from before a step that is set aside stays as long as that does. */

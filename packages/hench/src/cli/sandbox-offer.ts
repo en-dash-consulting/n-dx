@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { locateSandboxSwitch, writeSandboxMode } from "../prd/llm-gateway.js";
 import { resolveSandboxPosture } from "../guard/index.js";
 import type { SandboxPosture } from "../guard/index.js";
+import { hearClosedTerminal } from "../process/careful-stop.js";
 import { runningInCI } from "./slug-migration-offer.js";
 
 export interface SandboxOfferDeps {
@@ -51,6 +52,7 @@ export type SandboxOfferOutcome = "off" | "left";
 
 async function askYesNo(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
   const answer = await new Promise<string>((res) => {
     rl.question(question, (a) => {
       rl.close();

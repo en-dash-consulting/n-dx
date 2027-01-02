@@ -6,7 +6,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deleteSavePoint, makeSavePoint, type BeforePoint, type RefusalCode } from "../../src/process/save-points.js";
+import type { RefusalCode } from "../../src/process/save-point-refusal.js";
+import { deleteSavePoint, makeSavePoint, type BeforePoint } from "../../src/process/save-points.js";
 import { bringBack, setAside, type SetAsideOptions } from "../../src/process/set-aside.js";
 import { asSeen, copyRequestRepo, doStep, folderOf, leaveUnsavedWork, lines, REQUEST, RequestRepo } from "../helpers/request-repo.js";
 import { symlinksSupported } from "../helpers/symlinks.js";

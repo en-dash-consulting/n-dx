@@ -46,6 +46,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { exec } from "../process/exec.js";
 import { resolveLauncherCli } from "../process/agent-mcp-config.js";
+import { hearClosedTerminal } from "../process/careful-stop.js";
 import { PRD_TREE_DIRNAME } from "../prd/rex-gateway.js";
 import { resolveLayout } from "../prd/llm-gateway.js";
 
@@ -407,6 +408,7 @@ export function formatMigrationReport(summary: MigrationSummary, dir: string): s
 /** Ask a yes/no question on the terminal. Anything but y/yes is a no. */
 async function promptYesNo(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
   const answer = await new Promise<string>((res) => {
     rl.question(question, (a) => {
       rl.close();

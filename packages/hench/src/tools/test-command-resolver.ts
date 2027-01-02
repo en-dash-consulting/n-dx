@@ -13,6 +13,7 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveLayout } from "../prd/llm-gateway.js";
+import { hearClosedTerminal } from "../process/careful-stop.js";
 import { applyGateTemplate } from "./test-gate-template.js";
 import { detectPhpunitCommand } from "./php-guards.js";
 
@@ -201,6 +202,7 @@ async function promptForTestCommand(): Promise<string | undefined> {
       input: process.stdin,
       output: process.stdout,
     });
+    hearClosedTerminal(rl);
 
     // Suspend SIGINT listeners during prompt
     const savedListeners = process.listeners("SIGINT") as Array<(...args: unknown[]) => void>;

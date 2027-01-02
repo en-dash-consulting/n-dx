@@ -5,11 +5,12 @@
  * @module hench/cli/commands/keep-unsaved-invocation
  */
 
-import { writeSync } from "node:fs";
+import { existsSync, writeSync } from "node:fs";
 import { endKeepUnsaved, isKeepUnsavedOpen, KeepUnsavedRefusal } from "../../agent/lifecycle/keep-unsaved-start.js";
 import { CarefulStop } from "../../process/careful-stop.js";
 import { RunInterruptedError } from "../../process/run-interrupt.js";
 import { CLI_ERROR_CODES } from "../../prd/llm-gateway.js";
+import { realIndexPath } from "../../process/scratch-index.js";
 import { formatNotCleanedUp } from "../../process/unsaved-messages.js";
 import { CLIError } from "../errors.js";
 
@@ -33,10 +34,13 @@ export async function runKeepingUnsaved(
   invocation: () => Promise<void>,
   release: () => Promise<void> | undefined,
 ): Promise<void> {
+  // Outside a repository there is none, and the invocation says so.
+  const index = await realIndexPath(dir).catch(() => undefined);
   const stop = new CarefulStop({
     cleanUp: () => endKeepUnsaved(dir),
     isLeft: () => isKeepUnsavedOpen(dir),
     sayLeft: () => sayLast(formatNotCleanedUp(dir)),
+    isIndexLocked: () => index !== undefined && existsSync(`${index}.lock`),
   });
   let isInterrupted = false;
   try {

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { carefulStop, startStep } from "../../process/careful-stop.js";
+import { carefulStop, hearClosedTerminal, startStep } from "../../process/careful-stop.js";
 import { installRunInterrupt } from "../../process/run-interrupt.js";
 import { createInterface } from "node:readline";
 import { readFileSync, existsSync } from "node:fs";
@@ -1240,6 +1240,7 @@ function logQueueStatus(queue: ExecutionQueue): void {
 
 function promptUser(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
   // Ctrl-C at a prompt reaches readline alone. --keep-unsaved has a copy to settle first.
   if (carefulStop()) rl.on("SIGINT", () => { rl.close(); process.kill(process.pid, "SIGINT"); });
   return new Promise((resolve) => {

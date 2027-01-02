@@ -1,6 +1,7 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 
 /**
@@ -50,6 +51,25 @@ describe("a disk with no room for the copy", () => {
     expect(refusal!.message).toMatch(/no room for a copy of the unsaved files\.\nNothing was changed\.$/);
     expect(refusal!.files).toBeUndefined();
     expect(existsSync(p.copiesDir())).toBe(false);
+  });
+
+  it("does not count a file git was told to ignore, of which no copy is made", async () => {
+    p.put("large.bin", "x".repeat(1_000));
+    p.git("add", "large.bin");
+    p.git("commit", "-qm", "large", "--", "large.bin");
+    p.git("rm", "-q", "--cached", "large.bin");
+    p.put("large.bin", "y".repeat(1_000));
+    p.put(".gitignore", `${p.read(".gitignore")}large.bin\n`);
+    disk.left = 999;
+    expect((await refusals()).map((r) => r.code)).not.toContain(CODE);
+  });
+
+  it("is no matter in a folder that is in no git repository, which is what is said", async () => {
+    rmSync(join(p.projectDir, ".git"), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    disk.left = 0;
+    const codes = (await refusals()).map((r) => r.code);
+    expect(codes).toContain("unsaved-no-git");
+    expect(codes).not.toContain(CODE);
   });
 
   it("keeps the run from starting when it fills up during the copy, with a code and no path", async () => {

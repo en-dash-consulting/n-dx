@@ -15,6 +15,7 @@
  */
 
 import { createInterface } from "node:readline";
+import { hearClosedTerminal } from "../../process/careful-stop.js";
 import { info } from "../../types/output.js";
 
 /**
@@ -86,6 +87,7 @@ export async function handlePlanModeStall(
 
 async function defaultReadLine(prompt: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
   try {
     return await new Promise<string>((resolve) => {
       rl.question(prompt, (answer) => resolve(answer));

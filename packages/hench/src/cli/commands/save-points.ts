@@ -10,9 +10,10 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { readRunEvents } from "../../agent/lifecycle/run-diagnosis.js";
+import { asRefusal, SavePointRefused } from "../../process/save-point-refusal.js";
 import {
-  asRefusal, deleteSavePoint, findSavePoint, isHalfDone, isOfFolder, makeSavePoint, placeIn, projectFolderOf, readSavePoints,
-  refuseDuringBuild, SavePointRefused, savePointsDir, type SavePoint,
+  deleteSavePoint, findSavePoint, isHalfDone, isOfEarlier, isOfFolder, makeSavePoint, placeIn, projectFolderOf, readSavePoints,
+  refuseDuringBuild, savePointsDir, type SavePoint,
 } from "../../process/save-points.js";
 import { bringBack, setAside, type SetAsideOptions } from "../../process/set-aside.js";
 import { worktreeOf } from "../../process/unsaved-copy.js";
@@ -40,6 +41,8 @@ export interface SavePointReport {
   folder: string;
   project: string;
   here: boolean;
+  /** It is of an earlier copy of the project that stood in this folder. */
+  earlier?: boolean;
   /** Its unsaved files; of a step that was set aside, the step's. */
   files: string[];
   /** Git repositories inside the project that it does not hold. */
@@ -128,7 +131,9 @@ async function act(positional: readonly string[], flags: Record<string, string>,
   if (subcommand === "list") {
     const [here, project] = [await worktreeOf(dir), (await placeIn(dir)).prefix];
     const points = (await readSavePoints(dir)).filter((point) => request === undefined || point.request === request);
-    return { ok: true, savePoints: points.map((point) => describe(point, isOfFolder(point, here, project))) };
+    return { ok: true, savePoints: points.map((point) => ({
+      ...describe(point, isOfFolder(point, here, project)), ...(isOfEarlier(point, here, project) ? { earlier: true } : {}),
+    })) };
   }
   if (subcommand === "save") {
     if (!request || request === "true") throw usage("Name the request the save point is for with --for.");
@@ -166,7 +171,8 @@ function say(subcommand: string | undefined, answer: Answer): void {
       const done = point.brought ? ", brought back" : point.undone ? ", not done" : "";
       const state = `${point.unfinished ? ", not finished" : ""}${done}`;
       const what = point.kind === "before" ? "before a build" : `a step set aside${state}`;
-      const where = point.here ? "" : `, in ${projectFolderOf(point)}`;
+      const elsewhere = point.earlier ? "from an earlier copy of the project in this folder" : `in ${projectFolderOf(point)}`;
+      const where = point.here ? "" : `, ${elsewhere}`;
       result(`${point.id}  ${point.createdAt}  ${what}, ${point.files.length} file(s), request ${point.request}${where}`);
     }
     return;

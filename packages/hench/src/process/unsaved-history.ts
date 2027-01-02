@@ -13,7 +13,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { getCurrentHead } from "./exec.js";
-import { readTreeFacts } from "./tree-files.js";
+import { readKnownTree } from "./known-tree.js";
 import { entryObjects } from "./unsaved-copy.js";
 import { readCommitEntries, readList, type RecordedEntry } from "./unsaved-files.js";
 
@@ -268,7 +268,7 @@ export async function objectsOfConverted(root: string, paths: readonly string[],
  */
 export async function objectsOfFiles(projectDir: string, files: readonly RecordedEntry[]): Promise<Map<string, string>> {
   if (files.length === 0) return new Map();
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const format = await readObjectFormat(root);
   const paths: string[] = [];
   const objects = new Map<string, string>();

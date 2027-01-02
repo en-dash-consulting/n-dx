@@ -25,6 +25,7 @@ import { explainSelection, collectCompletedIds, computeTimestampUpdates, enclosi
 import type { HenchConfig, RunRecord, RunCommitRecord, RunCommitItemMismatch,RunCompletionHold, RunLoopPosition, RunMemoryStats, RunReviewPlan, RunEscalation, RunSessionRecord, TaskBrief, TurnTokenUsage, TestGateResult, UnsavedFile } from "../../schema/index.js";
 import { FAILED_RUN_STATUSES } from "../../schema/index.js";
 import type { ReviewerVendor, RunReviewMode } from "../../schema/index.js";
+import { hearClosedTerminal } from "../../process/careful-stop.js";
 import { exec, getCurrentHead, execStdout } from "../../process/exec.js";
 import { execGitMutation } from "../../process/git-mutation.js";
 import { captureRunGitOrigin, checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
@@ -42,6 +43,7 @@ import {
   matchesProjectPath,
   parsePorcelainPath,
   porcelainSourcePath,
+  knownRepoPrefix,
   repoRelativePrefix,
 } from "../../store/artifacts.js";
 import { saveRun } from "../../store/runs.js";
@@ -737,9 +739,10 @@ async function endRunLog(projectDir: string, run: RunRecord): Promise<string | u
   const writer = _activeRunLog;
   _activeRunLog = null;
   setCapturedLineSink(null);
-  // A .gitignore that was unsaved before a --keep-unsaved run is not ours to edit.
-  const gitignore = run.unsavedBefore ? `${await repoRelativePrefix(projectDir)}.gitignore` : undefined;
-  const leaveGitignore = run.unsavedBefore?.some((file) => file.path === gitignore) ?? false;
+  // A .gitignore that was unsaved before a --keep-unsaved run is not ours to edit, nor one when git does not say which it is.
+  const prefix = run.unsavedBefore && await knownRepoPrefix(projectDir);
+  const leaveGitignore = run.unsavedBefore !== undefined
+    && (prefix === undefined || run.unsavedBefore.some((file) => file.path === `${prefix}.gitignore`));
 
   if (writer) {
     const failure = await writer.close();
@@ -1257,6 +1260,7 @@ export async function promptTestGateFailure(
   try {
     const answer = await new Promise<string>((resolve) => {
       const rl = makeInterface({ input: process.stdin, output: process.stdout });
+      hearClosedTerminal(rl);
 
       // Suspend outer SIGINT handlers while the prompt is open
       const savedListeners = process.listeners("SIGINT") as Array<(...args: unknown[]) => void>;
@@ -1675,6 +1679,7 @@ export async function readLineWithSuspendedSigint(
   }
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
 
   return new Promise<string | null>((resolve) => {
     let settled = false;
