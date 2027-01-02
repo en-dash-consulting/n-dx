@@ -80,16 +80,32 @@ export async function execCheckedGit(
   return carefulStop()?.git(kind, run) ?? run();
 }
 
+/**
+ * `env` so that neither git nor a git command in its hooks starts the automatic
+ * clean-up when git has an index of its own. The clean-up would take that one
+ * for the real index, and delete what is only staged there. In the environment,
+ * because the hook wrappers put the caller's settings back, `-c` ones left out.
+ */
+function withoutCleanUp(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv | undefined {
+  if (!env?.GIT_INDEX_FILE) return env;
+  const settings = [env.GIT_CONFIG_PARAMETERS, "'maintenance.auto=false'", "'gc.auto=0'"];
+  return { ...env, GIT_CONFIG_PARAMETERS: settings.filter(Boolean).join(" ") };
+}
+
 async function runCheckedGit(
   projectDir: string,
   args: string[],
   timeout: number,
-  env: NodeJS.ProcessEnv | undefined,
+  callerEnv: NodeJS.ProcessEnv | undefined,
   opts: CheckedGitOptions,
   call: GitCall | undefined,
 ): Promise<ExecResult> {
+  const env = withoutCleanUp(callerEnv);
   const hooks = opts.hooksPath === undefined
-    ? await prepareConfinedHooks(projectDir, opts.beforeCommit ? { beforeCommit: opts.beforeCommit } : {})
+    ? await prepareConfinedHooks(projectDir, {
+      ...(env?.GIT_INDEX_FILE ? { env } : {}),
+      ...(opts.beforeCommit ? { beforeCommit: opts.beforeCommit } : {}),
+    })
       .catch((err: unknown) => { throw opts.beforeCommit ? new CommitNotLookedAtError(err) : err; })
     : undefined;
   const hooksPath = opts.hooksPath ?? hooks?.hooksPath;
