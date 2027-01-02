@@ -4,7 +4,7 @@ type: "change"
 title: "The desktop app can read a project's plan, builds and results in one answer"
 slug: "the-desktop-app-can-read-a-project-s"
 summary: "The server gathers what the new desktop pages show (requests, builds, results, usage, code health, this computer) from the project's real records, in the words those pages use."
-intent: "The simplified desktop app needs one answer that says everything its pages show. This change adds `GET /api/app/state` to the project's server. It only reads. Design: the prototype Ryan reviewed page by page (local copy at `.local_testing/prototype/`, not committed; its README says why each page is as it is). How it is built: `.local_testing/PLAN.md`. What goes between server and pages: `.local_testing/contract.ts`. Read all three first; PLAN.md wins on architecture."
+intent: "The simplified desktop app needs one answer that says everything its pages show. This change adds `GET /api/app/state` to the project's server. It only reads. How it is built, and the rules every page and answer keeps to: `docs/architecture/desktop-new-look.md`. Read it first; it wins over any design note. What goes between server and pages: `packages/web/src/shared/app-contract.ts`, which this change's first task writes. The look and the words of the pages come from the prototype Ryan reviewed page by page, `mockups/ndx-graview-desktop/` on the branch `feat/ui-ux-prototype-refinement-fa4275`; its README says why each page is as it is."
 acceptanceCriteria:
   - "One request answers with every kind of record the pages draw, from the project's own files"
   - "Nothing in the answer is a sample or a guess; what could not be read is listed under gaps"
