@@ -34,7 +34,7 @@ import type {
   RuntimeEvent,
   FailureCategory,
 } from "../../prd/llm-gateway.js";
-import type { PermissionMode } from "../../schema/index.js";
+import type { PermissionMode, RunPlanUsage } from "../../schema/index.js";
 
 // ── SpawnConfig ──────────────────────────────────────────────────────────
 
@@ -305,6 +305,12 @@ export interface VendorAdapter {
    * @returns The session id, or `undefined` if this line has none
    */
   extractSessionId?(rawJson: unknown): string | undefined;
+
+  /**
+   * How much of the plan one parsed line says is used, at most once for each
+   * window. Optional: an adapter whose vendor's stream never says omits it.
+   */
+  readPlanUsage?(rawJson: unknown): Array<Omit<RunPlanUsage, "recordedAt">>;
 
   /**
    * True for a raw line that ends the session's turn when the parser yields

@@ -69,6 +69,7 @@ export type {
   RunEscalation,
   RunReviewRound,
   RunReviewSpend,
+  RunPlanUsage,
   QuickReviewOutcome,
   QuickReviewStage,
   RunQuickCheckRecord,

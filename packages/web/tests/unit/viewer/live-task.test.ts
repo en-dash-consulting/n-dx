@@ -66,6 +66,14 @@ describe("reading the task page", () => {
     expect(selectRun([], null)).toBeNull();
   });
 
+  it("draws the start of the test gate as a plain line, and no verdict", () => {
+    const started = ev(2, "gate_started", "Running the full test suite", { detail: "pnpm test" });
+    expect(stepRows([started, ev(3, "gate", "Test gate passed", { ok: true })], true)[0]).toMatchObject({
+      status: "info", summary: "Running the full test suite", detail: "pnpm test",
+    });
+    expect(afterRunItems(run(), [started])[0]).toMatchObject({ key: "gates", state: "pending" });
+  });
+
   it("numbers runs from the first and keeps other query parameters", () => {
     const s = snapshot();
     expect(runPosition(s.runs, "r2")).toEqual({ n: 2, m: 2 });

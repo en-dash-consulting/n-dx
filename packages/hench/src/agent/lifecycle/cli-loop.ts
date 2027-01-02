@@ -26,7 +26,7 @@ import { codexGuardLimitations } from "./codex-policy.js";
 import { CodexManagedUsage } from "./codex-managed-usage.js";
 import { createHash } from "node:crypto";
 import type { PRDStore } from "../../prd/rex-gateway.js";
-import type { PermissionMode, RetryConfig, RunRecord, RunReviewSpend, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
+import type { PermissionMode, RetryConfig, RunPlanUsage, RunRecord, RunReviewSpend, TokenUsage, ToolCallRecord, TurnTokenUsage } from "../../schema/index.js";
 import { validateCompletion, formatValidationResult } from "../../validation/completion.js";
 import { isFinalizeReadyParent } from "../../validation/finalize-ready.js";
 import { toolRexAppendLog } from "../../tools/rex.js";
@@ -272,6 +272,8 @@ export interface SpawnResult {
   toolCalls: ToolCallRecord[];
   tokenUsage: { input: number; output: number; cacheCreationInput?: number; cacheReadInput?: number };
   turnTokenUsage: TurnTokenUsage[];
+  /** The last thing the stream said of each plan window. Absent when it said nothing. */
+  planUsage?: RunPlanUsage[];
   summary?: string;
   error?: string;
   costUsd?: number;
@@ -1489,6 +1491,12 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       result.turnCapExceeded = { maxTurns: maxTurns || turns, turns };
     }
 
+    function notePlanUsage(rawJson: unknown): void {
+      const said = adapter.readPlanUsage?.(rawJson) ?? [];
+      const recordedAt = new Date().toISOString();
+      result.planUsage = latestPlanUsage(result.planUsage, said.map((row) => ({ ...row, recordedAt })));
+    }
+
     function processLine(line: string): void {
       if (stopReason === "fork-identity") return;
       // Step 1: Parse the line through the adapter for event classification.
@@ -1592,6 +1600,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
       try {
         const rawJson = JSON.parse(line);
         captureSessionId(rawJson);
+        notePlanUsage(rawJson);
         if (rawJson && typeof rawJson === "object") noteVendorTurnCap(rawJson);
         const tokenEvent = managedUsage
           ? managedUsage.observe(rawJson, turnCounter.value || 1)
@@ -1642,6 +1651,7 @@ async function spawnVendorProcess(opts: SpawnWithAdapterOptions): Promise<SpawnR
         try {
           const rawJson = JSON.parse(line);
           captureSessionId(rawJson);
+          notePlanUsage(rawJson);
           if (rawJson && typeof rawJson === "object") noteVendorTurnCap(rawJson);
           if (managedUsage) {
             const event = managedUsage.observe(rawJson, turnCounter.value || 1);
@@ -1694,6 +1704,13 @@ interface AccumulatedState {
   toolCalls: ToolCallRecord[];
   turnTokenUsage: TurnTokenUsage[];
   tokenUsage: SpawnResult["tokenUsage"];
+  planUsage?: RunPlanUsage[];
+}
+
+/** One row for each window: `later` replaces what `earlier` says of the same one. */
+function latestPlanUsage(earlier: RunPlanUsage[] | undefined, later: RunPlanUsage[] | undefined): RunPlanUsage[] | undefined {
+  if (!later?.length) return earlier;
+  return [...(earlier ?? []).filter((row) => !later.some(({ window }) => window === row.window)), ...later];
 }
 
 function createAccumulatedState(): AccumulatedState {
@@ -1710,6 +1727,7 @@ function accumulateResult(state: AccumulatedState, result: SpawnResult): void {
   state.toolCalls = state.toolCalls.concat(result.toolCalls);
   state.turnTokenUsage = state.turnTokenUsage.concat(result.turnTokenUsage);
   state.tokenUsage = addTokenUsage(state.tokenUsage, result.tokenUsage);
+  state.planUsage = latestPlanUsage(state.planUsage, result.planUsage);
 }
 
 /** Copy accumulated state into the run record. */
@@ -1722,6 +1740,7 @@ function syncRunFromAccumulated(
   run.toolCalls = state.toolCalls;
   run.tokenUsage = state.tokenUsage;
   run.turnTokenUsage = state.turnTokenUsage;
+  if (state.planUsage) run.planUsage = state.planUsage;
   run.retryAttempts = attempt > 0 ? attempt : undefined;
 }
 

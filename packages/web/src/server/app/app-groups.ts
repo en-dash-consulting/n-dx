@@ -1,0 +1,154 @@
+/**
+ * The groups of records in the desktop app's answer, each kept per workspace
+ * until what it was read from changes.
+ *
+ * To add a group: give {@link Slot} another `Kept<Group>`, and read it in
+ * {@link groupsFor} with a key that holds everything it depends on, watching
+ * each file before opening it. One that can be slow or fail on its own is read
+ * in the background instead: see `care-groups.ts`.
+ *
+ * @module web/server/app/app-groups
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveLayout } from "@n-dx/llm-client";
+import { isRecord } from "../../shared/index.js";
+import { loadPRDSync, prdCopyPath } from "../prd-io.js";
+import { errorMessage } from "../response-utils.js";
+import { loadPrdModel, prdLayout, resolveActor, rexDirHoldsPrd } from "../rex-gateway.js";
+import type { RuleNode } from "../rex-gateway.js";
+import { dashboardExecutionsFor } from "../routes-hench.js";
+import { projectNameOf } from "../routes-project.js";
+import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf, type LiveLock } from "../run-liveness.js";
+import { maxFailedAttemptsOf } from "../stuck-tasks.js";
+import type { ServerContext } from "../types.js";
+import { WorkspaceScoped } from "../workspace-scoped.js";
+import type { JudgedRun } from "./builds.js";
+import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
+import { dayHere } from "./day-here.js";
+import { groupOf, type Group } from "./group.js";
+import { Kept, type ReadFiles } from "./kept.js";
+import type { ProjectFacts } from "./product.js";
+import type { RunFacts } from "./run-facts.js";
+import { RunFiles } from "./run-files.js";
+import { composePlan, composeWork, type PlanRead, type ReadPlan } from "./state.js";
+import { Whereabouts } from "./where.js";
+
+/** One workspace's kept values: one of each, whatever happens. */
+class Slot {
+  readonly project = new Kept<{ facts: Omit<ProjectFacts, "title">; unread: boolean }>();
+  readonly plan = new Kept<ReadPlan & { group: Group }>();
+  readonly runs = new RunFiles();
+  readonly stuckAfter = new Kept<number>();
+  readonly where = new Whereabouts();
+  readonly work = new Kept<Group>();
+  readonly code = new CodeGroup();
+  readonly usage = new UsageGroup();
+  readonly computer = new ComputerGroup();
+}
+
+const slots = new WorkspaceScoped<Slot>(() => new Slot());
+
+/** Forget what is kept for a workspace the server no longer serves. */
+export function dropAppGroups(ctx: Pick<ServerContext, "workspace" | "projectDir">): void {
+  slots.delete(ctx);
+}
+
+/** Workspaces with something kept. @internal for tests */
+export function keptWorkspaceCount(): number {
+  return slots.size;
+}
+
+/** `now` says which day it is, whether a build still reports, and what is due to be looked at again. */
+export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]> {
+  const slot = slots.get(ctx);
+  const { projectDir, rexDir } = ctx;
+  const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
+  const project = await slot.project.get(projectDir, (files) => {
+    files.watch(join(projectDir, "package.json"));
+    const { name, description, unread } = projectNameOf(projectDir);
+    return { facts: { name, description: description ?? undefined }, unread };
+  });
+
+  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
+  const plan = await slot.plan.get(JSON.stringify([rexDir, held, me]), async (files) => {
+    const read = composePlan(held === "v2" ? await readPlan(rexDir, files) : { of: held }, me);
+    return { ...read, group: groupOf(read.product) };
+  });
+
+  const { henchDir } = resolveLayout(projectDir);
+  const { runs, broken, silent, id: runsId } = await slot.runs.read(join(henchDir, "runs"), projectDir);
+  const judged = judge(runs, henchDir, projectDir, now);
+  const stuckAfter = await slot.stuckAfter.get(henchDir, (files) => readStuckAfter(join(henchDir, "config.json"), files));
+  const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+  slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
+
+  const today = dayHere(now);
+  const key = [plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today];
+  const work = await slot.work.get(JSON.stringify(key), () => groupOf(composeWork({
+    project: project.value.facts,
+    unreadName: project.value.unread,
+    plan: plan.value,
+    building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+    unreadRuns: broken,
+    unreadLogs: silent,
+  })));
+  const at = now.getTime();
+  return [work.value, plan.value.group, ...await Promise.all([
+    slot.code.get(ctx, at),
+    slot.usage.get(ctx, judged, `${runsId}`, at),
+    slot.computer.get(ctx, project.value.facts.name, judged, at),
+  ])];
+}
+
+/** Whether each run still recorded as going really is, by the rule the Live page uses. */
+function judge(runs: readonly RunFacts[], henchDir: string, projectDir: string, now: Date): JudgedRun[] {
+  let locks: LiveLock[] | undefined;
+  const context = {
+    // Only a record without a process id needs them.
+    get liveLocks(): LiveLock[] {
+      return (locks ??= collectLiveLocks(locksDirOf(henchDir)));
+    },
+    now: now.getTime(),
+  };
+  return runs.map((run) => (run.status === "running"
+    ? { ...run, liveness: judgeRunLiveness(livenessInputOf(run), context, dashboardExecutionsFor(projectDir)).liveness }
+    : run));
+}
+
+function readStuckAfter(path: string, files: ReadFiles): number {
+  files.watch(path);
+  if (!existsSync(path)) return maxFailedAttemptsOf(null);
+  try {
+    const config: unknown = JSON.parse(readFileSync(path, "utf-8"));
+    return maxFailedAttemptsOf(isRecord(config) ? config : null);
+  } catch (err) {
+    console.warn(`[app-state] build settings could not be read: ${errorMessage(err)}`);
+    return maxFailedAttemptsOf(null);
+  }
+}
+
+/**
+ * The plan from the server's parsed copy, which its watcher keeps current.
+ * Reading a large plan from its files takes seconds, so that is only for a
+ * project whose copy is not written yet, and what comes of it is not kept.
+ */
+async function readPlan(rexDir: string, files: ReadFiles): Promise<PlanRead> {
+  files.watch(prdCopyPath(rexDir));
+  try {
+    const copy = loadPRDSync(rexDir);
+    // A copy without the product layer was written before the plan was migrated.
+    if (copy?.product) {
+      const tree = { product: copy.product, changes: copy.items as unknown as RuleNode[] };
+      return { of: "plan", title: copy.title, tree, unread: copy.unread ?? 0 };
+    }
+    files.doNotKeep();
+    const { title, tree, warnings } = await loadPrdModel(rexDir);
+    return { of: "plan", title, tree, unread: warnings.filter((w) => w.skipped).length };
+  } catch (err) {
+    files.doNotKeep();
+    console.warn(`[app-state] plan could not be read: ${errorMessage(err)}`);
+    return { of: "broken" };
+  }
+}

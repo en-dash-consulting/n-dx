@@ -4076,6 +4076,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         testMaxWorkers: config?.testGate?.maxWorkers,
         // Taken per command, inside this call: never across the prompt below.
         validationSlot,
+        onStart: (command) => emitRunEvent("gate_started", "Running the full test suite", { detail: command }),
       });
 
       run.testGate = {

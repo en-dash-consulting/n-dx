@@ -38,6 +38,7 @@ function prdMd(title: string): string {
 function driverScript(repo: string, key: string, resultPath: string): string {
   return `
 import { writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { startServer } from ${JSON.stringify(SERVER_ENTRY_URL)};
 const { port } = await startServer(${JSON.stringify(repo)}, 0, {});
 const base = "http://127.0.0.1:" + port;
@@ -70,6 +71,17 @@ out.slotStatus = JSON.parse((await probe("/w/" + key + "/api/status")).text).pro
 out.headerStatus = JSON.parse((await probe("/api/status", { "x-ndx-workspace": key })).text).projectDir;
 out.anchorPrd = JSON.parse((await probe("/data/prd.json")).text).title;
 out.slotPrd = JSON.parse((await probe("/w/" + key + "/data/prd.json")).text).title;
+// The desktop app's answer names the project after its folder here: no package.json, a v1 plan.
+const appProject = async (path) => JSON.parse((await probe(path)).text).nodes[0].label;
+out.anchorApp = await appProject("/api/app/state");
+out.slotApp = await appProject("/w/" + key + "/api/app/state");
+// A page elsewhere that resolves to loopback is refused as on every route.
+out.appForeignHost = await new Promise((done, fail) => {
+  request({ host: "127.0.0.1", port, path: "/api/app/state", setHost: false, headers: { Host: "evil.example" } }, (res) => {
+    res.resume();
+    done(res.statusCode);
+  }).on("error", fail).end();
+});
 const page = await probe("/w/" + key + "/prd");
 out.slotPage = { status: page.status, html: page.type.includes("text/html") };
 const bare = await probe("/w/" + key);
@@ -204,6 +216,12 @@ describe("/w/<key>/ dispatch through the real server", () => {
   it("/w/<wt>/data/prd.json is wt's tree and /data/prd.json is the anchor's", () => {
     expect(result.anchorPrd).toBe("Anchor PRD");
     expect(result.slotPrd).toBe("Feature PRD");
+  });
+
+  it("the desktop app's state is each worktree's own, behind the same Host gate", () => {
+    expect(result.anchorApp).toBe("app");
+    expect(result.slotApp).toBe("app-feature");
+    expect(result.appForeignHost).toBe(421);
   });
 
   it("the SPA is served under the slot, with and without a view, and at the anchor", () => {

@@ -17,4 +17,6 @@ priority: "high"
 source: "ndx-capture"
 blockedBy:
   - "dedcc14e-1397-437f-bf02-6783927efe37"
+  - "2c3f990b-07f5-47f1-9c86-a3be1831e929"
+  - "c54cf999-ed98-4b5c-a062-87410e8c321f"
 ---

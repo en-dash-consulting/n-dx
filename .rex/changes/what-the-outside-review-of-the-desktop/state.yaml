@@ -4,7 +4,14 @@ items:
     lastModified: "2027-01-01T22:12:30.044Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1136c2c2-9a6d-4bae-b0ec-5e06cd225850":
-    lastModified: "2026-12-31T20:38:53.016Z"
+    status: "completed"
+    startedAt: "2026-12-31T20:48:58.141Z"
+    completedAt: "2026-12-31T21:01:39.984Z"
+    endedAt: "2026-12-31T21:01:39.984Z"
+    activeIntervals: [{"end":"2026-12-31T21:01:39.984Z","start":"2026-12-31T20:48:58.141Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The app state answer says only what the records show: no name matching, damage is said while it lasts, skipped or unrun tests are named so, and open requests carry a turn or what holds them."
+    lastModified: "2026-12-31T21:01:39.984Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1ae5ee81-30eb-4f46-ad9f-a6a20a89f26f":
     lastModified: "2026-12-31T20:39:37.985Z"

@@ -1,0 +1,107 @@
+/**
+ * The two groups of records the desktop app gets from a project's plan and
+ * builds, and what it is told when either could not be read. Pure.
+ *
+ * @module web/server/app/state
+ */
+
+import type { AppGap } from "../../shared/index.js";
+import type { V2Tree } from "../rex-gateway.js";
+import type { JudgedRun } from "./builds.js";
+import type { GroupRecords } from "./group.js";
+import { planOf } from "./plan.js";
+import { composeProduct, composeProject, type ProjectFacts } from "./product.js";
+import { composeRequests, readRequests, type Building, type PlanRequests } from "./requests.js";
+
+/** What reading the plan came to. `unread` counts the records in it that could not be read. */
+export type PlanRead =
+  | { of: "plan"; title: string; tree: V2Tree; unread: number }
+  | { of: "none" | "old" | "broken" };
+
+/** The plan, read once: its product as a group, and its requests for {@link composeWork}. */
+export interface ReadPlan {
+  title?: string;
+  product: GroupRecords;
+  requests: PlanRequests;
+}
+
+/** `me` is the current git user, or null when that could not be told. */
+export function composePlan(read: PlanRead, me: string | null): ReadPlan {
+  const gaps = planGaps(read);
+  if (read.of !== "plan") return { product: { nodes: [], edges: [], gaps }, requests: { requests: [], owners: new Map() } };
+  const plan = planOf(read.tree);
+  return { title: read.title, product: { ...composeProduct(plan), gaps }, requests: readRequests(plan, me) };
+}
+
+export interface WorkFacts {
+  project: Omit<ProjectFacts, "title">;
+  plan: ReadPlan;
+  building: Building;
+  /** How many run records could not be read. */
+  unreadRuns: number | "all";
+  /** How many builds' logs could not be read. */
+  unreadLogs: number;
+  /** The file the project's name is in could not be read, or its name is not text. */
+  unreadName: boolean;
+}
+
+/** The project, and every request with what was built for it. */
+export function composeWork({ project, plan, building, unreadRuns, unreadLogs, unreadName }: WorkFacts): GroupRecords {
+  const astray = building.runs.filter((run) => runsHere(run) && !plan.requests.owners.has(run.taskId)).length;
+  const { nodes, edges, leftOut, firstKept } = composeRequests(plan.requests, building);
+  const all = [{ ...composeProject({ ...project, title: plan.title }), ...(firstKept ? { firstKept } : {}) }, ...nodes];
+  const sent = new Set([...plan.product.nodes, ...all].map((n) => n.id));
+  return {
+    nodes: all,
+    // A request can come after one that was left out.
+    edges: edges.filter((e) => sent.has(e.from) && sent.has(e.to)),
+    gaps: [
+      ...(unreadRuns !== 0 ? [{ about: "runs" as const, said: runsGap(unreadRuns) }] : []),
+      ...(unreadLogs > 0 ? [{ about: "logs" as const, said: logsGap(unreadLogs) }] : []),
+      ...(astray > 0 ? [{ about: "runs" as const, said: astrayGap(astray) }] : []),
+      ...(unreadName
+        ? [{ about: "code" as const, said: "The file that names this project could not be read, so its name or summary may be missing." }]
+        : []),
+    ],
+    more: leftOut > 0 ? { request: leftOut } : {},
+  };
+}
+
+/** A process of this computer is building it, also when it has gone quiet. */
+function runsHere(run: JudgedRun): boolean {
+  return run.liveness === "live" || (run.liveness === "unknown" && run.pid !== null);
+}
+
+function astrayGap(count: number): string {
+  return `${count === 1 ? "One build is" : `${count} builds are`} running that could not be matched to a request.`;
+}
+
+function runsGap(unread: number | "all"): string {
+  if (unread === "all") return "The records of this project's builds could not be read.";
+  return unread === 1 ? "The record of one build could not be read." : `The records of ${unread} builds could not be read.`;
+}
+
+function logsGap(unread: number): string {
+  return unread === 1 ? "The log of one build could not be read." : `The logs of ${unread} builds could not be read.`;
+}
+
+/** What a person is told is missing from the plan. */
+function planGaps(read: PlanRead): AppGap[] {
+  const said = planGap(read);
+  return said ? [{ about: "plan", said }] : [];
+}
+
+function planGap(read: PlanRead): string | null {
+  switch (read.of) {
+    case "none":
+      return "This project has no plan yet.";
+    case "old":
+      return "This project's plan is in an older format that this app can't show.";
+    case "broken":
+      return "This project's plan could not be read.";
+    case "plan":
+      if (read.unread === 1) return "One record in this project's plan could not be read.";
+      if (read.unread > 1) return `${read.unread} records in this project's plan could not be read.`;
+      return read.tree.product.length + read.tree.changes.length === 0 ? "This project's plan is empty so far." : null;
+  }
+}

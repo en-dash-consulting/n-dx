@@ -658,6 +658,12 @@ export interface TestGateOptions {
    * after admission.
    */
   validationSlot?: ValidationSlotRunOptions;
+  /**
+   * Called once, with the gate's command, after any wait for the slot and
+   * right before that command starts. Never for the re-run, nor when nothing
+   * runs (no changed files, a wait given up on).
+   */
+  onStart?: (command: string) => void;
 }
 
 /**
@@ -879,8 +885,9 @@ function parseVitestOutput(
 export async function runTestGate(
   options: TestGateOptions,
 ): Promise<TestGateResult> {
-  const { projectDir, filesChanged, testCommand, timeout = DEFAULT_TEST_GATE_TIMEOUT_MS, rerunTemplate, testMaxWorkers, validationSlot } = options;
-  const run = (cmd: string) => runGateCommand(cmd, projectDir, timeout, testMaxWorkers, validationSlot);
+  const { projectDir, filesChanged, testCommand, timeout = DEFAULT_TEST_GATE_TIMEOUT_MS, rerunTemplate, testMaxWorkers, validationSlot, onStart } = options;
+  const run = (cmd: string, onAdmitted?: TestGateOptions["onStart"]) =>
+    runGateCommand(cmd, projectDir, timeout, testMaxWorkers, validationSlot, onAdmitted);
 
   // Skip if no files were modified
   if (filesChanged.length === 0) {
@@ -894,7 +901,7 @@ export async function runTestGate(
 
   // Use provided command or default to pnpm test with JSON reporter
   const command = testCommand || "pnpm test --reporter=json";
-  const first = await run(command);
+  const first = await run(command, onStart);
   // A subset retry cannot certify coverage missing from the first attempt.
   if (first.result.excluded) return first.result;
   if (!rerunTemplate || first.result.passed || !first.result.ran || first.timedOut) {
@@ -1021,13 +1028,16 @@ async function runGateCommand(
   timeout: number,
   testMaxWorkers: number | undefined,
   slot: ValidationSlotRunOptions | undefined,
+  onAdmitted: TestGateOptions["onStart"],
 ): Promise<GateCommandOutcome> {
   const env = {
     ...withTestMaxWorkers(repoCommandEnv(projectDir), testMaxWorkers),
     NDX_TEST_GATE_REQUIRED: "1",
   };
-  const slotRun = await runInValidationSlot(slot, (withSlot) =>
-    executeGateCommand(command, withSlot({ cwd: projectDir, timeout, env })));
+  const slotRun = await runInValidationSlot(slot, (withSlot) => {
+    onAdmitted?.(command);
+    return executeGateCommand(command, withSlot({ cwd: projectDir, timeout, env }));
+  });
   if (!slotRun.ok) {
     return {
       output: "",
