@@ -111,9 +111,10 @@ async function isLikeOwn(
   return parents.join() === expected.join() && (!how.isStopped || /^N-DX(-\w+)?: /m.test(message));
 }
 
-/** Whether git was ended, by a signal or its time limit, and did not say no itself. */
+/** Whether git was ended, by a signal or its time or output limit, and did not say no itself. */
 function wasStopped(err: unknown): boolean {
-  return err instanceof RunInterruptedError || (err as { code?: unknown } | undefined)?.code === "ETIMEDOUT";
+  const { code, signal } = (err ?? {}) as { code?: unknown; signal?: unknown };
+  return err instanceof RunInterruptedError || Boolean(signal) || code === "ETIMEDOUT" || code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 }
 
 /** What is staged now, by path. */
@@ -286,10 +287,11 @@ export async function commitStagedWork(
   const operation = recorded?.length || keepUnsavedStart(projectDir) ? await operationName(projectDir) : null;
   if (operation) throw new Error(`git is in the middle of a ${operation}, and a commit now would become part of it`);
   if (!recorded?.length) {
-    return commitAndSettle(projectDir, async (handOver) => {
+    await commitAndSettle(projectDir, async (handOver) => {
       await execGitMutation(projectDir, args, timeout, undefined, await handOver({ env: process.env }));
-      keepUnsavedStart(projectDir)?.stagedOver.clear();
     }, []);
+    keepUnsavedStart(projectDir)?.stagedOver.clear();
+    return;
   }
 
   const paths = await stagedPathsExcept(projectDir, recorded);
@@ -300,9 +302,9 @@ export async function commitStagedWork(
       await resetEntries(projectDir, recorded.map(({ path }) => path), scratch, { env: scratch.env });
       await execGitMutation(projectDir, args, timeout, scratch.env, await handOver({ env: scratch.env }));
     });
-    // The commit holds what n-dx staged over them.
-    keepUnsavedStart(projectDir)?.stagedOver.clear();
   }, recorded);
+  // The commit holds what n-dx staged over them, also when git was ended after it had made it.
+  keepUnsavedStart(projectDir)?.stagedOver.clear();
 }
 
 const isStaged = (entry: DirtyEntry): boolean => entry.staged || entry.index === INTENT_TO_ADD;

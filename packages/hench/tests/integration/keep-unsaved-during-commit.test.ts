@@ -84,7 +84,7 @@ const inCommit = (commit: string): string[] =>
 describe("a file somebody stages while n-dx's commit runs", () => {
   const STAGES = person("echo 'second version' > app.txt", "git add app.txt", "echo 'third version' > app.txt");
 
-  it.each(["pre-commit", "post-commit"])("keeps and names the version that is nowhere else, staged during the %s hook", async (hook) => {
+  it.each(["pre-commit", "commit-msg", "post-commit"])("keeps and names the version that is nowhere else, staged during the %s hook", async (hook) => {
     p.leaveUnsavedFiles();
     p.hook(hook, ...STAGES);
     p.cli.script(p.agent());
