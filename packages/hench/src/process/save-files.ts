@@ -39,7 +39,7 @@ const INDEX_TRIES = 25;
 const INDEX_WAIT_MS = 200;
 
 /** A file as the page showed it. `staged` names another staged version that may be replaced. */
-export type FileToSave = Pick<FileVersion, "path" | "fingerprint" | "staged">;
+export type FileToSave = Pick<FileVersion, "path" | "fingerprint" | "staged" | "mine">;
 
 /** Makes the refusal of this save, with every file as it is now. */
 type Refuse = (code: RefusalCode, message: string, files: readonly string[], cause?: unknown, advice?: string) => FilesNotSaved;
@@ -142,11 +142,15 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
   return aloneInFolder(projectDir, async () => {
     const { root, trackMode } = await placeIn(projectDir);
     const paths = files.map(({ path }) => path);
-    const now: FileVersion[] = files.map(({ path, fingerprint }) => ({ path, fingerprint }));
+    const now: FileVersion[] = files.map(({ path, fingerprint, mine }) => ({ path, fingerprint, ...(mine ? { mine } : {}) }));
     const refuse: Refuse = (code, message, about, cause, advice) => new FilesNotSaved(code, message, about, now, cause, advice);
     /** Look at the files again, and name those that are not as they were shown. */
     const changedSince = async (): Promise<string[]> => {
-      for (const version of now) version.fingerprint = await fingerprintAt(root, trackMode, version.path);
+      for (const [i, version] of now.entries()) {
+        version.fingerprint = await fingerprintAt(root, trackMode, version.path);
+        // What is there instead is theirs, unless a hook ran: then it is set again.
+        if (version.fingerprint !== files[i]!.fingerprint) delete version.mine;
+      }
       return files.filter(({ fingerprint }, i) => now[i]!.fingerprint !== fingerprint).map(({ path }) => path);
     };
 
@@ -228,7 +232,8 @@ interface Saving {
 
 async function commit({ projectDir, root, saving, head, handed, index, scratch, now, changedSince, refuse }: Saving): Promise<void> {
   const mine = new Map<string, string>();
-  for (const { path } of now) mine.set(path, await keepVersion(root, path));
+  // One that a hook changed an earlier time has the version from before that.
+  for (const version of now) mine.set(version.path, version.mine ?? await keepVersion(root, version.path));
   const early = await changedSince();
   if (early.length > 0) throw refuse("changed-since", "These files changed since they were shown.", early, undefined, "Look at them, then try again.");
 

@@ -148,6 +148,8 @@ export interface FileShown {
   fingerprint: string;
   /** Another version prepared in git that saving this one replaces. Only ever from a refusal that said so. */
   staged?: string;
+  /** Their version from before it changed while the project's own check ran, for `my-version-back`. Only ever from a refusal. */
+  mine?: string;
 }
 
 /** Unsaved files that can be saved in the project from the page, and what there is to say of them. */
@@ -206,7 +208,7 @@ export interface AppActs {
    */
   "save-files": { id: string; files: FileShown[] };
   /**
-   * Puts the person's version of these files back after the project's own check changed them, and saves nothing.
+   * Puts the person's version of these files back after they changed while the project's own check ran, and saves nothing.
    * `fingerprint` is of the changed version, and `mine` is as the refusal of `save-files` gave it.
    */
   "my-version-back": { id: string; files: Array<{ path: string; fingerprint: string; mine: string }> };

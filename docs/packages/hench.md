@@ -412,11 +412,12 @@ hench unsaved put-mine-back --format=json .  # your version, after a commit hook
 `save` runs the project's commit hooks and commits exactly what the fingerprints
 are of. What a hook adds beside these files is left out of the commit. When a
 hook refuses or changes one of them, nothing is committed: the refusal has the
-new fingerprint and, as `mine`, what `put-mine-back` needs. It also refuses a
-file that changed since, is ignored, is gone or is in a repository of its own, a
-folder where a build runs or a merge is half done, and git without your name. A
-file with another version staged needs that version's `staged` from the refusal.
-What else is staged or unsaved stays as it was.
+new fingerprint and, as `mine`, what `put-mine-back` needs. Name `mine` too when
+you save the changed version, and it is kept if a hook changes that again. `save`
+also refuses a file that changed since, is ignored, is gone or is in a repository
+of its own, a folder where a build runs or a merge is half done, and git without
+your name. A file with another version staged needs that version's `staged` from
+the refusal. What else is staged or unsaved stays as it was.
 
 ### Save points
 

@@ -10,7 +10,6 @@ import { exec } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
 import type { FileShown, ToSave } from "../../shared/index.js";
 import { resolveOwnPackageCli } from "../own-cli.js";
-import type { FileNow } from "./save-files-refusals.js";
 import type { NotDone } from "./save-points.js";
 
 /** The project's own checks run with a save, and can run its tests. */
@@ -19,7 +18,7 @@ const MOST_OUTPUT = 64 * 1024 * 1024;
 
 /** `versions` has each file as it is now, for a second try. */
 export interface NoAnswer extends NotDone {
-  versions: FileNow[];
+  versions: FileShown[];
 }
 
 /** `found` and `more` are of `files`, and empty for the others. */
@@ -29,7 +28,7 @@ interface Done {
   more: number;
 }
 
-const isFile = (value: unknown): value is Record<string, unknown> & FileNow =>
+const isFile = (value: unknown): value is Record<string, unknown> & FileShown =>
   isRecord(value) && typeof value.path === "string" && typeof value.fingerprint === "string";
 
 /** With `given`, `files` lists none but those. */

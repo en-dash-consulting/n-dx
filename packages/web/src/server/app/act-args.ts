@@ -79,7 +79,9 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   "carry-on": named,
   "files-back": named,
   "files-fine": named,
-  "save-files": z.strictObject({ id, files: files(z.strictObject({ ...file, staged: id.optional() }, { error: MIXED_UP })) }, { error: MIXED_UP }),
+  "save-files": z.strictObject({
+    id, files: files(z.strictObject({ ...file, staged: id.optional(), mine: id.optional() }, { error: MIXED_UP })),
+  }, { error: MIXED_UP }),
   "my-version-back": z.strictObject({ id, files: files(z.strictObject({ ...file, mine: id }, { error: MIXED_UP })) }, { error: MIXED_UP }),
   "try-it": named,
   "stop-trying": z.strictObject({}, { error: MIXED_UP }),

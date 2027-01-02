@@ -30,7 +30,7 @@ export interface FileVersion {
   fingerprint: string;
   /** What is staged of it when that is another version: mode and object, or `deleted`. */
   staged?: string;
-  /** The version they had before a hook changed it, for `putMineBack`. */
+  /** The version they had before a hook changed it, for `putMineBack`. It goes along when the changed one is saved. */
   mine?: string;
 }
 

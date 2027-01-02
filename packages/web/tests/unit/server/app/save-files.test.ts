@@ -62,15 +62,19 @@ describe("why files were not saved", () => {
   it("the project's own check changed it: the changed version can be saved, or theirs put back", () => {
     const changed = [{ path: "notes.txt", fingerprint: "new", mine: "644:abc" }, logo];
     const it = reply(notSaved({ id: "R", files: [notes, logo] }, { code: "hook-changed", files: ["notes.txt"], versions: changed }));
-    expect(it.said).toBe("The project's own check changed notes.txt, so nothing was saved yet.");
+    // They may have typed in it themself while the check ran, and putting theirs back would go over that.
+    expect(it.said).toBe("notes.txt changed while the project's own check ran, so nothing was saved yet.");
     expect(it.ways).toEqual([
-      saves("Save the changed version", [{ path: "notes.txt", fingerprint: "new" }, logo]),
-      expect.objectContaining({ label: "Put my version back", act: "my-version-back", args: { id: "R", files: [changed[0]] } }),
+      saves("Save the changed version", changed),
+      {
+        label: "Put my version back", act: "my-version-back", args: { id: "R", files: [changed[0]] },
+        note: "It replaces what is in the file now, also what you typed meanwhile. Nothing is saved then.",
+      },
     ]);
     const gone = reply(notSaved({ id: "R", files: [notes] }, {
       code: "hook-changed", files: ["notes.txt"], versions: [{ path: "notes.txt", fingerprint: "<absent>", mine: "644:abc" }],
     }));
-    expect(gone.ways.map(({ label }) => label)).toEqual(["Put my version back"]);
+    expect(gone.ways).toEqual([expect.objectContaining({ label: "Put my version back", note: "Nothing is saved then." })]);
   });
 
   it("offers the other files when only some can't be saved", () => {
@@ -89,7 +93,7 @@ describe("the arguments", () => {
   it("need at least one file, each with what the page showed", () => {
     expect(argsOf("save-files", { id: "R", files: [logo] })).toEqual({ args: { id: "R", files: [logo] } });
     expect(argsOf("save-files", { id: "R", files: [] })).toEqual({ refused: "Choose a file first." });
-    for (const files of [[{ path: "a" }], [{ ...logo, mine: "x" }], Array.from({ length: 201 }, (_, i) => ({ ...logo, path: `${i}` }))]) {
+    for (const files of [[{ path: "a" }], [{ ...logo, other: "x" }], Array.from({ length: 201 }, (_, i) => ({ ...logo, path: `${i}` }))]) {
       expect(argsOf("save-files", { id: "R", files })).toHaveProperty("refused");
     }
     expect(argsOf("my-version-back", { id: "R", files: [logo] })).toHaveProperty("refused");

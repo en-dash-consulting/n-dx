@@ -13,17 +13,12 @@ import { buildAgain } from "./build-refusals.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
 
-/** A file as it is now, and the version they had before the project's own check changed it. */
-export interface FileNow extends FileShown {
-  mine?: string;
-}
-
 export interface NotSaved {
   code: string;
   /** The files it is about. */
   files: readonly string[];
   /** Every file that was to be saved, as it is now. */
-  versions: readonly FileNow[];
+  versions: readonly FileShown[];
 }
 
 const one = <T>(files: readonly unknown[], it: T, them: T): T => (files.length === 1 ? it : them);
@@ -31,11 +26,14 @@ const NOTHING = "nothing was saved";
 /** hench's word for a file that is not there. */
 const ABSENT = "<absent>";
 
-const save = (id: string, label: string, files: readonly FileNow[], note?: string): WayOn => ({
-  label, act: "save-files", args: { id, files: files.map(({ path, fingerprint, staged }) => ({ path, fingerprint, ...(staged ? { staged } : {}) })) },
-  ...(note ? { note } : {}),
+const save = (id: string, label: string, files: readonly FileShown[], note?: string): WayOn => ({
+  label, act: "save-files", ...(note ? { note } : {}),
+  args: {
+    id, files: files.map(({ path, fingerprint, staged, mine }) => (
+      { path, fingerprint, ...(staged ? { staged } : {}), ...(mine ? { mine } : {}) })),
+  },
 });
-/** As it was asked for, without the versions of theirs hench kept. */
+/** As it was asked for. */
 const again = ({ id, files }: AppActs["save-files"]): WayOn => save(id, "Try again", files);
 
 const refuse = (said: string, ways: WayOn[], more: ConstructorParameters<typeof ActRefused>[3] = {}): ActRefused =>
@@ -109,15 +107,18 @@ export function notSaved(asked: AppActs["save-files"], { code, files, versions }
   }
 }
 
-function changedByCheck(id: string, names: string, versions: readonly FileNow[]): ActRefused {
-  const changed = versions.filter((file) => file.mine !== undefined), isGone = versions.some((file) => file.fingerprint === ABSENT);
+function changedByCheck(id: string, names: string, versions: readonly FileShown[]): ActRefused {
+  const changed = versions.filter((file) => file.mine !== undefined), gone = versions.filter((file) => file.fingerprint === ABSENT);
+  const replaced = one(changed, "It replaces what is in the file", "They replace what is in the files");
   const back: WayOn = {
     label: one(changed, "Put my version back", "Put my versions back"), act: "my-version-back",
-    args: { id, files: changed.map(({ path, fingerprint, mine }) => ({ path, fingerprint, mine })) }, note: "Nothing is saved then.",
+    args: { id, files: changed.map(({ path, fingerprint, mine }) => ({ path, fingerprint, mine })) },
+    note: `${gone.length < changed.length ? `${replaced} now, also what you typed meanwhile. ` : ""}Nothing is saved then.`,
   };
+  // Whether the check changed them or the person did while it ran can't be told.
   return refuse(
-    `The project's own check changed ${names}, so nothing was saved yet.`,
-    isGone ? [back] : [save(id, one(changed, "Save the changed version", "Save the changed versions"), versions), back],
+    `${names} changed while the project's own check ran, so nothing was saved yet.`,
+    gone.length > 0 ? [back] : [save(id, one(changed, "Save the changed version", "Save the changed versions"), versions), back],
   );
 }
 

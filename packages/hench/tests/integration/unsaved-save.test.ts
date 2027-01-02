@@ -190,6 +190,24 @@ describe("the project's own hooks", () => {
     },
   );
 
+  it("keeps their own version for going back to, however often a hook changes the file", async () => {
+    r.put("a.txt", "mine\n");
+    r.put("b.txt", "mine\n");
+    hook("pre-commit", "f=$(cat .git/next 2>/dev/null || echo a.txt)", "echo more >> $f", "echo b.txt > .git/next", "exit 1");
+    const first = await refused(async () => saveFiles(r.dir, await shown("a.txt", "b.txt")), ["a.txt"]);
+    // The second time it changes the other file, and what it did to the first one is not theirs either.
+    const { files, versions } = await refused(() => saveFiles(r.dir, first.versions), ["b.txt"]);
+    expect([files, versions.map(({ mine }) => typeof mine)]).toEqual([["b.txt"], ["string", "string"]]);
+    await putMineBack(r.dir, versions.map((file) => ({ ...file, mine: file.mine! })));
+    expect([r.read("a.txt"), r.read("b.txt")]).toEqual(["mine\n", "mine\n"]);
+
+    // What they typed since is theirs now.
+    const again = await refused(async () => saveFiles(r.dir, await shown("b.txt")), ["b.txt"]);
+    r.put("b.txt", "typed since\n");
+    const { code, versions: [typed] } = await refused(() => saveFiles(r.dir, again.versions));
+    expect([code, typed]).toEqual(["changed-since", (await shown("b.txt"))[0]]);
+  });
+
   it("does not put a version back over one that was edited since", async () => {
     r.put("notes.txt", "mine\n");
     hook("pre-commit", "echo theirs > notes.txt");

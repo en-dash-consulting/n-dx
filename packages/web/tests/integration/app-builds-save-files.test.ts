@@ -104,7 +104,7 @@ describe("before a build", () => {
     const { id, files } = await refusedOver({ "notes.txt": "the password is 1234\n" }), head = p.repo.head();
     hook("grep -q 1234 notes.txt || exit 0", "echo gone > notes.txt", "git add notes.txt");
     const reply = no(await save(id, files));
-    expect(reply.said).toBe("The project's own check changed notes.txt, so nothing was saved yet.");
+    expect(reply.said).toBe("notes.txt changed while the project's own check ran, so nothing was saved yet.");
     expect(await press(reply.ways[1])).toEqual({ ok: true, id });
     expect([p.repo.read("notes.txt"), p.repo.head()]).toEqual(["the password is 1234\n", head]);
     expect(await press(no(await save(id, files)).ways[0])).toEqual({ ok: true, id });
