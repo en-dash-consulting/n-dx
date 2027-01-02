@@ -26,7 +26,8 @@ export const NoPlan = ({ shop }: { shop: Shop }) => (shop.planless ? <Unread sho
 const WAYS: Record<Planless, { action: string; at: string }> = {
   "not set up": { action: "Set it up", at: "#get-started" },
   "no plan": { action: "Open the dashboard", at: "" },
-  "older plan": { action: "Open the dashboard", at: "" },
+  // With a plan in a single file, the dashboard's first page can be the form that sets n-dx up.
+  "older plan": { action: "Open the dashboard", at: "plan" },
 };
 /** The dashboard is not one of these pages, so the button is a page load and no link of the router's. */
 function GoesOn({ said, planless }: { said: string; planless: Planless }) {

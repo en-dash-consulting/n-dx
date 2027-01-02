@@ -28,7 +28,7 @@ const type = (words: string) => act(async () => {
 });
 
 const KINDS = Object.keys(PLANLESS) as Planless[];
-const WAY = { "not set up": ["Set it up", "/#get-started"], "no plan": ["Open the dashboard", "/"], "older plan": ["Open the dashboard", "/"] };
+const WAY = { "not set up": ["Set it up", "/#get-started"], "no plan": ["Open the dashboard", "/"], "older plan": ["Open the dashboard", "/plan"] };
 const GONE = ["/requests/x", "/building/x", "/result/x", "/ask/x", "/about/x"];
 const PATHS = ["/", "/about", "/about/changes", "/pending", "/ask", "/ask?said=Show%20the%20tides", ...GONE];
 const NOT_HERE = "Asking isn't possible in this project. What you typed is kept.";
