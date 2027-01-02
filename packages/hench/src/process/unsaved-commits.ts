@@ -165,7 +165,7 @@ export async function commitAndSettle(
       } catch (err) {
         if (wasStopped(err) && await settle(true)) return;
         await look.keepStaged();
-        throw err;
+        throw look.failureOf(err);
       }
       await settle(false);
     });

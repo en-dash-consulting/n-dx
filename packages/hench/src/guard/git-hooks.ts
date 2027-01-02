@@ -50,6 +50,18 @@ import type { CreateToolSandboxOptions } from "./sandbox.js";
  */
 export type BeforeCommit = (indexFile: string) => Promise<void>;
 
+/** The look at a commit could not be set up or answered, so git made none. What a look itself throws is not this. */
+export class CommitNotLookedAtError extends Error {
+  override readonly name = "CommitNotLookedAtError";
+
+  constructor(cause: unknown) {
+    super(`the commit could not be looked at: ${(cause as Error).message}`, { cause });
+  }
+}
+
+/** What the wrapper says when it gives up by itself. */
+const GAVE_UP = "n-dx could not check what this commit would hold";
+
 /** How often this process looks for the wrapper's question. */
 const ASKED_EVERY_MS = 20;
 /** How often the wrapper looks for the answer, ten times a second, before it gives up. */
@@ -63,9 +75,10 @@ export interface ConfinedHooks {
   readonly hooks: readonly string[];
   /**
    * Runs git and answers its `pre-commit` wrapper meanwhile. Throws what the
-   * look threw. Absent when nobody asked for a look.
+   * look threw, or a {@link CommitNotLookedAtError} when the wrapper got no
+   * answer. Absent when nobody asked for a look.
    */
-  answering?<T extends { exitCode: number | null }>(git: () => Promise<T>): Promise<T>;
+  answering?<T extends { exitCode: number | null; stderr: string }>(git: () => Promise<T>): Promise<T>;
   /** Remove the wrapper and scratch directories. Safe to call more than once. */
   dispose(): void;
 }
@@ -138,7 +151,7 @@ function askScript(wrapperDir: string): string[] {
   const dir = shQuote(shPath(wrapperDir));
   return [
     `ask=${dir}/look-$$`,
-    "refuse() { echo 'n-dx could not check what this commit would hold' >&2; exit 1; }",
+    `refuse() { echo '${GAVE_UP}' >&2; exit 1; }`,
     `printf '%s' "$GIT_INDEX_FILE" > "$ask.part" && mv "$ask.part" "$ask.ask" || refuse`,
     "tries=0",
     `while [ ! -e "$ask.answer" ]; do`,
@@ -146,12 +159,13 @@ function askScript(wrapperDir: string): string[] {
     `  [ -d ${dir} ] && [ "$tries" -le ${ANSWER_TRIES} ] || refuse`,
     "  sleep 0.1 2>/dev/null || sleep 1",
     "done",
-    `[ "$(cat "$ask.answer")" = yes ] || exit 1`,
+    `answer=$(cat "$ask.answer") || refuse`,
+    `[ "$answer" = yes ] || exit 1`,
   ];
 }
 
 /** Answer every question of the wrapper in `dir` for as long as `git` runs. */
-async function answerWhile<T extends { exitCode: number | null }>(
+async function answerWhile<T extends { exitCode: number | null; stderr: string }>(
   dir: string, look: BeforeCommit, git: () => Promise<T>,
 ): Promise<T> {
   let isOver = false;
@@ -159,14 +173,17 @@ async function answerWhile<T extends { exitCode: number | null }>(
   const answer = async (name: string): Promise<void> => {
     const asked = join(dir, name);
     let word = "yes";
+    let isLooking = false;
     try {
       const indexFile = readFileSync(asked, "utf-8");
       rmSync(asked);
+      isLooking = true;
       await look(indexFile);
     } catch (cause) {
-      failure ??= { cause };
+      failure ??= { cause: isLooking ? cause : new CommitNotLookedAtError(cause) };
       word = "no";
     }
+    if (isOver) throw new Error("git ended before the check was done");
     writeFileSync(`${asked}.part`, word);
     renameSync(`${asked}.part`, asked.replace(/\.ask$/, ".answer"));
   };
@@ -177,7 +194,7 @@ async function answerWhile<T extends { exitCode: number | null }>(
     }
   })().catch((cause: unknown) => {
     // The wrapper gets no answer then, and refuses.
-    failure ??= { cause };
+    failure ??= { cause: new CommitNotLookedAtError(cause) };
   });
   let result: T;
   try {
@@ -187,6 +204,9 @@ async function answerWhile<T extends { exitCode: number | null }>(
     await answers;
   }
   if (failure && result.exitCode !== 0) throw failure.cause;
+  if (result.exitCode !== 0 && result.stderr.includes(GAVE_UP)) {
+    throw new CommitNotLookedAtError(new Error("the commit hook could not ask n-dx, or got no answer"));
+  }
   return result;
 }
 

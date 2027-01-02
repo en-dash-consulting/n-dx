@@ -12,7 +12,7 @@
 
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { hasPreCommitHook } from "../guard/git-hooks.js";
+import { CommitNotLookedAtError, hasPreCommitHook } from "../guard/git-hooks.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
 import { getCurrentHead } from "./exec.js";
@@ -97,12 +97,21 @@ export class CommitLook {
     try {
       return await work();
     } catch (err) {
-      const cause = (err as Error).cause instanceof Error ? (err as Error).cause as Error : err as Error;
-      const refusal = err instanceof CommitRefusedError ? err : new CommitRefusedError(formatNotLookedAt(cause.message), { cause: err });
-      const start = keepUnsavedStart(this.projectDir);
-      if (start) start.refusedCommit = refusal.message;
-      throw refusal;
+      throw this.refusal(err);
     }
+  }
+
+  private refusal(err: unknown): CommitRefusedError {
+    const cause = (err as Error).cause instanceof Error ? (err as Error).cause as Error : err as Error;
+    const refusal = err instanceof CommitRefusedError ? err : new CommitRefusedError(formatNotLookedAt(cause.message), { cause: err });
+    const start = keepUnsavedStart(this.projectDir);
+    if (start) start.refusedCommit = refusal.message;
+    return refusal;
+  }
+
+  /** What to throw for a commit that failed with `err`: a refusal as well when the look never ran or got no answer. */
+  failureOf(err: unknown): unknown {
+    return err instanceof CommitNotLookedAtError ? this.refusal(err) : err;
   }
 
   /** The person's file whose content an object holds. */

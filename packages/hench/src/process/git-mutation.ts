@@ -2,7 +2,7 @@
 
 import { exec } from "./exec.js";
 import type { ExecResult } from "./exec.js";
-import { prepareConfinedHooks, type BeforeCommit } from "../guard/git-hooks.js";
+import { CommitNotLookedAtError, prepareConfinedHooks, type BeforeCommit } from "../guard/git-hooks.js";
 import { carefulStop, type GitCall, type GitKind } from "./careful-stop.js";
 
 /**
@@ -90,6 +90,7 @@ async function runCheckedGit(
 ): Promise<ExecResult> {
   const hooks = opts.hooksPath === undefined
     ? await prepareConfinedHooks(projectDir, opts.beforeCommit ? { beforeCommit: opts.beforeCommit } : {})
+      .catch((err: unknown) => { throw opts.beforeCommit ? new CommitNotLookedAtError(err) : err; })
     : undefined;
   const hooksPath = opts.hooksPath ?? hooks?.hooksPath;
   try {
