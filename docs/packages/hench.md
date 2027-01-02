@@ -294,7 +294,8 @@ passwords.
   commit: the run fails, names it, and it stays staged. The run also fails
   without a commit when n-dx cannot finish that look.
 - A file git ignored before the run is never committed, and what it held at the
-  start is not committed under another name either: the run fails and names it.
+  start is not committed under another name either: the run fails and names it,
+  also when it is only staged and no longer in the folder.
   When the agent committed one itself, the run fails and names the commit, also
   when a later commit took it out again. Content the last commit before the run
   held does not count, but content only an older one held does. Content of under

@@ -159,6 +159,45 @@ describe("a commit hook and a file git ignores", () => {
   });
 });
 
+describe("what the agent staged of a file git ignores, when the folder has something else", () => {
+  beforeEach(() => {
+    p.put(".gitignore", `${p.read(".gitignore")}secret.env\n`);
+    p.git("commit", "-qam", "ignore one");
+    p.put("secret.env", SECRET);
+  });
+
+  it.each([
+    ["a copy it deleted again", "copied.env", () => p.remove("copied.env")],
+    ["a copy it wrote over", "copied.env", () => p.put("copied.env", "NAME=\n")],
+    ["a file git tracks it changed back", "other.txt", () => p.put("other.txt", "other line one\nline two\n")],
+  ])("is refused: %s", async (_what, path, then) => {
+    const from = p.head();
+    p.cli.script(p.agent(() => {
+      p.put(path, SECRET);
+      p.git("add", path);
+      then();
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, p.head()]).toEqual(["failed", from]);
+    expect(run.error).toContain(`  ${path} (it holds the same as secret.env)`);
+  });
+
+  it("is refused also when the folder has the content and git's index does not", async () => {
+    p.cli.script(p.agent(() => {
+      p.put("copied.env", "NAME=\n");
+      p.git("add", "copied.env");
+      p.put("copied.env", SECRET);
+    }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("  copied.env (it holds the same as secret.env)");
+  });
+});
+
 describe("a copy of an unsaved draft", () => {
   const NAMED = /copy\.txt( in commit [0-9a-f]{8})? \(it holds the same as notes\.txt\)/g;
 

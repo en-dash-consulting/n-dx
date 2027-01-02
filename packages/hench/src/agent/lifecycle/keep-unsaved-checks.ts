@@ -177,7 +177,7 @@ export class KeepUnsavedChecks {
   /**
    * Before anything is staged or committed: a file git ignored at the start and
    * would now take fails the run, and nothing is committed. So does what it held
-   * under another name. A copy of an unsaved file is only named.
+   * under another name, in the folder or staged. A copy of an unsaved file is only named.
    */
   async refuseIgnored(): Promise<void> {
     const { run, projectDir } = this.opts;
@@ -188,14 +188,14 @@ export class KeepUnsavedChecks {
     const { root } = await readTreeFacts(projectDir);
     const found: string[] = [];
     const copies = new Map<string, string>();
-    for (const { path } of entries ?? []) {
+    for (const { path, staged, index } of entries ?? []) {
       if (isTheirs(path)) continue;
       if (wasIgnored(ignored, path)) {
         found.push(path);
         continue;
       }
       const object = await objectOf(join(root, path), ignored.format);
-      const original = ignored.held.get(object);
+      const original = ignored.held.get(object) ?? (staged ? ignored.held.get(index.split(" ")[1]!) : undefined);
       const draft = original === undefined ? await draftOf(projectDir, object) : undefined;
       if (original !== undefined) found.push(sameAs(path, original));
       if (draft !== undefined) copies.set(path, sameAs(path, draft));
