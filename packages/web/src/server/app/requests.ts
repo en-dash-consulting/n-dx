@@ -174,6 +174,7 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   const sent = [...staged.filter((s) => !isShut(s.stage)), ...shut.slice(0, CLOSED_REQUESTS_SENT)];
 
   const makers = makersOf(sent.flatMap((s) => s.its ?? []));
+  const unsettled = new Set([...(building.asked?.values() ?? [])].flatMap(({ filesKept }) => filesKept ?? []));
 
   const nodes: AppNode[] = [];
   const edges: AppEdge[] = [];
@@ -181,7 +182,7 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
     const steps = stepsOf(request, its), isComing = stage === "building" && !its?.runs.some(isLive), turn = turns.get(request);
     nodes.push({
       ...request.node, ...(turn ? { turn } : {}), stage, order, size: steps.length,
-      ...builtFields(request, its, stage, building), ...askedFields(asked, stage, isComing), ...toSaveField(its, asked, stage, building),
+      ...builtFields(request, its, stage, building), ...askedFields(asked, stage, isComing), ...toSaveField(its, asked, stage, building, unsettled),
     });
     edges.push(...request.edges);
     if (asked && isComing) {
@@ -283,15 +284,16 @@ const MOST_TO_SAVE = 200;
 
 /**
  * The person's files its last build is about, when that did not finish and as
- * long as they are unsaved. Those a build changed are decided on first. Of a
- * file the AI only named, no more is said than that.
+ * long as they are unsaved. Those a build of any request changed, which are the
+ * `unsettled`, are decided on first. Of a file the AI only named, no more is
+ * said than that.
  */
 function toSaveField(
-  builds: RequestBuilds | undefined, asked: AskedBuild | undefined, stage: RequestStage, { unsaved }: Building,
+  builds: RequestBuilds | undefined, asked: AskedBuild | undefined, stage: RequestStage, { unsaved }: Building, unsettled: ReadonlySet<string>,
 ): { toSave?: ToSave } {
   const last = builds?.runs[0], isOver = stage === "idea" || stage === "ready" || (stage === "out" && asked?.is === "stopped");
   if (!last || !isOver || isLive(last) || last.status === "completed") return {};
-  const files = filesAbout(last).filter((path) => !asked?.filesKept?.includes(path)).flatMap((path) => unsaved?.(path) ?? []);
+  const files = filesAbout(last).filter((path) => !unsettled.has(path)).flatMap((path) => unsaved?.(path) ?? []);
   if (files.length === 0) return {};
   const said = last.mentioned
     ? { said: `The AI mentioned ${listed(files.map(({ path }) => path))}, which ${files.length === 1 ? "isn't" : "aren't"} saved yet.` } : {};

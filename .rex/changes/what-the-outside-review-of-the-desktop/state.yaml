@@ -152,10 +152,14 @@ items:
     lastModified: "2027-01-02T06:45:44.506Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fd0f966e-b909-42e1-817c-093f3af52371":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2027-01-02T08:13:33.802Z"
-    activeIntervals: [{"start":"2027-01-02T08:13:33.802Z"}]
-    lastModified: "2027-01-02T08:13:35.418Z"
+    completedAt: "2027-01-02T08:54:43.217Z"
+    endedAt: "2027-01-02T08:54:43.217Z"
+    activeIntervals: [{"end":"2027-01-02T08:54:43.217Z","start":"2027-01-02T08:13:33.802Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "hench unsaved files|save|put-mine-back, the acts save-files and my-version-back, and the app's pages before a build and after one that stopped"
+    lastModified: "2027-01-02T08:54:43.217Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe97b757-2494-4cd9-876f-3dd6587e0109":
     status: "completed"

@@ -17,8 +17,10 @@ import { assistantsNow, runsNow } from "./app-groups.js";
 import { ASSISTANTS, type AssistantId } from "./assistants.js";
 import { whenStarted } from "./build-folder.js";
 import { checkedOf, fromCheck, fromRoute, noTests, notStarted, planUsedUp, signedOut, type Asked } from "./build-refusals.js";
+import { buildsIn } from "./build-store.js";
 import { canBeSaved } from "./hench-unsaved.js";
 import { ActRefused } from "./refusal.js";
+import { filesOf, savedOf, stagedOf } from "./stop-refusals.js";
 
 /** Its own sign-in check asks no model, and answers in about a second. */
 const STATUS_MS = 15_000;
@@ -65,7 +67,11 @@ export async function aheadRefusal(ctx: ServerContext, asked: Asked, step: strin
   const cantWork = ai ? await aiRefusal(ctx, asked, ai) : null;
   if (cantWork) return cantWork;
   const unsaved = fromCheck(asked, refusals, "");
-  if (unsaved) return withFilesToSave(unsaved, await canBeSaved(ctx.projectDir));
+  if (unsaved) {
+    // What a build changed of the person's own is decided on first, whichever request it was for.
+    const unsettled = new Set(buildsIn(ctx).flatMap(({ kept }) => [...filesOf(kept), ...savedOf(kept), ...stagedOf(kept)]));
+    return withFilesToSave(unsaved, await canBeSaved(ctx.projectDir, unsettled));
+  }
   return warnings.includes("no-test-command") && !asked.without.includes("no-tests") ? noTests(asked) : null;
 }
 

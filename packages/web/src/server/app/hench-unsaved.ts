@@ -65,10 +65,11 @@ export async function askUnsaved(
 export const logged = (act: string, { code, said }: NoAnswer): void =>
   console.warn(`[app-save] hench unsaved ${act} refused (${code}): ${said}`);
 
-/** The unsaved files that can be saved, for a build that was refused over them. Undefined when there are none or nobody can say. */
-export async function canBeSaved(projectDir: string): Promise<ToSave | undefined> {
+/** The unsaved files that can be saved, less the `unsettled`, for a build that was refused over them. Undefined when there are none or nobody can say. */
+export async function canBeSaved(projectDir: string, unsettled: ReadonlySet<string>): Promise<ToSave | undefined> {
   const answer = await askUnsaved(projectDir, "files");
   if (!answer.ok) logged("files", answer);
-  if (!answer.ok || answer.found.length === 0) return undefined;
-  return { files: answer.found, ...(answer.more > 0 ? { more: answer.more } : {}) };
+  const files = answer.ok ? answer.found.filter(({ path }) => !unsettled.has(path)) : [];
+  if (!answer.ok || files.length === 0) return undefined;
+  return { files, ...(answer.more > 0 ? { more: answer.more } : {}) };
 }

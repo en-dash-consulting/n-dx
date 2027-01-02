@@ -101,7 +101,7 @@ export function notSaved(asked: AppActs["save-files"], { code, files, versions }
     case "unreadable":
       return refuse(`n-dx can't read ${names}, so ${NOTHING}.`, [again(asked)]);
     case "not-noted":
-      return refuse(`${listed(all)} ${one(all, "is", "are")} saved in the project, but n-dx could not finish after that. Try again.`, [again(asked)]);
+      return refuse(`${listed(all)} ${one(all, "is", "are")} saved in the project, but n-dx could not finish after that. Try again.`, [save(id, "Try again", versions)]);
     case "no-answer":
       return refuse(`n-dx could not find out whether ${listed(all)} ${one(all, "was", "were")} saved. Trying again is safe.`, [again(asked)]);
     default:

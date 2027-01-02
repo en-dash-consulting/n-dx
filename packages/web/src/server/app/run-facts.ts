@@ -150,7 +150,7 @@ export function mentionedIn(text: string, paths: readonly string[]): string[] {
   let left = text.normalize("NFC");
   // The longest first, and each taken out once it is found: "my logo.png" does not name "logo.png" as well.
   for (const [name, path] of names.sort((a, b) => b[0].length - a[0].length)) {
-    const literal = name.normalize("NFC").replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+    const literal = name.normalize("NFC").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
     const sign = new RegExp(`(?<!${NAME}|\\.|${NAME}\\./)(?:\\./)?${literal}(?!${NAME}|\\.[\\p{L}\\p{N}_])`, "gu");
     const without = left.replace(sign, "\0");
     if (without !== left) found.add(path);

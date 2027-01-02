@@ -29,7 +29,7 @@ import {
 import { aloneInFolder, placeIn } from "./save-points.js";
 import { copyIndex, withScratchIndex, type ScratchIndex } from "./scratch-index.js";
 import { ABSENT } from "./tree-files.js";
-import { INTENT_TO_ADD, listDirtyEntries, readCommitEntries } from "./unsaved-files.js";
+import { clearMarks, INTENT_TO_ADD, listDirtyEntries, readCommitEntries } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 120_000;
 /** The project's hooks may run its tests. */
@@ -109,15 +109,18 @@ function messageFor(paths: readonly string[]): string {
 }
 
 /** Fill the scratch index with the newest commit and the files as they are in the folder. */
-async function handOver(root: string, head: string | undefined, paths: readonly string[], scratch: ScratchIndex): Promise<void> {
+async function handOver(
+  root: string, head: string | undefined, paths: readonly string[], committed: Entries, scratch: ScratchIndex,
+): Promise<void> {
   const git = (args: string[], input?: string): Promise<void> =>
     execGitMutation(root, args, GIT_TIMEOUT, scratch.env, { hooksPath: scratch.noHooks, ...(input === undefined ? {} : { input }) });
   const list = paths.map((path) => `${path}\0`).join("");
   // From a copy, so git knows which files are as they were without reading them all.
   if (head && existsSync(scratch.realIndex)) await copyIndex(scratch.realIndex, scratch.index);
   await git(head ? ["read-tree", "--reset", head] : ["read-tree", "--empty"]);
-  // An entry git was told not to look at would not take the file.
-  await git(["update-index", "-z", "--force-remove", "--stdin"], list);
+  // An entry git was told not to look at would not take the file. It stays there: git can take the mode and the line endings from it.
+  const tracked = paths.filter((path) => committed.has(path));
+  if (tracked.length > 0) await clearMarks(root, tracked, scratch.env, scratch.noHooks);
   await git(["update-index", "-z", "--add", "--replace", "--stdin"], list);
 }
 
@@ -167,10 +170,11 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
       const [committed, index] = [await readCommitEntries(root, head), await entriesIn(root)];
       const odd = inTheWay(paths, new Map([...committed, ...index]));
       if (odd.length > 0) throw refuse("in-the-way", "Git has a folder where these files are, or a file where their folder is.", odd);
-      await handOver(root, head, paths, scratch);
+      await handOver(root, head, paths, committed, scratch);
       const handed = await entriesIn(root, scratch.env);
       const others = await stagedOthers(projectDir, paths, handed, committed, index);
-      for (const version of now) if (others.has(version.path)) version.staged = others.get(version.path)!;
+      // `staged` in an answer lets that version be replaced, so before `staged-other` it is only what they agreed to already.
+      for (const [i, { path, staged }] of files.entries()) if (staged !== undefined && staged === others.get(path)) now[i]!.staged = staged;
 
       const changed = await changedSince();
       const isSecondPress = ({ path, staged }: FileToSave): boolean => staged !== undefined && others.has(path);
@@ -180,6 +184,7 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
       }
       const unasked = files.filter(({ path, staged }) => others.has(path) && (staged !== others.get(path) || changed.includes(path)));
       if (unasked.length > 0) {
+        for (const version of now) if (others.has(version.path)) version.staged = others.get(version.path)!;
         throw refuse("staged-other", "Git has another version of these files staged.", unasked.map(({ path }) => path));
       }
 
@@ -192,6 +197,11 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
         const restaged = paths.filter((path) => index.get(path) !== handed.get(path));
         if (restaged.length > 0) await setEntries(root, restaged, handed, scratch.noHooks);
       } catch (err) {
+        // What is staged is only behind the commit now, so the next try may replace it without asking.
+        for (const version of now) {
+          const staged = index.get(version.path);
+          if (staged !== handed.get(version.path)) version.staged = staged ?? "deleted";
+        }
         throw refuse(
           "not-noted", "The files are saved, but git's list of what is staged could not be written.", paths, err,
           "Run `git status` to see how it stands.",
