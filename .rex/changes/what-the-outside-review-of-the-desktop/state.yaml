@@ -1,7 +1,24 @@
 schema: "rex/v2"
 items:
   "05292a83-b8bc-42a4-9b3c-2e3b21ea7374":
-    lastModified: "2027-01-01T22:12:30.044Z"
+    status: "completed"
+    startedAt: "2027-01-02T04:53:44.382Z"
+    completedAt: "2027-01-02T05:42:51.938Z"
+    endedAt: "2027-01-02T05:42:51.938Z"
+    activeIntervals: [{"end":"2027-01-02T05:42:51.938Z","start":"2027-01-02T04:53:44.382Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The pre-commit wrapper looks at the index before git commits; staged copies and copied drafts stop the build; the brief forbids copying and moving unsaved files."
+    lastModified: "2027-01-02T05:42:51.938Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "0a55f9b7-8ade-4c40-97d8-b7c80e4a045f":
+    status: "completed"
+    startedAt: "2027-01-02T06:50:30.997Z"
+    completedAt: "2027-01-02T07:28:45.815Z"
+    endedAt: "2027-01-02T07:28:45.815Z"
+    activeIntervals: [{"end":"2027-01-02T07:28:45.815Z","start":"2027-01-02T06:50:30.997Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All seven points, each with tests, in commits 42d32b98a, 4adf68aa5 and 3b8bb6fba"
+    lastModified: "2027-01-02T07:28:45.815Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1136c2c2-9a6d-4bae-b0ec-5e06cd225850":
     status: "completed"
@@ -59,6 +76,16 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "A pressed notification's page waits until it has come or the person chose something else. A window opened again stays open, old sign-outs and another computer's failures hide nothing new, and the Dock follows the pages' rule for what is in line."
     lastModified: "2026-12-31T21:50:27.148Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "452ef692-4c66-4e2c-8767-fb3eba32bcf0":
+    status: "completed"
+    startedAt: "2027-01-02T06:05:09.371Z"
+    completedAt: "2027-01-02T06:36:23.494Z"
+    endedAt: "2027-01-02T06:36:23.494Z"
+    activeIntervals: [{"end":"2027-01-02T06:36:23.494Z","start":"2027-01-02T06:05:09.371Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Files in ignored folders are read at the start of a --keep-unsaved build and compared everywhere single ignored files are; what ignored files hold right before a pre-commit hook counts for that commit."
+    lastModified: "2027-01-02T06:36:23.494Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0":
     status: "completed"

@@ -268,7 +268,8 @@ passwords.
 - A run that ends without its commit unstages its own work; its files stay. A
   version or a permission that was staged while it ran, also by a commit hook,
   and is neither in the last commit nor in the file stays staged: the run names
-  the file, and a loop ends there. A `git rm --cached` made while it ran is
+  the file, and a loop ends there. A file that a commit hook changed in n-dx's
+  commit is brought up to date instead. A `git rm --cached` made while it ran is
   undone without a word: the file is there, so nothing is lost.
 - While somebody is in the middle of a merge, a rebase, a cherry-pick or the
   like, or the index got conflicts since the start, n-dx commits nothing, the run
@@ -283,22 +284,57 @@ passwords.
   commit counts as somebody. One that stashes, or resets to where it is, does
   not. Git's reflog says so; without one, only a commit that follows n-dx's is
   recognized.
-- A new file that holds the same as one that was unsaved is part of the build's
-  work: it is committed, and the run names it and stays completed. Content git
-  had before the run does not count. One a commit hook adds is taken out of the
-  commit again.
-- What a commit hook adds of a file git ignored, also under another name, is
-  taken out of n-dx's commit at once, and the run says so.
+- A file of the build that holds the same as one that was unsaved stops the run
+  before its commit. The run fails and names both files, and its work stays in
+  the folder. Save the original in git first; then commit the build's work as
+  well, or set it aside and build again. When the agent committed such a copy
+  itself, the run fails and names the commit. Content git had before the run
+  does not count. A copy is known whatever git does to the line ends of either
+  name. The run record has `unsavedRefusal` then, with the code
+  `unsaved-draft-copied` and each copy's `path`, `copyOf` and, when it is in a
+  commit, `commit`.
+- n-dx looks at what its commit would hold after the `pre-commit` hooks and
+  before git makes it. What a hook added of a file that was unsaved or ignored,
+  also under another name, is taken out, and the run says so. A tracked file that
+  got such content is committed as n-dx had it before the hook. A copy the build
+  itself made is in none of n-dx's commits, also not in the one of a review's
+  repairs or in the one `hench.commitMsgTimeoutMs` makes: git gets no such commit.
+- When a hook staged such a version and no file holds it any more, n-dx does not
+  commit: the run fails and names it. It stays staged where nothing else was
+  staged of that file. Otherwise what you staged stays, and the message has the
+  command that shows the hook's version, which git keeps for a while. The run
+  also fails without a commit when n-dx cannot finish that look, unless a later
+  commit of its work goes through.
 - A file git ignored before the run is never committed, and what it held at the
-  start is not committed under another name either: the run fails and names it.
+  start is not committed under another name either: the run fails and names it,
+  also when it is only staged and no longer in the folder.
   When the agent committed one itself, the run fails and names the commit, also
   when a later commit took it out again. Content the last commit before the run
   held does not count, but content only an older one held does. Content of under
   four characters, or `true`, `false` or `null`, does not count.
-- That goes by what each of those files held at the start. Not recognized under
-  another name: what an ignored file got while the build ran, what lies in a
-  folder git ignores as a whole, and a copy that was changed. Otherwise a build
-  that copies files from `public` to `dist` could never end. A new file is
+- The files in a folder git ignores as a whole count too, those of submodules
+  included. For them content an older commit held does not count either: an
+  output folder is often from an older version. Not read are `node_modules`,
+  `site-packages` and folders that are git repositories of their own.
+- A link git ignores, by itself or in such a folder, counts by its own text and
+  by what the file it leads to holds, as that file would in its place, also when
+  the file is outside the project. Not read is a link to a folder or to anything
+  else that is no regular file. Not counted is a link to a file of the project
+  that git does not ignore: that file has its own rules.
+- n-dx lists up to 200,000 files in those folders and reads the smallest first,
+  up to 16 MB each and 256 MB in all. A larger one is compared when something the
+  project would commit has its size, as long as it is as it was. A folder or file
+  that could not be read, listed to the end or compared is named, also as
+  `ignoredUnchecked` on the run record, each with its `path` and `why`
+  (`unreadable`, `too-many` or `changed`). The run goes on.
+- That goes by what each of those files held at the start, also when it was
+  moved, changed or deleted since. So a page the build writes and copies to
+  `dist` is no copy of anything. A file that an earlier build left in `dist` can
+  be: delete it there, then commit the build's work or build again.
+- Right before a `pre-commit` hook runs, what ignored files hold by then counts
+  as well, for that commit alone and except for what the commit has anyway.
+- Not recognized under another name: what an ignored file got while the build
+  ran, other than by such a hook, and a copy that was changed. A new file is
   committed when the build adds it although git's ignore rules name it. Look at
   a build's commit before you share it.
 - Commits on other branches, tags and refs made during the run are read too, by
@@ -307,7 +343,8 @@ passwords.
   recognized, nor a commit no branch, tag or ref leads to. What was committed
   before the run does not count, also when it is merged, pulled or rebased.
 - A copy of an ignored file under a name for which `.gitattributes` has another
-  filter is not recognized once it is committed.
+  filter is not recognized once it is committed. Of a file in an ignored folder,
+  and of one that changed since the start, no copy behind a filter is.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.

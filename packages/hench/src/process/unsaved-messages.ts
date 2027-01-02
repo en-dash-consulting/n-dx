@@ -2,11 +2,13 @@
  * What a `--keep-unsaved` run says about the person's files. The words blame
  * nobody: n-dx cannot know who changed them. They go onto the run record and
  * into the dashboard, so none holds a command or the path of the copy; a
- * terminal gets the command on a line of its own.
+ * terminal gets the command on a line of its own. The one exception is a
+ * version only git's object store holds: nothing but a command shows it.
  *
  * @module hench/process/unsaved-messages
  */
 
+import type { DraftCopy, IgnoredUnchecked } from "../schema/index.js";
 import { getCurrentHead } from "./exec.js";
 import { lostFromCopy } from "./unsaved-copy.js";
 import { wasIgnored } from "./unsaved-ignored.js";
@@ -45,8 +47,70 @@ export function withPutBackHint(projectDir: string, text: string, isTTY = Boolea
   return text.replace(COPY_KEPT, `${COPY_KEPT}\nTo get them back: ndx hench unsaved put-back ${start.runId}`);
 }
 
+const SAME_AS = "(it holds the same as ";
 /** A path and the person's file whose content it holds. */
-export const sameAs = (path: string, original: string): string => `${path} (it holds the same as ${original})`;
+export const sameAs = (path: string, original: string): string => `${path} ${SAME_AS}${original})`;
+
+/**
+ * What n-dx took out of its own commit after a hook put it there.
+ *
+ * @param what.putBack Files the commit has in n-dx's version instead of the hook's.
+ */
+export function formatTakenOut(
+  what: { unsaved: number; ignored: number; copies: readonly string[]; putBack?: readonly string[] },
+): string {
+  const out = [
+    ...(what.unsaved > 0 ? [`${what.unsaved} file(s) that were unsaved before the build`] : []),
+    ...(what.ignored > 0 ? [`${what.ignored} file(s) that git ignored before the build`] : []),
+    ...what.copies,
+  ];
+  return [
+    ...(out.length > 0 ? [`⚠ A commit hook added files to n-dx's commit; n-dx took ${out.join(" and ")} out of it.`] : []),
+    ...(what.putBack?.length
+      ? [`⚠ A commit hook changed files in n-dx's commit; n-dx took the hook's ${what.putBack.join(" and ")} out of it ` +
+        "and kept the version from before the hook."]
+      : []),
+  ].join("\n");
+}
+
+/** What a commit hook staged that was the person's alone and is in no file any more: n-dx makes no commit. */
+export function formatOnlyStaged(names: readonly string[]): string {
+  return "⚠ A commit hook staged these, and no file holds this version any more:\n" +
+    `${list(names)}\nThey were unsaved before the build, or git ignored them, or they hold the same as such a file. ` +
+    "n-dx did not commit.";
+}
+
+interface HookVersion { path: string; name: string; object: string }
+
+/**
+ * {@link formatOnlyStaged}, and where each version is now: `left` is staged,
+ * and git has the others under the name of their object.
+ */
+export function formatHookVersions(left: readonly HookVersion[], others: readonly HookVersion[]): string {
+  const parts = [formatOnlyStaged([...left, ...others].map(({ name }) => name).sort())];
+  if (left.length > 0) {
+    parts.push("These are still staged. Save them somewhere before you unstage them:", list(left.map(({ path }) => path).sort()));
+  }
+  if (others.length > 0) {
+    parts.push(
+      "The hook's version of these is not staged, because something else is staged of them or git could not write its index. " +
+        "Git still has it for a while, and this command shows it:",
+      list(others.map(({ path, object }) => `${path}: git cat-file -p ${object}`).sort()),
+    );
+  }
+  return parts.join("\n");
+}
+
+/** The build's own work holds what was the person's alone, so n-dx does not hand it to git. */
+export const formatNotHanded = (names: readonly string[]): string =>
+  `the commit would hold what was unsaved or ignored before the build: ${names.join(", ")}. ` +
+  "Save an unsaved one in git first, or take its content out of the build's file. One that git ignores and that is only left over " +
+  "from an earlier build can be deleted";
+
+/** n-dx could not say what its commit would hold. */
+export function formatNotLookedAt(reason: string): string {
+  return `⚠ n-dx could not check what its commit would hold, so it did not commit. The work is still in the folder. The reason: ${reason}`;
+}
 
 export interface UnsavedFilesNote {
   /** Recorded files that are not as they were. */
@@ -85,6 +149,10 @@ export async function formatUnsavedFilesTouched(projectDir: string, note: Unsave
   return parts.join("\n");
 }
 
+/** The way on for a file that holds the same as one git ignores. */
+const COPY_WAY_ON = "Where two files hold the same: if the one git ignores is only left over from an earlier build, delete it there. " +
+  "If it is private, take its content out of the other one. Then commit the build's work, or set it aside and build again.";
+
 /** Files git ignored at the start, or that hold what one of them held, that would go into a commit or did. */
 export function formatIgnoredFilesRefusal(uncommitted: readonly string[], committed: readonly string[]): string {
   const parts: string[] = [];
@@ -98,16 +166,39 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
   if (uncommitted.length > 0) {
     parts.push(
       "⚠ Git ignored these before the build, and a commit would take them now:\n" +
-        `${list(uncommitted)}\nn-dx did not commit them, because such a file can hold a password. The build's work is still in the folder.`,
+        `${list(uncommitted)}\nn-dx did not commit them, because such a file can hold a password. The build's work is still in the folder.` +
+        (uncommitted.some((name) => name.includes(SAME_AS)) ? `\n${COPY_WAY_ON}` : ""),
     );
   }
   return parts.join("\n");
 }
 
-/** New files that hold what a file held that was unsaved before; the run goes on. */
-export function formatDraftCopies(names: readonly string[]): string {
-  return "⚠ These new files hold the same as files that were unsaved before the build:\n" +
-    `${list(names)}\nThey count as the build's work, so its commit takes them along. Look at them before you share it.`;
+/** Files of the build that hold what a file held that was unsaved before. The run fails, and the person says what happens to them. */
+export function formatDraftCopies(copies: readonly DraftCopy[]): string {
+  const originals = (of: readonly DraftCopy[]): string => [...new Set(of.map(({ copyOf }) => copyOf))].join(", ");
+  const named = (of: readonly DraftCopy[]): string =>
+    list(of.map(({ path, copyOf, commit }) => sameAs(commit ? `${path} in commit ${commit.slice(0, 8)}` : path, copyOf)));
+  const committed = copies.filter(({ commit }) => commit);
+  const uncommitted = copies.filter(({ commit }) => !commit);
+  const parts: string[] = [];
+  if (committed.length > 0) {
+    parts.push(
+      "⚠ These files hold the same as files that were unsaved before the build, and they were committed while it was running:\n" +
+        `${named(committed)}\nThe commit was left as it is. Look at it before you share it.\n` +
+        `To keep it, save the originals in git as well: ${originals(committed)}.\n` +
+        "If you don't want it, take it back, save the originals and build again.",
+    );
+  }
+  if (uncommitted.length > 0) {
+    parts.push(
+      "⚠ These files hold the same as files that were unsaved before the build:\n" +
+        `${named(uncommitted)}\nn-dx did not commit, because the commit would hold what you have not saved in git yet. ` +
+        "The build's work is still in the folder.\n" +
+        `Save the originals in git first: ${originals(uncommitted)}.\n` +
+        "Then commit the build's work as well, or set it aside and build again.",
+    );
+  }
+  return parts.join("\n");
 }
 
 /** Files that stay staged at the end, because what is staged of them is nowhere else. */
@@ -152,10 +243,28 @@ export function formatCommittedElsewhere(names: readonly string[]): string {
 
 const MAX_IGNORED_NAMED = 10;
 
+/** The first of `paths` in one line, and how many more there are. */
+function firstOf(paths: readonly string[]): string {
+  const rest = paths.length - MAX_IGNORED_NAMED;
+  return `${paths.slice(0, MAX_IGNORED_NAMED).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
+
 /** One line for ignored files the build wrote and ignored folders that are gone; the run goes on. */
 export function formatIgnoredFilesChanged(paths: readonly string[]): string {
-  const rest = paths.length - MAX_IGNORED_NAMED;
-  const named = paths.slice(0, MAX_IGNORED_NAMED).join(", ");
-  return `Git ignores these, and they changed or are gone since the build started: ${named}` +
-    `${rest > 0 ? ` and ${rest} more` : ""}. n-dx kept no copy of them.`;
+  return `Git ignores these, and they changed or are gone since the build started: ${firstOf(paths)}. n-dx kept no copy of them.`;
+}
+
+const WHY_UNCHECKED: Record<IgnoredUnchecked["why"], (names: string) => string> = {
+  unreadable: (names) => `n-dx could not read these, which git ignores: ${names}.`,
+  "too-many": (names) => `n-dx could not look at every file in these folders, which git ignores, because there are too many: ${names}.`,
+  changed: (names) => `n-dx could not compare these large files, which git ignores, because they changed or are gone: ${names}.`,
+};
+
+/** What git ignores and n-dx could not read or compare; the run goes on. */
+export function formatUnchecked(unchecked: readonly IgnoredUnchecked[]): string {
+  const lines = (Object.keys(WHY_UNCHECKED) as IgnoredUnchecked["why"][]).flatMap((why) => {
+    const paths = unchecked.filter((one) => one.why === why).map(({ path }) => path);
+    return paths.length > 0 ? [`⚠ ${WHY_UNCHECKED[why](firstOf(paths))}`] : [];
+  });
+  return [...lines, "The build goes on, but n-dx can't tell when a commit holds the same as one of them."].join("\n");
 }

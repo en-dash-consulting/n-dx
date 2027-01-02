@@ -211,6 +211,7 @@ describe("a run over a person's unsaved files", () => {
     const prompt = [...cli.invocations[0]!.args, cli.invocations[0]!.stdin].join("\n");
     expect(prompt).toContain("## Files That Are Not Yours");
     for (const path of PERSONS) expect(prompt).toContain(`- ${path}`);
+    expect(prompt).toMatch(/Do not copy or move what is in them into another file either[^\n]*stop and say which one you need/);
 
     // Paths and hashes on the record, read back whole, and never content.
     const { loadRun } = await import("../../src/store/runs.js");

@@ -12,7 +12,8 @@ import { operationName } from "./git-operation.js";
 import { listDirtyEntries, type DirtyEntry } from "./unsaved-files.js";
 import { wasIgnored } from "./unsaved-ignored.js";
 import { formatIndexLeftAlone, sameAs } from "./unsaved-messages.js";
-import { draftOf, keepUnsavedStart } from "./unsaved-start.js";
+import { draftOriginals, ignoredOriginals } from "./unsaved-originals.js";
+import { keepUnsavedStart } from "./unsaved-start.js";
 
 type Recorded = ReadonlyArray<Pick<UnsavedFile, "path"> & Partial<UnsavedFile>>;
 
@@ -46,14 +47,16 @@ export async function sayIndexLeftAlone(
   const start = keepUnsavedStart(projectDir);
   const before = new Map(recorded.map(({ path, index }) => [path, index]));
   const theirs: string[] = [];
+  const objectIn = (index: string): string => index.split(" ")[1] ?? "";
+  const objects = staged.filter(({ path }) => !before.has(path)).map(({ index }) => objectIn(index)).filter(Boolean);
+  const originals = new Map([...await draftOriginals(projectDir, objects), ...await ignoredOriginals(projectDir, objects)]);
   for (const { path, index } of staged) {
     if (before.has(path)) {
       if (before.get(path) !== index) theirs.push(path);
       continue;
     }
     if (!start) continue;
-    const object = index.split(" ")[1] ?? "";
-    const original = start.ignored.held.get(object) ?? await draftOf(projectDir, object);
+    const original = originals.get(objectIn(index));
     if (wasIgnored(start.ignored, path)) theirs.push(path);
     else if (original !== undefined) theirs.push(sameAs(path, original));
   }

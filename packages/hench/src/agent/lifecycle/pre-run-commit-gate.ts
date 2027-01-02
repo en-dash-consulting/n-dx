@@ -19,6 +19,7 @@ import { measureChangeMagnitude } from "../analysis/change-magnitude.js";
 import type { ChangeMagnitude } from "../analysis/change-magnitude.js";
 import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
 import { execStdout, getCurrentHead } from "../../process/exec.js";
+import type { HandOver } from "../../process/unsaved-commit-look.js";
 import { commitAndSettle } from "../../process/unsaved-commits.js";
 import { recordUnsavedFiles } from "../../process/unsaved-files.js";
 import { commitTimeout } from "../../process/unsaved-start.js";
@@ -241,8 +242,9 @@ export const PLANNING_COMMIT_SUBJECT = "chore(prd): commit planning changes befo
  *
  * @param itemId The task about to run, for the `N-DX-Item` trailer; omitted
  *   when selection has not picked one yet.
+ * @param handOver With `--keep-unsaved`: has the commit looked at before git makes it.
  */
-async function commitPlanningChanges(projectDir: string, paths: string[], itemId?: string): Promise<void> {
+async function commitPlanningChanges(projectDir: string, paths: string[], itemId?: string, handOver?: HandOver): Promise<void> {
   // No paths would mean a bare `git commit`, which takes the whole index.
   if (paths.length === 0) throw new Error("no planning files to commit");
   const spec = (path: string) => `:(top,literal)${path}`;
@@ -259,6 +261,8 @@ async function commitPlanningChanges(projectDir: string, paths: string[], itemId
     projectDir,
     ["commit", "-m", PLANNING_COMMIT_SUBJECT, "-m", trailers, "--", ...pathspecs],
     commitTimeout(projectDir),
+    undefined,
+    await handOver?.({ paths: pathspecs }),
   );
 }
 
@@ -272,12 +276,12 @@ async function commitPlanningBesideUnsaved(
   projectDir: string,
   paths: string[],
   itemId: string | undefined,
-  commitPlanning: (dir: string, paths: string[], itemId?: string) => Promise<void>,
+  commitPlanning: (dir: string, paths: string[], itemId?: string, handOver?: HandOver) => Promise<void>,
   unsavedBefore: readonly UnsavedFile[] | undefined,
 ): Promise<void> {
   const planning = new Set(paths);
   const others = unsavedBefore ?? (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
-  await commitAndSettle(projectDir, () => commitPlanning(projectDir, paths, itemId), others, { own: paths });
+  await commitAndSettle(projectDir, (handOver) => commitPlanning(projectDir, paths, itemId, handOver), others, { own: paths });
 }
 
 /**

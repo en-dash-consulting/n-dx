@@ -1995,6 +1995,28 @@ export interface UnsavedFile {
   ignored?: true;
 }
 
+/** A file or folder git ignores that a `--keep-unsaved` run could not read or compare. */
+export interface IgnoredUnchecked {
+  /** Repository-relative; a folder has a trailing slash. */
+  path: string;
+  /**
+   * `unreadable`: it could not be read or listed. `too-many`: the folder holds
+   * more files than are listed. `changed`: too large to be read at once, it was
+   * not as it was any more when something of its size was to be compared.
+   */
+  why: "unreadable" | "too-many" | "changed";
+}
+
+/** A file of the build that holds what a person's unsaved file held when the run started. */
+export interface DraftCopy {
+  /** Repository-relative, as {@link copyOf} is. */
+  path: string;
+  /** The person's unsaved file. */
+  copyOf: string;
+  /** The commit that holds it, when the agent made one. */
+  commit?: string;
+}
+
 export interface RunRecord {
   id: string;
   taskId: string;
@@ -2426,12 +2448,19 @@ export interface RunRecord {
   /**
    * Those of {@link unsavedBefore} that are no longer as they were when the run
    * ended, paths only. The run is failed, also when a commit hook changed one
-   * during a commit that went through. A new file the build copied one of them
-   * into is here as well, and that alone does not fail the run.
+   * during a commit that went through.
    *
    * v1 additive field — old records without this field load normally.
    */
   unsavedTouched?: string[];
+  /**
+   * Why a `--keep-unsaved` run that did its work made no commit, or left one the
+   * agent made, in a form a program can read: files of the build hold what one
+   * of {@link unsavedBefore} did. The run is failed, and `error` says the same.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedRefusal?: { code: "unsaved-draft-copied"; files: DraftCopy[] };
   /**
    * The copy of the unsaved files made before a `--keep-unsaved` run, on the
    * computer it ran on: the paths in it. It is there until every file is as it
@@ -2442,6 +2471,14 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   unsavedCopy?: { files: string[]; run?: string };
+  /**
+   * What git ignores and a `--keep-unsaved` run could not read or compare, so it
+   * cannot say that no commit holds the same. The run goes on. The tasks of one
+   * loop share the list. Absent when there is none.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  ignoredUnchecked?: IgnoredUnchecked[];
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by
