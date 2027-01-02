@@ -15,6 +15,11 @@ import type { Records, Said } from "./store.js";
 /** How long after one read the next one starts, in milliseconds. */
 export const SOON = 2_000;
 export const LATER = 15_000;
+/**
+ * How many more reads are soon ones after an answer in which something moved, and after the first one. What came of a build
+ * is asked about in the background by the server, and is in the answer after the one that says that it ended.
+ */
+const SETTLING = 3;
 /** A read that takes longer than this is one the server will not answer. */
 const PATIENCE = 30_000;
 /** The same for an act, which can wait on a model call or a merge. */
@@ -84,6 +89,8 @@ function unansweredTo(again: Extract<WayOn, { act: AppActName }>): Refusal {
 export function follow({ store, take }: Records, door: Door): Live {
   let seen: Seen = { link: "opening" };
   let tag: string | undefined, moving = false, going = false;
+  /** Reads that still come soon. Undefined until the first answer. */
+  let soon: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The read on its way, and the one asked for since it left. */
   let reading: Promise<void> | undefined, next: Promise<void> | undefined;
@@ -129,7 +136,10 @@ export function follow({ store, take }: Records, door: Door): Live {
       else if (!res.ok) throw new Error(`The project's server answered ${res.status}.`);
       else put(await res.json() as AppState, res.headers.get("ETag"));
       if (seen.link === "following") settle(due);
+      soon = moving || soon === undefined ? SETTLING : Math.max(0, soon - 1);
     } catch (why) {
+      // A server that is gone is asked as often as what was last seen asks for.
+      if (!moving) soon &&= soon - 1;
       // Said on the page for as long as it lasts, and on the console once.
       if (seen.link !== "lost") console.warn("The project could not be read:", why);
       show("lost");
@@ -138,7 +148,7 @@ export function follow({ store, take }: Records, door: Door): Live {
 
   const wait = () => {
     clearTimeout(timer);
-    if (going && !hidden()) timer = setTimeout(() => void look(), moving ? SOON : LATER);
+    if (going && !hidden()) timer = setTimeout(() => void look(), soon ? SOON : LATER);
   };
 
   /** One read at a time. Asked for during one, it reads again after it, because that one may have left too early to know. */

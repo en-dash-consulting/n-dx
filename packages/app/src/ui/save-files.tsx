@@ -1,9 +1,9 @@
 import { useState } from "react";
-import type { ToSave } from "../contract.js";
+import type { AppActName, FileShown, ToSave } from "../contract.js";
 import { Button, Noted, useFew } from "./kit.js";
 import { useLive } from "./live-context.js";
 import type { Acting } from "./refused.js";
-import { count } from "./words.js";
+import { count, list } from "./words.js";
 
 /*
  * SAVING FILES SOMEBODY ADDED, in the project's history. One file has a button
@@ -14,6 +14,17 @@ import { count } from "./words.js";
 const FILES = 5;
 const SAVING = "save-files";
 const HISTORY = "becomes part of the project's history and goes along when the project is shared.";
+
+/** How many files are named in a sentence. */
+const NAMED = 3;
+/** What to say once one of these acts was done, which leaves nothing else to see. Undefined for every other act. */
+export function toldOf(act: AppActName, args: Record<string, unknown>): string | undefined {
+  const paths = ((args["files"] ?? []) as FileShown[]).map(({ path }) => path), one = paths.length === 1;
+  if (act === SAVING) return one ? `${paths[0]} is saved in the project.` : `${count(paths.length, "file")} are saved in the project.`;
+  if (act !== "my-version-back") return undefined;
+  if (one) return `Your version of ${paths[0]} is back. It isn't saved yet.`;
+  return `Your versions of ${paths.length > NAMED ? count(paths.length, "file") : list(paths)} are back. They aren't saved yet.`;
+}
 
 /** `id` is the request they are for. `acting` sends it, so a refusal is said where that one says its own. */
 export function SaveFiles({ id, of: { files, more: others }, acting }: { id: string; of: ToSave; acting: Acting }) {

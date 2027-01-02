@@ -1,3 +1,5 @@
+import { fixture } from "../../src/source/fixture.js";
+import { UNSAVED } from "../../tests/fake/unbuilt.js";
 import { ownFiles } from "./pages.js";
 import { button, headed, holds, type Walk } from "./walks.js";
 
@@ -21,6 +23,29 @@ export const OWN_WALKS: Walk[] = [
       await holds(page, page.locator("h1 .nx-heading"), TITLE);
       await headed(page, TITLE);
       if (asks() !== before + 1) throw new Error("it wasn't asked for once");
+    },
+  },
+  {
+    name: "Saving a file that was taken out of the project, which asks first", from: "/requests/search",
+    async go({ page, server }) {
+      const files = [{ path: "config.env", fingerprint: "one" }], args = { id: "search", files: [{ ...files[0]!, staged: "deleted" }] };
+      const main = page.locator("main"), said = "config.env is marked in git to be taken out of the project, so nothing was saved yet. "
+        + "That is often done with files that hold passwords. Saving it puts it back in.";
+      server.change({ can: [...fixture.can, "save-files"] });
+      server.replies["build-now"] = { ...UNSAVED("search"), canSave: { files } };
+      server.replies["save-files"] = {
+        ok: false, said, ways: [{
+          label: "Put it back in the project", act: "save-files", args,
+          note: "It becomes part of the project's history, with what is in it now.",
+        }],
+      };
+      await button(page, "Build it");
+      await button(page, "Save config.env in the project");
+      await main.getByRole("alert").getByText(said, { exact: true }).waitFor();
+      server.replies = {};
+      await button(page, "Put it back in the project");
+      await main.getByRole("status").getByText("config.env is saved in the project.", { exact: true }).waitFor();
+      await holds(page, main.getByRole("button", { name: "Build it", exact: true }), "Build it");
     },
   },
   {

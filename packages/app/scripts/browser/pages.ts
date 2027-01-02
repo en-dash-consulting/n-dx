@@ -68,6 +68,16 @@ const mentioned = (files = MANY.slice(0, 1)) => (server: FakeServer) => server.c
   }),
   can: [...fixture.can, "save-files", "my-version-back"],
 });
+/** Nothing was ever kept, and the only thing that was asked for was stopped. */
+const stoppedFirst = (server: FakeServer) => {
+  const { nodes } = having("search", { stage: "out", outWas: "building" });
+  const here = nodes.filter((n) => n.kind !== "request" || n.id === "search");
+  const has = (id: string) => here.some((n) => n.id === id);
+  server.change({
+    nodes: here.map((n) => (n.kind === "project" ? { ...n, firstKept: undefined } : n)), more: {},
+    edges: fixture.edges.filter((e) => has(e.from) && has(e.to)),
+  });
+};
 /** Has the project's own app in one of its states. */
 const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
 /** The app that runs goes on while the request it was started for is built again. */
@@ -137,6 +147,8 @@ export const PAGES: Opened[] = [
     name: "Stopped, and nothing can set its work aside", route: "/building/:id", path: "/building/distance",
     given: distance({ ...LEFT, stillInFolder: undefined }),
   },
+  { name: "The first request, stopped. Its page", route: "/requests/:id", path: "/requests/search", given: stoppedFirst },
+  { name: "The first request, stopped. Home", route: "/", path: "/", given: stoppedFirst },
   {
     name: "Failed, with files of the person's own", route: "/building/:id", path: "/building/distance",
     given: ownFiles("distance", FAILED),

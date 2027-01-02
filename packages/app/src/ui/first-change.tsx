@@ -1,6 +1,7 @@
+import { wasStopped } from "./build.js";
 import { Icon } from "./icon.js";
 import { Go } from "./kit.js";
-import { canBuild, pathOf, type Shop } from "./model.js";
+import { canBuild, pathOf, type Req, type Shop } from "./model.js";
 import { session } from "./session.js";
 
 /*
@@ -10,6 +11,8 @@ import { session } from "./session.js";
  * once something was kept.
  */
 const STEPS = ["Ask", "Build", "Try it", "Keep it or undo it"];
+/** Where a request has a page. The one where it is asked about, /ask, speaks for itself. */
+const PAGES = ["/requests", "/building", "/result"];
 
 /** Whether nothing was ever kept, which only a plan that was read can say. */
 export const isFirst = (shop: Shop) =>
@@ -31,10 +34,16 @@ export function nextFor(shop: Shop, path: string): Next {
   }
   if (path.startsWith("/ask/")) return { at: 0, said: "Say what is still missing. Nothing is built until you say so." };
   if (path === "/ask") return { at: 0, said: "Check what was understood. Nothing is built until you say so." };
+  const halted = shop.out.find((r) => r.outWas === "building"), isOn = (r: Req) => PAGES.some((page) => path === `${page}/${r.id}`);
+  // "Carry on" is on these pages already.
+  if (halted && isOn(halted)) return { at: 1, said: `It ${wasStopped(shop, halted)}` };
   const ideas = shop.pending.filter(canBuild), pick = ideas.length > 0;
   // "Build it" is on these pages already.
   if (ideas.some((r) => path === `/requests/${r.id}` || path === pathOf(r))) return { at: 1, said: "Build it when you're ready." };
   if (pick && path === "/pending") return { at: 1, said: "Pick an idea to build." };
+  if (halted && !pick) {
+    return { at: 1, said: `“${halted.label}” ${wasStopped(shop, halted)}`, to: pathOf(halted), action: "Look at it" };
+  }
   const ask = shop.can("read") ? "Say what you want, in your own words." : "Nothing is ready to build yet.";
   const said = pick ? "Pick an idea to build." : ask;
   return at(pick ? 1 : 0, "/", "Go to Home", said, said);

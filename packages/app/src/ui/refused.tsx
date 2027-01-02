@@ -4,8 +4,8 @@ import type { AppActName, AppActs, WayOn } from "../contract.js";
 import type { Refusal } from "../source/live.js";
 import { Button, Go, Noted } from "./kit.js";
 import { useLive } from "./live-context.js";
-import { letGoOf, useSavesOf, useWay, waitsOn, type Done, type Pressed, type Sending } from "./on-its-way.js";
-import { SaveFiles } from "./save-files.js";
+import { letGoOf, pressedFor, useSavesOf, useWay, waitsOn, type Done, type Pressed, type Sending } from "./on-its-way.js";
+import { SaveFiles, toldOf } from "./save-files.js";
 import { tookOut } from "./session.js";
 
 /*
@@ -32,6 +32,8 @@ export interface Acting {
   /** Whether the same words are being saved with other answers. No other save of them is sent meanwhile. */
   saving: boolean;
   refused: Refusal | undefined;
+  /** What was done from here last, when nothing else on the page shows it. */
+  told: string | undefined;
   /** Around the refusal, to tell whether the keyboard is in it. */
   why: RefObject<HTMLDivElement | null>;
   ask: (from: Pressed, act: AppActName, args: object) => Promise<void>;
@@ -54,7 +56,7 @@ interface Asked {
 }
 export function useAct({ about, entry, slot = "", words, onDone, onHold, place }: Asked): Acting {
   const { send } = useLive(), its = JSON.stringify(about), why = useRef<HTMLDivElement>(null), way = useWay(entry);
-  const { sending: busy, refused } = useSyncExternalStore(way.heard, way.get), last = refused[slot], saves = useSavesOf(words);
+  const { sending: busy, refused, told } = useSyncExternalStore(way.heard, way.get), last = refused[slot], saves = useSavesOf(words);
   const saving = useSyncExternalStore(saves.heard, saves.get).sending !== undefined && !busy;
   const leave = () => { if (why.current?.contains(document.activeElement)) place.current?.focus(); };
   useEffect(() => { way.latest.set(slot, its); });
@@ -66,9 +68,11 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
   };
   return {
     busy, saving, sending: busy?.slot === slot ? busy.from : undefined, why, refused: last?.about === its ? last.refusal : undefined,
+    told: told?.slot === slot ? told.said : undefined,
     async ask(from, act, args) {
       if (way.get().sending || (act === "save" && saves.get().sending)) return;
-      way.set({ ...way.get(), sending: { slot, from, act } });
+      pressedFor(send, String((args as Done["args"])["id"]));
+      way.set({ ...way.get(), told: undefined, sending: { slot, from, act } });
       if (act === "save") saves.set({ refused: {}, sending: { slot, from, act } });
       onHold?.("sending");
       const reply = await send(act, args as AppActs[AppActName]);
@@ -76,7 +80,12 @@ export function useAct({ about, entry, slot = "", words, onDone, onHold, place }
       leave();
       if (act === "save") saves.set({ refused: {} });
       const unbuilt = !reply.ok && SAVES.includes(act) ? reply.id : undefined, sent = args as Done["args"];
-      way.set({ refused: { ...way.get().refused, [slot]: reply.ok || unbuilt ? undefined : lastOf(reply) } });
+      // Somebody who left the page meanwhile finds it as it is then.
+      const said = reply.ok && way.isDrawn(slot) ? toldOf(act, sent) : undefined;
+      way.set({
+        refused: { ...way.get().refused, [slot]: reply.ok || unbuilt ? undefined : lastOf(reply) },
+        ...(said ? { told: { slot, said } } : {}),
+      });
       onHold?.(reply.ok || unbuilt || reply.unanswered ? undefined : "refused");
       if (!reply.ok) {
         if (!unbuilt) return;
@@ -134,9 +143,10 @@ export function Ways({ acting, lead }: { acting: Acting; lead?: boolean }) {
 const requestOf = ({ ways }: Refusal) =>
   ways.flatMap((way) => ("act" in way && typeof way.args["id"] === "string" ? [way.args["id"]] : []))[0];
 
+/** Why it was refused, or that it was done when nothing else says so. */
 export function Refused({ acting }: { acting: Acting }) {
-  const { refused, why } = acting;
-  if (!refused) return null;
+  const { refused, told, why } = acting;
+  if (!refused) return told ? <p className="nx-told" role="status">{told}</p> : null;
   const id = requestOf(refused);
   return (
     <div className="nx-refused" role="alert" ref={why}>

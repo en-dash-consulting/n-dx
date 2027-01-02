@@ -6,23 +6,24 @@
  * The commit is made from an index of its own, and the project's hooks run as
  * for any commit. After them that index has to hold what was handed over: what
  * a hook added is taken out (`save-files-look.ts`), and where a hook changed a
- * file that is being saved there is no commit. The commits of a build are
- * another matter: those may hold no file of the person's (`unsaved-commits.ts`).
+ * file that is being saved there is no commit. The person's index follows as
+ * soon as the commit is there (`save-files-made.ts`), and an error git reports
+ * after that does not undo the save. The commits of a build are another matter:
+ * those may hold no file of the person's (`unsaved-commits.ts`).
  *
  * @module hench/process/save-files
  */
 
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { CommitNotLookedAtError, hasPreCommitHook } from "../guard/git-hooks.js";
+import { CommitNotLookedAtError, hasHook } from "../guard/git-hooks.js";
 import { isConflict } from "./busy-index.js";
-import { exec, execStdout, getCurrentHead } from "./exec.js";
+import { exec, getCurrentHead } from "./exec.js";
 import { execGitMutation } from "./git-mutation.js";
 import { operationName } from "./git-operation.js";
 import { isInInnerRepository } from "./savable-files.js";
 import { fingerprintAt, keepVersion, refuseNames } from "./save-files-back.js";
 import { entriesIn, lookAtSave, type Entries } from "./save-files-look.js";
+import { commitMadeOn, isIndexLocked, messageFor, noteSaved } from "./save-files-made.js";
 import {
   asRefusal, FilesNotSaved, gitUnread, reasonOf, SavePointRefused, type FileVersion, type RefusalCode,
 } from "./save-point-refusal.js";
@@ -34,9 +35,10 @@ import { clearMarks, INTENT_TO_ADD, listDirtyEntries, readCommitEntries } from "
 const GIT_TIMEOUT = 120_000;
 /** The project's hooks may run its tests. */
 const COMMIT_TIMEOUT = 10 * 60_000;
-/** How often the index is tried to be written after the commit, while something else uses it. */
-const INDEX_TRIES = 25;
-const INDEX_WAIT_MS = 200;
+/** A hook that prints a lot is no reason to end git. */
+const COMMIT_OUTPUT = 64 * 1024 * 1024;
+/** `staged` of a file that git is told to take out of the project (`git rm --cached`). */
+const TAKEN_OUT = "deleted";
 
 /** A file as the page showed it. `staged` names another staged version that may be replaced. */
 export type FileToSave = Pick<FileVersion, "path" | "fingerprint" | "staged" | "mine">;
@@ -46,12 +48,14 @@ type Refuse = (code: RefusalCode, message: string, files: readonly string[], cau
 
 /** Those of `paths` that git ignores. One it tracks is not. */
 async function ignoredAmong(root: string, paths: readonly string[]): Promise<string[]> {
+  // It takes a name that starts with a colon for a pattern, even when told to take names as they are, but not behind `./`.
+  const here = "./";
   const result = await exec("git", ["check-ignore", "-z", "--stdin"], {
-    cwd: root, timeout: GIT_TIMEOUT, input: paths.map((path) => `${path}\0`).join(""),
+    cwd: root, timeout: GIT_TIMEOUT, input: paths.map((path) => `${here}${path}\0`).join(""),
   });
   // Git answers 1 when it ignores none.
   if (!result.launched || (result.exitCode !== 0 && result.exitCode !== 1)) throw gitUnread(result.error);
-  return result.stdout.split("\0").filter(Boolean);
+  return result.stdout.split("\0").filter(Boolean).map((path) => path.slice(here.length));
 }
 
 /** Git makes up a name from the computer's when it has none, unless it is told not to. */
@@ -75,37 +79,32 @@ async function refuseWithoutName(root: string, refuse: Refuse): Promise<void> {
   }
 }
 
+/** What the commit before `head` holds. */
+async function entriesBefore(root: string, head: string): Promise<Entries> {
+  const before = await exec("git", ["rev-parse", "--verify", "-q", `${head}^`], { cwd: root, timeout: GIT_TIMEOUT });
+  if (!before.launched) throw gitUnread(before.error);
+  return readCommitEntries(root, before.exitCode === 0 ? before.stdout.trim() : undefined);
+}
+
 /** What is staged of each file, where that is neither what was last committed nor what the folder has. */
 async function stagedOthers(
-  projectDir: string, paths: readonly string[], handed: Entries, committed: Entries, index: Entries,
+  projectDir: string, root: string, head: string | undefined, paths: readonly string[], handed: Entries, committed: Entries, index: Entries,
 ): Promise<Map<string, string>> {
   const announced = new Set((await listDirtyEntries(projectDir)).filter((entry) => entry.index === INTENT_TO_ADD).map(({ path }) => path));
   const others = new Map<string, string>();
   for (const path of paths) {
     const staged = index.get(path);
     if (staged === committed.get(path) || staged === handed.get(path) || (staged !== undefined && announced.has(path))) continue;
-    others.set(path, staged ?? "deleted");
+    others.set(path, staged ?? TAKEN_OUT);
+  }
+  // Where n-dx ended between a commit and the index, the newest commit has the file and the index what the commit before had.
+  // A file the index doesn't have can also have been taken out by the person, so that one is asked about.
+  const behind = [...others].filter(([path, staged]) => staged !== TAKEN_OUT && handed.get(path) === committed.get(path));
+  if (behind.length > 0 && head) {
+    const before = await entriesBefore(root, head);
+    for (const [path, staged] of behind) if (before.get(path) === staged) others.delete(path);
   }
   return others;
-}
-
-/** Set the entries of `paths` in the person's index to those of `from`. */
-async function setEntries(root: string, paths: readonly string[], from: Entries, noHooks: string): Promise<void> {
-  const input = paths.map((path) => `${from.get(path)!}\t${path}\0`).join("");
-  for (let tries = 1; ; tries++) {
-    try {
-      return await execGitMutation(root, ["update-index", "-z", "--index-info"], GIT_TIMEOUT, undefined, { hooksPath: noHooks, input });
-    } catch (err) {
-      if (tries === INDEX_TRIES || !/index\.lock/.test(reasonOf(err))) throw err;
-      await delay(INDEX_WAIT_MS);
-    }
-  }
-}
-
-/** The files' names. A control character, as a line break, is a space there. */
-function messageFor(paths: readonly string[]): string {
-  const names = paths.map((path) => path.replace(/\p{Cc}/gu, " "));
-  return names.length === 1 ? `Save ${names[0]}\n` : `Save ${names.length} files\n\n${names.map((name) => `- ${name}\n`).join("")}`;
 }
 
 /** Fill the scratch index with the newest commit and the files as they are in the folder. */
@@ -136,6 +135,7 @@ function inTheWay(paths: readonly string[], index: Entries): string[] {
  * Save `files` in one commit. `commit` is null when each of them was saved as
  * it is already. Every refusal is from before git makes the commit but
  * `not-noted`: the commit is there then, and the index could not be written.
+ * What the person stages or commits meanwhile stays as they have it.
  */
 export async function saveFiles(projectDir: string, files: readonly FileToSave[]): Promise<{ commit: string | null; files: string[] }> {
   refuseNames(files);
@@ -170,13 +170,22 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
     if (ignored.length > 0) throw refuse("ignored", "Git is set to ignore these files.", ignored);
 
     return withScratchIndex(projectDir, async (scratch) => {
+      const refuseLocked = async (): Promise<void> => {
+        const lock = `${scratch.realIndex}.lock`;
+        if (!await isIndexLocked(lock)) return;
+        throw refuse(
+          "git-busy", "Another program is using git in this folder, or left its lock there when it ended.", [], undefined,
+          `Let it finish, then try again. If none is running, delete ${lock}.`,
+        );
+      };
+      await refuseLocked();
       const head = getCurrentHead(projectDir);
       const [committed, index] = [await readCommitEntries(root, head), await entriesIn(root)];
       const odd = inTheWay(paths, new Map([...committed, ...index]));
       if (odd.length > 0) throw refuse("in-the-way", "Git has a folder where these files are, or a file where their folder is.", odd);
       await handOver(root, head, paths, committed, scratch);
       const handed = await entriesIn(root, scratch.env);
-      const others = await stagedOthers(projectDir, paths, handed, committed, index);
+      const others = await stagedOthers(projectDir, root, head, paths, handed, committed, index);
       // `staged` in an answer lets that version be replaced, so before `staged-other` it is only what they agreed to already.
       for (const [i, { path, staged }] of files.entries()) if (staged !== undefined && staged === others.get(path)) now[i]!.staged = staged;
 
@@ -188,30 +197,45 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
       }
       const unasked = files.filter(({ path, staged }) => others.has(path) && (staged !== others.get(path) || changed.includes(path)));
       if (unasked.length > 0) {
-        for (const version of now) if (others.has(version.path)) version.staged = others.get(version.path)!;
+        const takenOut = unasked.map(({ path }) => path).filter((path) => others.get(path) === TAKEN_OUT);
+        // With some of those, another staged version is asked about after them.
+        const asked = takenOut.length > 0 ? takenOut : [...others.keys()];
+        for (const version of now) if (asked.includes(version.path)) version.staged = others.get(version.path)!;
+        if (takenOut.length > 0) {
+          throw refuse(
+            "taken-out", "These files are marked in git to be taken out of the project, which is often done with files that hold passwords.",
+            takenOut, undefined, "Saving them puts them back in.",
+          );
+        }
         throw refuse("staged-other", "Git has another version of these files staged.", unasked.map(({ path }) => path));
       }
 
       const saving = paths.filter((path) => handed.get(path) !== committed.get(path));
+      // Once: what the person does to their index after that is theirs.
+      let isNoted = false;
+      const note = async (): Promise<void> => {
+        if (!isNoted) await noteSaved({ root, paths, handed, index, noHooks: scratch.noHooks });
+        isNoted = true;
+      };
+      let made: string | null = null;
       if (saving.length > 0) {
         await refuseWithoutName(root, refuse);
-        await commit({ projectDir, root, saving, head, handed, index, scratch, now, changedSince, refuse });
+        made = await commit({ projectDir, root, saving, head, handed, index, scratch, now, changedSince, refuse, refuseLocked, note });
       }
       try {
-        const restaged = paths.filter((path) => index.get(path) !== handed.get(path));
-        if (restaged.length > 0) await setEntries(root, restaged, handed, scratch.noHooks);
+        await note();
       } catch (err) {
         // What is staged is only behind the commit now, so the next try may replace it without asking.
         for (const version of now) {
           const staged = index.get(version.path);
-          if (staged !== handed.get(version.path)) version.staged = staged ?? "deleted";
+          if (staged !== handed.get(version.path)) version.staged = staged ?? TAKEN_OUT;
         }
         throw refuse(
           "not-noted", "The files are saved, but git's list of what is staged could not be written.", paths, err,
           "Run `git status` to see how it stands.",
         );
       }
-      return { commit: saving.length > 0 ? getCurrentHead(projectDir) ?? null : null, files: paths };
+      return { commit: made, files: paths };
     });
   });
 }
@@ -228,9 +252,16 @@ interface Saving {
   now: FileVersion[];
   changedSince(): Promise<string[]>;
   refuse: Refuse;
+  /** Refuses while another program has the person's index. */
+  refuseLocked(): Promise<void>;
+  /** Writes what was saved to the person's index. */
+  note(): Promise<void>;
 }
 
-async function commit({ projectDir, root, saving, head, handed, index, scratch, now, changedSince, refuse }: Saving): Promise<void> {
+/** Makes the commit, and answers its id. */
+async function commit(
+  { projectDir, root, saving, head, handed, index, scratch, now, changedSince, refuse, refuseLocked, note }: Saving,
+): Promise<string> {
   const mine = new Map<string, string>();
   // One that a hook changed an earlier time has the version from before that.
   for (const version of now) mine.set(version.path, version.mine ?? await keepVersion(root, version.path));
@@ -253,28 +284,38 @@ async function commit({ projectDir, root, saving, head, handed, index, scratch, 
     if (getCurrentHead(projectDir) !== head || meanwhile.length > 0) {
       throw refuse("changed-meanwhile", "Something else was saved or staged in this project meanwhile.", meanwhile, undefined, "Try again.");
     }
+    // A hook can have left one.
+    await refuseLocked();
   };
+  const made = (): Promise<string | undefined> => commitMadeOn(root, head, saving, handed);
   try {
     await execGitMutation(
       projectDir, [...ONLY_FROM_SETTINGS, "commit", "-q", "--cleanup=whitespace", "-F", "-"], COMMIT_TIMEOUT, withoutNames(scratch.env),
-      { beforeCommit, input: messageFor(saving) },
+      { beforeCommit, afterCommit: note, input: messageFor(saving), maxBuffer: COMMIT_OUTPUT },
     );
   } catch (err) {
+    // Git can be ended, or report an error, after it made the commit.
+    const there = await made();
+    if (there) return there;
     if (err instanceof SavePointRefused) throw err;
     await refuseChanged(err);
-    if (await isFromHook(projectDir, err, hasLooked)) {
-      throw refuse("hook-refused", `The project's own check refused it: ${reasonOf(err)}.`, saving, err);
+    const hook = await refusingHook(projectDir, err, hasLooked);
+    if (hook) {
+      const check = hook === "hook-words" ? "check of a commit's words" : "own check";
+      throw refuse(hook, `The project's ${check} refused it: ${reasonOf(err)}.`, saving, err);
     }
     const { code, message, advice } = asRefusal(err);
     throw refuse(code, message, saving, err, advice);
   }
+  const there = await made();
+  if (there) return there;
+  throw refuse("changed-meanwhile", "The commit was made, and something took it out again.", [], undefined, "Try again.");
 }
 
 /** Git does not say whether a hook refused or it failed itself. Here it is a hook when one ran last and git names nothing of its own. */
-async function isFromHook(projectDir: string, err: unknown, hasLooked: boolean): Promise<boolean> {
-  if (err instanceof CommitNotLookedAtError || (err as { signal?: unknown }).signal) return false;
-  if (!hasLooked) return hasPreCommitHook(projectDir);
-  if (/failed to (?:sign|write)|\.lock'|cannot lock ref/.test(reasonOf(err))) return false;
-  const hooks = (await execStdout("git", ["rev-parse", "--git-path", "hooks"], { cwd: projectDir, timeout: GIT_TIMEOUT })).trim();
-  return ["prepare-commit-msg", "commit-msg"].some((name) => existsSync(resolve(projectDir, hooks, name)));
+async function refusingHook(projectDir: string, err: unknown, hasLooked: boolean): Promise<"hook-refused" | "hook-words" | undefined> {
+  if (err instanceof CommitNotLookedAtError || (err as { signal?: unknown }).signal) return undefined;
+  if (!hasLooked) return await hasHook(projectDir, "pre-commit") ? "hook-refused" : undefined;
+  if (/failed to (?:sign|write)|\.lock'|cannot lock ref/.test(reasonOf(err))) return undefined;
+  return await hasHook(projectDir, "prepare-commit-msg", "commit-msg") ? "hook-words" : undefined;
 }

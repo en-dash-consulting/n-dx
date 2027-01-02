@@ -25,6 +25,8 @@ export interface Standing {
   sending?: Sending | undefined;
   /** By slot. */
   refused: Record<string, { about: string; refusal: Refusal } | undefined>;
+  /** What was done and leaves nothing else to see, and where that is said: in the place of its button. */
+  told?: { slot: string; said: string } | undefined;
 }
 
 export interface Way {
@@ -37,6 +39,7 @@ export interface Way {
   done: Set<(done: Done) => void>;
   /** Says that this slot is drawn, until the answer is called. A refusal that was read goes when nobody draws it anymore. */
   drawn: (slot: string) => () => void;
+  isDrawn: (slot: string) => boolean;
 }
 
 function newWay(): Way {
@@ -57,9 +60,11 @@ function newWay(): Way {
       return () => {
         const left = drawings.get(slot)! - 1;
         drawings.set(slot, left);
-        if (!left && !standing.sending && standing.refused[slot]) set({ refused: { ...standing.refused, [slot]: undefined } });
+        if (!left && standing.told?.slot === slot) set({ ...standing, told: undefined });
+        if (!left && !standing.sending && standing.refused[slot]) set({ ...standing, refused: { ...standing.refused, [slot]: undefined } });
       };
     },
+    isDrawn: (slot) => !!drawings.get(slot),
   };
 }
 
@@ -95,6 +100,12 @@ export const useSending = (entry: string): Sending | undefined => useStanding(en
  * files. Each of its acts has a slot of its own name.
  */
 export const building = (id: string) => `building:${id}`;
+
+/** What was said to be done about a request is read by the time something else about it is pressed, wherever that is. */
+export function pressedFor(send: Following["send"], id: string): void {
+  const way = wayFor(send, building(id));
+  if (way.get().told) way.set({ ...way.get(), told: undefined });
+}
 
 /** Why the build of a request that was just saved didn't start. It waits there until it was read on the request's page. */
 export function waitsOn(send: Following["send"], id: string, refusal: Refusal): void {

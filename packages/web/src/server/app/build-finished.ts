@@ -47,8 +47,9 @@ export async function saveFinished({ projectDir }: Pick<ServerContext, "projectD
     if (others.length > 0) await unstage(projectDir, others, env);
     const ready = join(projectDir, COMMIT_MESSAGE), said = await readFile(ready, "utf-8").catch(() => "");
     await writeFile(message, said.trim() ? said : plan.index.resolve(build.step)?.title ?? "Finished step");
+    // Git's clean-up after a commit goes by the index it is given, and would delete what only the person's own one names.
     await git(projectDir, [
-      "-c", "trailer.ifexists=addIfDifferent", "commit", "-q", "-F", message, "--trailer", `N-DX-Item: ${build.step}`,
+      "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "trailer.ifexists=addIfDifferent", "commit", "-q", "-F", message, "--trailer", `N-DX-Item: ${build.step}`,
     ], { env });
     // A hook can have saved something else than what was staged.
     await unstage(projectDir, own);

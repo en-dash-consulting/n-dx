@@ -165,8 +165,8 @@ function Next({ shop, r }: { shop: Shop; r: Req }) {
  * whether it was done is what the records show next.
  */
 function Acts({ shop, r }: { shop: Shop; r: Req }) {
-  const { sending, refused } = useStanding(building(r.id)), fit = actsFor(r), how = howOf(r);
-  const says = (act: Offer["act"]) => sending?.slot === act || (!!refused[act] && !refused[act].refusal.unanswered);
+  const { sending, refused, told } = useStanding(building(r.id)), fit = actsFor(r), how = howOf(r);
+  const says = (act: Offer["act"]) => sending?.slot === act || told?.slot === act || (!!refused[act] && !refused[act].refusal.unanswered);
   return (
     <>
       {OFFERS.filter(({ act }) => fit.includes(act) || says(act)).map(({ act, said, busy }) => (

@@ -7,7 +7,8 @@
  * @see src/server/app/build-finished.ts
  */
 
-import { chmodSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, rmSync, utimesSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActReply } from "../../src/shared/index.js";
 import { buildOf, putBuild } from "../../src/server/app/build-store.js";
@@ -68,6 +69,29 @@ describe("a step that was finished and not saved when n-dx ended", () => {
     expect(unsaved()).toEqual(["M  other.txt", "?? notes.txt"]);
     expect(await p.request(id)).toMatchObject({ stage: "trying" });
     expect((await p.request(id)).trouble).toBeUndefined();
+  });
+
+  it("is saved without git deleting what the person has only staged, however long ago", async () => {
+    const { id } = await cutOff(["Only"], () => {
+      p.repo.put("other.txt", "staged by me\n");
+      p.repo.git("add", "other.txt");
+      p.repo.put("other.txt", "and edited since\n");
+    });
+    const object = p.repo.git("rev-parse", ":other.txt").trim(), weeksAgo = new Date(Date.now() - 30 * 86_400_000);
+    utimesSync(p.repo.at(`.git/objects/${object.slice(0, 2)}/${object.slice(2)}`), weeksAgo, weeksAgo);
+    // Git cleans up when it finds enough loose objects, and it counts those whose id starts with 17.
+    for (let i = 0, found = 0; found < 3; i++) {
+      const text = `loose ${i}\n`, its = createHash("sha1").update(`blob ${text.length}\0${text}`).digest("hex");
+      if (!its.startsWith("17")) continue;
+      p.repo.put(".git/loose", text);
+      p.repo.git("hash-object", "-w", ".git/loose");
+      found++;
+    }
+    for (const [name, value] of [["maintenance.auto", "true"], ["maintenance.strategy", "gc"],["gc.auto", "1"], ["gc.autoDetach", "false"], ["maintenance.autoDetach", "false"]] as const) p.repo.git("config", name, value);
+    await andTheServerToo(id);
+    await is(id, undefined);
+    expect(filesOfLast()).toEqual(["gift.txt"]);
+    expect(p.repo.git("show", ":other.txt")).toBe("staged by me\n");
   });
 
   it("is saved before the next step starts when only its run ended", async () => {

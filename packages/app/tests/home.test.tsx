@@ -346,6 +346,49 @@ describe("the line that leads to a first change", () => {
     expect(said()).toEqual(["Say what you want, in your own words.", undefined]);
   });
 
+  /** The only thing that was asked for, and its build was stopped. */
+  const others = ideas.nodes.filter((n) => n.kind === "request" && n.id !== "search").map((n) => n.id);
+  const halted = (fields = {}): AppState => changed("search", { stage: "out", outWas: "building", ...fields }, {
+    ...ideas, nodes: ideas.nodes.filter((n) => !others.includes(n.id)),
+    edges: ideas.edges.filter((e) => !others.includes(e.from) && !others.includes(e.to)),
+  });
+  const now = () => line()!.querySelector('[aria-current="step"] span')!.textContent;
+
+  it.each(["/requests/search", "/building/search", "/result/search"])("stays at the build when that was stopped: %s", async (path) => {
+    await open(halted(), path);
+    expect(drawn.buttons()).toContain("Carry on");
+    expect([now(), ...said()]).toEqual(["Build", "It was stopped. You can carry on with it.", undefined]);
+  });
+
+  it.each(["/", "/pending", "/about"])("leads to the one that was stopped from any other page: %s", async (path) => {
+    await open(halted(), path);
+    expect([now(), ...said()]).toEqual(["Build", "“Search the logbook” was stopped. You can carry on with it.", "/requests/search"]);
+    expect(line()!.querySelector("a")!.textContent).toBe("Look at it");
+  });
+
+  it("speaks of carrying on only where that can be pressed", async () => {
+    const left = { trouble: "What it had done is still in the folder.", stillInFolder: true };
+    await open(halted(left), "/requests/search");
+    const line = "It can carry on once what it had done is set aside.";
+    expect(said()[0]).toBe(`It was stopped. ${line}`);
+    expect(main().textContent!.split(line)).toHaveLength(3);
+    for (const state of [halted({ elsewhere: true }), { ...halted(), can: fixture.can.filter((name) => name !== "carry-on") }]) {
+      await drawn.close();
+      await open(state, "/requests/search");
+      expect(drawn.buttons()).not.toContain("Carry on");
+      expect(said()[0]).toBe("It was stopped.");
+    }
+  });
+
+  it("speaks of an idea that can be built first, and not of one that was built and undone", async () => {
+    const other: AppNode = { id: "other", kind: "request", label: "Another one", stage: "out", outWas: "building", order: 99 };
+    await open({ ...ideas, nodes: [...ideas.nodes, other] }, "/about");
+    expect(said()).toEqual(["Pick an idea to build.", "/"]);
+    await drawn.close();
+    await open(halted({ outWas: "trying" }), "/about");
+    expect(said()).toEqual(["Say what you want, in your own words.", "/"]);
+  });
+
   it("is not drawn where nothing can be built, or once it was put away", async () => {
     await open({ ...first, can: [] });
     expect(line()).toBeNull();

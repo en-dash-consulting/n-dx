@@ -99,7 +99,84 @@ describe("before a build", () => {
   });
 });
 
+const told = () => [...main().querySelectorAll('[role="status"]')].map((x) => x.textContent).filter((x) => /saved|back/.test(x!));
+const ONE = "logo.png is saved in the project.";
+const panels = () => [...main().querySelectorAll(".nx-panel h2")].map((x) => x.textContent);
+/** Another version of these files was made by the project's own check. */
+const MINE = (...files: FileShown[]): ActReply => ({
+  ok: false, said: "They changed while the project's own check ran.",
+  ways: [{ label: "Put mine back", act: "my-version-back", args: { id: "search", files: files.map((f) => ({ ...f, mine: "x" })) } }],
+});
+
+describe("once files were saved", () => {
+  it.each([
+    ["/requests/search", BUILD], ["/pending", "Build it: Search the logbook"],
+  ])("says so where the button was, until the next press: %s", async (path, build) => {
+    await open(state, path);
+    drawn.server.replies["build-now"] = refusal({ files: [LOGO] });
+    await pressKey(build);
+    await pressKey(SAVE);
+    expect(told()).toEqual([ONE]);
+    expect(main().querySelector('[role="status"].nx-told')!.parentElement!.contains(button(build))).toBe(true);
+    await pressKey(build);
+    expect(told()).toEqual([]);
+  });
+
+  it("is gone when somebody comes back to the page", async () => {
+    await refusedOver({ files: [LOGO] });
+    await pressKey(SAVE);
+    expect(told()).toEqual([ONE]);
+    await drawn.follow("Pending work");
+    expect(told()).toEqual([]);
+    await drawn.follow("Search the logbook");
+    expect(told()).toEqual([]);
+  });
+
+  it("goes with a press of another button about the same request", async () => {
+    await open(after({ files: [LOGO, NOTES] }));
+    await tick(0);
+    await pressKey("Save 1 file in the project");
+    expect(told()).toEqual([ONE]);
+    await pressKey("Set it aside");
+    expect(told()).toEqual([]);
+  });
+
+  it("is said once when the page has both places", async () => {
+    await open(changed("search", { toSave: { files: [LOGO, NOTES] } }, state));
+    drawn.server.replies["build-now"] = refusal({ files: [LOGO, NOTES] });
+    await pressKey(BUILD);
+    await tick(0);
+    await tick(1);
+    await pressKey("Save 2 files in the project");
+    expect(told()).toEqual(["2 files are saved in the project."]);
+  });
+
+  it.each([
+    [[NOTES], "Your version of notes.txt is back. It isn't saved yet."],
+    [[LOGO, NOTES], "Your versions of logo.png and notes.txt are back. They aren't saved yet."],
+    [[LOGO, NOTES, LOGO, NOTES], "Your versions of 4 files are back. They aren't saved yet."],
+  ])("says that a version is back, which isn't saved (%#)", async (files, said) => {
+    await refusedOver({ files: [LOGO] });
+    drawn.server.replies["save-files"] = MINE(...files);
+    await pressKey(SAVE);
+    await pressKey("Put mine back");
+    expect(told()).toEqual([said]);
+  });
+});
+
 describe.each(["/requests/search", "/building/search"])("after a build that stopped: %s", (path) => {
+  it("says what was saved in a panel without the title of what isn't, and above the list while some are left", async () => {
+    await open(after({ files: [LOGO, NOTES] }), path);
+    await tick(0);
+    await pressKey("Save 1 file in the project");
+    expect(panels()).toContain("Not saved yet");
+    expect(text().indexOf(ONE)).toBeLessThan(text().indexOf("Save notes.txt in the project"));
+    await pressKey("Save notes.txt in the project");
+    expect(told()).toEqual(["notes.txt is saved in the project."]);
+    expect(panels()).not.toContain("Not saved yet");
+    expect(document.activeElement!.closest("h1")).not.toBeNull();
+  });
+
   it("offers the file the AI mentioned, without calling it the reason, and then has the work set aside", async () => {
     await open(after({ files: [LOGO], said: MENTIONED }), path);
     expect(text()).toContain(MENTIONED);

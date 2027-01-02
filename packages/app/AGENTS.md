@@ -51,7 +51,8 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   that panel says the rest from `besideOwn(r)`, so why is said once.
 - **Files somebody added are saved** by `SaveFiles` (`save-files.tsx`): inside a refusal
   that has `canSave`, and in `not-saved.tsx` for a request's `toSave`. Choose none of
-  several for the person, and never call a file the AI mentioned the reason.
+  several for the person, and never call a file the AI mentioned the reason. That it
+  was done is said in the button's place (`told` in `on-its-way.ts`), until the next press.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.

@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 import { ProcessLimiter } from "../../src/process/limiter.js";
-import { FilesNotSaved } from "../../src/process/save-point-refusal.js";
+import { asRefusal, FilesNotSaved } from "../../src/process/save-point-refusal.js";
 import { putMineBack } from "../../src/process/save-files-back.js";
 import { saveFiles, type FileToSave } from "../../src/process/save-files.js";
 import { listSavable } from "../../src/process/savable-files.js";
@@ -69,7 +69,7 @@ describe("saving files somebody added", () => {
     expect(r.git("rev-parse", "HEAD~1").trim()).toBe(head);
     expect(inCommit()).toEqual(["logo.png"]);
     expect(committed("logo.png")).toBe("\x00the picture\r\n");
-    expect(r.git("log", "-1", "--format=%an <%ae>%n%B").trim()).toBe("Pat Person <pat@example.com>\nSave logo.png");
+    expect(r.git("log", "-1", "--format=%an <%ae>%n%B").trim()).toBe("Pat Person <pat@example.com>\nchore: save logo.png");
     const after = r.snapshot();
     expect(after.files).toEqual(before.files);
     expect(after.index.split("\0").filter((line) => !line.endsWith("\tlogo.png"))).toEqual(before.index.split("\0"));
@@ -83,7 +83,7 @@ describe("saving files somebody added", () => {
     expect(inCommit().sort()).toEqual([...ODD_NAMES, "app.txt"].sort());
     expect(r.git("status", "--porcelain").trim()).toBe("");
     const message = r.git("log", "-1", "--format=%B");
-    expect(message).toContain(`Save ${ODD_NAMES.length + 1} files`);
+    expect(message).toContain(`chore: save ${ODD_NAMES.length + 1} files`);
     for (const name of [...ODD_NAMES, "app.txt"]) expect(message).toContain(name.replace("\n", " "));
   });
 
@@ -120,7 +120,8 @@ describe("saving files somebody added", () => {
   it("is finished by a second try when git's list could not be written after the commit", async () => {
     r.put("logo.png", "the picture\n");
     const lock = join(r.commonDir(), "index.lock");
-    hook("post-commit", `touch '${lock}'`);
+    // After the last look before the commit, and before the list is written.
+    hook("commit-msg", `touch '${lock}'`);
     const refusal: unknown = await saveFiles(r.dir, await shown("logo.png")).catch((err: unknown) => err);
     expect(refusal).toMatchObject({ code: "not-noted", files: ["logo.png"] });
     const head = r.head();
@@ -159,12 +160,14 @@ describe("the project's own hooks", () => {
     expect(after.files).toMatchObject(before.files);
   });
 
-  it.each(["pre-commit", "commit-msg"])("when %s refuses, nothing is saved", async (name) => {
+  it.each([
+    ["pre-commit", "hook-refused"], ["prepare-commit-msg", "hook-words"], ["commit-msg", "hook-words"],
+  ])("when %s refuses, nothing is saved (%s)", async (name, code) => {
     leaveUnsavedWork(r);
     r.put("logo.png", "the picture\n");
     hook(name, "echo 'no pictures' >&2", "exit 1");
     const files = await shown("logo.png");
-    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code: "hook-refused" });
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code });
   });
 
   it.each([["agrees", "exit 0"], ["refuses", "exit 1"]])(
@@ -342,10 +345,36 @@ describe("what it refuses, with nothing changed", () => {
     }
   });
 
-  it("one that is staged as deleted and is there again, until that is named", async () => {
+  it("one that was taken out of the project with git rm --cached, until that is named, also beside one with another version staged", async () => {
+    r.put("app.txt", "staged\n");
+    r.git("add", "app.txt");
+    r.put("app.txt", "in the folder\n");
     r.git("rm", "-q", "--cached", "keep.txt");
-    const { versions } = await refused(async () => saveFiles(r.dir, await shown("keep.txt")));
-    expect(versions).toMatchObject([{ staged: "deleted" }]);
+    const first = await refused(async () => saveFiles(r.dir, await shown("app.txt", "keep.txt")));
+    expect(first).toMatchObject({ code: "taken-out", files: ["keep.txt"], message: expect.stringContaining("marked in git to be taken out") });
+    expect(Object.fromEntries(first.versions.map(({ path, staged }) => [path, staged]))).toEqual({ "app.txt": undefined, "keep.txt": "deleted" });
+    const second = await refused(() => saveFiles(r.dir, first.versions));
+    expect(second).toMatchObject({ code: "staged-other", files: ["app.txt"] });
+    await saveFiles(r.dir, second.versions);
+    expect([inIndex("keep.txt"), committed("app.txt")]).toEqual([expect.stringContaining("keep.txt"), "in the folder\n"]);
+  });
+
+  it("while another program has git's list, and when a hook leaves its lock", async () => {
+    r.put("logo.png", "the picture\n");
+    const files = await shown("logo.png"), lock = join(r.commonDir(), "index.lock");
+    writeFileSync(lock, "");
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code: "git-busy" });
+    await rm(lock);
+    hook("pre-commit", `touch '${lock}'`);
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code: "git-busy" });
+  });
+
+  it.skipIf(isWindows || process.getuid?.() === 0)("one that can't be read, named by its path in the project", async () => {
+    r.put("art/logo.png", "the picture\n");
+    chmodSync(r.at("art/logo.png"), 0);
+    const refusal = await saveFiles(r.dir, given("art/logo.png")).then(() => undefined, asRefusal);
+    chmodSync(r.at("art/logo.png"), 0o644);
+    expect(refusal).toMatchObject({ code: "unreadable", files: ["art/logo.png"] });
   });
 });
 

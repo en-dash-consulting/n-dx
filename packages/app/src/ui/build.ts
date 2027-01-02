@@ -100,6 +100,12 @@ export function againLine(shop: Shop, r: Req): string {
   if (!actsFor(r).includes("carry-on")) return "";
   return `“Carry on” starts ${r.steps.length ? "the unfinished step" : "it"} again from the beginning.`;
 }
+/** All that is said on the line of the first change of one that was stopped. Carrying on is spoken of only where it can be pressed. */
+export function wasStopped(shop: Shop, r: Req): string {
+  if (setsAside(r)) return `was stopped. ${againLine(shop, r)}`.trim();
+  const canCarryOn = shop.can("carry-on") && !shop.stopped && actsFor(r).includes("carry-on");
+  return canCarryOn ? "was stopped. You can carry on with it." : "was stopped.";
+}
 /** The acts that start a build, in the order they are drawn. The one that stops it is in stopped.tsx. */
 export const OFFERS: Offer[] = [CARRY_ON, { act: "build-now", said: "Build it", busy: "Starting…" }];
 /** Its last build failed, and it is back in line. */

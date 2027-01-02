@@ -73,6 +73,8 @@
 /* Why something was not done, on a line of its own under the button that asked. */
 .nx-refused { flex: 1 1 100%; display: grid; gap: .5rem; min-width: 0; overflow-wrap: anywhere; }
 .nx-refused p { font-size: .8125rem; }
+/* That it was done, in the same place. */
+.nx-told { flex: 1 1 100%; min-width: 0; font-size: .8125rem; overflow-wrap: anywhere; }
 /* A button with a note has a line to itself, and the note is beside it or right under it, so it can't be taken for another one's. */
 .nx-noted { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; min-width: 0; }
 .nx-noted > small {

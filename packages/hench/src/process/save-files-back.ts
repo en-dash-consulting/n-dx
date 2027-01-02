@@ -15,16 +15,19 @@ import { aloneInFolder, placeIn } from "./save-points.js";
 import { withScratchIndex } from "./scratch-index.js";
 import { ABSENT } from "./tree-files.js";
 import { gitDirOf } from "./unsaved-copy.js";
-import { hashFile, isBehindLink } from "./unsaved-files.js";
+import { hashFile, isBehindLink, UnsavedFilesUnreadableError } from "./unsaved-files.js";
 
 const GIT_TIMEOUT = 120_000;
 
 export type FileToPutBack = Pick<FileVersion, "path" | "fingerprint"> & { mine: string };
 
-/** `ABSENT` for one that is gone, and for a folder. */
+/** `ABSENT` for one that is gone, and for a folder. One that can't be read is named by its path in the project. */
 export async function fingerprintAt(root: string, trackMode: boolean, path: string): Promise<string> {
   const there = await entryAt(root, path);
-  return there && !there.isDirectory() ? hashFile(join(root, path), trackMode) : ABSENT;
+  if (!there || there.isDirectory()) return ABSENT;
+  return hashFile(join(root, path), trackMode).catch((err: unknown) => {
+    throw err instanceof UnsavedFilesUnreadableError ? new UnsavedFilesUnreadableError([path], err.cause) : err;
+  });
 }
 
 /** Whether a name is one of a file in the repository, and not of git's own. */

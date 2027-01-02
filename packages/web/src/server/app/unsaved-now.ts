@@ -12,6 +12,7 @@
 import { resolve } from "node:path";
 import { execStdout } from "@n-dx/llm-client";
 import type { FileShown } from "../../shared/index.js";
+import { errorMessage } from "../response-utils.js";
 import { askUnsaved } from "./hench-unsaved.js";
 import { stampOf } from "./kept.js";
 
@@ -67,7 +68,7 @@ export class UnsavedNow {
       .then(() => { this.retryAt = 0; })
       .catch((err: unknown) => {
         // Said once, not at every retry.
-        if (this.retryAt === 0) console.warn(`[app-state] could not tell which files are unsaved: ${err instanceof Error ? err.message : String(err)}`);
+        if (this.retryAt === 0) console.warn(`[app-state] could not tell which files are unsaved: ${errorMessage(err)}`);
         this.asked = "";
         this.retryAt = Date.now() + RETRY_MS;
       })

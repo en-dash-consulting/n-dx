@@ -43,7 +43,9 @@ describe("why files were not saved", () => {
     ["build-running", /still busy/, [again]],
     ["git-busy", /half done.*Finish that or cancel it/, [again]],
     ["no-name", /doesn't know your name and email/, [again]],
-    ["hook-refused", /^The project's own check refused logo\.png/, [again]],
+    ["git-busy", /^Git is busy in this folder/, [again]],
+    ["hook-refused", /^The project's own check didn't let logo\.png through, so nothing was saved\. Something in it may not be accepted, or the check can't run from the app\.$/, [again]],
+    ["hook-words", /^This project checks the words that every change is saved with, .* So nothing was saved, and the app can't save files in this project\.$/, []],
     ["hook-in-the-way", /^The app can't save logo\.png because of the project's own check\./, []],
     ["changed-meanwhile", /at the same moment/, [again]],
     ["not-noted", /^logo\.png is saved in the project, but .* Try again\.$/, [saves("Try again", now)]],
@@ -57,6 +59,37 @@ describe("why files were not saved", () => {
     const staged = [{ ...logo, staged: "100644 abc" }], it = one("staged-other", staged);
     expect(it.said).toBe("Another version of logo.png is prepared in git, so nothing was saved yet.");
     expect(it.ways).toEqual([{ ...saves("Save the version in the folder", staged).sample, note: expect.stringContaining("is replaced") }]);
+  });
+
+  it("says both of one that changed and has another version prepared", () => {
+    expect(one("staged-other", [{ ...now[0], staged: "100644 abc" }]).said)
+      .toBe("logo.png changed since this page showed it, and another version of it is prepared in git. Nothing was saved yet.");
+    const both = reply(notSaved({ id: "R", files: [logo, notes] }, {
+      code: "staged-other", files: ["logo.png", "notes.txt"], versions: [{ ...now[0]!, staged: "a" }, { ...notes, staged: "b" }],
+    }));
+    expect(both.said)
+      .toBe("logo.png changed since this page showed it, and another version of logo.png and notes.txt is prepared in git. Nothing was saved yet.");
+  });
+
+  it("one that is marked to be taken out of the project is put back only by a button that says so, and the others can be saved", () => {
+    const out = { ...logo, staged: "deleted" }, alone = one("taken-out", [out]);
+    const putBack = (label: string, note: string, files: unknown[]) => ({ ...saves(label, files).sample, note });
+    expect(alone.said).toBe(
+      "logo.png is marked in git to be taken out of the project, so nothing was saved yet. That is often done with files that hold passwords. "
+        + "Saving it puts it back in.",
+    );
+    const NOTE = "It becomes part of the project's history, with what is in it now.";
+    expect(alone.ways).toEqual([putBack("Put it back in the project", NOTE, [out])]);
+    const mixed = reply(notSaved({ id: "R", files: [logo, notes] }, { code: "taken-out", files: ["logo.png"], versions: [out, notes] }));
+    expect([mixed.said, mixed.ways]).toEqual([alone.said, [saves("Save notes.txt", [notes]), putBack("Put it back in the project", NOTE, [out])]]);
+    const both = [out, { ...notes, staged: "deleted" }];
+    const two = reply(notSaved({ id: "R", files: [logo, notes] }, { code: "taken-out", files: ["logo.png", "notes.txt"], versions: both }));
+    expect(two.said).toMatch(/^logo\.png and notes\.txt are marked .* Saving them puts them back in\.$/);
+    expect(two.ways).toEqual([
+      putBack("Put them back in the project", "They become part of the project's history, with what is in them now.", both),
+    ]);
+    expect(one("taken-out", [{ ...out, fingerprint: "other" }]).said)
+      .toMatch(/^logo\.png changed since this page showed it, and it is marked in git to be taken out of the project\. Nothing was saved yet\. That is/);
   });
 
   it("the project's own check changed it: the changed version can be saved, or theirs put back", () => {
@@ -86,6 +119,14 @@ describe("why files were not saved", () => {
     const args = { id: "R", files: [{ ...notes, mine: "644:abc" }] };
     expect(reply(notPutBack(args, { code: "changed-since", files: ["notes.txt"] }))).toMatchObject({ needs: "changed-since", ways: [buildIt] });
     expect(reply(notPutBack(args, { code: "failed", files: [] })).ways).toEqual([{ label: "Try again", act: "my-version-back", args }]);
+  });
+
+  it("can still put the others back when one of them changed again", () => {
+    const [a, b, c] = ["a.txt", "b.txt", "c.txt"].map((path) => ({ path, fingerprint: "x", mine: "644:abc" })) as [typeof notes & { mine: string }, never, never];
+    const put = (label: string, files: unknown[]) => ({ label, act: "my-version-back", args: { id: "R", files } });
+    const two = reply(notPutBack({ id: "R", files: [a, b] }, { code: "changed-since", files: ["a.txt"] }));
+    expect([two.said, two.ways]).toEqual(["a.txt changed again since then, so nothing was put back.", [put("Put my version of b.txt back", [b]), buildIt]]);
+    expect(reply(notPutBack({ id: "R", files: [a, b, c] }, { code: "changed-since", files: ["a.txt"] })).ways).toEqual([put("Put the other 2 back", [b, c]), buildIt]);
   });
 });
 

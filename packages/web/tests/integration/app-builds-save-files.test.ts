@@ -35,12 +35,13 @@ const press = (way: WayOn | undefined): Promise<ActReply> => {
 const save = (id: string, files: FileShown[]): Promise<ActReply> => p.act("save-files", { id, files } satisfies AppActs["save-files"]);
 const inLast = (): string[] => p.repo.git("show", "--name-only", "--format=", "HEAD").trim().split("\n");
 const dirty = { resolve: { refusals: [{ code: "dirty-tree", message: "", files: ["logo.png"] }] } };
-const hook = (...body: string[]): void => {
+const hookNamed = (name: string, ...body: string[]): void => {
   // The test setup turns hooks off for every repository.
   p.repo.git("config", "core.hooksPath", p.repo.at(".git/hooks"));
-  p.repo.put(".git/hooks/pre-commit", ["#!/bin/sh", ...body, ""].join("\n"));
-  chmodSync(p.repo.at(".git/hooks/pre-commit"), 0o755);
+  p.repo.put(`.git/hooks/${name}`, ["#!/bin/sh", ...body, ""].join("\n"));
+  chmodSync(p.repo.at(`.git/hooks/${name}`), 0o755);
 };
+const hook = (...body: string[]): void => hookNamed("pre-commit", ...body);
 
 /** What a build of a new request is refused with while these files are unsaved. */
 async function refusedOver(files: Record<string, string>): Promise<{ id: string; files: FileShown[] }> {
@@ -98,6 +99,60 @@ describe("before a build", () => {
     expect(reply.ways).toEqual([expect.objectContaining({ label: "Save the version in the folder", note: expect.stringContaining("replaced") })]);
     expect(await press(reply.ways[0])).toEqual({ ok: true, id });
     expect(p.repo.git("show", "HEAD:keep.txt")).toBe("in the folder\n");
+  });
+
+  it("says both of one that was edited after that question, and is staged otherwise", async () => {
+    const { id } = await p.ask("Gift cards", ["Only"]);
+    p.repo.put("keep.txt", "staged\n");
+    p.repo.git("add", "keep.txt");
+    p.repo.put("keep.txt", "in the folder\n");
+    p.says(dirty);
+    const first = no(await save(id, no(await p.act("build-now", { id })).canSave!.files));
+    p.repo.put("keep.txt", "edited since\n");
+    expect(no(await press(first.ways[0])).said)
+      .toBe("keep.txt changed since this page showed it, and another version of it is prepared in git. Nothing was saved yet.");
+  });
+
+  it("puts a file that was taken out of the project back only after a press that says so, and can save the others alone", async () => {
+    const { id } = await p.ask("Gift cards", ["Only"]), head = p.repo.head();
+    p.repo.git("rm", "-q", "--cached", "keep.txt");
+    p.repo.put("logo.png", "the picture\n");
+    p.says(dirty);
+    const { files } = no(await p.act("build-now", { id })).canSave!;
+    expect(files.map(({ path }) => path).sort()).toEqual(["keep.txt", "logo.png"]);
+    const reply = no(await save(id, files));
+    expect(reply.said).toMatch(/^keep\.txt is marked in git to be taken out of the project, so nothing was saved yet\./);
+    expect(reply.ways.map(({ label }) => label)).toEqual(["Save logo.png", "Put it back in the project"]);
+    expect(p.repo.head()).toBe(head);
+    expect(await press(reply.ways[0])).toEqual({ ok: true, id });
+    expect([inLast(), p.repo.git("ls-files", "--", "keep.txt")]).toEqual([["logo.png"], ""]);
+    expect(await press(reply.ways[1])).toEqual({ ok: true, id });
+    expect(p.repo.git("ls-files", "--", "keep.txt")).toBe("keep.txt\n");
+  });
+
+  it("can put the others back when one of them was edited again after the project's own check", async () => {
+    const { id, files } = await refusedOver({ "a.txt": "mine\n", "b.txt": "mine\n" });
+    hook("for f in a.txt b.txt; do echo gone > $f; git add $f; done");
+    const reply = no(await save(id, files));
+    p.repo.put("a.txt", "edited again\n");
+    const next = no(await press(reply.ways[1]));
+    expect([next.said, next.ways.map(({ label }) => label)])
+      .toEqual(["a.txt changed again since then, so nothing was put back.", ["Put my version of b.txt back", "Build it"]]);
+    expect(p.repo.read("b.txt")).toBe("gone\n");
+    expect(await press(next.ways[0])).toEqual({ ok: true, id });
+    expect([p.repo.read("a.txt"), p.repo.read("b.txt")]).toEqual(["edited again\n", "mine\n"]);
+  });
+
+  it("says that git is busy, and that a check of the words stands in the way, without trying again", async () => {
+    const { id, files } = await refusedOver({ "logo.png": "the picture\n" }), head = p.repo.head();
+    p.repo.put(".git/index.lock", "");
+    expect(no(await save(id, files)).said).toMatch(/^Git is busy in this folder/);
+    p.repo.remove(".git/index.lock");
+    hookNamed("commit-msg", "exit 1");
+    expect(no(await save(id, files))).toMatchObject({ said: expect.stringMatching(/^This project checks the words/), ways: [] });
+    expect(p.repo.head()).toBe(head);
+    hookNamed("commit-msg", "grep -Eq '^(feat|fix|chore): ' \"$1\"");
+    expect(await save(id, files)).toEqual({ ok: true, id });
   });
 
   it("lets somebody save what the project's own check made of a file, or have theirs back", async () => {

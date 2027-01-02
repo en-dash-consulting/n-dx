@@ -18,13 +18,17 @@ export function NotSaved({ r }: { r: Req }) {
   /** Why a build didn't start lists them already, with the same button. */
   const listed = Object.values(refused).some((x) => x?.refusal.canSave);
   const offer = r.toSave && !listed && !acting.refused ? r.toSave : undefined;
-  if (!offer && !acting.refused && sending?.slot !== SLOT) return null;
+  if (!offer && !acting.refused && sending?.slot !== SLOT) {
+    // Everything is saved, and only that is said. It is a panel of its own, so the keyboard leaves with the one that had the button.
+    return acting.told ? <Panel key="told"><Refused acting={acting} /></Panel> : null;
+  }
   return (
-    <Panel title="Not saved yet">
+    <Panel key="files" title="Not saved yet">
       <div className="nx-not-saved" ref={panel} tabIndex={-1}>
+        {acting.told ? <Refused acting={acting} /> : null}
         {offer?.said ? <p>{offer.said}</p> : null}
         {offer ? <SaveFiles id={r.id} of={offer} acting={acting} /> : null}
-        <Refused acting={acting} />
+        {acting.told ? null : <Refused acting={acting} />}
       </div>
     </Panel>
   );

@@ -59,13 +59,42 @@ describe("when it reads the project", () => {
     ["2 seconds while the project's app is starting", withApp("starting"), 2_000],
     ["15 seconds once that app runs", withApp("running"), 15_000],
     ["15 seconds while nothing is", quiet, 15_000],
-  ])("waits %s", async (_, state, wait) => {
+  ])("waits %s, however often nothing changed", async (_, state, wait) => {
     const server = fakeServer(state);
     await start(server);
-    await vi.advanceTimersByTimeAsync(wait - 1);
-    expect(server.asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(SOON * 3);
+    for (let asked = 4; asked < 10; asked++) {
+      expect(server.asked).toHaveLength(asked);
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(server.asked).toHaveLength(asked);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+  });
+
+  it("asks three more times soon after the last answer in which something moved, and then less often", async () => {
+    const server = fakeServer();
+    await start(server);
+    await vi.advanceTimersByTimeAsync(SOON * 6);
+    expect(server.asked).toHaveLength(7);
+    // The build ended, and what the server finds out about it after that is in a later answer.
+    server.change(quiet);
+    await vi.advanceTimersByTimeAsync(SOON * 4);
+    // The first one says that it ended, and only after the third one more is the long wait.
+    expect(server.asked).toHaveLength(10);
+    await vi.advanceTimersByTimeAsync(LATER - SOON - 1);
+    expect(server.asked).toHaveLength(10);
     await vi.advanceTimersByTimeAsync(1);
-    expect(server.asked).toHaveLength(2);
+    expect(server.asked).toHaveLength(11);
+    await vi.advanceTimersByTimeAsync(LATER - 1);
+    expect(server.asked).toHaveLength(11);
+  });
+
+  it("goes back to asking less often also while nothing answers", async () => {
+    const server = fakeServer(quiet);
+    await start(server);
+    server.down = true;
+    await vi.advanceTimersByTimeAsync(SOON * 3 + LATER - 1);
+    expect(server.asked).toHaveLength(4);
   });
 
   it("asks nothing while the page is hidden, and at once when it is shown again", async () => {
