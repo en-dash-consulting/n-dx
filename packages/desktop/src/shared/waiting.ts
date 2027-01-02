@@ -49,6 +49,8 @@ export interface Notice {
   title: string;
   body: string;
   page: string;
+  /** The build it tells of had ended by then, in milliseconds. Left out when the records don't date it. */
+  endedBy?: number;
 }
 
 /** What is remembered of a project between two answers. Never written to disk. */
@@ -61,6 +63,8 @@ export interface Known {
 interface RequestFacts {
   ready: boolean;
   trouble: boolean;
+  /** Its builds that were over, by id. */
+  over: ReadonlySet<string>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -90,6 +94,8 @@ interface Req {
   rec: Rec;
   standing: Standing;
   ai: Rec | undefined;
+  /** Newest first. */
+  runs: Rec[];
 }
 
 const IN_FLIGHT: ReadonlySet<Standing> = new Set(["building", "paused", "queued"]);
@@ -135,10 +141,11 @@ function readAnswer(answer: AppAnswer): { requests: Req[]; ais: Rec[]; builder: 
   const startOf = (run: Rec) => (typeof run.startedAt === "string" ? run.startedAt : "");
 
   const requests = nodes.filter((n) => n.kind === "request").map((rec): Req => {
-    const run = [...into(rec.id, "run-of")].sort((a, b) => startOf(b).localeCompare(startOf(a)))[0];
+    const runs = [...into(rec.id, "run-of")].sort((a, b) => startOf(b).localeCompare(startOf(a)));
+    const run = runs[0];
     // A build whose AI isn't recorded waits for none: it may be another one than the project's.
     const ai = run ? out(run.id, "run-by")[0] : builder;
-    return { rec, ai, standing: standingOf(rec, run, ai, out, sorted) };
+    return { rec, ai, runs, standing: standingOf(rec, run, ai, out, sorted) };
   });
   return { requests, builder, ais: nodes.filter((n) => n.kind === "assistant" && n.state !== "not here") };
 }
@@ -206,6 +213,25 @@ function short(text: string, most: number): string {
 
 const sentence = (text: string): string => (!text || /[.!?…]["”’)]*$/.test(text) ? text : `${text}.`);
 
+const isOver = (run: Rec): boolean => run.state === "finished";
+
+/** By when a build had ended. Its length is rounded to a second, so it may have ended half a one later than that says. */
+function endOf(run: Rec): number {
+  const { startedAt, seconds } = run;
+  return isOver(run) && typeof startedAt === "string" && typeof seconds === "number" ? Date.parse(startedAt) + seconds * 1000 + 500 : NaN;
+}
+
+/**
+ * By when what is new about a request had happened: the last end among the
+ * builds that were not over at the last look. Nothing when there are none, as
+ * an older build doesn't date it, or when one of them has no end on record.
+ */
+function datedBy(runs: readonly Rec[], over: ReadonlySet<string> | undefined): { endedBy?: number } {
+  const since = runs.filter((run) => !over?.has(run.id));
+  const endedBy = Math.max(...since.map(endOf));
+  return Number.isFinite(endedBy) ? { endedBy } : {};
+}
+
 /**
  * What a new answer comes to, given what was known of the project (null for
  * its first answer).
@@ -234,12 +260,16 @@ export function takeAnswer(before: Known | null, answer: AppAnswer): { known: Kn
 
   const notices: Notice[] = [];
   const requests = new Map<string, RequestFacts>();
-  for (const { rec, standing } of readAnswer(answer).requests) {
-    const facts: RequestFacts = { ready: standing === "trying" && !rec.trouble, trouble: isWrong(rec) };
+  for (const { rec, standing, runs } of readAnswer(answer).requests) {
+    const facts: RequestFacts = {
+      ready: standing === "trying" && !rec.trouble,
+      trouble: isWrong(rec),
+      over: new Set(runs.filter(isOver).map((run) => run.id)),
+    };
     requests.set(rec.id, facts);
     if (!last || rec.elsewhere) continue;
     const was = last.requests.get(rec.id);
-    const about = { about: rec.id, page: pageOf(rec, standing) };
+    const about = { about: rec.id, page: pageOf(rec, standing), ...datedBy(runs, was?.over) };
     const name = short(rec.label, LONGEST_NAME);
     if (facts.ready && !was?.ready) notices.push({ ...about, kind: "ready", title: `${name} is ready to try`, body: "Try it, then keep it or undo it." });
     if (facts.trouble && !was?.trouble) notices.push({ ...about, kind: "trouble", title: name, body: sentence(short(String(rec.trouble), LONGEST_BODY)) });
@@ -263,13 +293,20 @@ export function takeAnswer(before: Known | null, answer: AppAnswer): { known: Kn
 export interface InFront {
   /** "Notifications" in the View menu. */
   notifications: boolean;
+  /** When they were turned on, in milliseconds; 0 when they were on from the start. */
+  since: number;
   focused: boolean;
-  /** The address of the new page the window shows, or null while it shows anything else. */
+  /** The address of the new page that can be seen, or null while the window shows anything else or the page is covered. */
   url: string | null;
   origin: string;
 }
 
-/** Whether to notify: not when that is off, and not about the very page the person is looking at. */
-export function mayRaise(at: Selection, page: string, { notifications, focused, url, origin }: InFront): boolean {
-  return notifications && !(focused && url !== null && showsAppPage(url, origin, at, page));
+/**
+ * Whether to notify: not when that is off, not about what had happened before
+ * it was turned on, and not about the very page the person is looking at. What
+ * has no date is said: twice is better than never.
+ */
+export function mayRaise(at: Selection, { page, endedBy }: Pick<Notice, "page" | "endedBy">, { notifications, since, focused, url, origin }: InFront): boolean {
+  if (!notifications || (endedBy !== undefined && endedBy < since)) return false;
+  return !(focused && url !== null && showsAppPage(url, origin, at, page));
 }

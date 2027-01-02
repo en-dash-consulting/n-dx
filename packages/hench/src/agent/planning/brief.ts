@@ -656,7 +656,8 @@ function notYoursBlock(brief: TaskBrief): string | undefined {
   return [
     "## Files That Are Not Yours",
     "Someone had not committed these files when this run started. Do not change, delete, restore, stage, unstage or commit any of them; " +
-      "the run fails if one is no longer as it was. If you make a commit, name your own files (`git commit ... -- <path...>`), " +
+      "the run fails if one is no longer as it was. Do not copy or move what is in them into another file either: that fails the run as well. " +
+      "When the task cannot be done without that, stop and say which one you need. If you make a commit, name your own files (`git commit ... -- <path...>`), " +
       "because a plain `git commit` also takes what was already staged.",
     ...files.slice(0, MAX_NOT_YOURS).map((path) => `- ${path}`),
     ...(more > 0 ? [`- and ${more} more: every file \`git status\` lists before your first edit`] : []),

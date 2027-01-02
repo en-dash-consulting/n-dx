@@ -42,7 +42,7 @@ import {
   hashUnsaved, isInnerRepository, readIndexEntries, readList, recordUnsavedEntries, unsavedRepositories,
   type IndexEntry, type RecordedEntry,
 } from "./unsaved-files.js";
-import { leaveOutIgnored, readIgnored, wasIgnored } from "./unsaved-ignored.js";
+import { leaveOutIgnored, readIgnoredPaths, wasIgnored } from "./unsaved-ignored.js";
 
 /** Save points from before a build that are kept, over every request and worktree. */
 const MOST_BEFORE = 20;
@@ -356,11 +356,11 @@ export async function readFolder(
     if (mode !== plainMode(plainModes, index)) modes[path] = mode;
   }
 
-  const ignored = await readIgnored(projectDir, (path) => !path.startsWith(prefix));
+  const ignored = await readIgnoredPaths(projectDir, (path) => !path.startsWith(prefix));
   const skip = new Set([...inner, ...ignored.folders.map((path) => path.slice(0, -1))]);
   const entries = recorded.filter(({ path }) => !inner.has(path));
   if (before) {
-    for (const path of ignored.files.keys()) {
+    for (const path of ignored.files) {
       if (basename(path) !== ".gitignore" || tracked.has(path) || wasIgnored(before, path)) continue;
       entries.push({ path, file: await hashUnsaved(join(root, path), trackMode), index: "", staged: false, unstaged: true });
     }
@@ -374,7 +374,7 @@ export async function readFolder(
       emptyFolders: await findEmptyFolders(projectDir, root, skip),
       folderModes: readFolderModes(root, prefix, [...tracked.keys(), ...there.map(({ path }) => path)], plainModes.folder),
       spelled: await readSpelled(root, [...there, ...repositories].map(({ path }) => path)),
-      ignored: { files: [...ignored.files.keys()], folders: ignored.folders },
+      ignored,
     },
   };
 }

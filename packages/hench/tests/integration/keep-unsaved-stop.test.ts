@@ -1,6 +1,6 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { readdirSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 import {
@@ -341,7 +341,18 @@ describe.skipIf(process.platform === "win32")("while n-dx takes out of its own c
   const THEIRS = /keep|other|notes|secret/;
   const TURN = ["echo \"the build's\" > app.txt", "echo 'feat: the app' > .hench-commit-msg.txt"];
   const ADDING = ["git add keep.txt other.txt notes.txt", "git add -f secret.env"];
-  beforeEach(leaveFiles);
+  /** A later hook puts them in by amending; where git keeps no reflog, that commit still counts as n-dx's. */
+  const PUTS_IN = [
+    "[ -e .git/once ] && exit 0", "touch .git/once",
+    // An index of its own: what it stages is in the commit and nowhere else.
+    'cp "${GIT_INDEX_FILE:-.git/index}" .git/hook-index', "GIT_INDEX_FILE=.git/hook-index; export GIT_INDEX_FILE",
+    ...ADDING, "git commit -q --amend --no-edit --no-verify",
+  ];
+  beforeEach(() => {
+    leaveFiles();
+    p.git("config", "core.logAllRefUpdates", "false");
+    rmSync(join(p.projectDir, ".git/logs"), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
 
   const held = (head: string): string[] => p.committedSince(head).filter((path) => THEIRS.test(path));
 
@@ -350,7 +361,7 @@ describe.skipIf(process.platform === "win32")("while n-dx takes out of its own c
   ] as const)("a signal that ends the git doing it, for %s, does not leave them in (%i Ctrl-C)", async (what, presses) => {
     if (what === "the plan before the build") leavePlanFile();
     const head = p.head();
-    p.hook("pre-commit", ...ADDING, announce("ready"));
+    p.hook("post-commit", ...PUTS_IN, announce("ready"));
     pauseGitAt(p, "--amend", 1, true);
     const run = startRealRun(p, { turn: TURN });
     for (const name of ["git", "git2"].slice(0, presses)) {
@@ -366,13 +377,12 @@ describe.skipIf(process.platform === "win32")("while n-dx takes out of its own c
   });
 
   /** Both kinds of stop leave it running: it ignores every signal that can be ignored. */
-  const DEAF = [...ADDING, "trap '' INT TERM HUP", announce("ready"), ...Array.from({ length: 30 }, () => "sleep 1")];
+  const DEAF = [...PUTS_IN, "trap '' INT TERM HUP", announce("ready"), ...Array.from({ length: 30 }, () => "sleep 1")];
 
   it("a hook that ignores every signal does not use up the time for it", async () => {
     const head = p.head();
+    // They are in the commit already when the hook starts to wait.
     p.hook("post-commit", ...DEAF);
-    // The hook is in the commit already when it starts to wait.
-    p.hook("pre-commit", ...ADDING);
     const run = startRealRun(p, { turn: TURN });
     const hook = await pidOf(p, "ready", run);
 
@@ -388,7 +398,6 @@ describe.skipIf(process.platform === "win32")("while n-dx takes out of its own c
 
   it("when n-dx is ended before that, it says that its last commit can hold files of theirs", async () => {
     const head = p.head();
-    p.hook("pre-commit", ...ADDING);
     p.hook("post-commit", ...DEAF);
     const run = startRealRun(p, { turn: TURN });
     await pidOf(p, "ready", run);
@@ -399,5 +408,20 @@ describe.skipIf(process.platform === "win32")("while n-dx takes out of its own c
     expect(held(head)).not.toEqual([]);
     expect(run.output()).toMatch(NOT_CLEANED_UP);
     expect(run.output()).toMatch(/last commit can hold files of yours[^]*before you share it/);
+  });
+
+  it("one Ctrl-C while it looks at the commit before git makes it leaves no commit that holds them", async () => {
+    const head = p.head();
+    p.hook("pre-commit", ...ADDING, announce("ready"));
+    pauseGitAt(p, "--index-info");
+    const run = startRealRun(p, { turn: TURN });
+    await pidOf(p, "git", run);
+
+    run.kill("SIGINT");
+    await run.ended;
+
+    expect(p.head()).toBe(head);
+    expect(p.staged()).toEqual(["keep.txt"]);
+    expect(p.copies()).toEqual([]);
   });
 });

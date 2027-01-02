@@ -30,8 +30,10 @@ import {
 import { leaveOutIgnored, readIgnored } from "../../process/unsaved-ignored.js";
 import { formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
+import { sayUnchecked } from "../../process/unsaved-originals.js";
 import { putIndexEntries } from "../../process/unsaved-put-back.js";
-import { committedUnsavedFiles, objectsOfFiles, readHistory, type HistoryAt } from "../../process/unsaved-history.js";
+import { readDrafts, type Drafts } from "../../process/unsaved-drafts.js";
+import { committedUnsavedFiles, readHistory, type HistoryAt } from "../../process/unsaved-history.js";
 import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
 import { info, warn } from "../../types/output.js";
 import { committedIgnoredFiles } from "./keep-unsaved-checks.js";
@@ -201,7 +203,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   let theirs: RecordedEntry[];
   let plan: Set<string>;
   let copy: CopyList | undefined;
-  let objects: Map<string, string>;
+  let drafts: Drafts;
   let history: HistoryAt;
   let prefix: string;
   try {
@@ -215,7 +217,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     // n-dx's own tools write the files no commit takes, so a copy of them would never match again.
     const copied = new Set(await withoutNeverCommitted(projectDir, entries.map((entry) => entry.path)));
     const toCopy = entries.filter((entry) => copied.has(entry.path));
-    objects = await objectsOfFiles(projectDir, toCopy.filter((entry) => !plan.has(entry.path)));
+    drafts = await readDrafts(projectDir, toCopy.filter((entry) => !plan.has(entry.path)));
     history = await readHistory(projectDir);
     if (toCopy.length > 0) copy = await createCopy(projectDir, runId, toCopy);
   } catch (err) {
@@ -244,7 +246,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     if (getCurrentHead(projectDir) === head) return { committed: [], ignored: [] };
     const before = { ...history, tips: [...head ? [head] : [], ...history.tips] };
     return {
-      committed: await committedUnsavedFiles(projectDir, before, theirs, objects),
+      committed: await committedUnsavedFiles(projectDir, before, theirs, drafts.held),
       ignored: await committedIgnoredFiles(projectDir, before, theirs),
     };
   };
@@ -287,8 +289,10 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     runIdTaken: false,
     copied: copy ? pathsHeldBy(copy) : [],
     ignored: await readIgnored(projectDir, isPlanFile),
-    theirs: objects,
+    theirs: drafts.held,
+    theirForms: drafts.forms,
     history,
+    inHistory: new Map(),
     stash: await readStash(projectDir),
     told: new Set(),
     toldElsewhere: new Set(),
@@ -297,6 +301,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     stagedOver: new Map(),
   };
   setKeepUnsavedStart(projectDir, start);
+  sayUnchecked(projectDir);
 
   /**
    * Refuse when one of `files` is not as it was, or a commit holds one. n-dx

@@ -13,6 +13,7 @@
 
 import { resolve } from "node:path";
 import { readTreeFacts } from "./tree-files.js";
+import type { Drafts } from "./unsaved-drafts.js";
 import { wasCommitted, type HistoryAt } from "./unsaved-history.js";
 import type { IgnoredAtStart } from "./unsaved-ignored.js";
 
@@ -25,9 +26,13 @@ export interface KeepUnsavedStart {
   copied: string[];
   ignored: IgnoredAtStart;
   /** The person's file each git object would hold the content of, had it been committed. */
-  theirs: ReadonlyMap<string, string>;
+  theirs: Drafts["held"];
+  /** Those of {@link theirs} with other line ends than git would commit, with all forms of the file. */
+  theirForms: Drafts["forms"];
   /** Where every branch stood. */
   history: HistoryAt;
+  /** Whether a commit from before the start held an object, for those that were asked about. */
+  inHistory: Map<string, boolean>;
   /** Commits of the stash entries, newest first. */
   stash: string[];
   /** Copied files already named as not as they were, and ignored ones in a commit, so the end names only the others. */
@@ -40,6 +45,8 @@ export interface KeepUnsavedStart {
   isPlanFile: (path: string) => boolean;
   /** Index entries n-dx staged a newer version over, by path, for when no commit follows. */
   stagedOver: Map<string, string>;
+  /** Why n-dx refused to make a commit of its own, until the run has failed for it. */
+  refusedCommit?: string;
   /** Where HEAD was before a commit of n-dx's own, until what its hooks did to it is put right. */
   settling?: { before: string | undefined };
 }
@@ -71,8 +78,11 @@ export async function draftOf(projectDir: string, object: string): Promise<strin
   const original = start?.theirs.get(object);
   if (!start || original === undefined) return undefined;
   const { root } = await readTreeFacts(projectDir);
-  // When git cannot say, it is named: once too often is better than not at all.
-  return await wasCommitted(root, object, start.history.tips).catch(() => false) ? undefined : original;
+  for (const form of start.theirForms.get(object) ?? [object]) {
+    // When git cannot say, it is named: once too often is better than not at all.
+    if (await wasCommitted(root, form, start.history.tips).catch(() => false)) return undefined;
+  }
+  return original;
 }
 
 /** How long a commit of n-dx's own may take in this folder. */

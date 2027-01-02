@@ -2,8 +2,8 @@
   "model": "claude-sonnet-5",
   "totals": {
     "surfaces": 38,
-    "perCallTokens": 24696,
-    "uniqueTokens": 15454,
+    "perCallTokens": 24737,
+    "uniqueTokens": 15496,
     "skills": 15,
     "skillTokens": 26791
   },
@@ -127,8 +127,8 @@
     },
     "hench": {
       "surfaces": 9,
-      "perCallTokens": 5027,
-      "uniqueTokens": 5026
+      "perCallTokens": 5068,
+      "uniqueTokens": 5068
     },
     "core": {
       "surfaces": 1,
@@ -265,7 +265,7 @@
     {
       "pkg": "hench",
       "name": "notYoursBlock",
-      "tokens": 104,
+      "tokens": 146,
       "usedBy": [
         "formatTaskBrief"
       ]
@@ -867,13 +867,13 @@
       "constants": {
         "formatChangeBrief": 5,
         "commitTrailersBlock": 55,
-        "notYoursBlock": 104,
+        "notYoursBlock": 146,
         "sessionFiltersBlock": 48,
         "workflowBlock": 6
       },
       "ownTokens": 185,
-      "fixedChars": 1613,
-      "fixedTokens": 404
+      "fixedChars": 1780,
+      "fixedTokens": 445
     },
     {
       "pkg": "hench",
@@ -1052,9 +1052,9 @@
           "tokens": 167
         }
       ],
-      "fixedTokens": 1685,
+      "fixedTokens": 1726,
       "branchConditional": true,
-      "unreachedTokens": 727
+      "unreachedTokens": 768
     },
     "core": {
       "surface": "buildReviewerPrompt",
@@ -1109,8 +1109,8 @@
       }
     ]
   },
-  "contentHash": "250e05a3dcb9c8c5",
-  "recordedAt": "2026-12-31T11:35:49.052Z",
-  "commit": "23686ebc5600",
+  "contentHash": "da6381a26f736e86",
+  "recordedAt": "2027-01-02T05:39:05.578Z",
+  "commit": "4c3130eea0a4",
   "dirty": false
 }
