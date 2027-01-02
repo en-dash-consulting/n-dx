@@ -39,3 +39,19 @@ export function wearFrame(): void {
   page.dataset["chrome"] = frame.kind;
   page.style.setProperty("--window-buttons", `${frame.inset}px`);
 }
+
+/*
+ * A page can be open and not seen. The window says nothing about the page a
+ * person is looking at, so it has to know. Its preload reads the attribute and
+ * sends the event when a notification about the page was pressed
+ * (packages/desktop/src/preload/dashboard.cts).
+ */
+const COVERED = "data-page-covered", UNCOVER = "ndx-uncover-page";
+
+export const sayCovered = (covered: boolean): void => void document.documentElement.toggleAttribute(COVERED, covered);
+
+/** Told when the page is asked for, until the answer is called. */
+export function onUncover(told: () => void): () => void {
+  document.addEventListener(UNCOVER, told);
+  return () => document.removeEventListener(UNCOVER, told);
+}

@@ -36,6 +36,11 @@ async function fakeHub(healthPid: number, build?: unknown): Promise<{ port: numb
       res.writeHead(200, { "Content-Type": "text/html" });
       return res.end("<!doctype html>");
     }
+    if (req.url === "/p/new%20shop/w/k/api/app/state") {
+      const same = req.headers["if-none-match"] === '"v1"';
+      res.writeHead(same ? 304 : 200, { ETag: '"v1"' });
+      return res.end(same ? undefined : JSON.stringify({ contract: 1 }));
+    }
     send(404, { error: "no" });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -60,6 +65,15 @@ describe("HubClient", () => {
     expect((await client.appPages("new shop")).status).toBe(200);
     expect((await client.appPages("old")).status).toBe(404);
     expect(hub.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /p/new%20shop/app/", "GET /p/old/app/"]);
+  });
+
+  it("asks for one copy's records with the last answer's tag, and gets no body while nothing changed", async () => {
+    const hub = await fakeHub(1);
+    const client = new HubClient(hub.port, TOKEN);
+    const at = { projectId: "new shop", worktreeKey: "k" };
+    expect(await client.appState(at, null)).toEqual({ status: 200, body: { contract: 1 }, etag: '"v1"' });
+    expect(await client.appState(at, '"v1"')).toEqual({ status: 304, body: null, etag: '"v1"' });
+    expect(hub.seen.map((s) => s.headers["if-none-match"])).toEqual([undefined, '"v1"']);
   });
 
   it("mints no nonce without a token, and reports an unreachable hub as status 0", async () => {

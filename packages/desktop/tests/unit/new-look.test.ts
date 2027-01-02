@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { mayBeOlder, NewLook, OLDER_PROJECT } from "../../src/main/new-look.js";
+import { closeHides, mayBeOlder, NewLook, OLDER_PROJECT } from "../../src/main/new-look.js";
 import { viewMenuItems, type ViewMenuActions, type ViewMenuItem } from "../../src/main/view-menu.js";
 import { appView, dashboardPath, dashboardUrl, hubOrigin, isAppPage, selectionFromUrl } from "../../src/shared/addresses.js";
 import { wholeWindowBounds } from "../../src/shared/layout.js";
@@ -84,6 +84,18 @@ describe("NewLook", () => {
     expect(look.isOlder("shop")).toBe(false);
   });
 
+  it("leads to one page of a project with the same frame facts as its home", () => {
+    const { look } = setup();
+    expect(look.pageView("/result/a%20b")).toBe("app/result/a%20b?chrome=mac&inset=78");
+    expect(dashboardUrl(3117, { projectId: "shop", worktreeKey: "k" }, "n", look.pageView("/usage"))).toBe(`${HUB}/p/shop/w/k/app/usage?chrome=mac&inset=78&ndx_nonce=n`);
+  });
+
+  it("keeps a Mac app in the Dock when its window is closed, only in the new look and never on the way out", () => {
+    const facts = { platform: "darwin", newLook: true, quitting: false };
+    expect(closeHides(facts)).toBe(true);
+    for (const other of [{ newLook: false }, { quitting: true }, { platform: "win32" }]) expect(closeHides({ ...facts, ...other })).toBe(false);
+  });
+
   it("says it in plain words, with no address, status or command", () => {
     expect(`${OLDER_PROJECT.message} ${OLDER_PROJECT.detail}`).not.toMatch(/404|\/app|server|hub|`|—/i);
   });
@@ -148,14 +160,14 @@ describe("the navigation guard", () => {
 describe("the View menu", () => {
   const actions = (): ViewMenuActions => ({
     toggleSidebar: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn(), developerTools: vi.fn(),
-    setNewLook: vi.fn(), openDashboard: vi.fn(), openNewPages: vi.fn(), openSection: vi.fn(),
+    setNewLook: vi.fn(), openDashboard: vi.fn(), openNewPages: vi.fn(), openSection: vi.fn(), setNotifications: vi.fn(),
   });
   const labels = (items: ViewMenuItem[]) => items.map((item) => item.label ?? "-");
   const find = (items: ViewMenuItem[], label: string) => items.find((item) => item.label === label)!;
 
   it("is the dashboard's with the look off, and the one setting", () => {
     const act = actions();
-    const items = viewMenuItems({ newLook: false, pageFills: false, hasProject: true }, act);
+    const items = viewMenuItems({ newLook: false, pageFills: false, hasProject: true, notifications: true }, act);
     expect(labels(items)).toEqual(["Toggle Sidebar", "-", "Back", "Forward", "Reload Dashboard", "-", "New look (preview)", "-", "Developer Tools"]);
     expect(items.filter((item) => item.enabled === false)).toEqual([]);
     expect(find(items, "New look (preview)")).toMatchObject({ type: "checkbox", checked: false });
@@ -165,7 +177,7 @@ describe("the View menu", () => {
 
   it("leads to the dashboard and every monitor view with the look on", () => {
     const act = actions();
-    const items = viewMenuItems({ newLook: true, pageFills: true, hasProject: true }, act);
+    const items = viewMenuItems({ newLook: true, pageFills: true, hasProject: true, notifications: true }, act);
     expect(find(items, "New look (preview)").checked).toBe(true);
     find(items, "Open the dashboard").click!({ checked: false });
     expect(act.openDashboard).toHaveBeenCalledOnce();
@@ -175,12 +187,16 @@ describe("the View menu", () => {
     expect(labels(monitor)).toEqual(["Overview", "All runs", "Attention", "Queue"]);
     monitor[2].click!({ checked: false });
     expect(act.openSection).toHaveBeenCalledWith("attention");
+    const notifications = find(items, "Notifications");
+    expect(notifications).toMatchObject({ type: "checkbox", checked: true });
+    notifications.click!({ checked: false });
+    expect(act.setNotifications).toHaveBeenCalledWith(false);
     // The page covers the shell's sidebar.
     expect(find(items, "Toggle Sidebar").enabled).toBe(false);
   });
 
   it("offers no project page while there is no project", () => {
-    const items = viewMenuItems({ newLook: true, pageFills: false, hasProject: false }, actions());
+    const items = viewMenuItems({ newLook: true, pageFills: false, hasProject: false, notifications: true }, actions());
     expect(find(items, "Open the dashboard").enabled).toBe(false);
     expect(find(items, "Open the new pages").enabled).toBe(false);
   });

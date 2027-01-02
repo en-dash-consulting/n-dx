@@ -198,7 +198,8 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
 
   const requests = all("request").sort(byOrder).map((r): Req => {
     const steps = into(r.id, "step-of").sort(byOrder).map(stepOf);
-    const runs = runsOf(r.id), ai = runs[0]?.ai ?? builder;
+    // A build whose AI isn't recorded may be another one's than the project's, so it has no name and waits for none.
+    const runs = runsOf(r.id), ai = runs[0] ? runs[0].ai : builder;
     const part = out(r.id, "about")[0], waitsFor = out(r.id, "after").filter((x) => x["stage"] !== "kept"), after = waitsFor[0];
     const standing = standingOf(r, part, after, runs[0], ai), finished = steps.filter((s) => s.state === "done").length;
     const working = steps.findIndex((s) => s.state === "working");

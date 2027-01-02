@@ -107,6 +107,7 @@ export const ROOT_DRIFT_TEST_FILES = [
   "tests/e2e/validation-slot-parity.test.js",
   "tests/unit/app-contract-parity.test.js",
   "tests/unit/app-state-fits-pages.test.js",
+  "tests/unit/desktop-needs-parity.test.js",
   "tests/integration/layout-resolver-contract.test.js",
   "tests/integration/task-class-sync.test.js",
   "tests/integration/task-class-registry.test.js",

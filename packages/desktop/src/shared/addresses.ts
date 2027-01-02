@@ -17,9 +17,13 @@ export interface Selection {
 /** First visit lands on Work → Now, whose route is `work`. */
 export const LANDING_VIEW = "work";
 
-/** The new pages' home (packages/web/src/server/routes-app-pages.ts), with what the page is told in its query. */
-export function appView(query = ""): string {
-  return query ? `app/?${query}` : "app/";
+/**
+ * One of the new pages (packages/web/src/server/routes-app-pages.ts), the home
+ * unless `page` names another ("/result/<id>", encoded), with what the page is
+ * told in its query.
+ */
+export function appView(query = "", page = "/"): string {
+  return `app${page}${query ? `?${query}` : ""}`;
 }
 
 /** The query parameter the dashboard's session script exchanges (shared/auth.ts `NONCE_QUERY_PARAM`). */
@@ -113,6 +117,16 @@ export function isAppPage(url: string, origin: string): boolean {
     return false;
   }
   return parsed.origin === origin && APP_PAGES.test(parsed.pathname);
+}
+
+/** Whether a URL shows exactly this new page of this copy of a project. `page` is encoded, as for {@link appView}. */
+export function showsAppPage(url: string, origin: string, selection: Selection, page: string): boolean {
+  if (!isAppPage(url, origin) || !sameSelection(selectionFromUrl(url, origin), selection)) return false;
+  const path = new URL(url).pathname;
+  const mount = APP_PAGES.exec(path)?.[0].replace(/\/$/, "") ?? "";
+  const plain = (address: string) => decodeSegment(address.replace(/\/+$/, ""));
+  const shown = plain(path.slice(mount.length));
+  return shown !== null && shown === plain(page);
 }
 
 export function sameSelection(a: Selection | null, b: Selection | null): boolean {

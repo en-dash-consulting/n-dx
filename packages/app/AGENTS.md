@@ -26,12 +26,17 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.
   `main.tsx` loads it in a branch Vite drops from a build;
   `tests/built-site.test.ts` reads the built files to be sure.
+- **A drawn page is opened in a browser**: when it leaves `LATER` in
+  `src/ui/pages.tsx`, add it to `scripts/browser/pages.ts`
+  (`tests/browser-check.test.ts`). `pnpm --filter @n-dx/app browser`, run by
+  ci.yml's `app-browser` job, opens them all.
 - **No absolute address.** Vite's `base` is `./`, the server points the page's
   links up to where it is mounted, and `src/base.ts` reads the router's base
   from the address. Router pieces come from `@graview/pages`; never add
   `react-router`.
 - **In n-dx Desktop the top bar is the window's title bar** (`src/frame.ts`):
-  whatever can be pressed on it must be `no-drag` in `frame.css`.
+  whatever can be pressed on it must be `no-drag` in `frame.css`. Whatever hides
+  the page says so with `sayCovered`, or its notifications are held back.
 - **`src/ui/drop-in/` is Jeremy's file as he wrote it.** A newer one replaces it
   whole, with the one line marked "n-dx".
 

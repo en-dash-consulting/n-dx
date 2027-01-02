@@ -99,7 +99,7 @@ describe("parseLaunchOptions", () => {
 describe("prefs", () => {
   it("round-trips the selection, sidebar state, All runs grouping, chosen ndx, update checks, install mode, the hub to resume and the look", () => {
     const file = join(tempDir(), "nested", "desktop-state.json");
-    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null, newLook: false });
+    expect(loadPrefs(file)).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null, newLook: false, notifications: true });
     const prefs = {
       sidebarOpen: false,
       selection: { projectId: "app", worktreeKey: "k" },
@@ -110,6 +110,7 @@ describe("prefs", () => {
       resumeHub: true,
       resumeHubPort: 4555,
       newLook: true,
+      notifications: false,
     };
     savePrefs(file, prefs);
     expect(loadPrefs(file)).toEqual(prefs);
@@ -135,9 +136,10 @@ describe("prefs", () => {
       resumeHub: false,
       resumeHubPort: null,
       newLook: false,
+      notifications: true,
     });
     expect(parsePrefs({ selection: { projectId: "" } }).selection).toBeNull();
-    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null, newLook: false });
+    expect(parsePrefs("junk")).toEqual({ sidebarOpen: true, selection: null, grouping: "status", ndxBin: null, updateChecks: true, installUpdates: "auto", resumeHub: false, resumeHubPort: null, newLook: false, notifications: true });
   });
 
   it("means the dashboard in a file from before the new look, or with anything but a plain yes", () => {

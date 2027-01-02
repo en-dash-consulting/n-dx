@@ -25,6 +25,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
+    "browser": "node scripts/browser-check.mjs",
     "validate": "tsc -p tsconfig.json && vitest run",
     "prepare": "pnpm run build"
   },
