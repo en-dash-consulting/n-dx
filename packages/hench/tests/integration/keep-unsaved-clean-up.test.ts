@@ -62,6 +62,12 @@ describe("git's automatic clean-up", () => {
     it.skipIf(sandbox === "on" && !isSandboxed).each([["pre-commit"], ["post-commit"]])(
       "does not start for a commit from an index of its own, nor from its %s hook", async (hook) => {
         vi.stubEnv("NDX_SANDBOX", sandbox);
+        if (sandbox === "on") {
+          // The suite's own git settings are in a file a confined hook may not read.
+          vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+          p.git("config", "user.name", "Pat");
+          p.git("config", "user.email", "pat@example.com");
+        }
         const unsavedBefore = await stageWork();
         p.git("clone", "-q", "--bare", ".", ".git/copy.git");
         p.hook(hook, "git fetch -q .git/copy.git && echo fetched >> .git/fetched");
