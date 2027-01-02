@@ -279,19 +279,25 @@ async function commit(
     hasLooked = true;
     await refuseChanged();
     await lookAtSave({ root, indexFile, handed, index, saving, refuse });
+    // A hook can have left a lock. And who has it now can commit before they let go of it, so what follows comes after the wait.
+    await refuseLocked();
     const staged = await entriesIn(root);
     const meanwhile = now.map(({ path }) => path).filter((path) => staged.get(path) !== index.get(path));
     if (getCurrentHead(projectDir) !== head || meanwhile.length > 0) {
       throw refuse("changed-meanwhile", "Something else was saved or staged in this project meanwhile.", meanwhile, undefined, "Try again.");
     }
-    // A hook can have left one.
-    await refuseLocked();
   };
-  const made = (): Promise<string | undefined> => commitMadeOn(root, head, saving, handed);
+  // Kept once it was seen: HEAD can lead elsewhere by the time git ends.
+  let seen: string | undefined;
+  const made = async (): Promise<string | undefined> => seen ??= await commitMadeOn(root, head, saving, handed);
+  const afterCommit = async (): Promise<void> => {
+    await made();
+    await note();
+  };
   try {
     await execGitMutation(
       projectDir, [...ONLY_FROM_SETTINGS, "commit", "-q", "--cleanup=whitespace", "-F", "-"], COMMIT_TIMEOUT, withoutNames(scratch.env),
-      { beforeCommit, afterCommit: note, input: messageFor(saving), maxBuffer: COMMIT_OUTPUT },
+      { beforeCommit, afterCommit, input: messageFor(saving), maxBuffer: COMMIT_OUTPUT },
     );
   } catch (err) {
     // Git can be ended, or report an error, after it made the commit.

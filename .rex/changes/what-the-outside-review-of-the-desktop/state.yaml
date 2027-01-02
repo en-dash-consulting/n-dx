@@ -142,10 +142,14 @@ items:
     lastModified: "2026-12-31T20:59:19.263Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b29c7fc1-169d-45cd-8ce4-ffb185f8ce6a":
-    status: "in_progress"
+    status: "completed"
     startedAt: "2027-01-02T09:52:57.350Z"
-    activeIntervals: [{"start":"2027-01-02T09:52:57.350Z"}]
-    lastModified: "2027-01-02T09:52:57.994Z"
+    completedAt: "2027-01-02T10:19:15.335Z"
+    endedAt: "2027-01-02T10:19:15.335Z"
+    activeIntervals: [{"end":"2027-01-02T10:19:15.335Z","start":"2027-01-02T09:52:57.350Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A save holds once git made its commit, the index is written before the project's post-commit hook, removals and word checks have answers of their own, and the page says at once what was saved, offered or stopped."
+    lastModified: "2027-01-02T10:19:15.335Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b59cfc14-2dc0-472d-b289-c680b2647ff5":
     status: "completed"
