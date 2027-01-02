@@ -5,6 +5,7 @@ import { withTestMaxWorkers } from "../process/test-workers.js";
 import { runInValidationSlot, type ValidationSlotRunOptions } from "../process/validation-run.js";
 import { BOOKKEEPING_PATHS } from "../store/paths.js";
 import { discoverChangedFiles } from "./changed-files.js";
+import { cleanOutputs, type PrintedLine, type PrintedText } from "./printed-output.js";
 
 /**
  * Result of completion validation.
@@ -64,7 +65,7 @@ function describeEnding(error: Error, timeoutMs: number): string {
 /**
  * A leading `NAME=value`, quoted values with spaces included. A value whose end
  * takes a shell parser to find (`$(…)`, backticks, `${X:-…}`, `$'…'`) does not
- * match, so {@link nameCommand} stops there.
+ * match, so {@link openingWords} stops there.
  */
 const ASSIGNMENT =
   /\w+=(?:"(?:[^"\\`$]|\\.|\$\{\w+\}|\$(?![({]))*"|'[^']*'|\\.|\$\{\w+\}|\$(?![({'"])|[^\s"'\\`$;&|<>(){}])*(?=\s|$)/sy;
@@ -72,15 +73,15 @@ const ASSIGNMENT =
  * A word with no quote, flag or other shell syntax, and not `user:password@host`,
  * which {@link redactSecrets} masks only behind some `scheme://` forms.
  */
-const PLAIN_WORD = /(?!-|[\w@%+:,./-]*:[\w@%+:,./-]+@)[\w@%+:,./-]+(?=\s|;|&&|\||$)/y;
+const PLAIN_WORD = /(?!-|[\w@%+,./-]*:[\w@%+:,./-]+@)[\w@%+:,./-]+(?=\s|;|&&|\||$)/y;
 const OPERATOR = /&&|\|\||;|\|/y;
 
 /**
- * The failed command as the reason names it: the plain words that open it, and
- * "…" for the rest. An allowlist, because a credential can sit behind any flag,
- * inside quotes or in an assignment, where no redaction rule can find them all.
+ * The plain words that open a command, and the rest of it. An allowlist, because
+ * a credential can sit behind any flag, inside quotes or in an assignment, where
+ * no redaction rule can find them all.
  */
-function nameCommand(command: string): string {
+function openingWords(command: string): { words: string; rest: string } {
   const text = command.trim();
   let at = 0;
   const take = (pattern: RegExp): string | undefined => {
@@ -90,7 +91,7 @@ function nameCommand(command: string): string {
     return match;
   };
 
-  let name = "";
+  let words = "";
   let operator = "";
   // True until the command being read has its first word: assignments may still come.
   let opening = true;
@@ -98,7 +99,7 @@ function nameCommand(command: string): string {
     if (take(/\s+/y) || (opening && take(ASSIGNMENT))) continue;
     const word = take(PLAIN_WORD);
     if (word) {
-      name += operator + (name ? " " : "") + word;
+      words += operator + (words ? " " : "") + word;
       operator = "";
       opening = false;
       continue;
@@ -108,135 +109,54 @@ function nameCommand(command: string): string {
     operator = next === ";" ? next : ` ${next}`;
     opening = true;
   }
-  if (!name) return "the configured test command";
+  return { words, rest: text.slice(at) };
+}
+
+/** The failed command as the reason names it, with "…" for what is left out. */
+function nameCommand(command: string): string {
+  const { words, rest } = openingWords(command);
+  if (!words) return "the configured test command";
   // A token with a known shape can still be a plain word.
-  return `\`${redactSecrets(name)}${at < text.length ? " …" : ""}\``;
+  return `\`${redactSecrets(words)}${rest && " …"}\``;
 }
 
-/**
- * Terminal codes, as ECMA-48 defines them: hyperlinks and titles (OSC), colours
- * and cursor moves (CSI), other escapes, then any control character left except
- * newline and tab. An unfinished code loses only its opening, never the text
- * after it, and no part can rescan what another start already read.
- */
-const TERMINAL_CODES = new RegExp(
-  [
-    /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d\n]*(?:\x07|\x1b\\|\x9c)/,
-    /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/,
-    /\x1b[ -/]*[0-~]/,
-    /[^\P{Cc}\n\t]/u,
-  ].map((part) => part.source).join("|"),
-  "gu",
-);
-/** Cursor moves to the right, which a terminal shows as a gap. */
-const CURSOR_FORWARD = /(?:(?:\x1b\[|\x9b)[0-9]*C)+/g;
-const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[^]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g;
-
-/** How many code positions of one output are checked, from the end. */
-const MAX_CHECKED_CODES = 4_000;
-/** How much of the line after and before a code is redacted to judge it. */
-const CHARS_AFTER_CODE = 200;
-const CHARS_BEFORE_CODE = 12;
-/** Makes the redactor look for AWS secrets; the `;` keeps it from being read as a value. */
-const AWS_CONTEXT = "\n;aws-secret";
+/** A line of a code frame, `> 12 | expect(x)`, which is not an echoed command. */
+const CODE_FRAME = /^> +\d+ +\|/;
 
 /**
- * Part the pieces that are redacted together. Stripped text holds neither
- * character. A rule may look across the first, which is whitespace, as it would
- * across a line break; none looks across the second.
+ * Shortens printed lines that repeat the command, whose name leaves out what
+ * may be a credential: the commands a runner echoes, and any line from the
+ * first flag that the name leaves out.
  */
-const CHECKED_FROM = "\n\v\n";
-const NEXT_OUTPUT = "\n\0\n";
+function commandShortener(command: string): (line: PrintedLine, previous: string) => PrintedLine {
+  const flags = [...new Set(openingWords(command).rest.match(/(?<![\w-])--?[A-Za-z][\w-]*/g))];
+  // Longest first, as one may open another.
+  const anyFlag = flags.length > 0 && new RegExp(flags.sort((a, b) => b.length - a.length).join("|"), "g");
 
-interface PrintedText {
-  text: string;
-  /** Earlier text was left out. */
-  cut: boolean;
-}
-
-/** Text without its terminal codes, and where in it they were. */
-function removeCodes(output: string): { text: string; positions: number[] } {
-  const positions: number[] = [];
-  let removed = 0;
-  const text = output
-    .replace(/\r\n?/g, "\n")
-    .replace(CURSOR_FORWARD, " ")
-    .replace(TERMINAL_CODES, (code: string, offset: number) => {
-      const at = offset - removed;
-      if (positions.at(-1) !== at) positions.push(at);
-      removed += code.length;
-      return "";
-    });
-  return { text, positions };
-}
-
-/**
- * Printed text without terminal codes, in two parts: what may be shown, and the
- * text before it, whose codes are too many to check.
- *
- * A code can split a secret, or be all that parts it from the text before it.
- * So a code leaves a space only where more is masked without the text before it,
- * and nothing anywhere else.
- */
-function stripCodes(output: string): { unchecked: string; checked: string } {
-  const { text, positions } = removeCodes(output);
-  const between = positions.filter(
-    (at) => at > 0 && at < text.length && !/\s/.test(text[at - 1]) && !/\s/.test(text[at]),
-  );
-
-  let start = 0;
-  if (between.length > MAX_CHECKED_CODES) {
-    // From the next line on: the first checked code may split a secret, and the
-    // rest of one is not recognised without its start.
-    const lineEnd = text.indexOf("\n", between[between.length - MAX_CHECKED_CODES]);
-    start = lineEnd < 0 ? text.length : lineEnd + 1;
-  }
-
-  // Dots and progress bars repeat the same text after many codes.
-  const known = new Map<string, number>();
-  const marks = (part: string): number => {
-    let count = known.get(part);
-    if (count === undefined) {
-      count = redactSecrets(part + AWS_CONTEXT).split("[redacted:").length - 1;
-      known.set(part, count);
+  return (line, previous) => {
+    const { text, positions } = line;
+    // npm and pnpm print the package on one "> " line and the command on the next.
+    if (text.startsWith("$ ") || (text.startsWith("> ") && previous.startsWith("> ") && !CODE_FRAME.test(text))) {
+      const { words, rest } = openingWords(text.slice(2));
+      return { ...line, shown: text.slice(0, 2) + words + (rest && (words ? " …" : "…")) };
     }
-    return count;
+    if (!anyFlag) return line;
+
+    let codes: Set<number> | undefined;
+    /** A word starts or ends here: at other text, or where a terminal code may have stood for a space. */
+    const isEdge = (at: number): boolean =>
+      !/[\w-]/.test(text.charAt(at)) || !/[\w-]/.test(text.charAt(at - 1)) || (codes ??= new Set(positions)).has(at);
+    for (const { 0: flag, index } of text.matchAll(anyFlag)) {
+      const end = index + flag.length;
+      if (!isEdge(index) || !isEdge(end)) continue;
+      // A short flag can hold its value: `-pSECRET`.
+      const holdsValue = /^-[^-]./.test(flag);
+      if (!holdsValue && text.slice(end).trim() === "") continue;
+      const kept = text.slice(0, index).trimEnd();
+      return { text: kept, positions: positions.filter((at) => at < index), shown: kept ? `${kept} …` : "…" };
+    }
+    return line;
   };
-
-  let checked = "";
-  let from = start;
-  for (const at of between) {
-    if (at <= start) continue;
-    const next = text.slice(at, at + CHARS_AFTER_CODE).split("\n", 1)[0];
-    const alone = marks(next);
-    if (alone === 0) continue;
-    const before = text.slice(Math.max(0, at - CHARS_BEFORE_CODE), at).split("\n").at(-1)!;
-    if (alone <= marks(before + next)) continue;
-    checked += `${text.slice(from, at)} `;
-    from = at;
-  }
-  return { unchecked: text.slice(0, start), checked: checked + text.slice(from) };
-}
-
-/**
- * Outputs without terminal codes and with their secrets masked.
- *
- * Redacted in one pass, unchecked text included, because what makes a secret
- * recognisable, such as an AWS key id or the start of a private key, can be in
- * another part than the secret.
- */
-function stripAndRedact(outputs: string[]): PrintedText[] {
-  const stripped = outputs.map(stripCodes);
-  const whole = stripped
-    .map(({ unchecked, checked }) => unchecked + CHECKED_FROM + checked)
-    .join(NEXT_OUTPUT)
-    // A key block that runs across parts is masked in each, so none is lost.
-    .replace(KEY_BLOCK, (block) =>
-      block.split(/(\n[\v\0]\n)/).map((part, i) => (i % 2 ? part : "[redacted:private-key]")).join(""));
-  return redactSecrets(whole).split(NEXT_OUTPUT).map((output, i) => ({
-    text: output.split(CHECKED_FROM)[1].trim(),
-    cut: stripped[i].unchecked !== "",
-  }));
 }
 
 /** What one stream of a failed test command printed. */
@@ -267,8 +187,10 @@ function streamSection({ label, text, cut }: StreamText, max: number): string {
  * Why a launched test command failed.
  *
  * The headline never holds printed text or `error.message`, which embeds the
- * sandbox argv. The run verdict (agent/analysis/run-verdict.ts) recognises it
- * by its "Tests failed: " prefix.
+ * sandbox argv. The ending comes before the command, because redaction of the
+ * saved run can take the rest of a line after a word such as `auth:`. The run
+ * verdict (agent/analysis/run-verdict.ts) recognises it by its
+ * "Tests failed: " prefix.
  */
 function describeTestFailure(
   command: string,
@@ -276,9 +198,9 @@ function describeTestFailure(
   result: { error: Error; stdout: string; stderr: string },
 ): TestFailure {
   // Redacted before any cut, which could leave half a secret no pattern matches.
-  const [stdout, stderr] = stripAndRedact([result.stdout, result.stderr]);
+  const [stdout, stderr] = cleanOutputs([result.stdout, result.stderr], commandShortener(command));
   return {
-    headline: `Tests failed: ${nameCommand(command)} ${describeEnding(result.error, timeoutMs)}.`,
+    headline: `Tests failed: ${describeEnding(result.error, timeoutMs)}. Command: ${nameCommand(command)}.`,
     streams: [{ label: "stdout", ...stdout }, { label: "stderr", ...stderr }]
       .filter(({ text, cut }) => text || cut),
   };

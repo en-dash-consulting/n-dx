@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "47ce0369-1336-44b2-a7e3-9dda07f4ca0d":
+    status: "completed"
+    startedAt: "2027-01-02T03:37:05.760Z"
+    completedAt: "2027-01-02T03:50:26.676Z"
+    endedAt: "2027-01-02T03:50:26.676Z"
+    activeIntervals: [{"end":"2027-01-02T03:50:26.676Z","start":"2027-01-02T03:37:05.760Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Lines are read every likely way and left out whole when any reading shows a secret; echoed commands are shortened; the ending leads the first line."
+    appliedAt: "2027-01-02T03:50:26.676Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2027-01-02T03:36:51.147Z"
-    lastModified: "2027-01-02T03:36:56.962Z"
+    lastModified: "2027-01-02T03:50:26.676Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

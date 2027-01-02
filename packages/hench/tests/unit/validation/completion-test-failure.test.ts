@@ -26,6 +26,7 @@ import {
   validateCompletion,
   type CompletionValidationResult,
 } from "../../../src/validation/completion.js";
+import { cleanOutputs } from "../../../src/validation/printed-output.js";
 
 /** Stands in for the sandbox argv that exec's own error message embeds. */
 const WRAPPER = "sandbox-exec -p (version 1)(deny default)";
@@ -57,6 +58,8 @@ async function reasonFor(...args: Parameters<typeof resultFor>): Promise<string>
 }
 
 const firstLine = (text: string): string => text.split("\n")[0];
+
+const LEFT_OUT = "[line left out: it may hold a credential]";
 
 /** Has the shape of a GitHub token, and is not one. */
 const TOKEN = `ghp_${"a1".repeat(18)}`;
@@ -106,7 +109,7 @@ describe("failed test command reason", () => {
   it("carries failure text written only to stdout", async () => {
     const reason = await reasonFor({ stdout: "FAIL src/a.test.ts\nexpected 1 to be 2\n" });
     expect(reason).toBe(
-      "Tests failed: `npm test` exited with code 1.\nstdout:\nFAIL src/a.test.ts\nexpected 1 to be 2",
+      "Tests failed: exited with code 1. Command: `npm test`.\nstdout:\nFAIL src/a.test.ts\nexpected 1 to be 2",
     );
   });
 
@@ -141,19 +144,19 @@ describe("failed test command reason", () => {
     ["signal", { signal: "SIGKILL" }, "was killed by SIGKILL"],
   ])("names the ending on a fixed first line: %s", async (_name, ending, words) => {
     const reason = await reasonFor({ stdout: "some output", stderr: "a warning" }, ending);
-    expect(firstLine(reason)).toBe(`Tests failed: \`npm test\` ${words}.`);
+    expect(firstLine(reason)).toBe(`Tests failed: ${words}. Command: \`npm test\`.`);
     expect(reason).toContain("some output");
     expect(reason).toContain("a warning");
     expect(reason).not.toContain(WRAPPER);
   });
 
   it("is only the first line when the command printed nothing", async () => {
-    expect(await reasonFor({})).toBe("Tests failed: `npm test` exited with code 1.");
+    expect(await reasonFor({})).toBe("Tests failed: exited with code 1. Command: `npm test`.");
   });
 
   it("keeps a multi-line command on the first line", async () => {
     expect(await reasonFor({}, { code: 1 }, "npm run lint &&\n  npm test")).toBe(
-      "Tests failed: `npm run lint && npm test` exited with code 1.",
+      "Tests failed: exited with code 1. Command: `npm run lint && npm test`.",
     );
   });
 
@@ -190,8 +193,8 @@ describe("failed test command reason", () => {
 describe("failed test command name", () => {
   const named = async (command: string): Promise<string> =>
     firstLine(await reasonFor({}, { code: 1 }, command))
-      .replace(/^Tests failed: /, "")
-      .replace(/ exited with code 1\.$/, "");
+      .replace(/^Tests failed: exited with code 1\. Command: /, "")
+      .replace(/\.$/, "");
 
   it.each([
     ["sh fixture.sh --auth-token dummy_token_1234", "`sh fixture.sh …`"],
@@ -203,7 +206,7 @@ describe("failed test command name", () => {
     ["sh fixture.sh https://user:dummy/pass77@host", "`sh fixture.sh …`"],
   ])("keeps a credential out of the reason and the run file: %s", async (command, name) => {
     const reason = await reasonFor({ stderr: "boom" }, { code: 1 }, command);
-    expect(firstLine(reason)).toBe(`Tests failed: ${name} exited with code 1.`);
+    expect(firstLine(reason)).toBe(`Tests failed: exited with code 1. Command: ${name}.`);
     for (const text of [reason, await savedError(reason)]) {
       expect(text).toContain("boom");
       expect(text).not.toMatch(/dummy|1234|test only|only|phrase/);
@@ -287,8 +290,10 @@ describe("terminal codes in the output of a failed test command", () => {
   });
 
   it("do not use up the limit", async () => {
-    const reason = await reasonFor({ stdout: `START${"\x1b[31mx\x1b[0m".repeat(3000)}` });
-    expect(reason).toContain(`\nstdout:\nSTART${"x".repeat(3000)}`);
+    for (const stream of ["stdout", "stderr"]) {
+      const reason = await reasonFor({ [stream]: `START${"\x1b[31mx\x1b[0m".repeat(3000)}` });
+      expect(reason).toContain(`\n${stream}:\nSTART${"x".repeat(3000)}`);
+    }
   });
 
   const CODES: [string, string][] = [
@@ -298,6 +303,17 @@ describe("terminal codes in the output of a failed test command", () => {
     ["link end", "\x1b]8;;\x1b\\"],
     ["bell", "\x07"],
     ["NUL", "\x00"],
+    ["column move", "\x1b[10G"],
+    ["move right", "\x1b[3C"],
+    ["vertical tab", "\x0b"],
+    ["form feed", "\x0c"],
+    ["device string", "\x1bPq#0;2\x1b[0m\x1b\\"],
+    ["8-bit device string", "\x90q#0;2\x9c"],
+    ["code printed as \\u001b", "\\u001b[33m"],
+    ["code printed as \\x1b", "\\x1b[1;5H"],
+    ["code printed as \\033", "\\033[0m"],
+    ["code printed as \\e", "\\e[2K"],
+    ["code printed as \\\\u001b", "\\\\u001b[33m"],
   ];
   const BODY = "Qz7".repeat(12);
   const SECRETS: [string, string][] = [
@@ -316,7 +332,7 @@ describe("terminal codes in the output of a failed test command", () => {
   async function expectMasked(line: string): Promise<void> {
     const reason = await reasonFor({ stdout: `before\n${line}\nafter` });
     for (const text of [reason, await savedError(reason)]) {
-      expect(text).toMatch(/before\n[^]*\[redacted:[^]*\nafter/);
+      expect(text).toMatch(/before\n[^]*(?:\[redacted:|\[line left out)[^]*\nafter/);
       expect(text).not.toMatch(/Qz|z7|7Q/);
     }
   }
@@ -347,10 +363,10 @@ describe("terminal codes in the output of a failed test command", () => {
   });
 
   // Separates linear from quadratic. Measured at this size: clean under 10 ms;
-  // a space for each code instead of each run 6 s; a link payload that may hold
-  // another link's opening 28 s.
+  // looking for the end of a device string from every opening 6 s; a link
+  // payload that may hold another link's opening 10 s.
   const LINEAR_MS = 2_000;
-  it.each(["\x1b]", "\x9d"])("take linear time when unfinished: %j", async (code) => {
+  it.each(["\x1b]", "\x9d", "\x1bP", "\x90"])("take linear time when unfinished: %j", async (code) => {
     const stdout = `password=x${code.repeat(100_000)}y`;
     const started = performance.now();
     await reasonFor({ stdout });
@@ -377,11 +393,10 @@ describe("terminal codes in the output of a failed test command", () => {
       .join("\n");
     const joined = `Uploading 100\x1b[0m--token ${BODY}`;
     const reason = await reasonFor({ stdout: `${joined}\n${key}\n${joined}\nafter` });
-    const masked = "Uploading 100 --token [redacted:value]";
-    expect(reason.split("\nstdout:\n")[1].split("\n").map((line) => line.trim())).toEqual([
-      masked,
+        expect(reason.split("\nstdout:\n")[1].split("\n").map((line) => line.trim())).toEqual([
+      LEFT_OUT,
       "[redacted:private-key]",
-      masked,
+      LEFT_OUT,
       "after",
     ]);
     expect(await savedError(reason)).toBe(reason);
@@ -421,11 +436,10 @@ describe("terminal codes in the output of a failed test command", () => {
     ["key id on stdout", { stdout: `id ${AWS_ID}`, stderr: `got ${AWS_SECRET}` }],
     ["key id on stderr", { stdout: `got ${AWS_SECRET}`, stderr: `id ${AWS_ID}` }],
     ["joined to text", { stdout: `id ${AWS_ID}\nUploading100\x1b[0m${AWS_SECRET}` }],
-    ["key id in text too early to check", { stdout: `id ${AWS_ID}\n${"\x1b[1mx".repeat(4100)}\n${AWS_SECRET}` }],
   ])("do not hide an AWS secret: %s", async (_name, output) => {
     const reason = await reasonFor(output);
     for (const text of [reason, await savedError(reason)]) {
-      expect(text).toContain("[redacted:token]");
+      expect(text).toMatch(/\[redacted:token\]|\[line left out/);
       expect(text).not.toContain("Qz7/");
     }
   });
@@ -448,62 +462,261 @@ describe("terminal codes in the output of a failed test command", () => {
       stderr: `${code}${BODY}\n${code}-----END PRIVATE KEY-----\nerr`,
     });
     expect(reason).toBe(
-      "Tests failed: `npm test` exited with code 1." +
+      "Tests failed: exited with code 1. Command: `npm test`." +
         "\nstdout:\nout\n[redacted:private-key]\nstderr:\n[redacted:private-key]\nerr",
     );
   });
 
-  describe("when there are more than are checked", () => {
-    /**
-     * One line holding this many codes. With no other text it leaves room in the
-     * 4,000 characters shown, so a line wrongly kept before it would be seen.
-     */
-    const dense = (codes: number): string => `x${"\x1b[1mx".repeat(codes)}`;
-    const shown = (text: string): string =>
-      `Tests failed: \`npm test\` exited with code 1.\nstdout (cut to the last ${text.length} characters):\n${text}`;
+  it.each([20, 32, 36, 40, 64])("do not hide a secret with a body of %i characters", async (length) => {
+    const body = "Qz7".repeat(22).slice(0, length);
+    const secrets = [
+      // The shortest the redactor knows as a key of this kind.
+      length < 32 ? `sk-proj-${body}` : `sk-${body}`,
+      `Bearer ${body}`,
+      `Basic ${body}`,
+      `-u user:${body}`,
+      `Authorization: Token ${body}`,
+      `--token ${body}`,
+      `"password": "${body}"`,
+      `https://user:${body}@host.test/`,
+    ];
+    for (const secret of secrets) {
+      const from = secret.indexOf(body);
+      const splits = [1, Math.floor(length / 2), length - 1, ...(length > 40 ? [length - 40] : [])];
+      const bodies = [secret, ...splits.map((at) => `${secret.slice(0, from + at)}\x1b[1m${secret.slice(from + at)}`)];
+      const lines = bodies.flatMap((text) => [
+        `step_1\x1b[33m${text}`,
+        `${text}\x1b[2K\x1b[1GDone`,
+        `step_1\x1b[33m${text}\x1b[2K\x1b[1GDone`,
+      ]);
+      const result = await resultFor({ stdout: `before\n${lines.join("\nbeside\n")}\nafter` });
+      const shown = `before\n${lines.map(() => LEFT_OUT).join("\nbeside\n")}\nafter`;
+      expect(result.reason).toContain(`\nstdout:\n${shown}`);
+      for (const text of [result.reason!, formatValidationResult(result), await savedError(result.reason!)]) {
+        expect(text).not.toMatch(/Qz|z7|7Q/);
+      }
+    }
+  });
 
-    it.each([
-      // 4,001 codes, so a higher limit would show the early line.
-      ["one code too many", 3951],
-      // The early line's last code is the first checked, so a lower limit would drop the last line too.
-      ["all but one on the last line", 3999],
-    ])("show nothing up to the end of the line of the first that is checked: %s", async (_name, codes) => {
-      const reason = await reasonFor({ stdout: `early${"\x1b[1my".repeat(50)}\n${dense(codes)}` });
-      expect(reason).toBe(shown("x".repeat(codes + 1)));
-    });
+  it.each([
+    ["before it", `step_1\x1b[33m${AWS_SECRET}`],
+    ["after it", `${AWS_SECRET}\x1b[2K\x1b[1GDone`],
+    ["on both sides", `step_1\x1b[33m${AWS_SECRET}\x1b[2K\x1b[1GDone`],
+    ["on both sides, and split", `1\x1b[33m${AWS_SECRET.slice(0, 9)}\x1b[m${AWS_SECRET.slice(9)}\x1b[1GDone`],
+  ])("do not hide an AWS secret joined to text %s", async (_name, line) => {
+    for (const output of [{ stdout: `${line}\nafter`, stderr: AWS_ID }, { stdout: AWS_ID, stderr: `${line}\nafter` }]) {
+      const reason = await reasonFor(output);
+      expect(reason).toContain(`${LEFT_OUT}\nafter`);
+      expect(await savedError(reason)).not.toContain("Qz7/");
+    }
+  });
 
-    it.each([
-      ["joins to text", `100\x1b[1msk-${BODY}`],
-      ["splits", `--token Qz7\x1b[1m${BODY}`],
-      ["splits inside quotes", `"password": "one\x1b[1mtwo ${BODY}"`],
-    ])("do not show a secret the first one %s", async (_name, secret) => {
-      // The code in the secret is the first of the 4,000 checked; the 49 after it are on its line.
-      const reason = await reasonFor({ stdout: `x\x1b[1my\n${secret} ${dense(49)}\n${dense(3950)}` });
-      expect(reason).toBe(shown("x".repeat(3951)));
-    });
+  it("do not make a 40-character hash a secret when no AWS key is named", async () => {
+    const hash = "aB3d".repeat(10);
+    expect(await reasonFor({ stdout: `commit:\x1b[33m${hash}\x1b[0m.` })).toContain(`\nstdout:\ncommit:${hash}.`);
+  });
 
-    it("mask a private key that runs across the first", async () => {
-      // 11 codes on each of 6 lines. The first checked is on the third line.
-      const body = Array<string>(6).fill([..."Qz7".repeat(4)].join("\x1b[1m"));
-      const key = ["-----BEGIN PRIVATE KEY-----", ...body, "-----END PRIVATE KEY-----"];
-      const reason = await reasonFor({ stdout: `${key.join("\n")}\n${dense(3956)}` });
-      expect(reason).toBe(shown(`[redacted:private-key]\n${"x".repeat(3957)}`));
-    });
+  it("leave ordinary output as its text", async () => {
+    const lines: [string, string][] = [
+      ["\x1b[32m✓\x1b[39msrc/a.test.ts\x1b[2m(\x1b[22m3 tests\x1b[2m)\x1b[22m", "✓src/a.test.ts(3 tests)"],
+      ["at \x1b[36msrc/auth/token.ts\x1b[39m:\x1b[33m12\x1b[39m:\x1b[33m5\x1b[39m", "at src/auth/token.ts:12:5"],
+      ["\x1b[31m-\x1b[39mexpected\x1b[1m:\x1b[22m1", "-expected:1"],
+      // Codes printed as text stay when they hide nothing.
+      ['Received: "\\u001b[31mred\\u001b[39m"', 'Received: "\\u001b[31mred\\u001b[39m"'],
+    ];
+    const reason = await reasonFor({ stdout: lines.map(([printed]) => printed).join("\n") });
+    expect(reason.split("\nstdout:\n")[1]).toBe(lines.map(([, text]) => text).join("\n"));
+  });
 
-    it("say that a stream was cut when nothing of it is left", async () => {
-      expect(await reasonFor({ stdout: "x\x1b[1m".repeat(4100) })).toContain("\nstdout (cut to the last 0 characters):");
+  describe("random lines", () => {
+    /** The same numbers in [0, 1) every run. */
+    function seeded(seed: number): () => number {
+      let state = seed;
+      return () => {
+        state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+        return state / 2 ** 32;
+      };
+    }
+    const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+    it("show no part of a secret", () => {
+      const random = seeded(47);
+      const upTo = (max: number): number => Math.floor(random() * max);
+      const pick = <T>(items: readonly T[]): T => items[upTo(items.length)];
+      const chars = (length: number, from = LETTERS): string => Array.from({ length }, () => pick([...from])).join("");
+      const code = (): string => pick(CODES)[1];
+
+      /** What opens the secret, its body, and what closes it. */
+      const kinds: (() => [string, string, string])[] = [
+        () => ["sk-", chars(32 + upTo(33)), ""],
+        () => ["Bearer ", `${chars(19 + upTo(45))}7`, ""],
+        () => ["Basic ", `${chars(19 + upTo(45))}7`, ""],
+        () => ["-u user:", `${chars(19 + upTo(45))}a`, ""],
+        () => ["Authorization: Token ", chars(20 + upTo(45)), ""],
+        () => ["--token ", chars(20 + upTo(45)), ""],
+        () => ['"password": "', chars(20 + upTo(45)), '"'],
+        () => ["https://user:", chars(20 + upTo(45)), "@host.test/"],
+        () => ["SK", chars(32, "0123456789abcdef"), ""],
+        () => ["", `${chars(37)}aB3`, ""], // AWS: the other stream names a key id.
+      ];
+
+      for (let n = 0; n < 4_000; n++) {
+        const [open, body, close] = pick(kinds)();
+        const splits = Array.from({ length: upTo(3) }, () => 1 + upTo(body.length - 1)).sort((a, b) => a - b);
+        const split = [0, ...splits].map((from, i) => body.slice(from, splits[i])).join("|");
+        const opening = random() < 0.2 ? open.replace(/ $/, "\x1b[1C") : open;
+        // At least one code stands between two characters.
+        const before = splits.length === 0 || random() < 0.6 ? `${pick(["step_1", "Uploading 100", "x"])}${code()}` : "";
+        const after = random() < 0.5 ? `${code()}${pick(["Done", "_2", "100%"])}` : "";
+        const line = `${before}${opening}${split.replaceAll("|", code)}${close}${after}`;
+
+        const [{ text }] = cleanOutputs([line, AWS_ID]);
+        expect(text, JSON.stringify(line)).toBe(LEFT_OUT);
+      }
+
+      // Longer than the text taken around one or two spaces.
+      for (let n = 0; n < 50; n++) {
+        const line = `step_1${code()}https://user:${chars(500 + upTo(1_000))}@host.test/`;
+        expect(cleanOutputs([line])[0].text, JSON.stringify(line)).toBe(LEFT_OUT);
+      }
     });
   });
 
-  // Counted, not timed: a check is one or two redactions of at most 212
-  // characters, and checking each of about 64,000 codes takes only 0.5 s.
-  it("take bounded work when each is followed by different text", async () => {
-    let stdout = "";
-    for (let i = 0; stdout.length < 900_000; i++) stdout += `${i}\x1b[1m--token x${i}\x1b[0m${i % 20 ? "" : "\n"}`;
-    vi.mocked(redactSecrets).mockClear();
-    await reasonFor({ stdout });
-    // Two for each of the 4,000 checked, one for the command and one for the whole.
-    expect(vi.mocked(redactSecrets).mock.calls.length).toBeLessThanOrEqual(8_002);
+  // Counted in characters redacted, not timed.
+  describe("when checking them takes too much work", () => {
+    const LIMIT = 10_000_000;
+    const SIZE = 900_000;
+    /** Coded pieces that all differ and hold no secret, `perLine` to a line. */
+    const dense = (size: number, perLine: number, word = "word"): string => {
+      let text = "";
+      for (let i = 1; text.length < size; i++) text += `${i}\x1b[1m${word}${i}\x1b[0m${i % perLine ? "" : "\n"}`;
+      return text;
+    };
+
+    it.each([["on many lines", 20], ["on one line", Infinity]])("stays within the limit %s", async (_name, perLine) => {
+      const output = { stdout: dense(SIZE, perLine), stderr: dense(SIZE, perLine, "test") };
+      vi.mocked(redactSecrets).mockClear();
+      const reason = await reasonFor(output);
+      const redacted = vi.mocked(redactSecrets).mock.calls.reduce((sum, [text]) => sum + text.length, 0);
+      // Beside the checks: both outputs once, and the command.
+      expect(redacted).toBeLessThanOrEqual(LIMIT + 2 * SIZE + 100);
+      expect(redacted).toBeGreaterThan(LIMIT / 2);
+      expect(reason).toMatch(/\nstdout \(cut to the last \d+ characters\):[^]*\nstderr \(cut to the last \d+ characters\):/);
+    });
+
+    it("shows nothing up to the line it ran out in, and says so", async () => {
+      const reason = await reasonFor({ stdout: `early\n${dense(SIZE, Infinity)}\nlast` });
+      expect(reason).toMatch(/\nstdout \(cut to the last 4 characters\):\nlast$/);
+      expect(await reasonFor({ stdout: dense(SIZE, Infinity) })).toMatch(/\nstdout \(cut to the last 0 characters\):$/);
+    });
+
+    it("gives stderr no less than stdout", () => {
+      const output = dense(SIZE, 20);
+      const [stdout, stderr] = cleanOutputs([output, dense(SIZE, 20, "test")]);
+      expect(stderr.cut).toBe(true);
+      expect(stderr.text.length).toBeGreaterThan(4_000);
+      expect(stderr.text.length).toBeGreaterThanOrEqual(stdout.text.length);
+      // What one does not need, the other gets.
+      expect(cleanOutputs([output, "short"])[0].text.length).toBeGreaterThan(stdout.text.length * 1.5);
+      expect(cleanOutputs(["short", output])[1].text.length).toBeGreaterThan(stdout.text.length * 1.5);
+    });
+
+    it("still masks an AWS secret whose key id is in the text left out", async () => {
+      const reason = await reasonFor({ stdout: `id ${AWS_ID}\n${dense(SIZE, Infinity)}\ngot ${AWS_SECRET}` });
+      expect(reason).toMatch(/characters\):\ngot \[redacted:token\]$/);
+    });
+  });
+});
+
+describe("a private key in the output of a failed test command", () => {
+  const BEGIN = "-----BEGIN RSA PRIVATE KEY-----";
+  const END = "-----END RSA PRIVATE KEY-----";
+  const BODY = ["Qz7+".repeat(16), "Qz7/".repeat(16), "Qz7="];
+  const HEADERS = ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC,Qz7Qz7", ""];
+  const MASK = "[redacted:private-key]";
+
+  it.each<[string, { stdout: string[]; stderr?: string[] }, string]>([
+    ["no last line", { stdout: ["a b", BEGIN, ...BODY, "c d"] }, `stdout:\na b\n${MASK}\nc d`],
+    ["no last line, with headers", { stdout: ["a b", BEGIN, ...HEADERS, ...BODY] }, `stdout:\na b\n${MASK}`],
+    ["no last line, then other output", { stdout: [BEGIN, "Error: no key"] }, `stdout:\n${MASK}\nError: no key`],
+    ["no first line", { stdout: ["a b", ...BODY, END, "c d"] }, `stdout:\na b\n${MASK}\nc d`],
+    ["no first line, with headers", { stdout: ["a b", ...HEADERS, ...BODY, END] }, `stdout:\na b\n${MASK}`],
+    ["two, the first cut short", { stdout: [BEGIN, BODY[0], "a b", BEGIN, ...BODY, END, "c d"] }, `stdout:\n${MASK}\na b\n${MASK}\nc d`],
+    [
+      "running from stdout into stderr",
+      { stdout: ["a b", BEGIN, BODY[0]], stderr: ["Warning: c d", BODY[1], BODY[2], END, "e f"] },
+      `stdout:\na b\n${MASK}\nstderr:\nWarning: c d\n${MASK}\ne f`,
+    ],
+  ])("shows none of its text, and every other line: %s", async (_name, { stdout, stderr = [] }, shown) => {
+    for (const [on, off] of [["", ""], ["\x1b[33m", "\x1b[0m"], ["\\u001b[33m", "\\u001b[39m"]]) {
+      // Only the key is coloured, as other lines keep codes printed as text.
+      const print = (lines: string[]): string =>
+        lines.map((line) => (/^[a-e] [b-f]$|: [a-z]/.test(line) ? line : `${on}${line}${off}`)).join("\n");
+      const reason = await reasonFor({ stdout: print(stdout), stderr: print(stderr) });
+      expect(reason).toBe(`Tests failed: exited with code 1. Command: \`npm test\`.\n${shown}`);
+      expect(await savedError(reason)).toBe(reason);
+    }
+  });
+});
+
+describe("the command repeated in the output of a failed test command", () => {
+  const COMMAND = "npm test -- --auth-token dummy_token_1234";
+
+  const shownOf = async (stdout: string, command = COMMAND): Promise<string> => {
+    const result = await resultFor({ stdout, stderr: "a warning" }, { code: 1 }, command);
+    for (const text of [result.reason!, formatValidationResult(result), await savedError(result.reason!)]) {
+      expect(text).not.toMatch(/dummy|1234/);
+      expect(text).toContain("\nstderr:\na warning");
+    }
+    return result.reason!.split("\nstdout:\n")[1].split("\nstderr:\n")[0];
+  };
+
+  it.each([
+    ["npm", "> app@1.0.0 test\n> node fixture.js --auth-token dummy_token_1234\n", "> app@1.0.0 test\n> node fixture.js …"],
+    [
+      "npm, coloured",
+      "\x1b[2m>\x1b[0m app@1.0.0 test\n\x1b[2m> node fixture.js --auth-token\x1b[1C\x1b[1mdummy_token_1234\x1b[0m",
+      "> app@1.0.0 test\n> node fixture.js …",
+    ],
+    ["yarn", "$ node fixture.js --auth-token dummy_token_1234", "$ node fixture.js …"],
+    ["a command that nothing plain opens", "$ 'my runner' dummy_token_1234", "$ …"],
+    ["set -x", "+ node fixture.js --auth-token dummy_token_1234", "+ node fixture.js …"],
+    ["a flag with its value attached", "ran --auth-token=dummy_token_1234", "ran …"],
+    ["a list of arguments", '["--auth-token","dummy_token_1234"]', '[" …'],
+    ["codes for the spaces around the flag", "ran x\x1b[1C--auth-token\x1b[1Cdummy_token_1234", "ran x …"],
+  ])("does not show what its name leaves out: %s", async (_name, stdout, shown) => {
+    expect(await shownOf(stdout)).toBe(shown);
+  });
+
+  it("does not show the value a short flag holds", async () => {
+    expect(await shownOf("bad option -pdummy1234", "npm test -- -pdummy1234")).toBe("bad option …");
+  });
+
+  it.each([
+    "> 11 | const a = 1;\n> 12 | expect(x)\n     | ^",
+    "missing --auth-token",
+    "see --auth-token-file and x--auth-token y",
+    "> a quote of one line, with \"text\"",
+  ])("leaves other lines whole: %j", async (stdout) => {
+    expect(await shownOf(stdout)).toBe(stdout);
+  });
+
+  it("leaves a line whole when the command has no hidden flag", async () => {
+    expect(await reasonFor({ stdout: "run with --auth-token x" })).toContain("\nstdout:\nrun with --auth-token x");
+  });
+});
+
+describe("the saved first line of a failed test command", () => {
+  it.each<[Ending, string]>([
+    [{ code: 3 }, "exited with code 3"],
+    [{ code: "ETIMEDOUT" }, "timed out: it was stopped at the 30s time limit"],
+  ])("keeps the ending when the command's name reads like a credential: %o", async (ending, words) => {
+    for (const command of ["npm run auth:test", "npm run auth:test-everything"]) {
+      const saved = await savedError(await reasonFor({ stderr: "boom" }, ending, command));
+      expect(firstLine(saved)).toContain(`Tests failed: ${words}. Command: \`npm run auth:`);
+      expect(saved).toContain("boom");
+      expect(classifyRun({ run: failedRun(saved), attempt: 1, rexDir: ".rex" }).class).toBe("unclassified");
+    }
   });
 });
 
@@ -519,7 +732,7 @@ describe("formatted result of a failed test command", () => {
     expect(text.length).toBeLessThanOrEqual(1600);
     expect(text.length).toBeGreaterThan(1500);
     expect(text).toContain("Changes detected: src/file-0.ts");
-    expect(text).toContain("\nTests failed: `npm test` exited with code 1.\nstdout (cut to the last ");
+    expect(text).toContain("\nTests failed: exited with code 1. Command: `npm test`.\nstdout (cut to the last ");
     expect(text).toMatch(/\nout end\nstderr \(cut to the last \d+ characters\):\n[^]*\nerr end$/);
     // The reason, which becomes run.error, keeps each stream up to its own limit.
     expect(result.reason!.length).toBeGreaterThan(8000);
@@ -536,7 +749,7 @@ describe("formatted result of a failed test command", () => {
     const command = `npm test ${"word ".repeat(1000)}`.trim();
     const text = formatValidationResult(await resultFor({ stdout: long("out") }, { code: 1 }, command));
     expect(text.length).toBeLessThanOrEqual(1600);
-    expect(text).toContain("exited with code 1.\nstdout");
+    expect(text).toContain("\nTests failed: exited with code 1. Command: `npm test word");
     expect(text).toMatch(/\nout end$/);
   });
 
