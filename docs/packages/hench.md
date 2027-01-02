@@ -268,7 +268,8 @@ passwords.
 - A run that ends without its commit unstages its own work; its files stay. A
   version or a permission that was staged while it ran, also by a commit hook,
   and is neither in the last commit nor in the file stays staged: the run names
-  the file, and a loop ends there. A `git rm --cached` made while it ran is
+  the file, and a loop ends there. A file that a commit hook changed in n-dx's
+  commit is brought up to date instead. A `git rm --cached` made while it ran is
   undone without a word: the file is there, so nothing is lost.
 - While somebody is in the middle of a merge, a rebase, a cherry-pick or the
   like, or the index got conflicts since the start, n-dx commits nothing, the run
@@ -299,8 +300,11 @@ passwords.
   itself made is in none of n-dx's commits, also not in the one of a review's
   repairs or in the one `hench.commitMsgTimeoutMs` makes: git gets no such commit.
 - When a hook staged such a version and no file holds it any more, n-dx does not
-  commit: the run fails, names it, and it stays staged. The run also fails
-  without a commit when n-dx cannot finish that look.
+  commit: the run fails and names it. It stays staged where nothing else was
+  staged of that file. Otherwise what you staged stays, and the message has the
+  command that shows the hook's version, which git keeps for a while. The run
+  also fails without a commit when n-dx cannot finish that look, unless a later
+  commit of its work goes through.
 - A file git ignored before the run is never committed, and what it held at the
   start is not committed under another name either: the run fails and names it,
   also when it is only staged and no longer in the folder.

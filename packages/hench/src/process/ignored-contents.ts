@@ -7,8 +7,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { createReadStream, type Stats } from "node:fs";
-import { lstat, readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { constants, createReadStream, type Stats } from "node:fs";
+import { access, lstat, readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { IgnoredUnchecked } from "../schema/index.js";
 import { ABSENT } from "./tree-files.js";
@@ -96,6 +96,19 @@ export function objectsOf(content: Buffer, format: ObjectFormat): string[] {
 export async function objectsOfFile(absPath: string, format: ObjectFormat): Promise<string[] | undefined> {
   const content = await readContent(absPath, stat);
   return typeof content === "string" ? objectsOfLarge(absPath, format) : objectsOf(content, format);
+}
+
+/** Those of `paths` that are regular files n-dx may read, by themselves or as what a link leads to. */
+export async function readableFiles(
+  root: string, paths: readonly string[], look: (path: string) => Promise<Stats>,
+): Promise<string[]> {
+  const files: string[] = [];
+  for (const path of paths) {
+    const absPath = join(root, path);
+    const isFile = await look(absPath).then((entry) => entry.isFile(), () => false);
+    if (isFile && await access(absPath, constants.R_OK).then(() => true, () => false)) files.push(path);
+  }
+  return files;
 }
 
 /** A file piece by piece. Large pieces: a very large file is read before the build starts. */

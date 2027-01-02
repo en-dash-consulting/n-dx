@@ -22,10 +22,10 @@ import {
   formatUnsavedFilesTouched,
   sameAs, withPutBackHint,
 } from "../../process/unsaved-messages.js";
-import { ignoredOriginals } from "../../process/unsaved-originals.js";
+import { draftOriginals, ignoredOriginals } from "../../process/unsaved-originals.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
 import { readKnownTree } from "../../process/known-tree.js";
-import { draftOf, keepUnsavedStart } from "../../process/unsaved-start.js";
+import { keepUnsavedStart } from "../../process/unsaved-start.js";
 import { detail, info } from "../../types/output.js";
 import { findUncommittedWork } from "./uncommitted-work-gate.js";
 
@@ -143,9 +143,11 @@ export class KeepUnsavedChecks {
     if (!keepUnsavedStart(projectDir)?.theirs.size) return;
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
     const copies = new Map<string, DraftCopy>();
-    for (const { commit, path, object, old } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
-      if (old || isTheirs(path) || this.toldCopies.has(path)) continue;
-      const copyOf = await draftOf(projectDir, object);
+    const committed = ((await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? [])
+      .filter(({ path, old }) => !old && !isTheirs(path) && !this.toldCopies.has(path));
+    const originals = await draftOriginals(projectDir, committed.map(({ object }) => object));
+    for (const { commit, path, object } of committed) {
+      const copyOf = originals.get(object);
       if (copyOf !== undefined) copies.set(path, { path, copyOf, commit });
     }
     await this.refuseCopies([...copies.values()]);
@@ -216,19 +218,16 @@ export class KeepUnsavedChecks {
     // What git would make of them. When it can't say, their own bytes still count, and what it gets is looked at again.
     const asCommitted = await objectsByPath(root, files, ignored.format).catch(() => new Map<string, string[]>());
     for (const { path, objects } of others) objects.push(...asCommitted.get(path) ?? []);
-    const originals = await this.read(() => ignoredOriginals(projectDir, others.flatMap(({ objects }) => objects), { sizes }));
+    const all = others.flatMap(({ objects }) => objects);
+    const ignoredOnes = await this.read(() => ignoredOriginals(projectDir, all, { sizes }));
+    const drafts = await draftOriginals(projectDir, all);
+    const originalIn = (from: ReadonlyMap<string, string> | undefined, objects: readonly string[]): string | undefined =>
+      objects.map((object) => from?.get(object)).find((name) => name !== undefined);
     for (const { path, objects } of others) {
-      const original = objects.map((object) => originals?.get(object)).find((name) => name !== undefined);
-      if (original !== undefined) {
-        found.push(sameAs(path, original));
-        continue;
-      }
-      for (const object of objects) {
-        const copyOf = await draftOf(projectDir, object);
-        if (copyOf === undefined) continue;
-        copies.push({ path, copyOf });
-        break;
-      }
+      const original = originalIn(ignoredOnes, objects);
+      const copyOf = originalIn(drafts, objects);
+      if (original !== undefined) found.push(sameAs(path, original));
+      else if (copyOf !== undefined) copies.push({ path, copyOf });
     }
     const committed = await this.committedIgnored();
     if (found.length > 0 || committed.length > 0) {

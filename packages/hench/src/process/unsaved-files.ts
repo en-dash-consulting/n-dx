@@ -52,14 +52,14 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 
 /** Run a git command that prints NUL-separated records, and split them. */
 export async function readList(
-  cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string, timeout = GIT_TIMEOUT,
+  cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string, limits: { timeout?: number; maxBuffer?: number } = {},
 ): Promise<string[]> {
   let result;
   try {
     // Git's own words are read below, so not translated. Reading writes nothing, git's index included.
     result = await execCheckedGit(
-      cwd, args, timeout, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
-      { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER, ...(input === undefined ? {} : { input }) },
+      cwd, args, limits.timeout ?? GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
+      { hooksPath: NO_HOOKS, maxBuffer: limits.maxBuffer ?? LIST_BUFFER, ...(input === undefined ? {} : { input }) },
     );
   } catch (err) {
     throw new UnsavedFilesUncheckedError(err);
@@ -100,7 +100,7 @@ function splitFields(text: string, count: number): string[] {
  */
 export async function listDirtyEntries(projectDir: string, env?: NodeJS.ProcessEnv, timeout?: number): Promise<DirtyEntry[]> {
   const lines = await readList(
-    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], env, undefined, timeout,
+    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], env, undefined, { timeout },
   );
   const prefix = await readKnownPrefix(projectDir);
   const entries: DirtyEntry[] = [];

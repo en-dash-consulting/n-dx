@@ -32,6 +32,8 @@ const LIST_BUFFER = 64 * 1024 * 1024;
 export class IgnoredContents {
   /** The ignored file a git object holds the content of. What is not private is left out. */
   readonly held = new Map<string, string>();
+  /** Every file each object of {@link held} was found in: several can hold the same. */
+  readonly holders = new Map<string, string[]>();
   /**
    * Objects of {@link held} that only files in ignored folders hold, each with all objects of its file: an older
    * commit can have one of them already.
@@ -47,6 +49,9 @@ export class IgnoredContents {
   add(path: string, objects: readonly string[], isInFolder: boolean): boolean {
     if (objects.length === 0 || objects.some(this.isOpen)) return false;
     for (const object of objects) {
+      const holders = this.holders.get(object);
+      if (holders) holders.push(path);
+      else this.holders.set(object, [path]);
       // The rule for a single file is the stricter one, so those come first.
       if (this.held.has(object)) continue;
       this.held.set(object, path);
