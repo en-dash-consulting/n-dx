@@ -89,7 +89,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "82b9c301-02a1-4fc1-941c-1cf8b70909e4":
     createdAt: "2026-12-16T16:58:56.076Z"
-    lastModified: "2027-01-01T23:17:32.100Z"
+    lastModified: "2027-01-02T00:10:37.718Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8cfcec79-21f8-48f0-8ac8-a436abbee721":
     status: "completed"
@@ -98,6 +98,16 @@ items:
     endedAt: "2027-01-01T00:31:23.344Z"
     activeIntervals: [{"end":"2027-01-01T00:31:23.344Z","start":"2027-01-01T00:26:39.966Z"}]
     lastModified: "2027-01-01T00:31:23.344Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a286c572-7a59-4655-8662-18a32c460cfa":
+    status: "completed"
+    startedAt: "2027-01-02T00:10:45.506Z"
+    completedAt: "2027-01-02T00:12:16.686Z"
+    endedAt: "2027-01-02T00:12:16.686Z"
+    activeIntervals: [{"end":"2027-01-02T00:12:16.686Z","start":"2027-01-02T00:10:45.506Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "serve-parent-watch added to the macOS CI list; three changesets now name the channel and mark a startup-death stop needs."
+    lastModified: "2027-01-02T00:12:16.686Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ba1a60fe-9903-4306-9679-68fc03c9e499":
     status: "completed"
