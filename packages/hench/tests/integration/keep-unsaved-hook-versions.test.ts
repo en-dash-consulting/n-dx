@@ -1,5 +1,8 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { RunRecord } from "../../src/schema/index.js";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 
 /**
@@ -91,6 +94,106 @@ describe("a commit that was refused", () => {
   });
 });
 
+/** A hook's lines that stage a version of its own of `path` and leave the file as it was. */
+const stagesItsOwn = (path: string): string[] =>
+  [`cp ${path} .git/mine`, `echo hook > ${path}`, `git add ${path}`, `cp .git/mine ${path}`];
+
+describe("the run record after a later commit went through", () => {
+  /**
+   * The commit timer's commit, for which a hook stages its version of `path`, then the one at the end of the run.
+   * Gives back what that run and the next one of a loop record.
+   */
+  async function recordsOf(path: string): Promise<[RunRecord, RunRecord]> {
+    p.leaveUnsavedFiles();
+    const unsavedBefore = await p.start();
+    const { KeepUnsavedChecks } = await import("../../src/agent/lifecycle/keep-unsaved-checks.js");
+    const { commitStagedWork } = await import("../../src/process/unsaved-commits.js");
+    const { saveRun, loadRun } = await import("../../src/store/runs.js");
+    p.hook("pre-commit", "[ -e .git/once ] && exit 0", "touch .git/once", ...stagesItsOwn(path));
+    p.put("app.txt", "the run's change\n");
+    p.git("add", "app.txt");
+    p.put(".hench-commit-msg.txt", "feat: the app\n");
+    const finish = async (id: string): Promise<RunRecord> => {
+      const run = {
+        id, taskId: "task-1", taskTitle: "a task", startedAt: new Date().toISOString(), status: "completed", turns: 1,
+        tokenUsage: { input: 1, output: 1 }, turnTokenUsage: [], toolCalls: [], model: "a-model", unsavedBefore, startHead: p.head(),
+      } as RunRecord;
+      const checks = new KeepUnsavedChecks({ run, projectDir: p.projectDir, withdraw: async () => {} });
+      await checks.afterCommit();
+      await checks.atTheEnd();
+      await saveRun(p.henchDir, run);
+      return loadRun(p.henchDir, id);
+    };
+
+    await expect(commitStagedWork(p.projectDir, ".hench-commit-msg.txt", unsavedBefore)).rejects.toThrow("no file holds this version");
+    await commitStagedWork(p.projectDir, ".hench-commit-msg.txt", unsavedBefore);
+    const records: [RunRecord, RunRecord] = [await finish("run-1"), await finish("run-2")];
+    await p.end();
+    return records;
+  }
+
+  it("names a hook's version that is staged nowhere", async () => {
+    const [run, next] = await recordsOf("keep.txt");
+
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    expect(p.git("show", "HEAD:app.txt")).toBe("the run's change\n");
+    expect(run.hookVersions).toEqual([{ path: "keep.txt", object: idOfText("hook\n") }]);
+    expect(next).not.toHaveProperty("hookVersions");
+  });
+
+  it("does not name one that stayed staged", async () => {
+    const [run] = await recordsOf("notes.txt");
+
+    expect(p.git("show", ":notes.txt")).toBe("hook\n");
+    expect(run).not.toHaveProperty("hookVersions");
+  });
+});
+
+describe("a hook's copy of an ignored file that it deleted again", () => {
+  const FOR_ALL = "a line for everybody";
+  const WHOLE = `${FOR_ALL}\na line of their own\n`;
+
+  /** An ignored file of which git leaves a line out when it commits it. */
+  function ignoreFiltered(text: string): void {
+    p.put(".gitattributes", "*.conf filter=half\n");
+    p.put(".gitignore", `${p.read(".gitignore")}mine.conf\n`);
+    p.git("add", ".gitattributes", ".gitignore");
+    p.git("commit", "-qm", "a filter");
+    p.git("config", "filter.half.clean", "sed -e '/of their own/d'");
+    p.put("mine.conf", text);
+  }
+
+  it("is not taken out when the file only holds what the filter leaves", async () => {
+    ignoreFiltered(WHOLE);
+    const from = p.head();
+    p.hook("pre-commit", IN_WORK_COMMIT, "cp mine.conf copy.txt", "git add copy.txt", "rm copy.txt", `echo ${FOR_ALL} > mine.conf`);
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, p.head()]).toEqual(["failed", from]);
+    expect(run.error).toContain("no file holds this version any more:\n  copy.txt (it holds the same as mine.conf)\n");
+    expect(p.git("show", ":copy.txt")).toBe(WHOLE);
+  });
+
+  it.each<[string, string, string[]]>([
+    ["the file only has other line ends", "one\r\ntwo\r\n", ["cp mine.conf copy.txt", "printf 'one\\ntwo\\n' > mine.conf"]],
+    ["git would commit the file as that copy", WHOLE, [`echo ${FOR_ALL} > copy.txt`]],
+  ])("is taken out when %s", async (_what, text, lines) => {
+    ignoreFiltered(text);
+    const from = p.head();
+    p.hook("pre-commit", IN_WORK_COMMIT, ...lines, "git -c core.autocrlf=false add copy.txt", "rm copy.txt");
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    expect(run).not.toHaveProperty("hookVersions");
+    expect(p.output()).toContain("took copy.txt (it holds the same as mine.conf) out of it");
+    expect(p.committedSince(from)).not.toContain("copy.txt");
+  });
+});
+
 describe("a version only a hook staged", () => {
   const HOOKS = "a hook's version\n";
 
@@ -121,6 +224,26 @@ describe("a version only a hook staged", () => {
       expect(text).not.toMatch(/nowhere else|left (it|them) staged/);
     }
     expect(p.git("cat-file", "-p", name)).toBe(HOOKS);
+  });
+
+  it.each([
+    ["above", "data", "data/x.txt"],
+    ["below", "data/x.txt", "data"],
+  ])("does not take the place of a file the person staged %s its path", async (_what, staged, path) => {
+    p.put(staged, "theirs\n");
+    p.git("add", staged);
+    await rm(join(p.projectDir, "data"), { recursive: true, maxRetries: 10, retryDelay: 100 });
+    p.put(path, "their file there\n");
+    const before = p.git("ls-files", "-s", "--", "data");
+    p.hook("pre-commit", IN_WORK_COMMIT, ...stagesItsOwn(path));
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(run.status).toBe("failed");
+    expect(p.git("ls-files", "-s", "--", "data")).toBe(before);
+    expect(run.error).toContain(`  ${path}: git cat-file -p ${idOfText("hook\n")}`);
+    expect(run.error).not.toContain("still staged");
   });
 
   it("is staged where nothing else is, and the message says which one is", async () => {

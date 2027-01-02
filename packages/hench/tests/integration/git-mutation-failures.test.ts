@@ -81,6 +81,80 @@ describe("Git mutation failures in the Hench lifecycle", () => {
     expect(result).toBe("stop");
   });
 
+  describe("a reason that ends with a command keeps it at the end of its line", () => {
+    const LINE = "  src.ts: git cat-file -p 1234567";
+    const reject = async (): Promise<never> => { throw new Error(`Git still has it:\n${LINE}`); };
+    const captureLines = (): (() => string[]) => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      return () => log.mock.calls.flat().join("\n").split("\n");
+    };
+
+    it.each([
+      ["a commit of the changes that were there", " M src.ts", { commit: reject }],
+      ["a commit of planning files", " M .rex/product/area.md", { commitPlanning: reject }],
+    ])("before a run, for %s", async (_what, dirty, commits) => {
+      const lines = captureLines();
+      const { performPreRunCommitGateIfNeeded } = await import("../../src/agent/lifecycle/pre-run-commit-gate.js");
+
+      const result = await performPreRunCommitGateIfNeeded({
+        projectDir: "/project",
+        henchDir: "/project/.hench",
+        deps: {
+          isTTY: true,
+          listDirty: async () => [dirty],
+          measureMagnitude: async () => ({ linesChanged: 1, filesChanged: 1 }),
+          collectDiff: async () => ({ diff: "diff", stat: " src.ts | 1 +" }),
+          proposeMessage: async () => "feat: staged work",
+          promptChoice: async () => "commit",
+          ...commits,
+        },
+      });
+
+      expect(result).toBe("stop");
+      expect(lines()).toEqual(expect.arrayContaining([LINE, "Stopping before work starts."]));
+    });
+
+    it("for the commit timer's commit", async () => {
+      const projectDir = await mkdtemp(join(tmpdir(), "hench-watcher-reason-"));
+      vi.resetModules();
+      vi.doMock("../../src/process/unsaved-commits.js", async (importOriginal) => ({
+        ...await importOriginal<typeof import("../../src/process/unsaved-commits.js")>(), commitStagedWork: reject,
+      }));
+      try {
+        await writeFile(join(projectDir, ".hench-commit-msg.txt"), "feat: update value\n", "utf-8");
+        const lines = captureLines();
+        const { startCommitMsgWatcher } = await import("../../src/agent/lifecycle/commit-msg-watcher.js");
+
+        const watcher = startCommitMsgWatcher({ projectDir, timeoutMs: 50 });
+        await vi.waitFor(() => expect(lines().join()).toContain("were left in place"), { timeout: 5000 });
+        watcher.cancel();
+
+        expect(lines()).toEqual(expect.arrayContaining([LINE, "The staged changes and .hench-commit-msg.txt were left in place."]));
+      } finally {
+        vi.doUnmock("../../src/process/unsaved-commits.js");
+        await rm(projectDir, { recursive: true, force: true, ...RM_RETRY });
+      }
+    });
+
+    it("for the commit of review repairs", async () => {
+      vi.resetModules();
+      vi.doMock("../../src/agent/analysis/review-repairs.js", async (importOriginal) => ({
+        ...await importOriginal<typeof import("../../src/agent/analysis/review-repairs.js")>(), commitReviewRepairs: reject,
+      }));
+      try {
+        const lines = captureLines();
+        const { commitReviewRepairsIfNeeded } = await import("../../src/agent/lifecycle/shared.js");
+        const run = { ...completedRun(), review: { repairedFiles: ["src.ts"] } } as unknown as RunRecord;
+
+        await expect(commitReviewRepairsIfNeeded("/project", run)).rejects.toThrow(LINE);
+
+        expect(lines()).toEqual(expect.arrayContaining([LINE, "They remain in the working tree: src.ts"]));
+      } finally {
+        vi.doUnmock("../../src/agent/analysis/review-repairs.js");
+      }
+    });
+  });
+
   it("does not report review repairs staged when git add fails", async () => {
     const projectDir = await mkdtemp(join(tmpdir(), "hench-git-add-failure-"));
     try {

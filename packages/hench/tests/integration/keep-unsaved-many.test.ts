@@ -154,6 +154,64 @@ describe("the other checks do too", () => {
 });
 
 describe("a clone without its old files", () => {
+  const OLDER = "an older version of it\n";
+
+  /** Clone the project without them. */
+  function cloneWithoutOld(): string {
+    p.git("config", "uploadpack.allowFilter", "true");
+    const clone = join(p.projectDir, "..", `${basename(p.projectDir)}-clone`);
+    p.cleanup.push(clone);
+    p.git("clone", "-q", "--filter=blob:none", pathToFileURL(p.projectDir).href, clone);
+    return clone;
+  }
+  /** Nobody answers at the origin any more. */
+  const loseOrigin = (clone: string): void => {
+    p.git("-C", clone, "remote", "set-url", "origin", pathToFileURL(join(clone, "gone")).href);
+  };
+  /** Commit `page.txt` in three versions. Gives back the object of the first. */
+  function commitVersions(): string {
+    for (const text of [OLDER, "one in between\n", "a newer version of it\n"]) {
+      p.put("page.txt", text);
+      p.git("add", "page.txt");
+      p.git("commit", "-qm", "a page");
+    }
+    return p.git("rev-parse", "HEAD~2:page.txt").trim();
+  }
+
+  it.each<[string, (clone: string) => void]>([
+    ["when the origin answers", () => {}],
+    ["when nobody answers there", loseOrigin],
+    ["when only the setting of older repositories says what it is", (clone) => {
+      p.git("-C", clone, "config", "core.repositoryformatversion", "1");
+      p.git("-C", clone, "config", "extensions.partialClone", "origin");
+      p.git("-C", clone, "config", "--unset-all", "remote.origin.promisor");
+    }],
+  ])("knows one old content of its history without fetching it, %s", async (_what, change) => {
+    const old = commitVersions();
+    const clone = cloneWithoutOld();
+    change(clone);
+    const { committedAmong } = await import("../../src/process/unsaved-history.js");
+
+    expect([...await committedAmong(clone, [old], [p.head()])]).toEqual([old]);
+    expect([...await committedAmong(clone, ["1".repeat(40)], [p.head()])]).toEqual([]);
+
+    expect(p.git("-C", clone, "rev-list", "--objects", "--missing=print", "HEAD")).toContain(`?${old}`);
+  });
+
+  it("is built in also when the build brings back an old version of a file", async () => {
+    commitVersions();
+    const clone = cloneWithoutOld();
+    p.moveInto(join("..", basename(clone)));
+    loseOrigin(clone);
+    p.put("out/page.txt", OLDER);
+    p.cli.script(p.agent(() => { p.put("page.txt", OLDER); p.git("add", "page.txt"); }));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, run.error]).toEqual(["completed", undefined]);
+    expect(p.git("show", "HEAD:page.txt")).toBe(OLDER);
+  });
+
   it("knows what its history holds without asking for it", async () => {
     const old = ["one\n", "two\n"].map((text, i) => {
       p.put(`old-${i}.txt`, text);
@@ -163,12 +221,8 @@ describe("a clone without its old files", () => {
     p.git("commit", "-qm", "old files");
     p.git("rm", "-q", "old-0.txt", "old-1.txt");
     p.git("commit", "-qm", "without them");
-    p.git("config", "uploadpack.allowFilter", "true");
-    const clone = join(p.projectDir, "..", `${basename(p.projectDir)}-clone`);
-    p.cleanup.push(clone);
-    p.git("clone", "-q", "--filter=blob:none", pathToFileURL(p.projectDir).href, clone);
-    // Nobody answers there any more.
-    p.git("-C", clone, "remote", "set-url", "origin", pathToFileURL(join(clone, "gone")).href);
+    const clone = cloneWithoutOld();
+    loseOrigin(clone);
     const { committedAmong } = await import("../../src/process/unsaved-history.js");
 
     const absent = "1".repeat(40);

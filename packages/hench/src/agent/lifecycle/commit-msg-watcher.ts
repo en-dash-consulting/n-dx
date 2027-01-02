@@ -185,7 +185,8 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
       // and the agent's proposed message both stay put, so the normal commit
       // path can still land them and the uncommitted-work gate still sees them.
       info(
-        `⚠ Auto-commit failed: ${(err as Error).message}. ` +
+        // The reason can end with a command, so nothing follows on its line.
+        `⚠ Auto-commit failed: ${(err as Error).message}\n` +
           `The staged changes and ${PENDING_COMMIT_FILE} were left in place.`,
       );
       return;

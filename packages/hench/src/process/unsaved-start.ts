@@ -12,6 +12,7 @@
  */
 
 import { resolve } from "node:path";
+import type { HookVersion } from "../schema/index.js";
 import type { Drafts } from "./unsaved-drafts.js";
 import type { HistoryAt } from "./unsaved-history.js";
 import type { IgnoredAtStart } from "./unsaved-ignored.js";
@@ -46,6 +47,8 @@ export interface KeepUnsavedStart {
   stagedOver: Map<string, string>;
   /** Why n-dx refused to make a commit of its own, until the run has failed for it. */
   refusedCommit?: string;
+  /** Versions hooks staged that are in no file and not staged, each once, until they are on the run's record. */
+  hookVersions: Map<string, HookVersion>;
   /** Where HEAD was before a commit of n-dx's own, until what its hooks did to it is put right. */
   settling?: { before: string | undefined };
 }
