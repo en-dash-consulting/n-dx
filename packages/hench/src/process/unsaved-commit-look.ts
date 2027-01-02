@@ -1,0 +1,200 @@
+/**
+ * The look at a commit of n-dx's own, in a `--keep-unsaved` run, before git
+ * makes it. A hook can stage anything, and a commit that held a person's file
+ * for a moment stays in git's local history. So what the index holds after the
+ * hooks is compared with what n-dx handed to git, and what was the person's
+ * alone is put back to that.
+ *
+ * Only the index counts, never the file on disk: git makes the commit from it.
+ *
+ * @module hench/process/unsaved-commit-look
+ */
+
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { hasPreCommitHook } from "../guard/git-hooks.js";
+import type { UnsavedFile } from "../schema/index.js";
+import { info } from "../types/output.js";
+import { getCurrentHead } from "./exec.js";
+import { execCheckedGit, execGitMutation, type CheckedGitOptions } from "./git-mutation.js";
+import { heldByIndexOnly, objectsInFile } from "./index-only.js";
+import { realIndexPath, withScratchIndex } from "./scratch-index.js";
+import { readTreeFacts } from "./tree-files.js";
+import { LIST_BUFFER, readIndexEntries, recordedPaths } from "./unsaved-files.js";
+import { readObjectFormat } from "./unsaved-history.js";
+import { wasIgnored } from "./unsaved-ignored.js";
+import { formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
+import { draftOf, keepUnsavedStart } from "./unsaved-start.js";
+
+const GIT_TIMEOUT = 30_000;
+const SUBMODULE = "160000 ";
+
+/** What a commit is made from: the index `env` names, or HEAD and these pathspecs as they are in the folder. */
+export type Handed = { env: NodeJS.ProcessEnv } | { paths: readonly string[] };
+/** Called right before the commit; what it gives back goes to git with it. */
+export type HandOver = (handed: Handed) => Promise<CheckedGitOptions>;
+
+/** Mode and object of each path in an index. */
+type Entries = ReadonlyMap<string, string>;
+
+const objectIn = (entry: string): string => entry.split(" ")[1]!;
+
+/** n-dx does not make the commit, and this says why. */
+class CommitRefusedError extends Error {
+  override readonly name = "CommitRefusedError";
+}
+
+const entriesIn = async (root: string, env: NodeJS.ProcessEnv): Promise<Entries> =>
+  new Map([...await readIndexEntries(root, env)].map(([path, { index }]) => [path, index]));
+
+/** What `git commit -- <paths>` makes its commit from, which git keeps to itself until its hooks run. */
+async function entriesOfPaths(projectDir: string, root: string, paths: readonly string[]): Promise<Entries> {
+  const head = getCurrentHead(projectDir);
+  const listed = await execCheckedGit(
+    projectDir, ["ls-files", "-z", "--full-name", ...(head ? ["--with-tree=HEAD"] : []), "--", ...paths],
+    GIT_TIMEOUT, undefined, { maxBuffer: LIST_BUFFER },
+  );
+  return withScratchIndex(projectDir, async ({ env, noHooks }) => {
+    await execGitMutation(root, ["read-tree", head ?? "--empty"], GIT_TIMEOUT, env, { hooksPath: noHooks });
+    await execGitMutation(root, ["update-index", "-z", "--add", "--remove", "--replace", "--stdin"], GIT_TIMEOUT, env, {
+      hooksPath: noHooks, input: listed.stdout,
+    });
+    return entriesIn(root, env);
+  });
+}
+
+/** Set entries of an index; an undefined one goes out of it. */
+async function setEntries(projectDir: string, entries: ReadonlyMap<string, string | undefined>, env?: NodeJS.ProcessEnv): Promise<void> {
+  if (entries.size === 0) return;
+  const { root } = await readTreeFacts(projectDir);
+  const none = "0".repeat(await readObjectFormat(root) === "sha256" ? 64 : 40);
+  const input = [...entries].map(([path, entry]) => `${entry ?? `0 ${none}`}\t${path}\0`).join("");
+  await withScratchIndex(projectDir, ({ noHooks }) =>
+    execGitMutation(root, ["update-index", "-z", "--index-info"], GIT_TIMEOUT, env, { hooksPath: noHooks, input }));
+}
+
+/** One for each commit. */
+export class CommitLook {
+  /** What hooks staged that is in no file: no commit takes it, and it stays staged. */
+  private readonly kept = new Map<string, string>();
+
+  constructor(
+    private readonly projectDir: string,
+    private readonly recorded: ReadonlyArray<Pick<UnsavedFile, "path"> & Partial<UnsavedFile>>,
+  ) {}
+
+  /** Remember what git gets, and have the commit looked at when a hook can change that. */
+  readonly handOver: HandOver = async (what) => {
+    if (!await hasPreCommitHook(this.projectDir)) return {};
+    const { root } = await this.orRefuse(() => readTreeFacts(this.projectDir));
+    const handed = await this.orRefuse(() =>
+      "paths" in what ? entriesOfPaths(this.projectDir, root, what.paths) : entriesIn(root, what.env));
+    return { beforeCommit: (indexFile) => this.orRefuse(() => this.look(root, handed, resolve(root, indexFile))) };
+  };
+
+  /** Run `work`; when it fails there is no commit, and the run is told why. */
+  private async orRefuse<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (err) {
+      const cause = (err as Error).cause instanceof Error ? (err as Error).cause as Error : err as Error;
+      const refusal = err instanceof CommitRefusedError ? err : new CommitRefusedError(formatNotLookedAt(cause.message), { cause: err });
+      const start = keepUnsavedStart(this.projectDir);
+      if (start) start.refusedCommit = refusal.message;
+      throw refusal;
+    }
+  }
+
+  /** The person's file whose content an object holds. */
+  private async originalOf(object: string): Promise<string | undefined> {
+    return keepUnsavedStart(this.projectDir)?.ignored.held.get(object) ?? await draftOf(this.projectDir, object);
+  }
+
+  private async look(root: string, handed: Entries, indexFile: string): Promise<void> {
+    const env = { ...process.env, GIT_INDEX_FILE: indexFile };
+    const now = await entriesIn(root, env);
+    const ignored = keepUnsavedStart(this.projectDir)?.ignored;
+    const isTheirs = recordedPaths(this.recorded);
+    const isNamed = (path: string): boolean => isTheirs(path) || (ignored !== undefined && wasIgnored(ignored, path));
+    /** Paths to put back, each with the person's file whose content it has. */
+    const swept = new Map<string, string | undefined>();
+    for (const path of new Set([...now.keys(), ...handed.keys()])) {
+      const entry = now.get(path);
+      if (entry === handed.get(path)) continue;
+      const original = entry === undefined ? undefined : await this.originalOf(objectIn(entry));
+      if (isNamed(path) || original !== undefined) swept.set(path, original);
+    }
+    if (swept.size === 0) return;
+    await this.refuseLost(root, now, swept, indexFile);
+    await setEntries(this.projectDir, new Map([...swept.keys()].map((path) => [path, handed.get(path)])), env);
+
+    const copies = [...swept].filter(([path]) => !isNamed(path));
+    const names = (wasHanded: boolean): string[] =>
+      copies.filter(([path]) => handed.has(path) === wasHanded).map(([path, original]) => sameAs(path, original!));
+    const unsaved = [...swept.keys()].filter(isTheirs).length;
+    info(formatTakenOut({ unsaved, ignored: swept.size - unsaved - copies.length, copies: names(false), putBack: names(true) }));
+  }
+
+  /** Throw when one of `swept` is in no file: taken out of this index it would be lost. */
+  private async refuseLost(
+    root: string, now: Entries, swept: ReadonlyMap<string, string | undefined>, indexFile: string,
+  ): Promise<void> {
+    const entries = [...swept.keys()].flatMap((path) => {
+      const index = now.get(path);
+      return index && !index.startsWith(SUBMODULE) ? [{ path, staged: true, unstaged: true, index }] : [];
+    });
+    const only = await heldByIndexOnly(root, entries);
+    if (only.size === 0) return;
+    // A commit that has an index of its own leaves what the person staged in the real one.
+    const isReal = realpathSync(indexFile) === realpathSync(await realIndexPath(this.projectDir));
+    const staged: Entries = isReal ? new Map() : await entriesIn(root, process.env);
+    for (const { path, index } of entries.filter((entry) => only.has(entry.path))) {
+      const original = swept.get(path);
+      const object = objectIn(index);
+      const theirs = original === undefined ? undefined : staged.get(original);
+      if (theirs !== undefined && objectIn(theirs) === object) continue;
+      if (!await this.isStillIn(root, original, object)) this.kept.set(path, index);
+    }
+    if (this.kept.size === 0) return;
+    throw new CommitRefusedError(formatOnlyStaged([...this.kept.keys()].map((path) => {
+      const original = swept.get(path);
+      return original === undefined || original === path ? path : sameAs(path, original);
+    })));
+  }
+
+  /** Whether the person's file `original` still holds `object`, for an ignored one in any form git has for it. */
+  private async isStillIn(root: string, original: string | undefined, object: string): Promise<boolean> {
+    if (original === undefined) return false;
+    const inFile = await objectsInFile(root, original, await readObjectFormat(root)) ?? [];
+    const held = keepUnsavedStart(this.projectDir)?.ignored.held;
+    const isForm = (one: string): boolean => held?.get(object) === original && held.get(one) === original;
+    return [...inFile].some((one) => one === object || isForm(one));
+  }
+
+  /**
+   * After the commit was refused: stage what is nowhere else, when git had an
+   * index of its own for the commit. Not over a version somebody staged that is
+   * nowhere else either; git's own name for the hook's is said then.
+   */
+  async keepStaged(): Promise<void> {
+    if (this.kept.size === 0) return;
+    try {
+      const { root } = await readTreeFacts(this.projectDir);
+      const staged = await entriesIn(root, process.env);
+      const others = [...this.kept].flatMap(([path, entry]) => {
+        const index = staged.get(path);
+        return index && index !== entry ? [{ path, staged: true, unstaged: true, index }] : [];
+      });
+      const taken = await heldByIndexOnly(root, others);
+      await setEntries(this.projectDir, new Map([...this.kept].filter(([path]) => !taken.has(path))));
+      this.sayNotStaged([...taken]);
+    } catch (err) {
+      info(`⚠ Git's index could not be written: ${(err as Error).message}`);
+      this.sayNotStaged([...this.kept.keys()]);
+    }
+  }
+
+  private sayNotStaged(paths: readonly string[]): void {
+    if (paths.length > 0) info(formatNotStaged(paths.map((path) => `${path}: ${objectIn(this.kept.get(path)!)}`)));
+  }
+}

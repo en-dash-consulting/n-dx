@@ -286,8 +286,13 @@ passwords.
   work: it is committed, and the run names it and stays completed. Content git
   had before the run does not count. One a commit hook adds is taken out of the
   commit again.
-- What a commit hook adds of a file git ignored, also under another name, is
-  taken out of n-dx's commit at once, and the run says so.
+- n-dx looks at what its commit would hold after the `pre-commit` hooks and
+  before git makes it. What a hook added of a file that was unsaved or ignored,
+  also under another name, is taken out, and the run says so. A tracked file that
+  got such content is committed as n-dx had it before the hook.
+- When a hook staged such a version and no file holds it any more, n-dx does not
+  commit: the run fails, names it, and it stays staged. The run also fails
+  without a commit when n-dx cannot finish that look.
 - A file git ignored before the run is never committed, and what it held at the
   start is not committed under another name either: the run fails and names it.
   When the agent committed one itself, the run fails and names the commit, also

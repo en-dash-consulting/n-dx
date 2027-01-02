@@ -22,24 +22,50 @@
  * When the operator turned the sandbox off, or the host has no backend, no
  * wrapper is made and hooks run unconfined; the run's posture line says so.
  *
+ * A caller can also look at a commit before git makes it ({@link BeforeCommit}).
+ * Git builds the commit from the index right after `pre-commit`, and runs the
+ * script in the hooks folder after the hooks its configuration names. So the
+ * look is the last thing in the `pre-commit` wrapper, and then there are
+ * wrappers without a sandbox too. The wrapper asks this process, which has what
+ * the look needs, through files in its own folder, and waits for the answer.
+ *
  * @module
  */
 
-import { accessSync, constants, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  accessSync, constants, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { exec, getGitCommonDir, nodeToolchainRoots, wrapInSandbox } from "../prd/llm-gateway.js";
 import type { SandboxPolicy } from "../prd/llm-gateway.js";
 import { gitConfigReadRoots } from "./git-config-roots.js";
 import { resolveSandboxPosture } from "./sandbox.js";
 import type { CreateToolSandboxOptions } from "./sandbox.js";
 
-/** Hooks for one git command, each re-executed inside the sandbox. */
+/**
+ * Looks at the index, by path, a commit is about to be made from, and may
+ * change it. Throws to keep git from making the commit.
+ */
+export type BeforeCommit = (indexFile: string) => Promise<void>;
+
+/** How often this process looks for the wrapper's question. */
+const ASKED_EVERY_MS = 20;
+/** How often the wrapper looks for the answer, ten times a second, before it gives up. */
+const ANSWER_TRIES = 2_400;
+
+/** Hooks for one git command, each re-executed inside the sandbox when there is one. */
 export interface ConfinedHooks {
   /** Directory to pass as `-c core.hooksPath=<dir>` before the subcommand. */
   readonly hooksPath: string;
   /** Names of the hooks that were wrapped. */
   readonly hooks: readonly string[];
+  /**
+   * Runs git and answers its `pre-commit` wrapper meanwhile. Throws what the
+   * look threw. Absent when nobody asked for a look.
+   */
+  answering?<T extends { exitCode: number | null }>(git: () => Promise<T>): Promise<T>;
   /** Remove the wrapper and scratch directories. Safe to call more than once. */
   dispose(): void;
 }
@@ -92,9 +118,84 @@ function executableHooks(hooksDir: string): string[] {
 }
 
 /**
+ * Whether git would run a `pre-commit` hook here, from the hooks folder or from
+ * its own configuration. When git cannot say, it counts as one.
+ */
+export async function hasPreCommitHook(projectDir: string): Promise<boolean> {
+  const hooksDir = await resolveHooksDir(projectDir);
+  if (!hooksDir || executableHooks(hooksDir).includes("pre-commit")) return true;
+  const named = await exec("git", ["config", "-z", "--get-regexp", "^hook\\..*\\.event$"], { cwd: projectDir, timeout: 10_000 });
+  // Git answers 1 when nothing matches.
+  if (!named.launched || (named.exitCode !== 0 && named.exitCode !== 1)) return true;
+  return named.stdout.split("\0").some((entry) => entry.slice(entry.indexOf("\n") + 1) === "pre-commit");
+}
+
+/** A path as `sh` takes it, on Windows too. */
+const shPath = (path: string): string => process.platform === "win32" ? path.replaceAll("\\", "/") : path;
+
+/** The end of the `pre-commit` wrapper: ask the process that started git, and wait for its answer. */
+function askScript(wrapperDir: string): string[] {
+  const dir = shQuote(shPath(wrapperDir));
+  return [
+    `ask=${dir}/look-$$`,
+    "refuse() { echo 'n-dx could not check what this commit would hold' >&2; exit 1; }",
+    `printf '%s' "$GIT_INDEX_FILE" > "$ask.part" && mv "$ask.part" "$ask.ask" || refuse`,
+    "tries=0",
+    `while [ ! -e "$ask.answer" ]; do`,
+    "  tries=$((tries + 1))",
+    `  [ -d ${dir} ] && [ "$tries" -le ${ANSWER_TRIES} ] || refuse`,
+    "  sleep 0.1 2>/dev/null || sleep 1",
+    "done",
+    `[ "$(cat "$ask.answer")" = yes ] || exit 1`,
+  ];
+}
+
+/** Answer every question of the wrapper in `dir` for as long as `git` runs. */
+async function answerWhile<T extends { exitCode: number | null }>(
+  dir: string, look: BeforeCommit, git: () => Promise<T>,
+): Promise<T> {
+  let isOver = false;
+  let failure: { cause: unknown } | undefined;
+  const answer = async (name: string): Promise<void> => {
+    const asked = join(dir, name);
+    let word = "yes";
+    try {
+      const indexFile = readFileSync(asked, "utf-8");
+      rmSync(asked);
+      await look(indexFile);
+    } catch (cause) {
+      failure ??= { cause };
+      word = "no";
+    }
+    writeFileSync(`${asked}.part`, word);
+    renameSync(`${asked}.part`, asked.replace(/\.ask$/, ".answer"));
+  };
+  const answers = (async () => {
+    while (!isOver) {
+      for (const name of readdirSync(dir)) if (name.endsWith(".ask")) await answer(name);
+      await delay(ASKED_EVERY_MS);
+    }
+  })().catch((cause: unknown) => {
+    // The wrapper gets no answer then, and refuses.
+    failure ??= { cause };
+  });
+  let result: T;
+  try {
+    result = await git();
+  } finally {
+    isOver = true;
+    await answers;
+  }
+  if (failure && result.exitCode !== 0) throw failure.cause;
+  return result;
+}
+
+/**
  * Prepare confined hooks for one git command run in `projectDir`, or return
  * null when there is nothing to confine: the sandbox is off or unavailable,
  * the hooks directory cannot be resolved, or it holds no executable hook.
+ * With `beforeCommit` there is always a wrapper for `pre-commit`, and without a
+ * sandbox the wrappers run the hooks as git would.
  *
  * The wrappers live in their own directory, outside the sandbox's writable
  * roots, so a confined hook cannot rewrite the wrapper git starts next.
@@ -104,15 +205,20 @@ function executableHooks(hooksDir: string): string[] {
  */
 export async function prepareConfinedHooks(
   projectDir: string,
-  options: CreateToolSandboxOptions = {},
+  options: CreateToolSandboxOptions & { beforeCommit?: BeforeCommit } = {},
 ): Promise<ConfinedHooks | null> {
+  const { beforeCommit } = options;
   const { posture, setting, backend } = resolveSandboxPosture(projectDir, options);
-  if (posture.state !== "confined") return null;
+  const isConfined = posture.state === "confined";
+  if (!isConfined && !beforeCommit) return null;
 
   const hooksDir = await resolveHooksDir(projectDir);
-  if (!hooksDir) return null;
+  if (!hooksDir) {
+    if (beforeCommit) throw new Error("git could not say where its hooks are");
+    return null;
+  }
   const hooks = executableHooks(hooksDir);
-  if (hooks.length === 0) return null;
+  if (hooks.length === 0 && !beforeCommit) return null;
 
   const env = options.env ?? process.env;
   const home = realOr(homedir());
@@ -160,25 +266,37 @@ export async function prepareConfinedHooks(
     const restoreConfig = callerConfig === undefined
       ? "unset GIT_CONFIG_PARAMETERS"
       : `GIT_CONFIG_PARAMETERS=${shQuote(callerConfig)}; export GIT_CONFIG_PARAMETERS`;
-    for (const name of hooks) {
-      const inv = wrapInSandbox(join(hooksDir, name), [], policy, backend);
+    /** The lines that run a hook of the project's in place of the shell they are in. */
+    const runHook = (name: string): string[] => {
+      const path = join(hooksDir, name);
+      if (!isConfined) return [restoreConfig, `exec ${shQuote(shPath(path))} "$@"`];
+      const inv = wrapInSandbox(path, [], policy, backend);
       // npm's cache and logs default to the home directory, which the hook
       // cannot write; give it the scratch directory instead.
       const hookEnv: Record<string, string> = { ...inv.env, npm_config_cache: join(tmpDir, "npm-cache") };
       const exports = Object.entries(hookEnv).map(([k, v]) => `${k}=${shQuote(v)}; export ${k}`);
-      const script = [
-        "#!/bin/sh",
-        restoreConfig,
-        ...exports,
-        `exec ${[inv.file, ...inv.args].map(shQuote).join(" ")} "$@"`,
-        "",
-      ].join("\n");
-      writeFileSync(join(wrapperDir, name), script, { mode: 0o700 });
+      return [restoreConfig, ...exports, `exec ${[inv.file, ...inv.args].map(shQuote).join(" ")} "$@"`];
+    };
+    const write = (name: string, lines: readonly string[]): void => {
+      const path = join(wrapperDir, name);
+      writeFileSync(path, ["#!/bin/sh", ...lines, ""].join("\n"), { mode: 0o700 });
+      // Git passes over a hook it may not run, as in a temp folder that allows no programs.
+      if (beforeCommit) accessSync(path, constants.X_OK);
+    };
+    for (const name of hooks) if (name !== "pre-commit" || !beforeCommit) write(name, runHook(name));
+    if (beforeCommit) {
+      const own = hooks.includes("pre-commit") ? ["(", ...runHook("pre-commit"), ") || exit $?"] : [];
+      write("pre-commit", [...own, ...askScript(wrapperDir)]);
     }
   } catch (err) {
     dispose();
     throw err;
   }
 
-  return { hooksPath: wrapperDir, hooks, dispose };
+  return {
+    hooksPath: wrapperDir,
+    hooks,
+    ...(beforeCommit ? { answering: (git) => answerWhile(wrapperDir, beforeCommit, git) } : {}),
+    dispose,
+  };
 }

@@ -12,6 +12,7 @@ import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/kee
 let p: KeepUnsavedProject;
 /** What somebody does while n-dx takes files out of its own commit again, just before it amends. */
 let beforeAmend: (() => void) | undefined;
+let isHookSeen = true;
 
 vi.mock("../../src/process/scratch-index.js", async (original) => {
   const real = await original<typeof import("../../src/process/scratch-index.js")>();
@@ -23,12 +24,26 @@ vi.mock("../../src/process/scratch-index.js", async (original) => {
   };
   return { ...real, resetEntries };
 });
+vi.mock("../../src/guard/git-hooks.js", async (original) => {
+  const real = await original<typeof import("../../src/guard/git-hooks.js")>();
+  return { ...real, hasPreCommitHook: async (dir: string) => isHookSeen && await real.hasPreCommitHook(dir) };
+});
 
 beforeEach(async () => { p = await setupKeepUnsavedProject("hench-during-commit-"); });
 afterEach(async () => {
   beforeAmend = undefined;
+  isHookSeen = true;
   await p.dispose();
 });
+
+/**
+ * A `pre-commit` hook n-dx does not know of, so it can't look at the commit
+ * before git makes it, and puts it right after. With the look: keep-unsaved-look.test.ts.
+ */
+const unseenHook = (...lines: string[]): void => {
+  isHookSeen = false;
+  p.hook("pre-commit", ...lines);
+};
 
 /** Lines of a hook that stand for the person in another terminal: git's own variables are not set there. */
 const person = (...lines: string[]): string[] =>
@@ -113,7 +128,7 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
 
   it("keeps n-dx from taking files out of its own, so the run fails and names them", async () => {
     p.leaveUnsavedFiles();
-    p.hook("pre-commit", "git add -A");
+    unseenHook("git add -A");
     p.hook("post-commit", ...once(...COMMITS_MINE));
     p.cli.script(p.agent());
 
@@ -129,7 +144,7 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
 
   it("keeps n-dx from it also when it came just before n-dx takes them out", async () => {
     p.leaveUnsavedFiles();
-    p.hook("pre-commit", "git add -A");
+    unseenHook("git add -A");
     beforeAmend = () => {
       p.put("mine.txt", "mine\n");
       p.git("add", "mine.txt");
@@ -162,7 +177,7 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
 
   it.each(MOVES_ONLY)("is not what n-dx takes its own for when %s", async (_what, hook, lines) => {
     p.leaveUnsavedFiles();
-    p.hook("pre-commit", ...(hook === "pre-commit" ? lines : []), "git add -A");
+    unseenHook(...(hook === "pre-commit" ? lines : []), "git add -A");
     if (hook === "post-commit") p.hook(hook, ...once(...lines));
     p.cli.script(p.agent());
 
@@ -175,7 +190,7 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
 
   it("is not needed for their files to stay in n-dx's: a branch they made there keeps it, and the run says so", async () => {
     p.leaveUnsavedFiles();
-    p.hook("pre-commit", "git add -A");
+    unseenHook("git add -A");
     p.hook("post-commit", ...once("git switch -q -c other"));
     const branch = p.git("symbolic-ref", "--short", "HEAD").trim();
     p.cli.script(p.agent());
@@ -190,7 +205,7 @@ describe("a commit somebody makes while n-dx's commit runs", () => {
     p.git("config", "core.logAllRefUpdates", "false");
     rmSync(join(p.projectDir, ".git/logs"), { recursive: true, maxRetries: 10, retryDelay: 100 });
     p.leaveUnsavedFiles();
-    p.hook("pre-commit", "git add -A");
+    unseenHook("git add -A");
     p.cli.script(p.agent());
 
     const run = await p.run({ keepUnsaved: true });
@@ -259,7 +274,7 @@ describe("the commit of the plan before the build", () => {
 
   it("that a hook put the person's files into is put right", async () => {
     const from = p.head();
-    p.hook("pre-commit", "git add -A");
+    unseenHook("git add -A");
 
     await p.start();
 
@@ -268,7 +283,7 @@ describe("the commit of the plan before the build", () => {
   });
 
   it("does not start the build when a commit of theirs followed and n-dx can't put it right", async () => {
-    p.hook("pre-commit", "git add -A");
+    unseenHook("git add -A");
     p.hook("post-commit", ...once(...COMMITS_MINE));
 
     await expect(p.start()).rejects.toThrow(/The build did not start\.\n[^]*committed while it was running:\n[^]*other\.txt/);
@@ -289,7 +304,7 @@ describe("the commit of the plan before the build", () => {
   it("does not start the build when it holds a file git ignores and n-dx can't put it right", async () => {
     p.put(".git/info/exclude", "secret.env\n");
     p.put("secret.env", "PASSWORD=hunter2\n");
-    p.hook("pre-commit", "git add -f secret.env");
+    unseenHook("git add -f secret.env");
     p.hook("post-commit", ...once(...COMMITS_MINE));
 
     await expect(p.start()).rejects.toThrow(/The build did not start\.\n⚠ Git ignored these before the build[^]*secret\.env/);

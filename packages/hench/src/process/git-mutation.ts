@@ -2,7 +2,7 @@
 
 import { exec } from "./exec.js";
 import type { ExecResult } from "./exec.js";
-import { prepareConfinedHooks } from "../guard/git-hooks.js";
+import { prepareConfinedHooks, type BeforeCommit } from "../guard/git-hooks.js";
 import { carefulStop, type GitCall, type GitKind } from "./careful-stop.js";
 
 /**
@@ -30,9 +30,24 @@ function gitMutationError(result: ExecResult): Error {
   return wrapped;
 }
 
+/**
+ * Hooks can also be set in git's configuration, where `core.hooksPath` has no
+ * say. These are the ones the commands here can start; a git without such hooks
+ * ignores the settings.
+ */
+const NO_CONFIGURED_HOOKS = [
+  "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-rewrite", "pre-auto-gc",
+  "post-index-change", "reference-transaction", "post-checkout",
+].flatMap((event) => ["-c", `hook.${event}.enabled=false`]);
+
 export interface CheckedGitOptions {
-  /** Hooks directory to use instead of the repository's; an empty one runs none. */
+  /** An empty hooks directory: git runs no hook then, also none set in its configuration. */
   hooksPath?: string;
+  /**
+   * For a commit: looks at what it would hold, as the last thing before git
+   * makes it. When it throws, there is no commit.
+   */
+  beforeCommit?: BeforeCommit;
   /** Output limit in bytes, for a list that can pass exec's default. */
   maxBuffer?: number;
   /** Text for the command's stdin. */
@@ -73,16 +88,21 @@ async function runCheckedGit(
   opts: CheckedGitOptions,
   call: GitCall | undefined,
 ): Promise<ExecResult> {
-  const hooks = opts.hooksPath === undefined ? await prepareConfinedHooks(projectDir) : undefined;
+  const hooks = opts.hooksPath === undefined
+    ? await prepareConfinedHooks(projectDir, opts.beforeCommit ? { beforeCommit: opts.beforeCommit } : {})
+    : undefined;
   const hooksPath = opts.hooksPath ?? hooks?.hooksPath;
   try {
-    const argv = hooksPath === undefined ? args : ["-c", `core.hooksPath=${hooksPath}`, ...args];
-    const result = await exec("git", argv, {
+    const argv = hooksPath === undefined ? args : [
+      "-c", `core.hooksPath=${hooksPath}`, ...(opts.hooksPath === undefined ? [] : NO_CONFIGURED_HOOKS), ...args,
+    ];
+    const run = (): Promise<ExecResult> => exec("git", argv, {
       cwd: projectDir, timeout, env,
       ...(opts.maxBuffer === undefined ? {} : { maxBuffer: opts.maxBuffer }),
       ...(opts.input === undefined ? {} : { input: opts.input }),
       ...call,
     });
+    const result = await (hooks?.answering?.(run) ?? run());
     if (!result.launched || result.exitCode !== 0) {
       throw gitMutationError(result);
     }

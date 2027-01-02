@@ -41,6 +41,46 @@ export function withPutBackHint(projectDir: string, text: string, isTTY = Boolea
 /** A path and the person's file whose content it holds. */
 export const sameAs = (path: string, original: string): string => `${path} (it holds the same as ${original})`;
 
+/**
+ * What n-dx took out of its own commit after a hook put it there.
+ *
+ * @param what.putBack Files the commit has in n-dx's version instead of the hook's.
+ */
+export function formatTakenOut(
+  what: { unsaved: number; ignored: number; copies: readonly string[]; putBack?: readonly string[] },
+): string {
+  const out = [
+    ...(what.unsaved > 0 ? [`${what.unsaved} file(s) that were unsaved before the build`] : []),
+    ...(what.ignored > 0 ? [`${what.ignored} file(s) that git ignored before the build`] : []),
+    ...what.copies,
+  ];
+  return [
+    ...(out.length > 0 ? [`⚠ A commit hook added files to n-dx's commit; n-dx took ${out.join(" and ")} out of it.`] : []),
+    ...(what.putBack?.length
+      ? [`⚠ A commit hook changed files in n-dx's commit; n-dx took the hook's ${what.putBack.join(" and ")} out of it ` +
+        "and kept the version from before the hook."]
+      : []),
+  ].join("\n");
+}
+
+/** What a commit hook staged that was the person's alone and is in no file any more: n-dx makes no commit. */
+export function formatOnlyStaged(names: readonly string[]): string {
+  return "⚠ A commit hook staged these and took them out of the folder, so they are nowhere else now:\n" +
+    `${list(names)}\nThey were unsaved before the build, or git ignored them, or they hold the same as such a file. ` +
+    "n-dx did not commit, and left them staged. Save them somewhere before you unstage them.";
+}
+
+/** n-dx could not say what its commit would hold. */
+export function formatNotLookedAt(reason: string): string {
+  return `⚠ n-dx could not check what its commit would hold, so it did not commit. The work is still in the folder. The reason: ${reason}`;
+}
+
+/** What a hook staged that could not stay staged, each with the name git keeps it under. */
+export function formatNotStaged(names: readonly string[]): string {
+  return "⚠ n-dx could not leave these staged as the commit hook had them, because another version is staged or git refused. " +
+    `Git still has the hook's version for a while, under this name:\n${list(names)}`;
+}
+
 export interface UnsavedFilesNote {
   /** Recorded files that are not as they were. */
   changed: readonly string[];

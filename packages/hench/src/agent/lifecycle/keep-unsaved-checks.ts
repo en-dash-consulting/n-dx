@@ -235,10 +235,14 @@ export class KeepUnsavedChecks {
   /**
    * After a commit was tried, whether it went through or not: its hooks may
    * have changed the person's files either way. One that is not as it was ends
-   * the run as failed.
+   * the run as failed, and so does a commit n-dx refused to make.
    */
   async afterCommit(): Promise<void> {
     const { run, projectDir } = this.opts;
+    const start = keepUnsavedStart(projectDir);
+    const refused = start?.refusedCommit;
+    delete start?.refusedCommit;
+    if (refused && !run.error?.includes(refused)) await this.fail(refused);
     if (run.unsavedBefore) {
       const otherModes = await this.putModesBack();
       const left = await this.read(() => findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore }));

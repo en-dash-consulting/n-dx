@@ -153,10 +153,10 @@ export async function readCommitEntries(root: string, commit: string | undefined
   }));
 }
 
-/** Every index entry of the repository, unmerged ones left out. */
-export async function readIndexEntries(root: string): Promise<Map<string, IndexEntry>> {
+/** Every entry of the repository's index, or of the one `env` names, unmerged ones left out. */
+export async function readIndexEntries(root: string, env?: NodeJS.ProcessEnv): Promise<Map<string, IndexEntry>> {
   const entries = new Map<string, IndexEntry>();
-  for (const line of await readList(root, ["ls-files", "-v", "-s", "-z"])) {
+  for (const line of await readList(root, ["ls-files", "-v", "-s", "-z"], env)) {
     const match = /^(.) (\d{6} [0-9a-f]+) 0\t([^]*)$/.exec(line);
     // Lower case is assume-unchanged, S skip-worktree, s both.
     if (match) entries.set(match[3]!, { index: match[2]!, ...(/[a-zS]/.test(match[1]!) ? { flag: match[1]! } : {}) });

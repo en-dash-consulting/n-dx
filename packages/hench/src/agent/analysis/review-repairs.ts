@@ -154,7 +154,7 @@ export async function commitReviewRepairs(
   );
   if (!stagedPaths.stdout.trim()) return undefined;
 
-  await commitAndSettle(projectDir, () => execGitMutation(
+  await commitAndSettle(projectDir, async (handOver) => execGitMutation(
     projectDir,
     [
       "commit",
@@ -166,6 +166,8 @@ export async function commitReviewRepairs(
       ...specs.commit,
     ],
     opts.timeout ?? commitTimeout(projectDir),
+    undefined,
+    await handOver({ paths: specs.commit }),
   ), opts.unsavedBefore ?? [], { own: paths });
 
   const newHead = (

@@ -2736,10 +2736,12 @@ async function commitPrdTreeIfStaged(
       const from = await readHead();
       // The same pathspec rule as below: an amend with paths takes HEAD's tree
       // plus exactly these paths, and leaves every other index entry staged.
-      await commitAndSettle(projectDir, () => execGitMutation(
+      await commitAndSettle(projectDir, async (handOver) => execGitMutation(
         projectDir,
         ["commit", "--amend", "-m", amendMessage, "--", ...prdPaths],
         commitTimeout(projectDir),
+        undefined,
+        await handOver({ paths: prdPaths }),
       ), unsavedBefore ?? [], { amends: true });
       return { staged, paths: prdPaths, amended: { from, to: await readHead() } };
     }
@@ -2763,10 +2765,12 @@ async function commitPrdTreeIfStaged(
       ...(itemId ? [`N-DX-Item: ${itemId}`] : []),
       buildCoAuthoredByTrailerLine(),
     ].join("\n");
-    await commitAndSettle(projectDir, () => execGitMutation(
+    await commitAndSettle(projectDir, async (handOver) => execGitMutation(
       projectDir,
       ["commit", "-m", message, "-m", trailers, "--", ...prdPaths],
       commitTimeout(projectDir),
+      undefined,
+      await handOver({ paths: prdPaths }),
     ), unsavedBefore ?? []);
     return { staged, paths: prdPaths };
   } catch (err) {

@@ -40,6 +40,8 @@ export interface KeepUnsavedStart {
   isPlanFile: (path: string) => boolean;
   /** Index entries n-dx staged a newer version over, by path, for when no commit follows. */
   stagedOver: Map<string, string>;
+  /** Why n-dx refused to make a commit of its own, until the run has failed for it. */
+  refusedCommit?: string;
   /** Where HEAD was before a commit of n-dx's own, until what its hooks did to it is put right. */
   settling?: { before: string | undefined };
 }
