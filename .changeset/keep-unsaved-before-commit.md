@@ -8,5 +8,6 @@
 - A file git tracks that a hook filled with the content of an unsaved or ignored file is committed as the build left it.
 - When a hook staged such content and no file holds it any more, n-dx does not commit. The build fails and names it, and it stays staged.
 - No commit of n-dx's takes a copy the build itself made either, also not the one of a review's repairs or the one `hench.commitMsgTimeoutMs` makes.
+- The check takes seconds, also when a hook adds thousands of files.
 - When the check cannot be finished, n-dx does not commit, and the build fails and says why.
 - Your own commit hooks still run once and in their order, also those in `core.hooksPath` or in git's configuration.

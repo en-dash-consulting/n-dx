@@ -9,17 +9,21 @@ import { lstat, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isConflict } from "./busy-index.js";
 import { getCurrentHead } from "./exec.js";
+import { readableFiles } from "./ignored-contents.js";
 import { INTENT_TO_ADD, readCommitEntries, type DirtyEntry } from "./unsaved-files.js";
-import { objectId, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
+import { objectId, objectsByPath, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
 
-/** The objects a file would be committed as; undefined when there is none, and empty when it cannot be read. */
-export async function objectsInFile(root: string, path: string, format: ObjectFormat): Promise<ReadonlySet<string> | undefined> {
-  const absPath = join(root, path);
-  const entry = await lstat(absPath).catch(() => undefined);
-  if (!entry) return undefined;
-  if (entry.isSymbolicLink()) return new Set([objectId(await readlink(absPath, { encoding: "buffer" }), format)]);
-  if (!entry.isFile()) return new Set();
-  return new Set(await objectsWhenCommitted(root, [path], format).then((objects) => objects.keys(), () => []));
+/** The objects each file would be committed as: none when it cannot be read, and no entry when there is no file. */
+async function objectsInFiles(root: string, paths: readonly string[], format: ObjectFormat): Promise<Map<string, readonly string[]>> {
+  const found = new Map<string, readonly string[]>();
+  for (const path of paths) {
+    const absPath = join(root, path);
+    const entry = await lstat(absPath).catch(() => undefined);
+    if (entry) found.set(path, entry.isSymbolicLink() ? [objectId(await readlink(absPath, { encoding: "buffer" }), format)] : []);
+  }
+  const files = await readableFiles(root, paths, lstat);
+  for (const [path, objects] of await objectsByPath(root, files, format).catch(() => new Map<string, string[]>())) found.set(path, objects);
+  return found;
 }
 
 /** The mode git gives a regular file; undefined for anything else. */
@@ -41,13 +45,14 @@ export async function heldByIndexOnly(root: string, staged: readonly DirtyEntry[
   if (changed.length === 0) return only;
   const format = await readObjectFormat(root);
   const committed = await readCommitEntries(root, getCurrentHead(root));
+  const inFiles = await objectsInFiles(root, changed.map(({ path }) => path), format);
   for (const { path, index } of changed) {
     const [mode, object] = index.split(" ") as [string, string];
     const [headMode, inHead] = committed.get(path)?.split(" ") ?? [];
-    const inFile = await objectsInFile(root, path, format);
+    const inFile = inFiles.get(path);
     const isLost = /^0+$/.test(object)
-      ? inFile !== undefined && !(inHead !== undefined && inFile.has(inHead))
-      : object !== inHead && !inFile?.has(object) && object !== objectId(Buffer.alloc(0), format)
+      ? inFile !== undefined && !(inHead !== undefined && inFile.includes(inHead))
+      : object !== inHead && !inFile?.includes(object) && object !== objectId(Buffer.alloc(0), format)
         || headMode !== undefined && mode !== headMode && mode !== await modeOfFile(join(root, path));
     if (isLost) only.add(path);
   }

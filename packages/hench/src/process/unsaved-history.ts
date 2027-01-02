@@ -38,6 +38,8 @@ export interface CommittedObject {
 const CLOCK_SLACK_S = 60;
 /** More questions than this are not put to git: what they are about is taken for new. */
 const MAX_ASKED = 100_000;
+/** Room for the names of every object of a very long history, 41 or 65 bytes each. */
+const HISTORY_BUFFER = 400 * 1024 * 1024;
 /** Files up to this many bytes are looked at more closely. */
 export const SHORT = 16;
 /** Shorter contents, and these words, are in many files and say nothing about where they come from. */
@@ -175,12 +177,19 @@ export async function committedUnsavedFiles(
   return recorded.map(({ path }) => path).filter((path) => committed.has(path));
 }
 
-/** Whether a commit that leads to one of `tips` gave a path this content. */
-export async function wasCommitted(root: string, object: string, tips: readonly string[]): Promise<boolean> {
+/** Those of `objects` that a commit which leads to one of `tips` holds. Git is asked once. */
+export async function committedAmong(root: string, objects: readonly string[], tips: readonly string[]): Promise<Set<string>> {
   // Without a tip git would start at HEAD.
-  if (tips.length === 0) return false;
-  const args = ["log", "-1", "-m", "--format=%H", `--find-object=${object}`, "--stdin"];
-  return (await readList(root, args, undefined, tips.map((id) => `${id}\n`).join(""))).length > 0;
+  if (tips.length === 0 || objects.length === 0) return new Set();
+  const from = tips.map((id) => `${id}\n`).join("");
+  if (objects.length === 1) {
+    const args = ["log", "-1", "-m", "--format=%H", `--find-object=${objects[0]}`, "--stdin"];
+    return new Set((await readList(root, args, undefined, from)).length > 0 ? objects : []);
+  }
+  const args = ["rev-list", "--objects", "--no-object-names", "--ignore-missing", "--stdin"];
+  const [listed = ""] = await readList(root, args, undefined, from, HISTORY_BUFFER);
+  const held = new Set(listed.split("\n"));
+  return new Set(objects.filter((object) => held.has(object)));
 }
 
 export type ObjectFormat = "sha1" | "sha256";

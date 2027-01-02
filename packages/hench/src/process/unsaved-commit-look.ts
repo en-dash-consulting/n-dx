@@ -12,22 +12,23 @@
  */
 
 import { realpathSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { CommitNotLookedAtError, hasPreCommitHook } from "../guard/git-hooks.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation, type CheckedGitOptions } from "./git-mutation.js";
-import { objectOfText, objectsOfFile } from "./ignored-contents.js";
+import { objectOfText, objectsOfFile, readableFiles } from "./ignored-contents.js";
 import { heldByIndexOnly } from "./index-only.js";
 import { realIndexPath, withScratchIndex } from "./scratch-index.js";
 import { readTreeFacts } from "./tree-files.js";
 import { LIST_BUFFER, readCommitEntries, readIndexEntries, recordedPaths } from "./unsaved-files.js";
-import { objectsWhenCommitted, readObjectFormat } from "./unsaved-history.js";
+import { objectsByPath, readObjectFormat } from "./unsaved-history.js";
 import { readIgnoredNow, wasIgnored, type IgnoredContents } from "./unsaved-ignored.js";
 import { formatNotHanded, formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
-import { ignoredOriginals, sayUnchecked } from "./unsaved-originals.js";
-import { draftOf, keepUnsavedStart } from "./unsaved-start.js";
+import { draftOriginals, ignoredOriginals, sayUnchecked } from "./unsaved-originals.js";
+import { keepUnsavedStart } from "./unsaved-start.js";
 
 const GIT_TIMEOUT = 30_000;
 const SUBMODULE = "160000 ";
@@ -155,10 +156,15 @@ export class CommitLook {
     const committed = await readCommitEntries(root, getCurrentHead(root));
     const names: string[] = [];
     const changed = [...handed].filter(([path, entry]) => entry !== committed.get(path));
-    const fromIgnored = await this.ignoredOriginals(changed.map(([, entry]) => objectIn(entry)));
+    // A path known by its name needs no search for an original.
+    const unknown = changed.filter(([path]) => !isNamed(path));
+    const fromIgnored = await this.ignoredOriginals(unknown.map(([, entry]) => objectIn(entry)));
+    const fromDrafts = await draftOriginals(
+      this.projectDir, unknown.filter(([path]) => !this.own.includes(path)).map(([, entry]) => objectIn(entry)),
+    );
     for (const [path, entry] of changed) {
       const object = objectIn(entry);
-      const original = fromIgnored.get(object) ?? (this.own.includes(path) ? undefined : await draftOf(this.projectDir, object));
+      const original = fromIgnored.get(object) ?? (this.own.includes(path) ? undefined : fromDrafts.get(object));
       if (isNamed(path)) names.push(path);
       else if (original !== undefined) names.push(sameAs(path, original));
     }
@@ -170,32 +176,33 @@ export class CommitLook {
     const now = await entriesIn(root, env);
     const isTheirs = recordedPaths(this.recorded);
     const isNamed = this.namedPaths();
-    /** Paths to put back, each with the person's file whose content it has. */
-    const swept = new Map<string, string | undefined>();
     const changed = [...new Set([...now.keys(), ...handed.keys()])].filter((path) => now.get(path) !== handed.get(path));
-    const fromIgnored = await this.ignoredOriginals(changed.flatMap((path) => now.has(path) ? [objectIn(now.get(path)!)] : []));
-    for (const path of changed) {
-      const entry = now.get(path);
-      const original = entry === undefined
-        ? undefined : fromIgnored.get(objectIn(entry)) ?? await draftOf(this.projectDir, objectIn(entry));
-      if (isNamed(path) || original !== undefined) swept.set(path, original);
-    }
-    if (swept.size === 0) return;
+    // A path known by its name needs no search for an original.
+    const unknown = changed.filter((path) => now.has(path) && !isNamed(path));
+    const originals = await this.originals(unknown.map((path) => objectIn(now.get(path)!)));
+    const copies = unknown.flatMap((path) => {
+      const original = originals.get(objectIn(now.get(path)!));
+      return original === undefined ? [] : [{ path, original }];
+    });
+    const swept = [...changed.filter(isNamed), ...copies.map(({ path }) => path)];
+    if (swept.length === 0) return;
     await this.refuseLost(root, now, swept, indexFile);
-    await setEntries(this.projectDir, new Map([...swept.keys()].map((path) => [path, handed.get(path)])), env);
+    await setEntries(this.projectDir, new Map(swept.map((path) => [path, handed.get(path)])), env);
 
-    const copies = [...swept].filter(([path]) => !isNamed(path));
     const names = (wasHanded: boolean): string[] =>
-      copies.filter(([path]) => handed.has(path) === wasHanded).map(([path, original]) => sameAs(path, original!));
-    const unsaved = [...swept.keys()].filter(isTheirs).length;
-    info(formatTakenOut({ unsaved, ignored: swept.size - unsaved - copies.length, copies: names(false), putBack: names(true) }));
+      copies.filter(({ path }) => handed.has(path) === wasHanded).map(({ path, original }) => sameAs(path, original));
+    const unsaved = swept.filter(isTheirs).length;
+    info(formatTakenOut({ unsaved, ignored: swept.length - unsaved - copies.length, copies: names(false), putBack: names(true) }));
+  }
+
+  /** The ignored or unsaved file each object holds the content of. */
+  private async originals(objects: readonly string[]): Promise<Map<string, string>> {
+    return new Map([...await draftOriginals(this.projectDir, objects), ...await this.ignoredOriginals(objects)]);
   }
 
   /** Throw when one of `swept` is in no file: taken out of this index it would be lost. */
-  private async refuseLost(
-    root: string, now: Entries, swept: ReadonlyMap<string, string | undefined>, indexFile: string,
-  ): Promise<void> {
-    const entries = [...swept.keys()].flatMap((path) => {
+  private async refuseLost(root: string, now: Entries, swept: readonly string[], indexFile: string): Promise<void> {
+    const entries = swept.flatMap((path) => {
       const index = now.get(path);
       return index && !index.startsWith(SUBMODULE) ? [{ path, staged: true, unstaged: true, index }] : [];
     });
@@ -203,33 +210,36 @@ export class CommitLook {
     if (only.size === 0) return;
     // A commit that has an index of its own leaves what the person staged in the real one.
     const isReal = realpathSync(indexFile) === realpathSync(await realIndexPath(this.projectDir));
-    const staged: Entries = isReal ? new Map() : await entriesIn(root, process.env);
-    for (const { path, index } of entries.filter((entry) => only.has(entry.path))) {
-      const original = swept.get(path);
-      const object = objectIn(index);
-      const theirs = original === undefined ? undefined : staged.get(original);
-      if (theirs !== undefined && objectIn(theirs) === object) continue;
-      if (!await this.isStillIn(root, original, object)) this.kept.set(path, index);
-    }
+    const staged = new Set(isReal ? [] : [...(await entriesIn(root, process.env)).values()].map(objectIn));
+    const unstaged = entries.filter(({ path, index }) => only.has(path) && !staged.has(objectIn(index)));
+    const originals = await this.originals(unstaged.map(({ index }) => objectIn(index)));
+    const held = await this.stillHeld(root, originals);
+    for (const { path, index } of unstaged) if (!held.has(objectIn(index))) this.kept.set(path, index);
     if (this.kept.size === 0) return;
-    throw new CommitRefusedError(formatOnlyStaged([...this.kept.keys()].map((path) => {
-      const original = swept.get(path);
+    throw new CommitRefusedError(formatOnlyStaged([...this.kept].map(([path, index]) => {
+      const original = originals.get(objectIn(index));
       return original === undefined || original === path ? path : sameAs(path, original);
     })));
   }
 
-  /** Whether the person's file `original`, or the one it leads to, still holds `object`, in any form git has for it. */
-  private async isStillIn(root: string, original: string | undefined, object: string): Promise<boolean> {
-    if (original === undefined) return false;
+  /** Those of the objects that the person's file, or the one it leads to, still holds, in any form git has for it. */
+  private async stillHeld(root: string, originals: ReadonlyMap<string, string>): Promise<Set<string>> {
+    const held = new Set<string>();
+    if (originals.size === 0) return held;
     const format = await readObjectFormat(root);
-    const absPath = join(root, original);
-    if (await objectOfText(absPath, format) === object) return true;
-    const asCommitted = await objectsWhenCommitted(root, [original], format).then((found) => [...found.keys()], () => []);
-    const inFile = [...await objectsOfFile(absPath, format) ?? [], ...asCommitted];
+    const files = await readableFiles(root, [...new Set(originals.values())], stat);
+    const asCommitted = await objectsByPath(root, files, format).catch(() => new Map<string, string[]>());
+    const inFile = new Map<string, readonly string[]>();
+    for (const path of files) inFile.set(path, [...await objectsOfFile(join(root, path), format) ?? [], ...asCommitted.get(path) ?? []]);
     const read = [keepUnsavedStart(this.projectDir)?.ignored, this.beforeHooks];
-    const isForm = (one: string): boolean =>
-      read.some((contents) => contents?.held.get(object) === original && contents.held.get(one) === original);
-    return inFile.some((one) => one === object || isForm(one));
+    for (const [object, original] of originals) {
+      const isForm = (one: string): boolean =>
+        read.some((contents) => contents?.held.get(object) === original && contents.held.get(one) === original);
+      const isHeld = inFile.get(original)?.some((one) => one === object || isForm(one))
+        || await objectOfText(join(root, original), format) === object;
+      if (isHeld) held.add(object);
+    }
+    return held;
   }
 
   /**

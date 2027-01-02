@@ -24,8 +24,8 @@ import {
 } from "./unsaved-files.js";
 import { wasIgnored } from "./unsaved-ignored.js";
 import { formatLeftStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
-import { ignoredOriginals } from "./unsaved-originals.js";
-import { commitTimeout, draftOf, keepUnsavedStart } from "./unsaved-start.js";
+import { draftOriginals, ignoredOriginals } from "./unsaved-originals.js";
+import { commitTimeout, keepUnsavedStart } from "./unsaved-start.js";
 
 const GIT_TIMEOUT = 30_000;
 
@@ -58,8 +58,9 @@ async function copiesAmong(projectDir: string, paths: readonly string[], own: Re
     return object === undefined ? [] : [{ path, object }];
   });
   const fromIgnored = await ignoredOriginals(projectDir, held.map(({ object }) => object));
+  const fromDrafts = await draftOriginals(projectDir, held.filter(({ path }) => !own.has(path)).map(({ object }) => object));
   for (const { path, object } of held) {
-    const original = fromIgnored.get(object) ?? (own.has(path) ? undefined : await draftOf(projectDir, object));
+    const original = fromIgnored.get(object) ?? (own.has(path) ? undefined : fromDrafts.get(object));
     if (original !== undefined) copies.set(path, original);
   }
   return copies;

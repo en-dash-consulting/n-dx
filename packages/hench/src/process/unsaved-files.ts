@@ -54,12 +54,14 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 }
 
 /** Run a git command that prints NUL-separated records, and split them. */
-export async function readList(cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string[]> {
+export async function readList(
+  cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string, maxBuffer = LIST_BUFFER,
+): Promise<string[]> {
   let result;
   try {
     // Git's own words are read below, so not translated.
     result = await execCheckedGit(cwd, args, GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C" }, {
-      maxBuffer: LIST_BUFFER, ...(input === undefined ? {} : { input }),
+      maxBuffer, ...(input === undefined ? {} : { input }),
     });
   } catch (err) {
     throw new UnsavedFilesUncheckedError(err);
