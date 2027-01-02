@@ -16,15 +16,16 @@
  */
 
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
-import { isHenchRuntimeArtifact, matchesProjectPath, repoRelativePrefix } from "../store/artifacts.js";
+import { isHenchRuntimeArtifact, matchesProjectPath } from "../store/artifacts.js";
 import { exec, getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation, NO_HOOKS } from "./git-mutation.js";
+import { readKnownPrefix, readKnownTree, UnsavedFilesUncheckedError } from "./known-tree.js";
 import { copyIndex, withScratchIndex } from "./scratch-index.js";
-import { ABSENT, readTreeFacts, repairPathspecs } from "./tree-files.js";
+import { ABSENT, repairPathspecs } from "./tree-files.js";
 
 const GIT_TIMEOUT = 30_000;
 
@@ -39,16 +40,7 @@ export const EMPTY_BLOBS: ReadonlySet<string> = new Set([
   "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813",
 ]);
 
-/** Git could not list the folder, so nobody can say whether the person's files are as they were. */
-export class UnsavedFilesUncheckedError extends Error {
-  constructor(cause: unknown, message?: string) {
-    super(
-      message ?? "The files that were unsaved before the build could not be checked, because git could not read this folder.",
-      { cause },
-    );
-    this.name = "UnsavedFilesUncheckedError";
-  }
-}
+export { UnsavedFilesUncheckedError };
 
 /** Files or folders are there and cannot be read. */
 export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
@@ -60,14 +52,14 @@ export class UnsavedFilesUnreadableError extends UnsavedFilesUncheckedError {
 
 /** Run a git command that prints NUL-separated records, and split them. */
 export async function readList(
-  cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string, timeout = GIT_TIMEOUT,
+  cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string, limits: { timeout?: number; maxBuffer?: number } = {},
 ): Promise<string[]> {
   let result;
   try {
     // Git's own words are read below, so not translated. Reading writes nothing, git's index included.
     result = await execCheckedGit(
-      cwd, args, timeout, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
-      { hooksPath: NO_HOOKS, maxBuffer: LIST_BUFFER, ...(input === undefined ? {} : { input }) },
+      cwd, args, limits.timeout ?? GIT_TIMEOUT, { ...(env ?? process.env), LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" },
+      { hooksPath: NO_HOOKS, maxBuffer: limits.maxBuffer ?? LIST_BUFFER, ...(input === undefined ? {} : { input }) },
     );
   } catch (err) {
     throw new UnsavedFilesUncheckedError(err);
@@ -108,9 +100,9 @@ function splitFields(text: string, count: number): string[] {
  */
 export async function listDirtyEntries(projectDir: string, env?: NodeJS.ProcessEnv, timeout?: number): Promise<DirtyEntry[]> {
   const lines = await readList(
-    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], env, undefined, timeout,
+    projectDir, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"], env, undefined, { timeout },
   );
-  const prefix = await repoRelativePrefix(projectDir);
+  const prefix = await readKnownPrefix(projectDir);
   const entries: DirtyEntry[] = [];
   const tracked = new Map<string, DirtyEntry>();
   const maybeAnnounced: DirtyEntry[] = [];
@@ -268,9 +260,8 @@ export async function hashFile(absPath: string, trackMode: boolean): Promise<str
  * monitor off runs none.
  */
 export async function listInnerFiles(absPath: string): Promise<Array<{ line: string; path: string }> | undefined> {
-  const inner = await readTreeFacts(absPath, GIT_TIMEOUT);
   // A prefix means git answered for the repository around it: a plain folder.
-  if (!inner.inRepository || (await repoRelativePrefix(absPath)) !== "") return undefined;
+  if (!(await readKnownTree(absPath)).inRepository || await readKnownPrefix(absPath) !== "") return undefined;
   const listed = await exec(
     "git",
     ["-c", "core.fsmonitor=false", "ls-files", "-z", "--stage", "--others", "--exclude-standard"],
@@ -379,14 +370,6 @@ export interface RecordedEntry extends UnsavedFile {
 /** An entry as it goes onto the run's record. */
 export const asUnsavedFile = ({ staged: _staged, unstaged: _unstaged, ...file }: RecordedEntry): UnsavedFile => file;
 
-/** Throw when `projectDir` is in a repository git refuses to read, which is not the same as none. */
-export function refuseUnansweredRepository(projectDir: string): void {
-  for (let at = resolve(projectDir), up = dirname(at); ; at = up, up = dirname(at)) {
-    if (existsSync(join(at, ".git"))) throw new UnsavedFilesUncheckedError(new Error(`git could not read the repository at ${at}`));
-    if (up === at) return;
-  }
-}
-
 /**
  * {@link recordUnsavedFiles}, with what git said of each. A path `wanted`
  * refuses is not read.
@@ -396,11 +379,8 @@ export async function recordUnsavedEntries(
   wanted: (path: string) => boolean = () => true,
   asked?: AskedEntries,
 ): Promise<RecordedEntry[]> {
-  const { root, trackMode, inRepository } = await readTreeFacts(projectDir, GIT_TIMEOUT);
-  if (!inRepository) {
-    refuseUnansweredRepository(projectDir);
-    return [];
-  }
+  const { root, trackMode, inRepository } = await readKnownTree(projectDir);
+  if (!inRepository) return [];
   const { entries, marked } = await listAllEntries(projectDir, root, wanted, asked);
   const named = new Map<string, number>();
   for (const { path } of entries) named.set(fold(path), (named.get(fold(path)) ?? 0) + 1);
@@ -447,7 +427,7 @@ export async function changedUnsavedFiles(
 ): Promise<string[]> {
   if (recorded.length === 0) return [];
   const now = new Map((entries ?? await listDirtyEntries(projectDir)).map(({ path, index }): [string, IndexEntry] => [path, { index }]));
-  const { root, trackMode } = await readTreeFacts(projectDir, GIT_TIMEOUT);
+  const { root, trackMode } = await readKnownTree(projectDir);
   // Git says nothing of a file it was told not to look at, so its entry is read.
   const marked = recorded.some((file) => file.flag) ? await readIndexEntries(root) : undefined;
   const changed: string[] = [];
@@ -486,7 +466,7 @@ export async function dirtyPathsExcept(
   projectPaths: readonly string[],
   recorded: readonly UnsavedFile[],
 ): Promise<{ paths: string[]; add: string[]; commit: string[] }> {
-  const prefix = await repoRelativePrefix(projectDir);
+  const prefix = await readKnownPrefix(projectDir);
   const isTheirs = recordedPaths(recorded);
   const patterns = projectPaths.flatMap((path) => [path, `${path.replace(/\/$/, "")}/`]);
   const own = (await listDirtyEntries(projectDir)).map((entry) => entry.path)

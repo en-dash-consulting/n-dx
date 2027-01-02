@@ -31,8 +31,9 @@ import type { UnsavedFile } from "../schema/index.js";
 import { warn } from "../types/output.js";
 import { execStdout, getCurrentHead } from "./exec.js";
 import { execCheckedGit, NO_HOOKS } from "./git-mutation.js";
+import { readKnownTree, refuseUnansweredRepository } from "./known-tree.js";
 import { isPidAlive } from "./run-liveness.js";
-import { ABSENT, readTreeFacts } from "./tree-files.js";
+import { ABSENT } from "./tree-files.js";
 import {
   changedUnsavedFiles, hashFile, hashRecorded, INTENT_TO_ADD, type RecordedEntry,
 } from "./unsaved-files.js";
@@ -150,7 +151,7 @@ export type Worktree = Pick<CopyList, "worktree" | "folder">;
 
 /** The worktree `projectDir` is in. Throws when git does not say. */
 export async function worktreeOf(projectDir: string): Promise<Worktree> {
-  const { root, inRepository } = await readTreeFacts(projectDir);
+  const { root, inRepository } = await readKnownTree(projectDir);
   if (!inRepository) throw new Error("Git did not say where this folder is in its repository.");
   return { folder: root, worktree: worktreeName(await gitDirOf(projectDir)) };
 }
@@ -224,7 +225,7 @@ export async function writeCopies(
   entries: readonly RecordedEntry[],
   onFailure?: (path: string, reason: Error) => void,
 ): Promise<CopiedFile[]> {
-  const { root, trackMode } = await readTreeFacts(projectDir);
+  const { root, trackMode } = await readKnownTree(projectDir);
   const gitDir = await gitDirOf(projectDir);
   const files: CopiedFile[] = [];
   for (const { staged, unstaged, ...file } of entries) {
@@ -310,16 +311,18 @@ export async function copyRefusal(projectDir: string): Promise<string | undefine
 /** {@link changedUnsavedFiles}, and those with other permission bits. */
 export async function changedCopiedFiles(projectDir: string, files: readonly CopiedFile[]): Promise<string[]> {
   if (files.length === 0) return [];
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const changed = await otherModes(root, files);
   for (const path of await changedUnsavedFiles(projectDir, files)) changed.add(path);
   return files.map((file) => file.path).filter((path) => changed.has(path));
 }
 
-/** Every finished copy of this repository, oldest first. */
+/** Every finished copy of this repository, oldest first. Throws when git does not say where they are. */
 export async function readCopies(projectDir: string): Promise<CopyList[]> {
   const copies = copiesDir(projectDir);
-  return copies ? readLists<CopyList>(copies) : [];
+  if (copies) return readLists<CopyList>(copies);
+  refuseUnansweredRepository(projectDir);
+  return [];
 }
 
 /** The lists of the finished copies under `copies`, oldest first. One that cannot be read is named and left out. */
@@ -366,7 +369,7 @@ export async function lostFromCopy(projectDir: string, run: string, paths: reado
   // Nobody can look then, and the copy was made.
   if (!copiesDir(projectDir)) return [];
   const dir = copyDir(projectDir, run);
-  const { trackMode } = await readTreeFacts(projectDir);
+  const { trackMode } = await readKnownTree(projectDir);
   const files = await readFile(join(dir, LIST_FILE), "utf-8")
     .then((text) => new Map((JSON.parse(text) as CopyList).files.map((file) => [file.path, file])), () => undefined);
   const lost: string[] = [];

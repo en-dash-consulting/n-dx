@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hermeticEnv } from "../../../../tests/hermetic-harness.mjs";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
@@ -125,8 +125,10 @@ describe("a build of another project in the same repository", () => {
     const build = new ProcessLimiter(p.henchDir, 3);
     await build.acquire();
     try {
-      expect([await unsavedError("done", beside), await unsavedError("put-back", beside)])
-        .toEqual([expect.stringMatching(RUNNING), expect.stringMatching(RUNNING)]);
+      const isNamed = expect.stringMatching(
+        new RegExp(`^A build is running in another project of this repository, .*${basename(p.projectDir)}\\. Wait until it has ended`),
+      );
+      expect([await unsavedError("done", beside), await unsavedError("put-back", beside)]).toEqual([isNamed, isNamed]);
       expect([p.copies().length, p.read("other.txt")]).toEqual([1, "the build's version\n"]);
     } finally {
       await build.release();

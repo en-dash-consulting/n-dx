@@ -137,6 +137,43 @@ describe("what is raised", () => {
   });
 });
 
+describe("when a build ended", () => {
+  const START = "2026-06-17T09:00:00.000Z";
+  const run = (id: string, fields: Fields) => ({ id, kind: "run", label: "Build", state: "finished", startedAt: START, ...fields });
+  const withRuns = (req: object, ...runs: { id: string }[]) => answer([req, ...runs], [], runs.map(({ id }) => ({ kind: "run-of", from: id, to: "a" })));
+  /** How long after START what the last answer raised had ended at the latest. */
+  const ended = (...answers: AppAnswer[]) => {
+    let known: Known | null = null, last: (number | undefined)[] = [];
+    for (const one of answers) {
+      const took = takeAnswer(known, one);
+      known = took.known;
+      last = took.notices.map((n) => n.endedBy && n.endedBy - Date.parse(START));
+    }
+    return last;
+  };
+
+  it("is its start and its length, which is recorded in whole seconds", () => {
+    expect(ended(answer([BUILDING]), withRuns(TRYING, run("one", { seconds: 60 })))).toEqual([60_500]);
+  });
+
+  it("is the last one's since the last look", () => {
+    const first = run("one", { seconds: 60 }), crashed = run("old", {});
+    expect(ended(withRuns(BUILDING, first), withRuns(FAILED, first, run("two", { seconds: 90 }), run("three", { seconds: 80 })))).toEqual([90_500]);
+    // An old one that nobody recorded the end of is no news.
+    expect(ended(withRuns(BUILDING, crashed), withRuns(FAILED, crashed, run("two", { seconds: 90 })))).toEqual([90_500]);
+    // What comes up with no build ended since the last look is not dated by an older one.
+    expect(ended(withRuns(BUILDING, first), withRuns(TRYING, first))).toEqual([undefined]);
+  });
+
+  it("is not known for one that went quiet, one without an end, or one nobody recorded", () => {
+    const going = run("one", { state: "working" });
+    expect(ended(withRuns(BUILDING, going), withRuns({ ...BUILDING, trouble: "Quiet." }, going))).toEqual([undefined]);
+    expect(ended(withRuns(BUILDING, going), withRuns(FAILED, run("one", {})))).toEqual([undefined]);
+    expect(ended(withRuns(BUILDING, going), withRuns(FAILED, run("one", { seconds: 5, startedAt: "soon" })))).toEqual([undefined]);
+    expect(ended(answer([BUILDING]), answer([TRYING]))).toEqual([undefined]);
+  });
+});
+
 describe("parseAppAnswer", () => {
   it("refuses what is no answer, or one of another contract", () => {
     for (const body of [null, "x", {}, { contract: 2, nodes: [], edges: [] }, { contract: 1, nodes: {}, edges: [] }]) expect(parseAppAnswer(body)).toBeNull();
@@ -150,18 +187,26 @@ describe("parseAppAnswer", () => {
 describe("mayRaise", () => {
   const origin = hubOrigin(3117);
   const at = { projectId: "shop", worktreeKey: null };
-  const front = (path: string | null, more = {}) => ({ notifications: true, focused: true, origin, url: path === null ? null : origin + path, ...more });
+  const onA = { page: "/result/a" };
+  const front = (path: string | null, more = {}) => ({ notifications: true, since: 0, focused: true, origin, url: path === null ? null : origin + path, ...more });
 
   it("is silent about the very page in front, and about no other", () => {
-    expect(mayRaise(at, "/result/a", front("/p/shop/app/result/a?chrome=mac"))).toBe(false);
-    expect(mayRaise(at, "/result/a%20b", front("/p/shop/app/result/a%20b/"))).toBe(false);
+    expect(mayRaise(at, onA, front("/p/shop/app/result/a?chrome=mac"))).toBe(false);
+    expect(mayRaise(at, { page: "/result/a%20b" }, front("/p/shop/app/result/a%20b/"))).toBe(false);
     for (const path of ["/p/shop/app/", "/p/shop/app/result/b", "/p/shop/app/building/a", "/p/other/app/result/a", "/p/shop/w/k/app/result/a", null]) {
-      expect(mayRaise(at, "/result/a", front(path)), String(path)).toBe(true);
+      expect(mayRaise(at, onA, front(path)), String(path)).toBe(true);
     }
   });
 
   it("speaks when that page is open behind another window, and never while notifications are off", () => {
-    expect(mayRaise(at, "/result/a", front("/p/shop/app/result/a", { focused: false }))).toBe(true);
-    expect(mayRaise(at, "/result/a", front(null, { notifications: false }))).toBe(false);
+    expect(mayRaise(at, onA, front("/p/shop/app/result/a", { focused: false }))).toBe(true);
+    expect(mayRaise(at, onA, front(null, { notifications: false }))).toBe(false);
+  });
+
+  it("keeps quiet about what the records date before notifications came on, and about nothing else", () => {
+    const from = front(null, { since: 1_000 });
+    expect(mayRaise(at, { ...onA, endedBy: 999 }, from)).toBe(false);
+    expect(mayRaise(at, { ...onA, endedBy: 1_000 }, from)).toBe(true);
+    expect(mayRaise(at, onA, from)).toBe(true);
   });
 });

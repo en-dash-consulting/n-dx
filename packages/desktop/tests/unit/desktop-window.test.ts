@@ -32,6 +32,10 @@ class FakeClient {
   readonly origin = ORIGIN;
   up = true;
   stage = "building";
+  /** The builds of each request. */
+  runs: { id: string; [field: string]: unknown }[] = [];
+  /** While set, a project's answer is on its way until this settles. */
+  held: Promise<void> | null = null;
   copies = ["feat"];
   states: Record<string, string> = { shop: "healthy", other: "healthy" };
 
@@ -45,7 +49,13 @@ class FakeClient {
     return this.#answer({ anchor: "main", workspaces: ["main", ...this.copies].map((key) => ({ key, path: `/${key}` })) });
   }
   async appState(at: { projectId: string }) {
-    return this.#answer({ contract: 1, now: "", edges: [], gaps: [], nodes: [{ id: `of-${at.projectId}`, kind: "request", label: "One", stage: this.stage }] });
+    await this.held;
+    const id = `of-${at.projectId}`;
+    return this.#answer({
+      contract: 1, now: "", gaps: [],
+      nodes: [{ id, kind: "request", label: "One", stage: this.stage }, ...this.runs.map((run) => ({ kind: "run", label: "Build", ...run }))],
+      edges: this.runs.map((run) => ({ kind: "run-of", from: run.id, to: id })),
+    });
   }
   async appPages() {
     return this.#answer(null);
@@ -80,9 +90,9 @@ async function opened() {
   page.asked.length = 0;
 
   const command = (what: ShellCommand) => ipcMain.emit(IPC.command, { sender: { id: BrowserWindow.last.webContents.id } }, what);
-  const menu = (label: string) => {
+  const menu = (label: string, checked = false) => {
     const items = Menu.template.flatMap((item) => (Array.isArray(item.submenu) ? item.submenu : []));
-    items.find((item) => item.label === label)!.click!({ checked: false });
+    items.find((item) => item.label === label)!.click!({ checked });
   };
   const press = (projectId: "shop" | "other") => Notification.shown[projectId === "shop" ? 0 : 1]!.emit("click");
   /** The pages asked for since, without their query. */
@@ -230,6 +240,110 @@ describe("a notification that is pressed", () => {
     delete client.states["other"];
     await polled();
     expect(asked()).toEqual([FIRST]);
+  });
+});
+
+describe("a page under the Guide", () => {
+  /** What the page says of itself, through its preload. */
+  const says = (covered: unknown, from = ORIGIN, sender = WebContentsView.last.webContents.id) =>
+    ipcMain.emit(IPC.pageCovered, { sender: { id: sender }, senderFrame: { origin: from } }, covered);
+  /** The result's page is open. */
+  async function onResult({ focused = true } = {}) {
+    const at = await opened();
+    at.page.arrive(200, `${ORIGIN}${RESULT}`);
+    BrowserWindow.last.focused = focused;
+    /** The result is built again. Answers how many notifications came about it. */
+    const readyAgain = async () => {
+      at.client.stage = "building";
+      await vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS);
+      Notification.shown = [];
+      at.client.stage = "trying";
+      await vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS);
+      // The other project's always comes.
+      return Notification.shown.length - 1;
+    };
+    return { ...at, readyAgain, uncovered: () => at.page.sent.filter(([channel]) => channel === IPC.uncoverPage).length };
+  }
+
+  it.each([true, false])("is announced, and pressing that uncovers it without loading it again (in front: %s)", async (focused) => {
+    const { readyAgain, press, asked, uncovered } = await onResult({ focused });
+    says(true);
+    expect(await readyAgain()).toBe(1);
+    expect(uncovered()).toBe(0);
+    press("shop");
+    await settle();
+    expect([uncovered(), asked()]).toEqual([1, []]);
+  });
+
+  it("is not announced while it is in full view, also after the Guide was closed", async () => {
+    const { readyAgain } = await onResult();
+    expect(await readyAgain()).toBe(0);
+    says(true);
+    says(false);
+    expect(await readyAgain()).toBe(0);
+  });
+
+  it("is in full view once it was loaded again", async () => {
+    const { page, readyAgain } = await onResult();
+    says(true);
+    page.arrive(200, `${ORIGIN}${RESULT}`);
+    expect(await readyAgain()).toBe(0);
+  });
+
+  it("is told of only by the view's own page, from the hub's own address, and only as yes or no", async () => {
+    const { readyAgain } = await onResult();
+    says(true, "http://127.0.0.1:9999");
+    says(true, ORIGIN, BrowserWindow.last.webContents.id);
+    says("yes");
+    ipcMain.emit(IPC.pageCovered, { sender: { id: WebContentsView.last.webContents.id }, senderFrame: null }, true);
+    expect(await readyAgain()).toBe(0);
+  });
+});
+
+describe("notifications that are turned on again", () => {
+  /** Nothing waits yet, and notifications are off. */
+  async function off() {
+    const at = await opened();
+    at.client.stage = "building";
+    await vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS);
+    Notification.shown = [];
+    at.menu("Notifications");
+    /** A build of a minute ends now, in both projects. */
+    const ends = () => {
+      at.client.runs = [{ id: "new", state: "finished", startedAt: new Date(Date.now() - 60_000).toISOString(), seconds: 60 }];
+      at.client.stage = "trying";
+    };
+    return { ...at, ends, on: () => at.menu("Notifications", true), look: () => vi.advanceTimersByTimeAsync(HIDDEN_POLL_MS) };
+  }
+
+  it("say nothing of a build that ended before, and the Dock counts it all the same", async () => {
+    const { ends, on, look } = await off();
+    expect(app.badge).toBe(0);
+    ends();
+    await vi.advanceTimersByTimeAsync(2_000);
+    on();
+    await look();
+    expect([Notification.shown.length, app.badge]).toEqual([0, 2]);
+  });
+
+  it("tell of a build that ended just after, also when that look was already under way", async () => {
+    const { client, ends, on, look } = await off();
+    let answer = () => {};
+    client.held = new Promise((resolve) => (answer = resolve));
+    await look();
+    on();
+    await vi.advanceTimersByTimeAsync(10);
+    ends();
+    answer();
+    await settle();
+    expect([Notification.shown.length, app.badge]).toEqual([2, 2]);
+  });
+
+  it("stay quiet while they are off, and the Dock counts on", async () => {
+    const { ends, look } = await off();
+    ends();
+    await look();
+    expect([Notification.shown.length, app.badge]).toEqual([0, 2]);
   });
 });
 

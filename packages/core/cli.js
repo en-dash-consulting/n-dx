@@ -493,8 +493,9 @@ let keepUnsavedRun = null;
 
 /** {@link waitForKeepUnsaved} for `child`, in place of this process's own signal handlers. */
 function waitWithSignals(child) {
-  signalHandlers.dispose();
+  // Before the others go: a signal that came during the spawn is lost when nothing listens in between.
   const waiting = waitForKeepUnsaved(child, { kill: () => void childTracker.kill(child) });
+  signalHandlers.dispose();
   keepUnsavedRun = waiting;
   void waiting.ended.then(() => {
     keepUnsavedRun = null;

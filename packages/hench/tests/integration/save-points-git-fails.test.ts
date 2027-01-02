@@ -114,6 +114,55 @@ it("nothing outside the project's folder is touched, whichever question git does
   expect(outside()).toEqual(there);
 }, 600_000);
 
+it("putting a file back writes it nowhere else, whichever time git does not say where the folder is", async () => {
+  const { createCopy } = await import("../../src/process/unsaved-copy.js");
+  const { recordUnsavedEntries } = await import("../../src/process/unsaved-files.js");
+  const { putBack } = await import("../../src/process/unsaved-put-back.js");
+  r.put("a.txt", "the person's\n");
+  top.put("keep.txt", "the person's, outside\n");
+  const copy = await createCopy(r.dir, "run-1", await recordUnsavedEntries(r.dir));
+  const back = (): ReturnType<typeof putBack> => putBack(r.dir, copy, copy.files);
+  r.put("a.txt", "later\n");
+  top.put("keep.txt", "later, outside\n");
+
+  for (const at of await questionsOf(back)) {
+    r.put("a.txt", "later\n");
+    top.put("keep.txt", "later, outside\n");
+    const there = Object.keys(top.snapshot().files);
+    Object.assign(git, { asked: [], silentAt: at });
+    const done = await back().then(({ putBack: paths }) => paths, () => []);
+    git.silentAt = -1;
+    expect(Object.keys(top.snapshot().files), `question ${at}`).toEqual(there);
+    // What it says it put back is there.
+    expect(done.filter((path) => !top.read(path).startsWith("the person's")), `question ${at}`).toEqual([]);
+    await back();
+    expect([r.read("a.txt"), top.read("keep.txt")], `question ${at}`).toEqual(["the person's\n", "the person's, outside\n"]);
+  }
+}, 600_000);
+
+it("n-dx's own records are never taken for the person's files, whichever question git does not answer", async () => {
+  const { makeSavePoint } = await import("../../src/process/save-points.js");
+  const { recordUnsavedEntries } = await import("../../src/process/unsaved-files.js");
+  r.put(".gitignore", "other\n");
+  r.put(".hench/runs/run-1.json", "{}\n");
+  top.git("add", "-f", "project/.hench/runs/run-1.json");
+  top.commit("a record in git");
+  r.put(".hench/runs/run-1.json", '{ "status": "completed" }\n');
+  r.put("a.txt", "the person's\n");
+
+  const pathsOf = (files: ReadonlyArray<{ path: string }>): string[] => files.map(({ path }) => path);
+  const saving = async (): Promise<string[]> => pathsOf((await makeSavePoint(r.dir, REQUEST)).files);
+  const recording = async (): Promise<string[]> => pathsOf(await recordUnsavedEntries(r.dir));
+  for (const read of [saving, recording]) {
+    for (const at of await questionsOf(read)) {
+      Object.assign(git, { asked: [], silentAt: at });
+      const paths = await read().catch(() => undefined);
+      git.silentAt = -1;
+      if (paths) expect(paths, `question ${at}`).toEqual(["project/a.txt"]);
+    }
+  }
+}, 600_000);
+
 it("bringing back stages nothing that was not staged, whichever time git does not say where HEAD is", async () => {
   const { makeSavePoint, readSavePoints } = await import("../../src/process/save-points.js");
   const { setAside, bringBack } = await import("../../src/process/set-aside.js");

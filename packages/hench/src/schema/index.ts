@@ -78,6 +78,8 @@ export type {
   RunQuickReviewRecord,
   RunGuardAudit,
   RunRecord,
+  DraftCopy,
+  IgnoredUnchecked,
   UnsavedFile,
   RunLoopPosition,
   RunTrustRecord,

@@ -1,7 +1,24 @@
 schema: "rex/v2"
 items:
   "05292a83-b8bc-42a4-9b3c-2e3b21ea7374":
-    lastModified: "2027-01-01T22:12:30.044Z"
+    status: "completed"
+    startedAt: "2027-01-02T04:53:44.382Z"
+    completedAt: "2027-01-02T05:42:51.938Z"
+    endedAt: "2027-01-02T05:42:51.938Z"
+    activeIntervals: [{"end":"2027-01-02T05:42:51.938Z","start":"2027-01-02T04:53:44.382Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The pre-commit wrapper looks at the index before git commits; staged copies and copied drafts stop the build; the brief forbids copying and moving unsaved files."
+    lastModified: "2027-01-02T05:42:51.938Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "0a55f9b7-8ade-4c40-97d8-b7c80e4a045f":
+    status: "completed"
+    startedAt: "2027-01-02T06:50:30.997Z"
+    completedAt: "2027-01-02T07:28:45.815Z"
+    endedAt: "2027-01-02T07:28:45.815Z"
+    activeIntervals: [{"end":"2027-01-02T07:28:45.815Z","start":"2027-01-02T06:50:30.997Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All seven points, each with tests, in commits 42d32b98a, 4adf68aa5 and 3b8bb6fba"
+    lastModified: "2027-01-02T07:28:45.815Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1136c2c2-9a6d-4bae-b0ec-5e06cd225850":
     status: "completed"
@@ -17,7 +34,14 @@ items:
     lastModified: "2026-12-31T20:39:37.985Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1d2f997f-7ef1-486d-b38f-a7827f4b5ce0":
-    lastModified: "2027-01-01T21:56:08.901Z"
+    status: "completed"
+    startedAt: "2027-01-02T06:14:50.913Z"
+    completedAt: "2027-01-02T06:22:56.579Z"
+    endedAt: "2027-01-02T06:22:56.579Z"
+    activeIntervals: [{"end":"2027-01-02T06:22:56.579Z","start":"2027-01-02T06:14:50.913Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The page tells the window through its preload when the Guide covers it, and a pressed notification closes the Guide. Builds that ended before notifications were turned on stay quiet, by the end their records give."
+    lastModified: "2027-01-02T06:22:56.579Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "247130f9-8d07-4e3b-83f1-bfac1eb6b1e9":
     status: "completed"
@@ -49,6 +73,16 @@ items:
     resolutionDetail: "A pressed notification's page waits until it has come or the person chose something else. A window opened again stays open, old sign-outs and another computer's failures hide nothing new, and the Dock follows the pages' rule for what is in line."
     lastModified: "2026-12-31T21:50:27.148Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "452ef692-4c66-4e2c-8767-fb3eba32bcf0":
+    status: "completed"
+    startedAt: "2027-01-02T06:05:09.371Z"
+    completedAt: "2027-01-02T06:36:23.494Z"
+    endedAt: "2027-01-02T06:36:23.494Z"
+    activeIntervals: [{"end":"2027-01-02T06:36:23.494Z","start":"2027-01-02T06:05:09.371Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Files in ignored folders are read at the start of a --keep-unsaved build and compared everywhere single ignored files are; what ignored files hold right before a pre-commit hook counts for that commit."
+    lastModified: "2027-01-02T06:36:23.494Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0":
     status: "completed"
     startedAt: "2026-12-31T21:17:13.740Z"
@@ -71,7 +105,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bd1df2b-44d4-4ebc-b1c2-349a7f0b73ca":
     createdAt: "2026-12-31T20:38:13.155Z"
-    lastModified: "2027-01-01T22:12:54.128Z"
+    lastModified: "2027-01-02T06:50:11.198Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bf33b23-6143-4029-a9ae-f2465f2bc864":
     status: "completed"

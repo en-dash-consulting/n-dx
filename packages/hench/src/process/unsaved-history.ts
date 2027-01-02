@@ -10,12 +10,9 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { getCurrentHead } from "./exec.js";
-import { readTreeFacts } from "./tree-files.js";
-import { entryObjects } from "./unsaved-copy.js";
-import { readCommitEntries, readList, type RecordedEntry } from "./unsaved-files.js";
+import { readList, type RecordedEntry } from "./unsaved-files.js";
 
 /** Where the history stood at one moment. */
 export interface HistoryAt {
@@ -41,8 +38,10 @@ export interface CommittedObject {
 const CLOCK_SLACK_S = 60;
 /** More questions than this are not put to git: what they are about is taken for new. */
 const MAX_ASKED = 100_000;
+/** Room for the names of every object of a very long history, 41 or 65 bytes each. */
+const HISTORY_BUFFER = 400 * 1024 * 1024;
 /** Files up to this many bytes are looked at more closely. */
-const SHORT = 16;
+export const SHORT = 16;
 /** Shorter contents, and these words, are in many files and say nothing about where they come from. */
 const SHORTEST_KNOWN = 4;
 const COMMON_WORDS = new Set(["true", "false", "null"]);
@@ -127,7 +126,7 @@ export async function objectsCommittedSince(
 
 /**
  * What the commits of every other branch, tag and ref since `start` hold of
- * `wanted`. Such a commit may be somebody else's, made in another folder of
+ * what `pick` wants. Such a commit may be somebody else's, made in another folder of
  * this repository, so what matters is what it holds and not its paths:
  *
  * - Outside the branches here only commits made since count. A fetch brings
@@ -136,7 +135,7 @@ export async function objectsCommittedSince(
  *   rebased gets new commits for old content.
  */
 export async function objectsCommittedElsewhere(
-  projectDir: string, start: HistoryAt, isWanted: (object: string) => boolean,
+  projectDir: string, start: HistoryAt, pick: (committed: CommittedObject[]) => Promise<CommittedObject[]>,
 ): Promise<CommittedObject[]> {
   const head = getCurrentHead(projectDir);
   const before = [...start.tips, ...head ? [head] : []];
@@ -146,7 +145,7 @@ export async function objectsCommittedElsewhere(
     [...new Set(refs.filter(([name]) => name.startsWith("refs/heads/") === branches).map(([, commit]) => commit))];
   const here = await commitsBetween(projectDir, before, at(true));
   const others = await commitsBetween(projectDir, [...before, ...here.keys()], at(false), `--max-age=${since}`);
-  const found = (await readChanges(projectDir, new Map([...here, ...others]), since)).filter(({ object }) => isWanted(object));
+  const found = await pick(await readChanges(projectDir, new Map([...here, ...others]), since));
 
   const now = new Map(refs);
   const moved = [...new Set([...start.refs].filter(([name, commit]) => now.get(name) !== commit).map(([, commit]) => commit))];
@@ -181,12 +180,20 @@ export async function committedUnsavedFiles(
   return recorded.map(({ path }) => path).filter((path) => committed.has(path));
 }
 
-/** Whether a commit that leads to one of `tips` gave a path this content. */
-export async function wasCommitted(root: string, object: string, tips: readonly string[]): Promise<boolean> {
+/** Those of `objects` that a commit which leads to one of `tips` holds. Git is asked once. */
+export async function committedAmong(root: string, objects: readonly string[], tips: readonly string[]): Promise<Set<string>> {
   // Without a tip git would start at HEAD.
-  if (tips.length === 0) return false;
-  const args = ["log", "-1", "-m", "--format=%H", `--find-object=${object}`, "--stdin"];
-  return (await readList(root, args, undefined, tips.map((id) => `${id}\n`).join(""))).length > 0;
+  if (tips.length === 0 || objects.length === 0) return new Set();
+  const from = tips.map((id) => `${id}\n`).join("");
+  if (objects.length === 1) {
+    const args = ["log", "-1", "-m", "--format=%H", `--find-object=${objects[0]}`, "--stdin"];
+    return new Set((await readList(root, args, undefined, from)).length > 0 ? objects : []);
+  }
+  // A partial clone has not every old blob. Git would fetch each, and so it only names them, with a `?` in front.
+  const args = ["rev-list", "--objects", "--no-object-names", "--ignore-missing", "--missing=print", "--stdin"];
+  const [listed = ""] = await readList(root, args, undefined, from, { maxBuffer: HISTORY_BUFFER });
+  const held = new Set(listed.split("\n"));
+  return new Set(objects.filter((object) => held.has(object) || held.has(`?${object}`)));
 }
 
 export type ObjectFormat = "sha1" | "sha256";
@@ -215,25 +222,35 @@ async function lfsPointer(absPath: string): Promise<Buffer> {
 const quoted = (path: string): string => `"${path.replace(/["\\]/g, "\\$&").replaceAll("\n", "\\n")}"\n`;
 
 /**
- * The object each of these files becomes when it is committed, after line ends
- * and the filters `.gitattributes` names. Git writes nothing for it.
+ * The objects each of these files becomes when it is committed, after line ends
+ * and the filters `.gitattributes` names: one, and for a file git LFS takes
+ * its own bytes as well. Git writes nothing for it, and is asked once for all.
  */
-export async function objectsWhenCommitted(root: string, paths: readonly string[], format: ObjectFormat): Promise<Map<string, string>> {
-  const objects = new Map<string, string>();
+export async function objectsByPath(root: string, paths: readonly string[], format: ObjectFormat): Promise<Map<string, string[]>> {
+  const objects = new Map<string, string[]>();
   if (paths.length === 0) return objects;
   const hash = async (files: readonly string[], ...args: string[]): Promise<void> => {
     if (files.length === 0) return;
     const [listed = ""] = await readList(root, ["hash-object", "--stdin-paths", ...args], undefined, files.map(quoted).join(""));
-    for (const [i, object] of listed.split("\n").filter(Boolean).entries()) objects.set(object, files[i]!);
+    for (const [i, object] of listed.split("\n").filter(Boolean).entries()) objects.set(files[i]!, [object]);
   };
   const attributes = await readList(root, ["check-attr", "-z", "--stdin", "filter"], undefined, paths.map((path) => `${path}\0`).join(""));
-  const lfs = new Set(attributes.filter((_, i) => attributes[i + 1] === "filter" && attributes[i + 2] === "lfs"));
-  const others = paths.filter((path) => !lfs.has(path));
-  // Where a filter the repository asks for fails, nobody can commit the filtered form.
-  await hash(others).catch(() => hash(others, "--no-filters"));
-  await hash([...lfs], "--no-filters");
-  for (const path of lfs) objects.set(objectId(await lfsPointer(join(root, path)), format), path);
+  const filters = new Map<string, string>();
+  for (let i = 0; i < attributes.length; i += 3) filters.set(attributes[i]!, attributes[i + 2]!);
+  const isFiltered = (path: string): boolean => !["unspecified", "unset"].includes(filters.get(path)!);
+  const lfs = paths.filter((path) => filters.get(path) === "lfs");
+  // Where a filter the repository asks for fails, nobody can commit the filtered form. The other files still get theirs.
+  for (const some of [paths.filter((path) => !isFiltered(path)), paths.filter((path) => isFiltered(path) && filters.get(path) !== "lfs")]) {
+    await hash(some).catch(() => hash(some, "--no-filters"));
+  }
+  await hash(lfs, "--no-filters");
+  for (const path of lfs) objects.get(path)!.push(objectId(await lfsPointer(join(root, path)), format));
   return objects;
+}
+
+/** {@link objectsByPath}, by object. */
+export async function objectsWhenCommitted(root: string, paths: readonly string[], format: ObjectFormat): Promise<Map<string, string>> {
+  return new Map([...await objectsByPath(root, paths, format)].flatMap(([path, objects]) => objects.map((object) => [object, path] as const)));
 }
 
 /** What git changes a file by when it commits it, besides the line ends of a text it recognizes. */
@@ -258,43 +275,5 @@ export async function objectsOfConverted(root: string, paths: readonly string[],
   }
   for (const path of objects.values()) converted.delete(path);
   for (const [object, path] of await objectsWhenCommitted(root, [...converted], format)) objects.set(object, path);
-  return objects;
-}
-
-/**
- * The file each git object would hold the content of, if the person's unsaved
- * files were committed: as they are in the folder, and as they are staged.
- * What HEAD holds already is left out.
- */
-export async function objectsOfFiles(projectDir: string, files: readonly RecordedEntry[]): Promise<Map<string, string>> {
-  if (files.length === 0) return new Map();
-  const { root } = await readTreeFacts(projectDir);
-  const format = await readObjectFormat(root);
-  const paths: string[] = [];
-  const objects = new Map<string, string>();
-  const staged = new Map(files.filter((file) => file.staged)
-    .flatMap(({ path, index }) => entryObjects(index).map((object) => [object, path] as const)));
-  if (staged.size > 0) {
-    const [sizes = ""] = await readList(
-      root, ["cat-file", "--batch-check=%(objectname) %(objectsize)"], undefined, [...staged.keys()].map((id) => `${id}\n`).join(""),
-    );
-    for (const [object, size] of sizes.split("\n").map((line) => line.split(" "))) {
-      if (Number(size) > SHORT) objects.set(object!, staged.get(object!)!);
-    }
-  }
-  for (const { path, ignored } of files) {
-    // What git ignores is on a list of its own.
-    if (ignored) continue;
-    const absPath = join(root, path);
-    const entry = await lstat(absPath).catch(() => undefined);
-    if (entry?.isSymbolicLink()) {
-      const target = Buffer.from(await readlink(absPath));
-      if (isTelling(target)) objects.set(objectId(target, format), path);
-    } else if (entry?.isFile() && (entry.size > SHORT || isTelling(await readFile(absPath)))) paths.push(path);
-  }
-  for (const [object, path] of await objectsWhenCommitted(root, paths, format)) objects.set(object, path);
-  if (objects.size > 0) {
-    for (const entry of (await readCommitEntries(root, getCurrentHead(root))).values()) objects.delete(entry.split(" ")[1]!);
-  }
   return objects;
 }

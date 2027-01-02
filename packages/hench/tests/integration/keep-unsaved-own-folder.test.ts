@@ -157,7 +157,7 @@ describe("a build and a change to the folder's files, one of which starts while 
   const WHERE = ["the same project", "another project"] as const;
   const from = (where: string): string => (where === "the same project" ? p.projectDir : top);
   const IN_USE = /^n-dx is already working .*\.$/;
-  const RUNNING = /A build is running in this folder/;
+  const RUNNING = /A build is running in (this folder|another project of this repository, .*app)\. Wait/;
 
   /** A build that changed a file of the person's and left its copy. */
   async function leaveCopy(): Promise<void> {
@@ -248,14 +248,14 @@ describe("a build and a change to the folder's files, one of which starts while 
   const projects = (): string => join(dirname(p.copiesDir()), "projects");
 
   it("a build notes its project once, and one that is gone counts as no build", async () => {
-    const { noteProject, buildRunsIn } = await import("../../src/process/checkout-builds.js");
+    const { noteProject, findBuild } = await import("../../src/process/checkout-builds.js");
     await noteProject(p.projectDir);
     await noteProject(p.projectDir);
     await noteProject(top);
     const files = readdirSync(join(projects(), "main"));
     expect(files.map((name) => readFileSync(join(projects(), "main", name), "utf-8"))).toEqual(["app/"]);
     rmSync(p.projectDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    expect(await buildRunsIn(top)).toBe(false);
+    expect(await findBuild(top)).toBeUndefined();
   });
 
   it("when it can't be noted, a build over unsaved files does not start, and another one goes on", async () => {
