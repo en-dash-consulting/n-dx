@@ -7,6 +7,7 @@ import { buildTrustNotice, noteRestrictedReply, RepoTrustStrip, type RepoTrustVi
 const UNTRUSTED: RepoTrustView = {
   state: "untrusted",
   restricted: true,
+  digest: "digest-shown",
   sources: [".hench/config.json", ".mcp.json"],
   findings: [
     { code: "commands-added", severity: "warning", message: "Allows the agent to run commands outside the typescript baseline: bash, curl", values: ["bash", "curl"] },
@@ -138,10 +139,10 @@ describe("RepoTrustStrip", () => {
     expect(root.textContent).toContain("+250 more");
   });
 
-  it("posts to accept and disappears when the server reports trusted", async () => {
-    const calls: Array<{ url: string; method: string }> = [];
+  it("posts the digest of what it shows to accept and disappears when the server reports trusted", async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: String(input), method: init?.method ?? "GET" });
+      calls.push({ url: String(input), method: init?.method ?? "GET", body: JSON.parse(String(init?.body)) });
       return new Response(JSON.stringify({ ...UNTRUSTED, state: "trusted", restricted: false }), { status: 200, headers: { "Content-Type": "application/json" } });
     }) as typeof fetch;
     const root = mount(UNTRUSTED, fetchImpl);
@@ -151,8 +152,19 @@ describe("RepoTrustStrip", () => {
       // fetch → json → setState: let the microtask chain drain.
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(calls).toEqual([{ url: "/api/trust/accept", method: "POST" }]);
+    expect(calls).toEqual([{ url: "/api/trust/accept", method: "POST", body: { digest: "digest-shown" } }]);
     expect(root.querySelector(".repo-trust-strip")).toBeNull();
+  });
+
+  it("stays, and says trust was not recorded, on a 409 that is not about the settings", async () => {
+    // The hub's own, for an address without a project once it serves several.
+    const fetchImpl = (async () => new Response(JSON.stringify({ error: "Several projects", projects: ["a", "b"] }), { status: 409 })) as typeof fetch;
+    const root = mount(UNTRUSTED, fetchImpl);
+    await act(async () => {
+      Array.from(root.querySelectorAll("button")).find((b) => b.textContent === "Trust this configuration")!.click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(root.querySelector(".repo-trust-strip__error")?.textContent).toBe("Could not record trust (HTTP 409).");
   });
 
   it("comes back, re-read, when a request is refused for the restriction", async () => {

@@ -7,8 +7,10 @@
  * being restricted meanwhile (hench runs under the default guard,
  * bypassPermissions is lowered, verify_criteria does not run the test
  * command), and offers the one action: trust this configuration. Trusting
- * records a digest in the user's ndx home through `POST /api/trust/accept`;
- * the strip re-fetches and disappears. "Not now" hides it until a request is
+ * records a digest in the user's ndx home through `POST /api/trust/accept`,
+ * sent with the digest of what is shown: when the settings are others by then,
+ * nothing is recorded and the strip shows those, for another press. Once
+ * trusted, the strip disappears. "Not now" hides it until a request is
  * refused for the restriction ({@link noteRestrictedReply}), which also
  * re-reads a state that changed after the page loaded — the restriction
  * stays, and so does the CLI warning.
@@ -34,6 +36,8 @@ export interface RepoTrustView {
   restricted: boolean;
   findings: RepoTrustFindingView[];
   sources: string[];
+  /** Stands for exactly these settings. */
+  digest?: string;
   /** PRD items with a saved run block. Absent from an older server. */
   prdRunBlocks?: number;
   /** The `sources` entry that holds those blocks. Absent from an older server. */
@@ -68,6 +72,9 @@ const MAX_NAMED_CHARS = 100;
 const RESTRICTIONS =
   "Until trusted, agent runs use the default guard, bypassPermissions is lowered to acceptEdits, "
   + "and verify_criteria does not run the repository's test command.";
+/** Said when the settings were others by the time the button was pressed. */
+const CHANGED_SINCE =
+  "These settings changed after they were shown here, so nothing was accepted, and the details now show the new ones.";
 /** Sources listed under Details before "+N more". */
 const MAX_LISTED_SOURCES = 50;
 
@@ -174,11 +181,26 @@ export function RepoTrustStrip({ fetchImpl, initial }: RepoTrustStripProps = {})
     return () => window.removeEventListener(REPO_RESTRICTED_EVENT, onRestricted);
   }, [load]);
 
-  const accept = useCallback(async () => {
+  const accept = useCallback(async (shown: RepoTrustView) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await doFetch("/api/trust/accept", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const res = await doFetch("/api/trust/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // Never left out: without one the server trusts whatever is there now. It refuses an empty one.
+        body: JSON.stringify({ digest: shown.digest ?? "" }),
+      });
+      if (res.status === 409) {
+        const now = (await res.json()) as Partial<RepoTrustView>;
+        // The hub has a 409 of its own, which carries no settings.
+        if (now.findings) {
+          setView(now as RepoTrustView);
+          setOpen(true);
+          setError(CHANGED_SINCE);
+          return;
+        }
+      }
       if (!res.ok) {
         setError(`Could not record trust (HTTP ${res.status}).`);
         return;
@@ -192,7 +214,7 @@ export function RepoTrustStrip({ fetchImpl, initial }: RepoTrustStripProps = {})
   }, [doFetch]);
 
   const notice = buildTrustNotice(view);
-  if (!notice || hidden) return null;
+  if (!view || !notice || hidden) return null;
 
   return h("div", { class: "repo-trust-strip", role: "alert" },
     h("div", { class: "repo-trust-strip__row" },
@@ -204,7 +226,7 @@ export function RepoTrustStrip({ fetchImpl, initial }: RepoTrustStripProps = {})
       h("div", { class: "repo-trust-strip__actions" },
         h("button", { type: "button", class: "repo-trust-strip__btn", onClick: () => setOpen(!open), "aria-expanded": open },
           open ? "Hide details" : "Details"),
-        h("button", { type: "button", class: "repo-trust-strip__btn repo-trust-strip__btn--primary", disabled: busy, onClick: () => void accept() },
+        h("button", { type: "button", class: "repo-trust-strip__btn repo-trust-strip__btn--primary", disabled: busy, onClick: () => void accept(view) },
           busy ? "Recording…" : "Trust this configuration"),
         h("button", { type: "button", class: "repo-trust-strip__btn", onClick: () => setHidden(true) }, "Not now"),
       ),
