@@ -1821,12 +1821,23 @@ function noteUsageDiagnostics(run: RunRecord, result: Pick<SpawnResult, "usageNo
   run.diagnostics.notes.push(...result.usageNotes);
 }
 
+/** Tokens and cost of the sessions charged to a run outside the executor's attempts. */
+interface ChargedSpend {
+  tokenUsage: SpawnResult["tokenUsage"];
+  /** Each session priced, when charged, at the model that used it. */
+  usd: number;
+}
+
 /**
- * What {@link chargeSpawnToRun} has added to each run. The heartbeat rebuilds
- * the run's total from the executor's attempts and adds this, so a beat keeps
- * every charged session. Held here, not on the record, so it is never saved.
+ * What {@link chargeSpawnToRun} has added to each run. The heartbeat and the
+ * spend gate each add it to the executor's attempts, so both cover every
+ * charged session. Held here, not on the record, so it is never saved.
  */
-const chargedUsage = new WeakMap<RunRecord, SpawnResult["tokenUsage"]>();
+const chargedSpend = new WeakMap<RunRecord, ChargedSpend>();
+
+function chargedTo(run: RunRecord): ChargedSpend {
+  return chargedSpend.get(run) ?? { tokenUsage: { input: 0, output: 0 }, usd: 0 };
+}
 
 /**
  * Add a spawn's tokens to the run's own usage, per turn and in total. The
@@ -1840,7 +1851,11 @@ function chargeSpawnToRun(
 ): void {
   noteUsageDiagnostics(run, result);
   run.tokenUsage = addTokenUsage(run.tokenUsage ?? { input: 0, output: 0 }, result.tokenUsage);
-  chargedUsage.set(run, addTokenUsage(chargedUsage.get(run) ?? { input: 0, output: 0 }, result.tokenUsage));
+  const charged = chargedTo(run);
+  chargedSpend.set(run, {
+    tokenUsage: addTokenUsage(charged.tokenUsage, result.tokenUsage),
+    usd: charged.usd + priceRunUsd({ tokenUsage: result.tokenUsage, model }),
+  });
 
   if (result.turnTokenUsage.length === 0) return;
 
@@ -2952,17 +2967,14 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     limits: { maxCostUsdPerRun: config.maxCostUsdPerRun, maxCostUsdPerDay: config.maxCostUsdPerDay },
     henchDir,
     runId: run.id,
-    // Executor attempts so far, plus whatever reviewer and fix spawns have
-    // charged straight to the record (those never pass through `accumulated`).
+    // The executor's attempts so far, plus every session charged through
+    // `chargeSpawnToRun` (those never pass through `accumulated`).
     currentRunUsd: () =>
       priceRunUsd({
         tokenUsage: accumulated.tokenUsage,
         turnTokenUsage: accumulated.turnTokenUsage,
         model: eventModel,
-      }) + (run.reviewSpend ? priceRunUsd({
-        tokenUsage: run.reviewSpend,
-        model: reviewModel ?? eventModel,
-      }) : 0),
+      }) + chargedTo(run).usd,
   });
   const spawnBounds: Pick<SpawnWithAdapterOptions, "abortSignal" | "timeoutMs" | "spendGate"> = {
     ...(opts.abortSignal ? { abortSignal: opts.abortSignal } : {}),
@@ -3124,7 +3136,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const heartbeat = startHeartbeat(henchDir, run, undefined, () => {
     run.turns = accumulated.turns + liveProgress.turns;
     const executorUsage = addTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage);
-    run.tokenUsage = addTokenUsage(executorUsage, chargedUsage.get(run) ?? { input: 0, output: 0 });
+    run.tokenUsage = addTokenUsage(executorUsage, chargedTo(run).tokenUsage);
     // Absent between spawns: a stale vendor pid would read as a live child.
     if (liveProgress.vendorPid !== undefined) run.vendorPid = liveProgress.vendorPid;
     else delete run.vendorPid;
