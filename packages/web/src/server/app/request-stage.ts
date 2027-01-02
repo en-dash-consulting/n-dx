@@ -6,6 +6,7 @@
  */
 
 import { dayHere } from "./day-here.js";
+import { listed } from "./plain.js";
 import type { RunFacts } from "./run-facts.js";
 import { theirs } from "./stop-refusals.js";
 
@@ -69,7 +70,7 @@ export function hasFailed(run: Pick<RunFacts, "status">): boolean {
   return FAILED.has(run.status!);
 }
 
-type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit" | "unsavedTouched">;
+type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit" | "unsavedTouched" | "draftCopies">;
 
 /**
  * One sentence for what went wrong and one for why, from the diagnosis the run
@@ -86,7 +87,9 @@ export function troubleOf(run: Failed, stuckAfter: number | null): Trouble {
   };
 }
 
-function explain({ status, diagnosis, planLimit, unsavedTouched }: Failed): Trouble {
+function explain({ status, diagnosis, planLimit, unsavedTouched, draftCopies }: Failed): Trouble {
+  // hench records this only when it is why the run made no commit.
+  if (draftCopies?.length && !unsavedTouched?.length) return copied(draftCopies);
   if (planLimit) {
     return said(
       "The AI reached its plan's limit, so the build stopped.",
@@ -130,6 +133,18 @@ function explain({ status, diagnosis, planLimit, unsavedTouched }: Failed): Trou
     );
   }
   return said("The build stopped before it finished.", "n-dx could not tell why.");
+}
+
+/** A build may not put in the project what the person had not saved. Said of the past: they can have saved it since. */
+function copied(copies: NonNullable<Failed["draftCopies"]>): Trouble {
+  const pairs = listed(copies.map(({ path, copyOf }) => `${path} is a copy of ${copyOf}`)), originals = [...new Set(copies.map((c) => c.copyOf))];
+  const inProject = copies.filter((c) => c.saved).map((c) => c.path), isOne = inProject.length === 1;
+  return said(
+    `The build stopped because ${pairs}, which you had not saved yet.`,
+    inProject.length > 0
+      ? `${listed(inProject)} ${isOne ? "is" : "are"} in the project already, and ${isOne ? "stays" : "stay"} there when the work is set aside.`
+      : `A build can use ${listed(originals)} once ${originals.length === 1 ? "it is" : "they are"} saved in the project.`,
+  );
 }
 
 /** A build that is still there but has not recorded anything for some minutes. */

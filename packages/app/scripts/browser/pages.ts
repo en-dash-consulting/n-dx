@@ -58,6 +58,16 @@ export const LEFT = {
   stage: "out", outWas: "building", trouble: "What it had done is still in the folder.",
   troubleWhy: "app.log keeps changing, so it could not be set aside.", stillInFolder: true,
 };
+/** Files somebody added and that aren't saved: several to choose from, and the one the AI mentioned. */
+const MANY = [
+  "a-drawing-of-the-whole-coast-with-every-harbor-and-lighthouse-on-it.png", "notes.txt", ...[1, 2, 3, 4].map((n) => `walk-${n}.gpx`),
+].map((path) => ({ path, fingerprint: path }));
+const mentioned = (files = MANY.slice(0, 1)) => (server: FakeServer) => server.change({
+  ...having("distance", {
+    ...FAILED, stillInFolder: true, toSave: { said: `The AI mentioned ${files[0]!.path}, which isn't saved yet.`, files },
+  }),
+  can: [...fixture.can, "save-files", "my-version-back"],
+});
 /** Has the project's own app in one of its states. */
 const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
 /** The app that runs goes on while the request it was started for is built again. */
@@ -131,6 +141,8 @@ export const PAGES: Opened[] = [
     name: "Failed, with files of the person's own", route: "/building/:id", path: "/building/distance",
     given: ownFiles("distance", FAILED),
   },
+  { name: "Stopped over an unsaved file. Its build", route: "/building/:id", path: "/building/distance", given: mentioned() },
+  { name: "Stopped over several unsaved files. Its request", route: "/requests/:id", path: "/requests/distance", given: mentioned(MANY) },
   { name: "Ready to try, with files of the person's own", route: "/result/:id", path: "/result/distance", given: ownFiles("distance") },
   { name: "A request with files of the person's own", route: "/requests/:id", path: "/requests/distance", given: ownFiles("distance") },
   { name: "Going on, with files of the person's own", route: "/building/:id", path: "/building/photos", given: ownFiles("photos") },

@@ -142,6 +142,22 @@ export type Reading =
   /** The same thing is here already. */
   | { of: "already"; id: string };
 
+/** An unsaved file, and the version of it the page showed. */
+export interface FileShown {
+  path: string;
+  fingerprint: string;
+  /** Another version prepared in git that saving this one replaces. Only ever from a refusal that said so. */
+  staged?: string;
+}
+
+/** Unsaved files that can be saved in the project from the page, and what there is to say of them. */
+export interface ToSave {
+  files: FileShown[];
+  /** Further ones that are not listed. */
+  more?: number;
+  said?: string;
+}
+
 /** The arguments of every act. An act whose arguments are wrong is refused and changes nothing. */
 export interface AppActs {
   /**
@@ -184,6 +200,16 @@ export interface AppActs {
   "files-back": { id: string };
   /** Says those files are fine as they are now, and lets go of the copy. */
   "files-fine": { id: string };
+  /**
+   * Saves these files in the project as the page showed them, in the person's own name, and nothing else. `id` is the
+   * request they are for. One that changed since is refused, and the refusal has a way to save it as it is now.
+   */
+  "save-files": { id: string; files: FileShown[] };
+  /**
+   * Puts the person's version of these files back after the project's own check changed them, and saves nothing.
+   * `fingerprint` is of the changed version, and `mine` is as the refusal of `save-files` gave it.
+   */
+  "my-version-back": { id: string; files: Array<{ path: string; fingerprint: string; mine: string }> };
   "ask-tweak": { id: string; said: string };
   "try-it": { id: string };
   "stop-trying": Record<string, never>;
@@ -220,6 +246,8 @@ export type ActReply =
       /** Why not, in one or two sentences a newcomer understands. Never a command to run. */
       said: string;
       needs?: Need;
+      /** Of a build that is refused over unsaved files: those that can be saved first. None is chosen for the person. */
+      canSave?: ToSave;
       /** The first is the one to press. Empty only when there is nothing the person can do. */
       ways: WayOn[];
     };

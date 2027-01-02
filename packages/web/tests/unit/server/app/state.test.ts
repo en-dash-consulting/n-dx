@@ -42,12 +42,12 @@ describe("the plan and its builds, answered", () => {
     const area = { type: "area", id: "p", title: "Checkout", slug: "checkout" };
     const withPart = (changes: unknown[]): PlanRead => ({ ...plan([]), tree: { product: [area], changes } } as unknown as PlanRead);
     // What is saved can be built at once, so these go together.
-    const always = ["read", "save", "build-now"];
+    const always = ["read", "save", "build-now", "save-files", "my-version-back"];
     for (const read of [plan([]), withPart([]), withPart([change("a", { status: "completed" })])]) expect(state(read).can).toEqual(always);
     const builds = ["stop-build", "carry-on"];
     expect(state(plan([change("a")])).can).toEqual([...always, "agree", ...builds]);
     const two = state(withPart([change("a"), change("b")])).can;
-    expect(two).toHaveLength(8);
+    expect(two).toHaveLength(10);
     expect(two).toEqual(expect.arrayContaining([...always, "agree", "sort-into", "build-sooner", ...builds]));
     for (const of of ["none", "old", "broken"] as const) expect(state({ of }).can).toEqual([]);
   });

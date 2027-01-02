@@ -1,4 +1,5 @@
 import { ActRefusal, bindSchema, nodeRef, z } from "@graview/core";
+import type { ToSave } from "../contract.js";
 import { dayHere } from "./day.js";
 import { schema } from "./schema.js";
 
@@ -8,8 +9,8 @@ import { schema } from "./schema.js";
  * act is sent to the project's own server (src/source/live.ts).
  *
  * One for each in the contract's AppActs that changes a record, under the same
- * name and with the same arguments. `read`, `try-it` and `stop-trying` change
- * none, so they are not here. An act writes down what the person decided and
+ * name and with the same arguments. `read`, `try-it`, `stop-trying` and
+ * `my-version-back` change none, so they are not here. An act writes down what the person decided and
  * nothing about what a build then does.
  */
 
@@ -223,6 +224,21 @@ const filesFine = defineMutation("files-fine", {
   apply: (ctx, { id }) => settleFiles(ctx, id),
 });
 
+const oneFile = z.object({ path: text, fingerprint: text });
+const saveFiles = defineMutation("save-files", {
+  title: "Save files in the project",
+  description: "Save files you added in the project's history, as they are, and nothing else.",
+  subject: onRequest,
+  writes: ["toSave"],
+  input: oneRequest.extend({ files: z.array(oneFile.extend({ staged: text.optional() })).min(1) }),
+  describe: (args) => `Save ${args.files.map(({ path }) => path).join(", ")}`,
+  apply(ctx, { id, files }) {
+    const was = nodeOf(ctx, id)?.["toSave"] as ToSave | undefined, saved = new Set(files.map(({ path }) => path));
+    const left = was?.files.filter(({ path }) => !saved.has(path)) ?? [];
+    ctx.patchNode(id, { toSave: was && left.length ? { ...was, files: left } : undefined });
+  },
+});
+
 /* ------------------------------------------------------- the decision */
 
 const tick = defineMutation("tick", {
@@ -391,6 +407,6 @@ const addPart = defineMutation("add-part", {
 });
 
 export const acts = [
-  save, agree, sortInto, buildSooner, buildNow, stopBuild, carryOn, filesBack, filesFine, tick, keep, putBack, bringBack,
-  askTweak, fixFinding, markFine, limitWeek, correctProject, correctPart, addPart,
+  save, agree, sortInto, buildSooner, buildNow, stopBuild, carryOn, filesBack, filesFine, saveFiles, tick, keep, putBack,
+  bringBack, askTweak, fixFinding, markFine, limitWeek, correctProject, correctPart, addPart,
 ];

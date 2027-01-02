@@ -16,7 +16,7 @@ async function done<Name extends AppActName>(state: AppState, name: Name, args: 
 const recordOf = (state: AppState, id: string) => state.nodes.find((n) => n.id === id);
 
 /** The acts that change no record: they start or read something. */
-type Elsewhere = "read" | "try-it" | "stop-trying";
+type Elsewhere = "read" | "try-it" | "stop-trying" | "my-version-back";
 type LocalAct = Exclude<AppActName, Elsewhere>;
 
 const draft = {
@@ -43,6 +43,10 @@ const USES: { [K in LocalAct]: { args: AppActs[K]; first?: [LocalAct, AppActs[Lo
   "carry-on": { args: { id: "photos" }, first: [["stop-build", { id: "photos" }]] },
   "files-back": { args: { id: "distance" }, given: having("distance", OWN) },
   "files-fine": { args: { id: "distance" }, given: having("distance", OWN) },
+  "save-files": {
+    args: { id: "search", files: [{ path: "logo.png", fingerprint: "one" }] },
+    given: having("search", { toSave: { files: [{ path: "logo.png", fingerprint: "one" }] } }),
+  },
   tick: { args: { id: "distance", line: 0, seen: true } },
   keep: { args: { id: "distance" } },
   "put-back": { args: { id: "weather" } },

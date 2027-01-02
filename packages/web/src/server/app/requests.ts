@@ -16,14 +16,16 @@ import { awaitsPlacement, changeWorkShape, findActionableWork, isAppliedChange, 
 import type { ChangeNode, RuleNode } from "../rex-gateway.js";
 import { shownTitle } from "../prd-io.js";
 import { identityKey, parseIdentity } from "../../shared/index.js";
-import type { AgreedLine, AppEdge, AppNode, WhereItIs } from "../../shared/index.js";
+import type { AgreedLine, AppEdge, AppNode, FileShown, ToSave, WhereItIs } from "../../shared/index.js";
 import {
   buildRecords, buildsByRequest, isLive, makersOf, stepProgress, troubleWith, type JudgedRun, type Owner, type RequestBuilds,
 } from "./builds.js";
 import { dayHere } from "./day-here.js";
+import { listed } from "./plain.js";
 import { areaOf, clip, textOf, type Composed, type Plan } from "./plan.js";
 import { addedAbilities } from "./product.js";
 import { stageOf, type RequestStage, type Trouble } from "./request-stage.js";
+import { filesAbout } from "./run-facts.js";
 
 /** Closed requests sent, newest first. */
 export const CLOSED_REQUESTS_SENT = 200;
@@ -105,6 +107,8 @@ export interface Building {
   /** Failures in a row that stop a step from being started again. */
   stuckAfter: number;
   whereIs: (commits: readonly string[]) => WhereItIs;
+  /** The file as it is now, when it is unsaved and can be saved. Without it nothing is offered. */
+  unsaved?: (path: string) => FileShown | undefined;
 }
 
 export interface ComposedRequests extends Composed {
@@ -177,7 +181,7 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
     const steps = stepsOf(request, its), isComing = stage === "building" && !its?.runs.some(isLive), turn = turns.get(request);
     nodes.push({
       ...request.node, ...(turn ? { turn } : {}), stage, order, size: steps.length,
-      ...builtFields(request, its, stage, building), ...askedFields(asked, stage, isComing),
+      ...builtFields(request, its, stage, building), ...askedFields(asked, stage, isComing), ...toSaveField(its, asked, stage, building),
     });
     edges.push(...request.edges);
     if (asked && isComing) {
@@ -272,6 +276,28 @@ function askedFields(asked: AskedBuild | undefined, stage: RequestStage, isComin
   if (stage === "trying" && notSaved) return { notSaved, trouble, ...why, ...files };
   const isOpen = stage === "idea" || stage === "ready";
   return { ...(is === "failed" && isOpen ? { ...(trouble ? { ...NO_TROUBLE, trouble } : {}), ...why } : {}), ...files };
+}
+
+/** As many as a page offers at once. */
+const MOST_TO_SAVE = 200;
+
+/**
+ * The person's files its last build is about, when that did not finish and as
+ * long as they are unsaved. Those a build changed are decided on first. Of a
+ * file the AI only named, no more is said than that.
+ */
+function toSaveField(
+  builds: RequestBuilds | undefined, asked: AskedBuild | undefined, stage: RequestStage, { unsaved }: Building,
+): { toSave?: ToSave } {
+  const last = builds?.runs[0], isOver = stage === "idea" || stage === "ready" || (stage === "out" && asked?.is === "stopped");
+  if (!last || !isOver || isLive(last) || last.status === "completed") return {};
+  const files = filesAbout(last).filter((path) => !asked?.filesKept?.includes(path)).flatMap((path) => unsaved?.(path) ?? []);
+  if (files.length === 0) return {};
+  const said = last.mentioned
+    ? { said: `The AI mentioned ${listed(files.map(({ path }) => path))}, which ${files.length === 1 ? "isn't" : "aren't"} saved yet.` } : {};
+  return { toSave: {
+    files: files.slice(0, MOST_TO_SAVE), ...(files.length > MOST_TO_SAVE ? { more: files.length - MOST_TO_SAVE } : {}), ...said,
+  } };
 }
 
 /** Takes the place of what the runs said, and is not sent. */

@@ -5,6 +5,7 @@ import type { Refusal } from "../source/live.js";
 import { Button, Go, Noted } from "./kit.js";
 import { useLive } from "./live-context.js";
 import { letGoOf, useSavesOf, useWay, waitsOn, type Done, type Pressed, type Sending } from "./on-its-way.js";
+import { SaveFiles } from "./save-files.js";
 import { tookOut } from "./session.js";
 
 /*
@@ -129,7 +130,19 @@ export function Ways({ acting, lead }: { acting: Acting; lead?: boolean }) {
   return ways.length ? <div className="nx-actions nx-ways" ref={lead ? acting.why : undefined}>{ways.map(draw)}</div> : null;
 }
 
+/** The request a refusal is about, by its ways on. None once what it was about has changed, and they are gone. */
+const requestOf = ({ ways }: Refusal) =>
+  ways.flatMap((way) => ("act" in way && typeof way.args["id"] === "string" ? [way.args["id"]] : []))[0];
+
 export function Refused({ acting }: { acting: Acting }) {
-  if (!acting.refused) return null;
-  return <div className="nx-refused" role="alert" ref={acting.why}><p>{acting.refused.said}</p><Ways acting={acting} /></div>;
+  const { refused, why } = acting;
+  if (!refused) return null;
+  const id = requestOf(refused);
+  return (
+    <div className="nx-refused" role="alert" ref={why}>
+      <p>{refused.said}</p>
+      {refused.canSave && id ? <SaveFiles id={id} of={refused.canSave} acting={acting} /> : null}
+      <Ways acting={acting} />
+    </div>
+  );
 }

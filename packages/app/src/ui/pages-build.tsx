@@ -12,6 +12,7 @@ import { Chip, Go, More, Page, Panel, useFew } from "./kit.js";
 import { useLive } from "./live-context.js";
 import { pathOf, useShop, type Ctx, type Req, type Run, type Shop, type Step } from "./model.js";
 import { building, useStanding } from "./on-its-way.js";
+import { NotSaved } from "./not-saved.js";
 import { OwnFiles } from "./own-files.js";
 import { RexScene } from "./rex/scene.js";
 import { useSession } from "./session.js";
@@ -116,6 +117,7 @@ function One({ shop, r }: { shop: Shop; r: Req }) {
       {how === "going" || how === "quiet" ? <p className="nx-folder">{HANDS_OFF}</p> : null}
       <Next shop={shop} r={besideOwn(r)} />
       <OwnFiles shop={shop} r={r} />
+      <NotSaved r={r} />
       <Unread shop={shop} about={["runs"]} />
       {how === "finished" && storyOf(r).length ? <Panel title="How it came together"><Story r={r} /></Panel> : null}
       <div className={r.steps.length ? "nx-split" : "nx-page-part"}>

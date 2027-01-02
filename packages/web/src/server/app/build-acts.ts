@@ -82,7 +82,8 @@ export async function buildSaved(ctx: ServerContext, through: Through, id: strin
   } catch (err) {
     if (!(err instanceof ActRefused)) console.error(`[app-act] a saved request could not be built: ${errorMessage(err)}`);
     const { status, reply } = err instanceof ActRefused ? err : notStarted({ id, without: [], requestOf: () => undefined });
-    throw new ActRefused(status, reply.said, reply.ways, { ...(reply.needs ? { needs: reply.needs } : {}), id });
+    const { ok: _ok, said, ways, ...more } = reply;
+    throw new ActRefused(status, said, ways, { ...more, id });
   }
 }
 

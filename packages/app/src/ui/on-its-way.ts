@@ -109,11 +109,11 @@ const STARTS = ["build-now", LISTED], FILES = ["files-back", "files-fine"];
 /**
  * The refusals that are no longer so once an act was done, wherever it was pressed. A build that starts or stops is an answer
  * to why it didn't start before. One that was stopped is an answer to why it couldn't be, on its page and in the corner.
- * The person's own files are settled by either of the two acts.
+ * The person's own files are settled by either of the two acts. Files that were saved are no longer why it didn't start.
  */
 const OVER: Partial<Record<AppActName, string[]>> = {
   "build-now": STARTS, "carry-on": STARTS, "stop-build": [...STARTS, "stop-build", "corner stop-build"],
-  "files-back": FILES, "files-fine": FILES,
+  "files-back": FILES, "files-fine": FILES, "save-files": [...STARTS, "save-files"],
 };
 export function letGoOf(send: Following["send"], id: string, act: AppActName): void {
   const slots = OVER[act];

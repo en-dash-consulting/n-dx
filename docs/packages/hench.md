@@ -395,6 +395,24 @@ in, which may be moved or renamed.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 
+The desktop app saves files somebody added with three more. They read which
+files as JSON from the standard input, `{"files": [{"path", "fingerprint"}]}`:
+
+```sh
+hench unsaved files --format=json .          # what can be saved, with a fingerprint of each; reads no input
+hench unsaved save --format=json .           # one commit with these files alone, in your name
+hench unsaved put-mine-back --format=json .  # your version, after a commit hook changed a file
+```
+
+`save` runs the project's commit hooks and commits exactly what the fingerprints
+are of. What a hook adds beside these files is left out of the commit. When a
+hook refuses or changes one of them, nothing is committed: the refusal has the
+new fingerprint and, as `mine`, what `put-mine-back` needs. It also refuses a
+file that changed since, is ignored, is gone or is in a repository of its own, a
+folder where a build runs or a merge is half done, and git without your name. A
+file with another version staged needs that version's `staged` from the refusal.
+What else is staged or unsaved stays as it was.
+
 ### Save points
 
 A save point is a copy of every unsaved file of the project, made before a

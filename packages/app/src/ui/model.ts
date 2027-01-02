@@ -1,5 +1,5 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import type { AgreedLine, AppActName, Planless, WhereItIs } from "../contract.js";
+import type { AgreedLine, AppActName, Planless, ToSave, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { splitOf, weekOf, type Rec, type Records } from "../domain/usage.js";
@@ -62,6 +62,8 @@ export interface Req {
   notSaved?: boolean;
   /** The person's own files that a build changed. `troubleWhy` is about them then, and also when there is no `trouble`. */
   filesKept?: string[];
+  /** Unsaved files its last build is about, which can be saved in the project. */
+  toSave?: ToSave;
   /** What will be different, in a sentence or two. */
   plain?: string;
   /** The steps it would be built in, before it has any of its own. */

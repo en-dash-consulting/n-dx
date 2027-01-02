@@ -47,7 +47,7 @@ function actsOn(product: Composed, { requests }: PlanRequests): AppActName[] {
   const open = requests.filter((r) => !r.completed && !r.applied && !r.calledOff).length;
   const hasParts = product.nodes.some((n) => n.kind === "part");
   // What is saved can be built at once, also the very first request.
-  const can: AppActName[] = ["read", "save", "build-now"];
+  const can: AppActName[] = ["read", "save", "build-now", "save-files", "my-version-back"];
   if (open > 0) can.push("agree", "stop-build", "carry-on");
   if (open > 0 && hasParts) can.push("sort-into");
   if (open > 1) can.push("build-sooner");

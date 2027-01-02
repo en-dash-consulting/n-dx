@@ -6,6 +6,7 @@ import { againLine, besideOwn, setsAside, stoppedLine } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { canBuild, isLeft, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { NotSaved } from "./not-saved.js";
 import { building, useStanding } from "./on-its-way.js";
 import { OwnFiles } from "./own-files.js";
 import { lackOf } from "./settle.js";
@@ -63,6 +64,7 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
       {lacks?.way ? <Settle tone="ask" said={lacks.said} {...lacks.way} /> : null}
       {why ? <div className="nx-strip"><p>{why}</p></div> : null}
       <OwnFiles shop={shop} r={r} />
+      <NotSaved r={r} />
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}
       <Steps r={r} />

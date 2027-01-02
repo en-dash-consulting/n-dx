@@ -40,6 +40,7 @@ import { agree, buildSooner, saveDraft, sortInto, type PlanEdit } from "./plan-a
 import { besideChanges, replaceCopy } from "./plan-copy.js";
 import { factsOf, readTyped } from "./read-request.js";
 import { ActRefused, SEE_PENDING, saveAsItIs, type Refusal } from "./refusal.js";
+import { myVersionBack, saveFiles } from "./save-files.js";
 import type { ReadPlan } from "./state.js";
 import { stopTrying, tryIt } from "./try-acts.js";
 
@@ -112,12 +113,13 @@ function planRefusal({ of, product }: ReadPlan, again: WayOn): Refusal | null {
 }
 
 /** What builds and what comes of it. Each says itself what is wrong with the plan, when that is in its way. */
-type BuildAct = "build-now" | "carry-on" | "stop-build" | "files-back" | "files-fine";
+type BuildAct = "build-now" | "carry-on" | "stop-build" | "files-back" | "files-fine" | "save-files" | "my-version-back";
 type PlanAct = Exclude<ServedAct, "stop-trying" | BuildAct>;
 type OneOf<Name extends ServedAct> = { [K in Name]: { name: K; args: AppActs[K] } }[Name];
 
 const BUILD_ACTS: Record<BuildAct, true> = {
-  "build-now": true, "carry-on": true, "stop-build": true, "files-back": true, "files-fine": true,
+  "build-now": true, "carry-on": true, "stop-build": true, "files-back": true, "files-fine": true, "save-files": true,
+  "my-version-back": true,
 };
 const isBuildAct = (act: OneOf<ServedAct>): act is OneOf<BuildAct> => Object.hasOwn(BUILD_ACTS, act.name);
 
@@ -130,6 +132,8 @@ async function performBuild(act: OneOf<BuildAct>, ctx: ServerContext, through: T
     case "stop-build": return stopBuild(ctx, through, act.args);
     case "files-back": return filesBack(ctx, through, act.args.id);
     case "files-fine": return filesFine(ctx, through, act.args.id);
+    case "save-files": return saveFiles(ctx, through, act.args);
+    case "my-version-back": return myVersionBack(ctx, through, act.args);
   }
 }
 

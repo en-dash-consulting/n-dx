@@ -8,7 +8,7 @@
 
 import { execCli, parseLLMConfig } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
-import type { BuildRisk } from "../../shared/index.js";
+import type { BuildRisk, ToSave } from "../../shared/index.js";
 import { readEffectiveNdxConfig } from "../effective-agent-config.js";
 import { taskExecutionRefusal } from "../routes-hench.js";
 import { resolveTaskRun } from "../routes-hench-prep.js";
@@ -17,7 +17,8 @@ import { assistantsNow, runsNow } from "./app-groups.js";
 import { ASSISTANTS, type AssistantId } from "./assistants.js";
 import { whenStarted } from "./build-folder.js";
 import { checkedOf, fromCheck, fromRoute, noTests, notStarted, planUsedUp, signedOut, type Asked } from "./build-refusals.js";
-import type { ActRefused } from "./refusal.js";
+import { canBeSaved } from "./hench-unsaved.js";
+import { ActRefused } from "./refusal.js";
 
 /** Its own sign-in check asks no model, and answers in about a second. */
 const STATUS_MS = 15_000;
@@ -64,8 +65,12 @@ export async function aheadRefusal(ctx: ServerContext, asked: Asked, step: strin
   const cantWork = ai ? await aiRefusal(ctx, asked, ai) : null;
   if (cantWork) return cantWork;
   const unsaved = fromCheck(asked, refusals, "");
-  if (unsaved) return unsaved;
+  if (unsaved) return withFilesToSave(unsaved, await canBeSaved(ctx.projectDir));
   return warnings.includes("no-test-command") && !asked.without.includes("no-tests") ? noTests(asked) : null;
+}
+
+function withFilesToSave({ status, reply: { ok: _ok, said, ways, ...more } }: ActRefused, canSave: ToSave | undefined): ActRefused {
+  return new ActRefused(status, said, ways, { ...more, ...(canSave ? { canSave } : {}) });
 }
 
 /** By the rule the pages show the AI by. When it isn't certain, the build starts and finds out. */

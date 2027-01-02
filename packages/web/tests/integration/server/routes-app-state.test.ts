@@ -101,7 +101,9 @@ describe("GET /api/app/state", () => {
       { kind: "builds-with", from: "project", to: "claude" },
     ]));
     expect(planGaps(state)).toEqual([]);
-    expect(state).toMatchObject({ can: ["read", "save", "build-now", "agree", "stop-build", "carry-on", "sort-into"], more: {} });
+    expect(state).toMatchObject({
+      can: ["read", "save", "build-now", "save-files", "my-version-back", "agree", "stop-build", "carry-on", "sort-into"], more: {},
+    });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {
@@ -228,7 +230,7 @@ describe("GET /api/app/state", () => {
     rmSync(join(rexDir, "changes"), { recursive: true });
     rmSync(join(rexDir, "product", "checkout"), { recursive: true });
     const state = await answer();
-    expect(state.can).toEqual(["read", "save", "build-now"]);
+    expect(state.can).toEqual(["read", "save", "build-now", "save-files", "my-version-back"]);
     expect(planGaps(state)).toEqual([]);
     expect(planNodes(state).map((n) => n.kind)).toEqual(["project"]);
   });

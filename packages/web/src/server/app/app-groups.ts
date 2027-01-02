@@ -27,16 +27,17 @@ import { maxFailedAttemptsOf } from "../stuck-tasks.js";
 import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
 import { askedBuilds } from "./build-state.js";
-import type { JudgedRun } from "./builds.js";
+import type { JudgedRun, Owner } from "./builds.js";
 import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
 import { dayHere } from "./day-here.js";
 import { groupOf, type Group } from "./group.js";
 import { Kept, type KeptValue, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
-import type { RunFacts } from "./run-facts.js";
+import { filesAbout, type RunFacts } from "./run-facts.js";
 import { RunFiles } from "./run-files.js";
 import { composePlan, composeWork, type PlanRead, type ReadPlan } from "./state.js";
 import { Trying } from "./try-acts.js";
+import { UnsavedNow } from "./unsaved-now.js";
 import { Whereabouts } from "./where.js";
 
 /** One workspace's kept values: one of each, whatever happens. */
@@ -46,6 +47,7 @@ class Slot {
   readonly runs = new RunFiles();
   readonly stuckAfter = new Kept<number>();
   readonly where = new Whereabouts();
+  readonly unsaved = new UnsavedNow();
   readonly trying = new Trying();
   readonly work = new Kept<{ group: Group; runs: Set<string> }>();
   readonly code = new CodeGroup();
@@ -106,11 +108,14 @@ export async function groupsFor(ctx: ServerContext, now: Date, admission: HubAdm
   const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
   slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
 
+  // While something is built, its files are the build's to change.
+  if (!judged.some((run) => run.liveness === "live")) slot.unsaved.check(projectDir, filesOfLast(newestFirst, plan.value.requests.owners));
+
   const today = dayHere(now);
   const trying = slot.trying.get(ctx, now.getTime());
   const asked = askedBuilds(ctx, admission, now.getTime());
   const key = [
-    plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today, trying,
+    plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, slot.unsaved.id, today, trying,
     [...asked],
   ];
   const work = await slot.work.get(JSON.stringify(key), () => {
@@ -118,7 +123,9 @@ export async function groupsFor(ctx: ServerContext, now: Date, admission: HubAdm
       project: project.value.facts,
       unreadName: project.value.unread,
       plan: plan.value,
-      building: { runs: judged, asked, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+      building: {
+        runs: judged, asked, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits), unsaved: (path) => slot.unsaved.of(path),
+      },
       unreadRuns: broken,
       unreadLogs: silent,
       trying,
@@ -131,6 +138,22 @@ export async function groupsFor(ctx: ServerContext, now: Date, admission: HubAdm
     slot.usage.get(ctx, judged, `${runsId}`, work, at),
     slot.computer.get(ctx, project.value.facts.name, judged, at),
   ])];
+}
+
+/** The files the newest build of each request is about. */
+function filesOfLast(newestFirst: readonly RunFacts[], owners: ReadonlyMap<string, Owner>): string[] {
+  const seen = new Set<string>();
+  return newestFirst.flatMap((run) => {
+    const request = owners.get(run.taskId)?.request;
+    if (request === undefined || seen.has(request)) return [];
+    seen.add(request);
+    return filesAbout(run);
+  });
+}
+
+/** These were saved just now, so the next answer does not offer them again. */
+export function savedNow(ctx: ServerContext, paths: readonly string[]): void {
+  slots.get(ctx).unsaved.saved(paths);
 }
 
 /** The plan as the pages see it, kept until it changes. */

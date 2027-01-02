@@ -44,6 +44,8 @@ export interface StepWork {
   saves?: string[];
   /** Files it writes after that. */
   leaves?: Record<string, string>;
+  /** The AI's last words, on the run's record. */
+  says?: string;
   /** It prints this before it recorded anything, and ends. */
   refuses?: string;
   /**
@@ -135,7 +137,9 @@ if (work.then === "done" || work.then === "cut") {
 const touched = (unsaved?.unsavedBefore ?? []).map((f) => f.path).filter((path) => work.then === "fails" && edits.includes(path));
 record({
   status: work.then === "done" ? "completed" : "failed", finishedAt: new Date().toISOString(),
-  ...(touched.length > 0 ? { unsavedBefore: unsaved.unsavedBefore, unsavedTouched: touched } : {}),
+  ...(work.says ? { summary: work.says } : {}),
+  ...(touched.length > 0 || work.says ? { unsavedBefore: unsaved?.unsavedBefore } : {}),
+  ...(touched.length > 0 ? { unsavedTouched: touched } : {}),
 });
 process.exit(work.then === "done" ? 0 : 1);
 `;

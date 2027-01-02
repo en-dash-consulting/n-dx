@@ -49,6 +49,9 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
 - **The person's own files that a build changed** (`filesKept`) are in `own-files.tsx`.
   `troubleWhy` without `trouble` is about them alone: nothing is wrong then. A page with
   that panel says the rest from `besideOwn(r)`, so why is said once.
+- **Files somebody added are saved** by `SaveFiles` (`save-files.tsx`): inside a refusal
+  that has `canSave`, and in `not-saved.tsx` for a request's `toSave`. Choose none of
+  several for the person, and never call a file the AI mentioned the reason.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.

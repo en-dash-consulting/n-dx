@@ -84,6 +84,13 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+/* Unsaved files to choose from, and the button that saves them. */
+.nx-save-files, .nx-not-saved { display: grid; justify-items: start; gap: .6rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-save-files ul { display: grid; gap: .15rem; min-width: 0; }
+.nx-save-files label { display: flex; align-items: flex-start; gap: .6rem; min-height: 1.75rem; padding: .2rem 0; cursor: pointer; }
+.nx-save-files input { flex: none; width: 1.1rem; height: 1.1rem; margin: .15rem 0 0; accent-color: var(--press); }
+.nx-save-files label > span { min-width: 0; }
+.nx .nx-save-files .nx-btn { max-width: 100%; padding-block: .3rem; white-space: normal; overflow-wrap: anywhere; }
 
 /* Where a page will be, before the first answer. It holds still. */
 .nx-outline { display: grid; gap: 1rem; }

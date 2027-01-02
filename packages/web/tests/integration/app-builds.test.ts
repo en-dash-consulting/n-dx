@@ -219,6 +219,7 @@ describe("build-now", () => {
         label: "Build anyway", act: "build-now", args: { id, without: ["unsaved-work"] },
         note: "n-dx keeps a copy of your unsaved files. Files git is set to ignore aren't copied.",
       }],
+      canSave: { files: ["keep.txt", "other.txt", "notes.txt"].map((path) => ({ path, fingerprint: expect.any(String) })) },
     });
     p.says({ resolve: {} });
     expect(await p.act("build-now", { id, without: ["unsaved-work"] })).toEqual({ ok: true, id });

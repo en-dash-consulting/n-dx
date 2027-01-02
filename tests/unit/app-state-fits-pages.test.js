@@ -70,7 +70,9 @@ const quickReview = {
 const runs = [
   { ...run("ringing", "switch", { status: "running", finishedAt: undefined, vendor: "claude" }), liveness: "live" },
   { ...run("brushing", "crust", { status: "running", finishedAt: undefined }), liveness: "foreign" },
-  ...[1, 2, 3].map((n) => run(`weighing-${n}`, "scale", { status: "failed" })),
+  ...[1, 2, 3].map((n) => run(`weighing-${n}`, "scale", {
+    status: "failed", summary: "I need flour.png for this.", unsavedBefore: [{ path: "flour.png", file: "a", index: "" }],
+  })),
   run("shutting", "door", { startedAt: "2026-03-02T08:00:00.000Z", commits: [{ sha: "c".repeat(40), subject: "Shut the door" }], quickReview }),
 ];
 
@@ -87,7 +89,7 @@ const plan = composePlan({ of: "plan", title: "Bakery", tree, unread: 0 }, "Ann 
 const work = composeWork({
   project: { name: "bakery", description: "Bread, by the hour." },
   plan,
-  building: { runs, today: "2026-04-04", stuckAfter: 3, whereIs: () => "here", asked },
+  building: { runs, today: "2026-04-04", stuckAfter: 3, whereIs: () => "here", asked, unsaved: (path) => ({ path, fingerprint: "a" }) },
   unreadRuns: 0,
   unreadLogs: 0,
   // No state has both an address and a sentence; here for every field to be checked.
@@ -175,7 +177,7 @@ describe("an answer made by a project's own server", () => {
       rule: ["label"],
       request: [
         "done", "elsewhere", "filesKept", "held", "holder", "keptOn", "label", "lines", "notSaved", "order", "outWas", "plain", "priority",
-        "question", "said", "size", "stage", "stillInFolder", "stuck", "trouble", "troubleWhy", "turn", "where",
+        "question", "said", "size", "stage", "stillInFolder", "stuck", "toSave", "trouble", "troubleWhy", "turn", "where",
       ],
       step: ["label", "log", "note", "order", "seconds", "stage", "stages", "startedAt", "state", "undone"],
       run: ["failed", "label", "place", "seconds", "startedAt", "state", "took"],

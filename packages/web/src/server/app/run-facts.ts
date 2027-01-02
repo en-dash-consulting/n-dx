@@ -39,6 +39,13 @@ export interface QuickReviewFacts {
   undone?: string;
 }
 
+export interface DraftCopy {
+  path: string;
+  /** The person's unsaved file. */
+  copyOf: string;
+  saved?: true;
+}
+
 export interface RunFacts extends Pick<
   RunDigest,
   "status" | "startedAt" | "finishedAt" | "lastActivityAt" | "host" | "pid" | "worktreeRoot" | "vendor" | "taskTitle"
@@ -53,6 +60,10 @@ export interface RunFacts extends Pick<
   reviewGated: boolean;
   /** Files the person had not saved when it began, and that were not as they left them at its end. */
   unsavedTouched?: string[];
+  /** Why it stopped: files of the build hold what one of the person's unsaved files did. `saved` when the AI committed it itself. */
+  draftCopies?: DraftCopy[];
+  /** Without those, the files that were unsaved when it began and that the AI named in its last words. Not known to be why it stopped. */
+  mentioned?: string[];
   commits: Array<{ sha: string; subject: string }>;
   quick?: QuickReviewFacts;
   /** The full test gate ran, and how it went. */
@@ -71,6 +82,9 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
   // Of the plan of whoever ran it.
   const planUsage = ranHere({ host }) ? planRowsOf(record.planUsage) : [];
   const unsavedTouched = ranHere({ host }) ? touchedOf(record) : [];
+  const isOurs = ranHere({ host }) && status !== "completed";
+  const draftCopies = isOurs ? draftCopiesOf(record) : [];
+  const mentioned = isOurs && draftCopies.length === 0 ? mentionedOf(record).filter((path) => !unsavedTouched.includes(path)) : [];
   const quick = quickOf(record.quickReview);
   const gate = recordOf(record.testGate);
   return {
@@ -80,6 +94,8 @@ export function runFactsOf(record: Record<string, unknown>): Omit<RunFacts, "log
     ...(planUsage.length > 0 ? { planUsage } : {}),
     reviewGated: recordOf(record.review).gated === true,
     ...(unsavedTouched.length > 0 ? { unsavedTouched } : {}),
+    ...(draftCopies.length > 0 ? { draftCopies } : {}),
+    ...(mentioned.length > 0 ? { mentioned } : {}),
     commits: listOf(record.commits).flatMap((c) =>
       typeof c.sha === "string" && typeof c.subject === "string" ? [{ sha: c.sha, subject: c.subject }] : []),
     ...(quick ? { quick } : {}),
@@ -101,7 +117,49 @@ function touchedOf({ unsavedBefore, unsavedTouched }: Record<string, unknown>): 
   return strings(unsavedTouched).filter((path) => before.has(path) && isTheirs(path));
 }
 
-/** The most reviewers hench starts. The field list is held to hench's own schema. */
+function draftCopiesOf({ unsavedRefusal }: Record<string, unknown>): DraftCopy[] {
+  const { code, files } = recordOf(unsavedRefusal);
+  if (code !== "unsaved-draft-copied") return [];
+  return listOf(files).flatMap(({ path, copyOf, commit }) => (
+    typeof path === "string" && typeof copyOf === "string" && isTheirs(copyOf)
+      ? [{ path, copyOf, ...(typeof commit === "string" ? { saved: true as const } : {}) }] : []));
+}
+
+/** The person's files its last run is about, as far as its record says. */
+export function filesAbout({ draftCopies = [], mentioned = [], unsavedTouched = [] }: Partial<RunFacts>): string[] {
+  const about = [...draftCopies.map(({ copyOf }) => copyOf), ...mentioned];
+  return [...new Set(about)].filter((path) => !unsavedTouched.includes(path));
+}
+
+/** Nothing of what the AI said is used but that it named these. */
+function mentionedOf({ unsavedBefore, summary }: Record<string, unknown>): string[] {
+  if (typeof summary !== "string") return [];
+  const paths = listOf(unsavedBefore).flatMap(({ path }) => (typeof path === "string" && isTheirs(path) ? [path] : []));
+  return mentionedIn(summary, paths);
+}
+
+/** What goes on with a file's name, so that `my-logo.png` and `logo.png.bak` don't name `logo.png`. */
+const NAME = "[\\p{L}\\p{M}\\p{N}_/\\\\@~+=-]";
+
+/** Those of `paths` that `text` names: by the whole path, or by the file's name alone when only one of them has it. */
+export function mentionedIn(text: string, paths: readonly string[]): string[] {
+  const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+  const isOnly = (path: string): boolean => paths.filter((other) => nameOf(other) === nameOf(path)).length === 1;
+  const names = paths.flatMap((path) => [[path, path], ...(path.includes("/") && isOnly(path) ? [[nameOf(path), path]] : [])] as Array<[string, string]>);
+  const found = new Set<string>();
+  let left = text.normalize("NFC");
+  // The longest first, and each taken out once it is found: "my logo.png" does not name "logo.png" as well.
+  for (const [name, path] of names.sort((a, b) => b[0].length - a[0].length)) {
+    const literal = name.normalize("NFC").replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+    const sign = new RegExp(`(?<!${NAME}|\\.|${NAME}\\./)(?:\\./)?${literal}(?!${NAME}|\\.[\\p{L}\\p{N}_])`, "gu");
+    const without = left.replace(sign, "\0");
+    if (without !== left) found.add(path);
+    left = without;
+  }
+  return paths.filter((path) => found.has(path));
+}
+
+/** The most reviewers hench starts.The field list is held to hench's own schema. */
 const MOST_REVIEWERS = CONFIG_FIELD_META.find((f) => f.path === "quickReview.reviews")!.max!;
 
 /** Its review names a number of reviewers there can't be, so that part of it is left out. */

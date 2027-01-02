@@ -140,6 +140,11 @@ export const request = defineNode("request", {
      * `files-back` or `files-fine`.
      */
     filesKept: z.array(z.string()).optional(),
+    /** Unsaved files that its last build, which did not finish, is about: the contract's ToSave. */
+    toSave: z.object({
+      files: z.array(z.object({ path: z.string(), fingerprint: z.string(), staged: z.string().optional() })),
+      more: z.number().int().optional(), said: z.string().optional(),
+    }).optional(),
   }),
   edges: {
     about: { to: ["part"], cardinality: "one", description: "the part it changes", inverse: "requests about this part" },
