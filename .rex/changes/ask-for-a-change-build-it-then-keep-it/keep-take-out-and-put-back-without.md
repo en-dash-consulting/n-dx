@@ -9,7 +9,7 @@ acceptanceCriteria:
   - "After put-back the tree equals the tree without that request's commits for every path outside the plan's own folder, the plan keeps what it recorded since, and history only grew"
   - "Uncommitted, staged and untracked work is byte for byte the same after put-back, bring-back and every refusal"
   - "A conflict, an active run, or unsaved work in the same file is refused before anything in the folder changes, and the sentence names what is in the way"
-  - "bring-back puts the request's change back on today's files and keeps everything committed since; with nothing committed since, every path outside the plan's own folder is as it was before put-back for every path outside the plan's own folder"
+  - "bring-back puts the request's change back on today's files and keeps everything committed since; with nothing committed since, every path outside the plan's own folder is as it was before put-back"
   - "keep records the decision and the next answer says kept"
   - "Each case in the description has a test with a real git repository"
   - "No file of the person's own is replaced or removed by any act, an ignored one or one git does not show as changed included"
