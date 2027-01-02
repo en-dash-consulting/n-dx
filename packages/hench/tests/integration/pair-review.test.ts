@@ -15,7 +15,10 @@ import {
   type ScriptedClaudeCli,
   type ScriptedTurn,
 } from "../helpers/scripted-claude-cli.js";
-import { loadConfig } from "../../src/store/config.js";
+import { messageLine, sumRows, usageResultLine, withCacheSplit } from "../helpers/claude-usage-streams.js";
+import { loadConfig, saveConfig } from "../../src/store/config.js";
+import { loadRun, saveRun } from "../../src/store/runs.js";
+import type { RunRecord } from "../../src/schema/index.js";
 import type { ReviewFinding } from "../../src/agent/analysis/adversarial-review.js";
 
 /**
@@ -365,6 +368,134 @@ describe("cliLoop — pair review", () => {
       expect(run.status).toBe("failed");
       expect(run.review).toMatchObject({ failed: "must-fix-unresolved" });
       expect(run.reviewRounds).toMatchObject([{ round: 1, findingsIn: 1, verdict: "validation-failed" }]);
+    });
+  });
+
+  describe("token totals under heartbeats", () => {
+    type Counts = [input: number, output: number, cacheWrite: number, cacheRead: number];
+    // Every figure is distinct, so a session lost or counted twice shows.
+    const WORK: Counts = [11, 101, 1_009, 10_007];
+    const RETRY: Counts = [13, 211, 2_003, 20_011];
+    const FIX: Counts = [17, 307, 3_001, 30_011];
+
+    /** A session whose cache writes are all 1-hour: one message, and the result line that completes it. */
+    const claudeSession = (id: string, turns: number, [input, output, write, read]: Counts): object[] => [
+      initLine(id),
+      withCacheSplit(messageLine(`msg-${id}`, [input, 1, write, read])),
+      withCacheSplit(usageResultLine(turns, [input, output, write, read])),
+    ];
+    const claudeUsage = (...sessions: Counts[]) => {
+      const sum = (at: number): number => sessions.reduce((total, counts) => total + counts[at]!, 0);
+      return {
+        input: sum(0), output: sum(1), cacheCreationInput: sum(2), cacheCreation1hInput: sum(2), cacheReadInput: sum(3),
+      };
+    };
+
+    let beat: () => Promise<void>;
+    let beats: RunRecord[];
+
+    beforeEach(() => {
+      beats = [];
+      // The loop's own hook and the real save, fired by the script instead of a timer.
+      vi.doMock("../../src/agent/lifecycle/heartbeat.js", () => ({
+        startHeartbeat: (dir: string, run: RunRecord, _interval: unknown, beforeSave: () => void) => {
+          beat = async () => {
+            beforeSave();
+            await saveRun(dir, run);
+            beats.push(await loadRun(dir, run.id));
+          };
+          // One more beat as the loop ends, after the last charge.
+          return { stop: beforeSave, peakRssBytes: 0 };
+        },
+      }));
+    });
+
+    afterEach(() => {
+      vi.doUnmock("../../src/agent/lifecycle/heartbeat.js");
+    });
+
+    /** Does what `act` does and emits `lines`, with a beat before the session closes and is charged. */
+    const beating = (act: (call: CliInvocation) => unknown, lines: object[], code = 0): ScriptedTurn => (call) => {
+      act(call);
+      return { lines, code, beforeClose: () => beat() };
+    };
+    const reviews = (findings: ReviewFinding[], input: number, cached: number, output: number): ScriptedTurn =>
+      beating(reviewerReports(findings), [
+        { type: "thread.started", thread_id: `review-${input}` },
+        { type: "item.completed", item: { type: "agent_message", text: "Report written." } },
+        { type: "turn.completed", usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } },
+      ]);
+    const commitsFix = (): void => {
+      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 0;\n", "utf-8");
+      execFileSync("git", ["commit", "-am", "fix: feature 0"], { cwd: projectDir, stdio: "ignore" });
+    };
+
+    it.each([["event pipeline", true], ["legacy path", false]])(
+      "keeps every review and fix session in the saved total (%s)",
+      async (_name, useEventPipeline) => {
+        await saveConfig(henchDir, { ...(await loadConfig(henchDir)), useEventPipeline });
+        cli.script(
+          beating(workCommits, claudeSession(WORK_SESSION, 3, WORK)),
+          reviews([MUST_FIX], 50_021, 40_009, 503),
+          beating(commitsFix, claudeSession("sess-fix-pair", 5, FIX)),
+          reviews([], 70_001, 60_013, 701),
+        );
+
+        const { run } = await runLoop();
+        const saved = await loadRun(henchDir, run.id);
+
+        expect(saved.status).toBe("completed");
+        expect(saved.reviewRounds).toHaveLength(1);
+        expect(beats).toHaveLength(4);
+        // The executor's session in flight, then added to the run: counted once.
+        expect(beats[0]!.tokenUsage).toEqual(claudeUsage(WORK));
+        expect(beats[1]!.tokenUsage).toEqual(claudeUsage(WORK));
+        // Later beats keep what was charged before them: the review, then the fix.
+        for (const record of [...beats.slice(1), saved]) {
+          expect(record.tokenUsage).toEqual(sumRows(record.turnTokenUsage ?? []));
+          // Executor turns only, whatever the reviews and the fix took.
+          expect(record.turns).toBe(3);
+        }
+        const claude = claudeUsage(WORK, FIX);
+        expect(saved.tokenUsage).toEqual({
+          ...claude,
+          input: claude.input + (50_021 - 40_009) + (70_001 - 60_013),
+          output: claude.output + 503 + 701,
+          cacheReadInput: claude.cacheReadInput + 40_009 + 60_013,
+        });
+      },
+    );
+
+    it("leaves a run without a review at its executor session", async () => {
+      cli.script(beating(workCommits, claudeSession(WORK_SESSION, 3, WORK)));
+
+      const { run } = await runLoop({ reviewPass: false });
+      const saved = await loadRun(henchDir, run.id);
+
+      expect(beats.map((b) => b.tokenUsage)).toEqual([claudeUsage(WORK)]);
+      expect(saved.tokenUsage).toEqual(claudeUsage(WORK));
+      expect(sumRows(saved.turnTokenUsage ?? [])).toEqual(claudeUsage(WORK));
+      expect(saved.turns).toBe(3);
+    });
+
+    it("adds up the executor attempts of a retried run", async () => {
+      await saveConfig(henchDir, {
+        ...(await loadConfig(henchDir)),
+        retry: { maxRetries: 1, baseDelayMs: 1, maxDelayMs: 1 },
+      });
+      cli.script(
+        beating(() => {}, claudeSession(WORK_SESSION, 3, WORK), 1),
+        beating(workCommits, claudeSession(WORK_SESSION, 4, RETRY)),
+      );
+
+      const { run } = await runLoop({ reviewPass: false });
+      const saved = await loadRun(henchDir, run.id);
+
+      expect(saved.retryAttempts).toBe(1);
+      expect(beats.map((b) => b.tokenUsage)).toEqual([claudeUsage(WORK), claudeUsage(WORK, RETRY)]);
+      expect(saved.tokenUsage).toEqual(claudeUsage(WORK, RETRY));
+      expect(sumRows(saved.turnTokenUsage ?? [])).toEqual(claudeUsage(WORK, RETRY));
+      expect(saved.turns).toBe(7);
     });
   });
 

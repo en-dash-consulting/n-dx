@@ -1822,6 +1822,13 @@ function noteUsageDiagnostics(run: RunRecord, result: Pick<SpawnResult, "usageNo
 }
 
 /**
+ * What {@link chargeSpawnToRun} has added to each run. The heartbeat rebuilds
+ * the run's total from the executor's attempts and adds this, so a beat keeps
+ * every charged session. Held here, not on the record, so it is never saved.
+ */
+const chargedUsage = new WeakMap<RunRecord, SpawnResult["tokenUsage"]>();
+
+/**
  * Add a spawn's tokens to the run's own usage, per turn and in total. The
  * executor's fix sessions use it directly: they are the run's own work, not
  * the review's share. {@link chargeReviewToRun} explains why both halves matter.
@@ -1833,6 +1840,7 @@ function chargeSpawnToRun(
 ): void {
   noteUsageDiagnostics(run, result);
   run.tokenUsage = addTokenUsage(run.tokenUsage ?? { input: 0, output: 0 }, result.tokenUsage);
+  chargedUsage.set(run, addTokenUsage(chargedUsage.get(run) ?? { input: 0, output: 0 }, result.tokenUsage));
 
   if (result.turnTokenUsage.length === 0) return;
 
@@ -3105,8 +3113,8 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // repetition. The detector clears itself whenever the agent writes a file.
   const livelock = createLivelockDetector({ threshold: config.livelockThreshold });
 
-  // Counters for the in-flight spawn (`liveProgress`, created above), folded
-  // onto the record by the heartbeat.
+  // Counters for the executor's in-flight spawn (`liveProgress`, created above),
+  // folded onto the record by the heartbeat.
 
   // Start heartbeat — writes lastActivityAt to disk periodically so the CLI
   // subprocess doesn't appear stale to the web dashboard during long tool calls,
@@ -3115,7 +3123,8 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   recordClaimLoss(opts.claims, run, henchDir);
   const heartbeat = startHeartbeat(henchDir, run, undefined, () => {
     run.turns = accumulated.turns + liveProgress.turns;
-    run.tokenUsage = addTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage);
+    const executorUsage = addTokenUsage(accumulated.tokenUsage, liveProgress.tokenUsage);
+    run.tokenUsage = addTokenUsage(executorUsage, chargedUsage.get(run) ?? { input: 0, output: 0 });
     // Absent between spawns: a stale vendor pid would read as a live child.
     if (liveProgress.vendorPid !== undefined) run.vendorPid = liveProgress.vendorPid;
     else delete run.vendorPid;
