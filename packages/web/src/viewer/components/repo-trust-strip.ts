@@ -226,7 +226,8 @@ export function RepoTrustStrip({ fetchImpl, initial }: RepoTrustStripProps = {})
       h("div", { class: "repo-trust-strip__actions" },
         h("button", { type: "button", class: "repo-trust-strip__btn", onClick: () => setOpen(!open), "aria-expanded": open },
           open ? "Hide details" : "Details"),
-        h("button", { type: "button", class: "repo-trust-strip__btn repo-trust-strip__btn--primary", disabled: busy, onClick: () => void accept(view) },
+        // The second click of a double-click could land on settings a 409 just swapped in, unread.
+        h("button", { type: "button", class: "repo-trust-strip__btn repo-trust-strip__btn--primary", disabled: busy, onClick: (e: MouseEvent) => { if (e.detail <= 1) void accept(view); } },
           busy ? "Recording…" : "Trust this configuration"),
         h("button", { type: "button", class: "repo-trust-strip__btn", onClick: () => setHidden(true) }, "Not now"),
       ),
