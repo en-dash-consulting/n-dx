@@ -1,5 +1,13 @@
 # @n-dx/sourcevision
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies [[`986d303`](https://github.com/en-dash-consulting/n-dx/commit/986d303cf029a56715ec02c368ca201d0c287630), [`457c887`](https://github.com/en-dash-consulting/n-dx/commit/457c887ef49bd9c1950a3862e972e77fe5f7ec31), [`ab27c3a`](https://github.com/en-dash-consulting/n-dx/commit/ab27c3aa6d2c23ab16949b104e051bdec0bf9cf3), [`cd1b12e`](https://github.com/en-dash-consulting/n-dx/commit/cd1b12ed2b1437a31493aa3e2e6df188931c8db0), [`c6fb2ec`](https://github.com/en-dash-consulting/n-dx/commit/c6fb2ec3585a239426f5d3132d97f85240f95a5d), [`d714813`](https://github.com/en-dash-consulting/n-dx/commit/d714813b6218d8991d608d23237cff96ec0597ad)]:
+  - @n-dx/llm-client@1.0.5
+  - @n-dx/lang-kit@1.0.5
+
 ## 1.0.4
 
 ### Patch Changes

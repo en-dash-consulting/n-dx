@@ -1,5 +1,13 @@
 # @n-dx/desktop
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1277](https://github.com/en-dash-consulting/n-dx/pull/1277) [`00a0df1`](https://github.com/en-dash-consulting/n-dx/commit/00a0df19e2f2d7bc1ccc7dcdf4c16155dfa2dbe8) Thanks [@ryrykeith](https://github.com/ryrykeith)! - The `ndx` inside n-dx Desktop runs short commands faster: `ndx status` takes about half the time it did.
+  
+  The app's built-in rex and hench each start from one bundle instead of hundreds of separate modules, and a project's PRD files are read in parallel. Command behaviour and output are unchanged.
+
 ## 1.0.3
 
 ### Patch Changes

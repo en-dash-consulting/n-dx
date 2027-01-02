@@ -10,6 +10,7 @@ items:
     resolutionDetail: "checkSpendCaps decides both caps through hasReachedCap, which counts spend within a billionth of the cap as having reached it. The first part (fix sessions in the spend gate) was committed earlier in 4492a7139."
     appliedAt: "2027-01-01T01:04:45.784Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.5"
     createdAt: "2027-01-01T00:56:03.468Z"
     lastModified: "2027-01-02T01:41:30.207Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

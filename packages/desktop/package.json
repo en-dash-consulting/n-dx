@@ -1,6 +1,6 @@
 {
   "name": "@n-dx/desktop",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "n-dx Desktop (macOS and Windows beta): an Electron shell around the hub-served dashboard. Private; never a dependency of another package.",
   "license": "Elastic-2.0",

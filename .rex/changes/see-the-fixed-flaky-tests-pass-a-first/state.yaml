@@ -10,6 +10,7 @@ items:
     resolutionDetail: "PR 1265's first full ci.yml run (53009500725, c9b8ffefb, attempt 1) passed every job. All five files passed on Windows, and the three that ci.yml's macOS job runs passed there."
     appliedAt: "2026-12-31T18:55:54.300Z"
     appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    shippedIn: "1.0.5"
     createdAt: "2026-12-31T00:56:49.866Z"
     lastModified: "2026-12-31T18:55:54.300Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

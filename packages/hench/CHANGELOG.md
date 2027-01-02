@@ -1,5 +1,42 @@
 # @n-dx/hench
 
+## 1.0.5
+
+### Patch Changes
+
+- [#1308](https://github.com/en-dash-consulting/n-dx/pull/1308) [`6f07567`](https://github.com/en-dash-consulting/n-dx/commit/6f075678b3a98b9462bf2005f9edf8d06b51e3ca) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Token totals of new `ndx work` runs with a review can be higher than before, because every review and fix session now stays in the total.
+  
+  While a run was active, its record was refreshed every 30 seconds from the main work session alone, which dropped the review and fix sessions already added. In two real runs about half of the tokens were missing. This affected runs with fix rounds, runs that waited for approval under `--approve-diff` after their review, and runs whose reviewer was resumed once to write its report.
+  
+  The higher numbers show in the token counts of PRD items and of runs in the dashboard, in the `ndx usage` totals, in `hench show` and `hench status`, and in the token budgets n-dx suggests from past runs.
+  
+  Costs by model do not change, because they come from the per-turn rows, which were complete. `hench.tokenBudget` is enforced as before, on the task's work before its review. Runs already saved keep their old, lower totals.
+
+- [#1315](https://github.com/en-dash-consulting/n-dx/pull/1315) [`4492a71`](https://github.com/en-dash-consulting/n-dx/commit/4492a713991d2e7d33396470c8ee90fa6ea9c9a9) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` runs with pair-review fix rounds now reach `hench.maxCostUsdPerRun` and `hench.maxCostUsdPerDay` sooner, because the cost of each fix session counts toward both limits.
+  
+  Action needed: if you set either limit close to what runs with fix rounds cost, raise it with `ndx config hench.maxCostUsdPerRun <usd> .` or `ndx config hench.maxCostUsdPerDay <usd> .`.
+  
+  Before, a run's spend counted the executor's work and the reviews but left out the sessions that fix what a reviewer found, so the run could start another session after passing a limit.
+  
+  When a limit stops a fix session or a later review, the run fails, its review result names the limit, and the task is not completed. The work is kept. With `--review-optional` the run can still complete if the limit stopped a review, but not if it stopped a fix session, because must-fix findings are still open.
+  
+  Runs without fix rounds count the same usage as before. The rounding fix also applies to them when their spend lands exactly on a limit.
+
+- [#1315](https://github.com/en-dash-consulting/n-dx/pull/1315) [`36ff7fd`](https://github.com/en-dash-consulting/n-dx/commit/36ff7fdedf526a9ddbcf190d7bc79c5e921ee90c) Thanks [@ryrykeith](https://github.com/ryrykeith)! - An `ndx work` run whose spend lands exactly on `hench.maxCostUsdPerRun` or `hench.maxCostUsdPerDay` now stops there.
+  
+  Before, rounding in the sum of session prices could leave the total a tiny fraction of a cent below the limit, so one more session or model request could start. Spend within a billionth of a limit now counts as having reached it.
+
+- [#1315](https://github.com/en-dash-consulting/n-dx/pull/1315) [`986d303`](https://github.com/en-dash-consulting/n-dx/commit/986d303cf029a56715ec02c368ca201d0c287630) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Dependency updates with no intended behavior change.
+  
+  `@anthropic-ai/sdk` ^1.24.0 → ^1.25.0 (llm-client, hench) and `vite` ^8.4.5 → ^8.4.6 (graview-face).
+
+- [#1277](https://github.com/en-dash-consulting/n-dx/pull/1277) [`e9b0880`](https://github.com/en-dash-consulting/n-dx/commit/e9b08808de420e68f2b8a153e0f9d4ee0d75b5a5) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `rex` and `hench` commands start faster from an npm install: each CLI now loads from a single bundle instead of hundreds of separate modules.
+  
+  The release bundles `dist/cli/index.js` and adds its shared chunks under `dist/bundle/`. The other `dist/` modules are unchanged, so importing `@n-dx/rex` or `@n-dx/hench` as a library works as before. Command behaviour and output are unchanged.
+- Updated dependencies [[`986d303`](https://github.com/en-dash-consulting/n-dx/commit/986d303cf029a56715ec02c368ca201d0c287630), [`e9b0880`](https://github.com/en-dash-consulting/n-dx/commit/e9b08808de420e68f2b8a153e0f9d4ee0d75b5a5), [`0cbde5f`](https://github.com/en-dash-consulting/n-dx/commit/0cbde5f4db3434802c03be6a77449566a419b238), [`457c887`](https://github.com/en-dash-consulting/n-dx/commit/457c887ef49bd9c1950a3862e972e77fe5f7ec31), [`ab27c3a`](https://github.com/en-dash-consulting/n-dx/commit/ab27c3aa6d2c23ab16949b104e051bdec0bf9cf3), [`cd1b12e`](https://github.com/en-dash-consulting/n-dx/commit/cd1b12ed2b1437a31493aa3e2e6df188931c8db0), [`c6fb2ec`](https://github.com/en-dash-consulting/n-dx/commit/c6fb2ec3585a239426f5d3132d97f85240f95a5d), [`d714813`](https://github.com/en-dash-consulting/n-dx/commit/d714813b6218d8991d608d23237cff96ec0597ad)]:
+  - @n-dx/llm-client@1.0.5
+  - @n-dx/rex@1.0.5
+
 ## 1.0.4
 
 ### Patch Changes
