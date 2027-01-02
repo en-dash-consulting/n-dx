@@ -1,4 +1,5 @@
-import type { AppGap } from "../contract.js";
+import type { AppGap, Planless } from "../contract.js";
+import { useLive } from "./live-context.js";
 import type { Shop } from "./model.js";
 
 /** A gap about this computer can be about the AIs on it, which Usage shows and This computer doesn't. */
@@ -12,6 +13,23 @@ interface UnreadProps {
 }
 /** What could not be read of the things a page is about. One reason can be behind two of them, and is said once. */
 export function Unread({ shop, about, only = () => true }: UnreadProps) {
-  const said = new Set(shop.gaps.filter((gap) => about.includes(gap.about) && only(gap.said)).map((gap) => gap.said));
-  return [...said].map((why) => <p key={why} className="nx-strip" role="note">{why}</p>);
+  const gaps = shop.gaps.filter((gap) => about.includes(gap.about) && only(gap.said));
+  const said = new Map(gaps.map((gap) => [gap.said, gap.about === "plan" ? shop.planless : undefined]));
+  return [...said].map(([why, planless]) => (planless ? <GoesOn key={why} said={why} planless={planless} />
+    : <p key={why} className="nx-strip" role="note">{why}</p>));
+}
+
+/** For a page that isn't about the plan, and has nothing to show without one. */
+export const NoPlan = ({ shop }: { shop: Shop }) => (shop.planless ? <Unread shop={shop} about={["plan"]} /> : null);
+
+/** What the button says, and the place on the dashboard it leads to. */
+const WAYS: Record<Planless, { action: string; at: string }> = {
+  "not set up": { action: "Set it up", at: "#get-started" },
+  "no plan": { action: "Open the dashboard", at: "" },
+  "older plan": { action: "Open the dashboard", at: "" },
+};
+/** The dashboard is not one of these pages, so the button is a page load and no link of the router's. */
+function GoesOn({ said, planless }: { said: string; planless: Planless }) {
+  const { dashboard } = useLive(), { action, at } = WAYS[planless];
+  return <div className="nx-strip" role="note"><p>{said}</p><a className="nx-btn" href={`${dashboard}${at}`}>{action}</a></div>;
 }

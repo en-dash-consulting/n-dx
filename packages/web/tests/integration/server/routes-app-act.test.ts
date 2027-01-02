@@ -461,7 +461,7 @@ describe("a refused act", () => {
   it("has a way on when the project has no plan this server can use", async () => {
     rmSync(rexDir, { recursive: true });
     expect(await act("read", { said: SAID })).toMatchObject({
-      status: 409, reply: { ok: false, said: "This project has no plan yet.", ways: [{ open: "/about" }] },
+      status: 409, reply: { ok: false, said: "n-dx isn't set up in this project yet. You can do that on its dashboard.", ways: [{ open: "/about" }] },
     });
     mkdirSync(join(rexDir, "prd_tree"), { recursive: true });
     expect((await act("save", { said: SAID, draft: DRAFT })).reply).toMatchObject({ ok: false, ways: [{ open: "/about" }] });

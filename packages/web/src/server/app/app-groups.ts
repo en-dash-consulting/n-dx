@@ -21,6 +21,7 @@ import { loadPrdModel, prdLayout, resolveActor, rexDirHoldsPrd } from "../rex-ga
 import type { RuleNode } from "../rex-gateway.js";
 import { dashboardExecutionsFor } from "../routes-hench.js";
 import { projectNameOf } from "../routes-project.js";
+import { isProjectInitialized } from "../routes-static.js";
 import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf, type LiveLock } from "../run-liveness.js";
 import { maxFailedAttemptsOf } from "../stuck-tasks.js";
 import type { ServerContext } from "../types.js";
@@ -136,7 +137,8 @@ export async function groupsFor(ctx: ServerContext, now: Date, admission: HubAdm
 export async function planFor(ctx: ServerContext): Promise<KeptValue<ReadPlan & { group: Group }>> {
   const { projectDir, rexDir } = ctx;
   const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
-  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
+  // In the key, so that setting the project up is noticed. One that has a plan is set up, whatever else it lacks.
+  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : isProjectInitialized(ctx) ? "none" : "unset";
   return slots.get(ctx).plan.get(JSON.stringify([rexDir, held, me]), async (files) => {
     const read = composePlan(held === "v2" ? await readPlan(rexDir, files) : { of: held }, me);
     return { ...read, group: groupOf(read.product) };

@@ -4,6 +4,7 @@ import { TRUST_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
 import { BYPASS, LONG, NEW_KIND, type FakeSettings } from "../../tests/fake/trust.js";
 import { COPY } from "../../tests/fake/unbuilt.js";
+import { withoutPlan } from "../../tests/made-up.js";
 
 /*
  * WHAT THE BROWSER CHECK OPENS: every page that is drawn, over the invented
@@ -139,6 +140,10 @@ export const PAGES: Opened[] = [
   ] as const).map(([name, route, path]): Opened => (
     { name: `Failed, with its work still in the folder. ${name}`, route, path, given: distance({ ...FAILED, stillInFolder: true }) }
   )),
+  ...([
+    ["Not set up. Home", "/", "not set up"], ["No plan. Home", "/", "no plan"], ["An older plan. Home", "/", "older plan"],
+    ["An older plan. Pending work", "/pending", "older plan"], ["An older plan. About", "/about", "older plan"],
+  ] as const).map(([name, path, why]): Opened => ({ name, route: path, path, given: (server) => server.change(withoutPlan(why)) })),
   { name: "Project health", route: "/health", path: "/health" },
   { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
   { name: "Usage", route: "/usage", path: "/usage" },

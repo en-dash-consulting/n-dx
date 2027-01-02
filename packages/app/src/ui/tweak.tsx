@@ -7,6 +7,7 @@ import { Button } from "./kit.js";
 import { isLeft, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { discardTweak, tweaking, tweakSent, useTweak, type BringBack } from "./unsaved.js";
+import { NOT_HERE } from "./words.js";
 
 /*
  * ONE MORE THING ABOUT A RESULT. What is typed is kept until it was sent or
@@ -20,6 +21,7 @@ export const NO_PLAN = "This week's plan is used up. New builds wait until the w
 /** Why the words can't be sent right now, or undefined when they can. */
 function pastOf(shop: Shop, r: Req, gone: boolean): string | undefined {
   const kept = "What you typed is kept here.";
+  if (shop.planless) return NOT_HERE;
   if (shop.missing("plan")) return `This can't be sent while the plan can't be read. ${kept}`;
   if (gone) return `The request isn't in the list anymore. ${kept}`;
   if (isLeft(r)) return `The build of this was stopped, so nothing can be added to it right now. ${kept}`;

@@ -50,11 +50,16 @@ export interface AppEdge {
   to: string;
 }
 
+/** Why a project has no plan these pages can show, when that won't pass by itself. Its dashboard is where it goes on. */
+export type Planless = "not set up" | "no plan" | "older plan";
+
 /** Something the server could not read. The pages say so, so an empty list never reads as good news. */
 export interface AppGap {
   about: "plan" | "runs" | "logs" | "usage" | "code" | "computer" | "history";
-  /** One sentence: what is missing and why. */
+  /** What is missing and why, in a sentence or two. */
   said: string;
+  /** Only about the plan. Without it, or with a value the pages don't know, the plan just can't be read right now. */
+  why?: Planless;
 }
 
 export interface AppState {

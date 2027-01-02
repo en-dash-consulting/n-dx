@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import type { V2Tree } from "../../../../src/server/rex-gateway.js";
-import type { AppState } from "../../../../src/shared/index.js";
+import type { AppGap, AppState } from "../../../../src/shared/index.js";
 import type { RunLiveness } from "../../../../src/server/run-liveness.js";
 import type { JudgedRun } from "../../../../src/server/app/builds.js";
 import { answerOf, groupOf } from "../../../../src/server/app/group.js";
@@ -99,15 +99,19 @@ describe("the plan and its builds, answered", () => {
     ]);
   });
 
-  it.each<[string, PlanRead, string]>([
-    ["no plan", { of: "none" }, "This project has no plan yet."],
-    ["an old plan", { of: "old" }, "This project's plan is in an older format that this app can't show."],
+  it.each<[string, PlanRead, string, AppGap["why"]?]>([
+    ["a project without n-dx", { of: "unset" }, "n-dx isn't set up in this project yet. You can do that on its dashboard.", "not set up"],
+    ["no plan", { of: "none" }, "This project has no plan yet.", "no plan"],
+    [
+      "an old plan", { of: "old" },
+      "This project's plan is in an older format that these pages can't show. Its dashboard still shows it.", "older plan",
+    ],
     ["an unreadable plan", { of: "broken" }, "This project's plan could not be read."],
     ["one unread record", plan([change("a")], 1), "One record in this project's plan could not be read."],
     ["several unread records", plan([], 3), "3 records in this project's plan could not be read."],
-  ])("says so in one sentence for %s, and still names the project", (_, read, said) => {
+  ])("says so in one sentence for %s, and still names the project", (_, read, said, why) => {
     const answer = state(read);
-    expect(answer.gaps).toEqual([{ about: "plan", said }]);
+    expect(answer.gaps).toEqual([{ about: "plan", said, ...(why ? { why } : {}) }]);
     expect(answer.nodes[0]!.kind).toBe("project");
   });
 });

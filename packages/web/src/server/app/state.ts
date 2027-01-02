@@ -14,10 +14,13 @@ import { composeProduct, composeProject, type ProjectFacts } from "./product.js"
 import { composeRequests, readRequests, type Building, type PlanRequests } from "./requests.js";
 import type { TryingNow } from "./try-acts.js";
 
-/** What reading the plan came to. `unread` counts the records in it that could not be read. */
+/**
+ * What reading the plan came to. `unread` counts the records in it that could not be read. "unset": n-dx isn't set up in
+ * the project, so there is no plan either.
+ */
 export type PlanRead =
   | { of: "plan"; title: string; tree: V2Tree; unread: number }
-  | { of: "none" | "old" | "broken" };
+  | { of: "unset" | "none" | "old" | "broken" };
 
 /** The plan, read once: its product as a group, and its requests for {@link composeWork}. */
 export interface ReadPlan {
@@ -111,21 +114,25 @@ function logsGap(unread: number): string {
 
 /** What a person is told is missing from the plan. */
 function planGaps(read: PlanRead): AppGap[] {
-  const said = planGap(read);
-  return said ? [{ about: "plan", said }] : [];
+  const gap = planGap(read);
+  return gap ? [{ about: "plan", ...gap }] : [];
 }
 
-function planGap(read: PlanRead): string | null {
+function planGap(read: PlanRead): Omit<AppGap, "about"> | null {
   switch (read.of) {
+    case "unset":
+      return { said: "n-dx isn't set up in this project yet. You can do that on its dashboard.", why: "not set up" };
     case "none":
-      return "This project has no plan yet.";
+      return { said: "This project has no plan yet.", why: "no plan" };
     case "old":
-      return "This project's plan is in an older format that this app can't show.";
+      return {
+        said: "This project's plan is in an older format that these pages can't show. Its dashboard still shows it.", why: "older plan",
+      };
     case "broken":
-      return "This project's plan could not be read.";
+      return { said: "This project's plan could not be read." };
     case "plan":
-      if (read.unread === 1) return "One record in this project's plan could not be read.";
+      if (read.unread === 1) return { said: "One record in this project's plan could not be read." };
       // One with nothing in it was read too, so nothing is missing from it.
-      return read.unread > 1 ? `${read.unread} records in this project's plan could not be read.` : null;
+      return read.unread > 1 ? { said: `${read.unread} records in this project's plan could not be read.` } : null;
   }
 }

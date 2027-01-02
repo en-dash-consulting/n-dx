@@ -128,5 +128,12 @@ items:
     lastModified: "2027-01-01T22:12:54.128Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe97b757-2494-4cd9-876f-3dd6587e0109":
-    lastModified: "2027-01-02T07:44:20.318Z"
+    status: "completed"
+    startedAt: "2027-01-02T07:50:27.167Z"
+    completedAt: "2027-01-02T07:56:54.664Z"
+    endedAt: "2027-01-02T07:56:54.664Z"
+    activeIntervals: [{"end":"2027-01-02T07:56:54.664Z","start":"2027-01-02T07:50:27.167Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A plan gap says whether the project isn't set up, has no plan or has an older one, and the pages say so with a button to its dashboard."
+    lastModified: "2027-01-02T07:56:54.664Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

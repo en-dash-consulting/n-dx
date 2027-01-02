@@ -13,9 +13,10 @@ import { isLeft, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.
 import { useWhenDone } from "./on-its-way.js";
 import { useAct, Ways, type Acting } from "./refused.js";
 import { lackOf } from "./settle.js";
+import { NoPlan } from "./unread.js";
 import { NotSaved } from "./unsaved-list.js";
 import { askNew, discard, entryOf, isChanging, leftIn, saved, savedAs, useTyping, withOwn, type BringBack, type Entry } from "./unsaved.js";
-import { ago, brief, sentence } from "./words.js";
+import { ago, brief, NOT_HERE, sentence } from "./words.js";
 
 /*
  * BETWEEN ASKING AND A REQUEST. A mix-up costs nothing here and a whole build
@@ -37,7 +38,11 @@ function Start({ shop }: { shop: Shop }) {
   // A field with words in it is never taken away, nor one that is being emptied.
   if (!able && !said && !touched) {
     return (
-      <Page {...NEW} title={<Title>Ask for something</Title>} sub={why} actions={<Go to="/pending">See pending work</Go>}>
+      <Page
+        {...NEW} title={<Title>Ask for something</Title>} sub={shop.planless ? undefined : why}
+        actions={<Go to="/pending">See pending work</Go>}
+      >
+        <NoPlan shop={shop} />
         <NotSaved shop={shop} />
       </Page>
     );
@@ -50,9 +55,11 @@ function Start({ shop }: { shop: Shop }) {
     setTouched(true);
     type(words);
   };
-  const sub = able ? "You see what was understood before anything is saved." : `${why} What you typed is kept.`;
+  const cant = shop.planless ? NOT_HERE : `${why} What you typed is kept.`;
+  const sub = able ? "You see what was understood before anything is saved." : cant;
   return (
     <Page {...NEW} title={<Title>What do you want to build or change?</Title>} sub={sub}>
+      <NoPlan shop={shop} />
       <form className="nx-panel" onSubmit={ask}>
         <label htmlFor={id}>Say it in your own words</label>
         <textarea id={id} className="nx-field" rows={5} value={said} onChange={(e) => write(e.target.value)} />
@@ -92,14 +99,18 @@ function Asked({ shop, typed }: { shop: Shop; typed: Typed }) {
     setAt({ have: false });
   };
   const state = { shop, kept, keep, field, onField: setField };
-  if (at.have) return <Have {...state} locked={false} since={back ? <Discarded onBack={bringBack} /> : null} r={r ?? had.current} />;
+  const notHere = shop.planless ? <><NoPlan shop={shop} /><p role="status">{NOT_HERE}</p></> : null;
+  if (at.have) {
+    const since = <>{notHere}{back ? <Discarded onBack={bringBack} /> : null}</>;
+    return <Have {...state} locked={false} since={since} r={r ?? had.current} />;
+  }
   const drop = () => {
     last.current = undefined;
     setField({});
     setAt({ have: true, back: discard(entry, tab) });
   };
   const more = left.some((p) => p.of !== "words" || p.text !== typed.said);
-  return <One {...state} since={r ? <Since r={r} onDrop={more ? drop : undefined} /> : null} />;
+  return <One {...state} since={r ? <Since r={r} onDrop={more ? drop : undefined} /> : notHere} />;
 }
 
 /** These words were saved, by another way than this page. `onDrop`: more was typed here. */
@@ -180,8 +191,9 @@ const KEEP = "Keep what you typed";
 
 /** Words that are kept as an idea, with the details left for later. Some projects always go this way, so it reads as any other page. */
 function AsItIs(state: StateProps) {
+  const sub = state.shop.planless ? undefined : "You can save what you typed as it is, and agree on the details later.";
   return (
-    <Page {...NEW} title={<Title>{KEEP}</Title>} sub="You can save what you typed as it is, and agree on the details later.">
+    <Page {...NEW} title={<Title>{KEEP}</Title>} sub={sub}>
       <TypedWords {...state} />
       <Decide changing={isChanging(state.kept)}>
         <div className="nx-actions"><SaveAsItIs kept={state.kept} look="primary" /></div>

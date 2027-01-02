@@ -1,5 +1,5 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import type { AgreedLine, AppActName, WhereItIs } from "../contract.js";
+import type { AgreedLine, AppActName, Planless, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { splitOf, weekOf, type Rec, type Records } from "../domain/usage.js";
@@ -191,6 +191,9 @@ function nowOf(standing: Standing, steps: Step[], ai: Rec | undefined, trouble: 
   return working ? (working.log.at(-1)?.said ?? working.label) : "Starting";
 }
 
+/** The reasons these pages know. A newer server can have another. */
+const PLANLESS: Planless[] = ["not set up", "no plan", "older plan"];
+
 /** The newest build first. One that has not begun comes last. */
 const byStart = (a: Req, b: Req) => (b.runs[0]?.startedAt ?? "").localeCompare(a.runs[0]?.startedAt ?? "");
 
@@ -299,6 +302,8 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     now: said.now, heardAt: said.heardAt, gaps: said.gaps,
     /** What could not be read at all, so an empty list is not said to be good news. */
     missing: (about: Said["gaps"][number]["about"]) => said.gaps.some((x) => x.about === about),
+    /** Why there is no plan to show, when that won't pass by itself. The plan is `missing` then too. */
+    planless: said.gaps.map((x) => x.why).find((why) => why !== undefined && PLANLESS.includes(why)),
     /** Records of a kind that were left out of the answer, on top of the ones here. */
     more: (kind: keyof Said["more"]) => said.more[kind] ?? 0,
     /** Whether this server can do it for this project now. A button for anything else is not drawn. */

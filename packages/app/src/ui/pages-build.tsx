@@ -19,8 +19,8 @@ import { StepView, Still } from "./step-view.js";
 import { StopButton, useToldOf } from "./stopped.js";
 import { Story, storyOf } from "./story.js";
 import { StopApp } from "./try-it.js";
-import { Unread } from "./unread.js";
-import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
+import { NoPlan, Unread } from "./unread.js";
+import { count, countText, figure, goneLine, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
 /*
  * THE BUILDS, AND THE PAGE OF ONE. That page takes any request, whatever
@@ -94,8 +94,10 @@ export function Building({ context }: { context: Ctx }) {
   return (
     <Page
       narrow trail={[BUILDS, { label: "Not here" }]} title="This build isn't here"
-      sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/building">See all builds</Go>}
-    />
+      sub={goneLine(shop, gone)} actions={<Go to="/building">See all builds</Go>}
+    >
+      <NoPlan shop={shop} />
+    </Page>
   );
 }
 

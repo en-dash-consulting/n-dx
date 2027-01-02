@@ -15,9 +15,9 @@ import { Story, storyOf } from "./story.js";
 import { TryItPanel } from "./try-it.js";
 import { NO_PLAN, Tweak } from "./tweak.js";
 import { PutBack, Undo, waitsForPlan } from "./undo.js";
-import { Unread } from "./unread.js";
+import { NoPlan, Unread } from "./unread.js";
 import { tweaking } from "./unsaved.js";
-import { count, list, sentence, standingOf, whereItIs } from "./words.js";
+import { count, goneLine, list, sentence, standingOf, whereItIs } from "./words.js";
 
 /*
  * THE RESULT OF A REQUEST: what was agreed next to what the build made, and
@@ -45,8 +45,9 @@ function Opened({ shop, id, now }: { shop: Shop; id: string; now: Req | undefine
   return (
     <Page
       narrow trail={[BUILDS, { label: "Not here" }]} title="This result isn't here"
-      sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/about/changes">See what changed</Go>}
+      sub={goneLine(shop, gone)} actions={<Go to="/about/changes">See what changed</Go>}
     >
+      <NoPlan shop={shop} />
       <TryItPanel shop={shop} r={undefined} />
       {/* Always here: it draws nothing without words, and what was discarded can only be brought back while it stays. */}
       <Tweak gone shop={shop} r={nobody(id)} />
@@ -78,6 +79,7 @@ function One({ shop, r, gone }: { shop: Shop; r: Req; gone: boolean }) {
       )}
     >
       {gone ? <p className="nx-strip" role="status">This request isn't in the list anymore. This is what was here last.</p> : null}
+      <NoPlan shop={shop} />
       <Unread shop={shop} about={["runs"]} />
       {view === "trying" && r.trouble && !gone ? <Trouble shop={shop} r={besideOwn(r)} /> : null}
       <OwnFiles shop={shop} r={r} gone={gone} />

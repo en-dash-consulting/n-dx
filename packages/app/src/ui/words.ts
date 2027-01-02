@@ -4,6 +4,12 @@ import { isBarred, isLeft, isWrong, type Req, type Shop, type Standing } from ".
 
 /* The sentences more than one page says, so they are said the same way. */
 
+/** Said beside a field with words in it, in a project without a plan these pages can show. */
+export const NOT_HERE = "Asking isn't possible in this project. What you typed is kept.";
+/** Under the name of a page whose record isn't there. Without a plan to show, the page has `NoPlan` (unread.tsx) instead. */
+export const goneLine = ({ planless, missing }: Shop, gone: string) =>
+  (planless ? undefined : missing("plan") ? "The plan can't be read right now." : gone);
+
 const DAY = 86_400_000;
 /** Noon in Greenwich of the day it was here, so that every day is as long as the next, also when the clocks change. */
 const noon = (iso: string) => Date.parse(`${dayHere(iso)}T12:00:00Z`);

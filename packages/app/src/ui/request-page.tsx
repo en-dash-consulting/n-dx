@@ -11,7 +11,8 @@ import { OwnFiles } from "./own-files.js";
 import { lackOf } from "./settle.js";
 import { StopButton, useToldOf } from "./stopped.js";
 import { PutBack } from "./undo.js";
-import { ago, count, figure, sentence, standingOf, whereItIs, whereOf, whyNotInLine } from "./words.js";
+import { NoPlan } from "./unread.js";
+import { ago, count, figure, goneLine, sentence, standingOf, whereItIs, whereOf, whyNotInLine } from "./words.js";
 
 /*
  * A REQUEST'S OWN PAGE: what it is, when it is finished, and what stands
@@ -30,8 +31,10 @@ export function RequestPage({ context }: { context: Ctx }) {
     return (
       <Page
         narrow trail={[PENDING, { label: "Not here" }]} title="This request isn't here"
-        sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/pending">See pending work</Go>}
-      />
+        sub={goneLine(shop, gone)} actions={<Go to="/pending">See pending work</Go>}
+      >
+        <NoPlan shop={shop} />
+      </Page>
     );
   }
   return <Request key={r.id} shop={shop} r={r} />;

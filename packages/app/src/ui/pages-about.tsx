@@ -5,8 +5,8 @@ import { Button, Chip, Disclosure, Dot, Facts, Go, More, Page, Panel, Tick, useF
 import { pathOf, useShop, type Ctx, type Does, type Part, type Shop } from "./model.js";
 import { doesLine, MOST_PLOTS, ProductMap } from "./product-map.js";
 import { session, useSession } from "./session.js";
-import { Unread } from "./unread.js";
-import { ago, brief, count, sentencesOf } from "./words.js";
+import { NoPlan, Unread } from "./unread.js";
+import { ago, brief, count, goneLine, sentencesOf } from "./words.js";
 
 /*
  * WHAT THE PROJECT IS, part by part. A field nobody recorded has no row. The
@@ -41,7 +41,7 @@ export function About({ context }: { context: Ctx }) {
       <ProductMap parts={parts} />
       <Parts shop={shop} />
       <div className="nx-two">
-        <Lately shop={shop} />
+        {shop.planless ? null : <Lately shop={shop} />}
         <Careful shop={shop} />
       </div>
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
@@ -159,8 +159,10 @@ export function PartPage({ context }: { context: Ctx }) {
     return (
       <Page
         narrow trail={[about, { label: "Not here" }]} title="This part isn't here" actions={<Go to="/about">See the parts</Go>}
-        sub={shop.missing("plan") ? "The plan can't be read right now." : "It may have been removed, or left out of the project."}
-      />
+        sub={goneLine(shop, "It may have been removed, or left out of the project.")}
+      >
+        <NoPlan shop={shop} />
+      </Page>
     );
   }
   const pending = shop.pending.filter((r) => r.part?.id === part.id).length, works = part.does.filter((d) => d.state === "works");

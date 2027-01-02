@@ -1,5 +1,19 @@
-import type { AppEdge, AppNode, AppState } from "../src/contract.js";
+import type { AppEdge, AppNode, AppState, Planless } from "../src/contract.js";
 import { fixture } from "../src/source/fixture.js";
+
+/** What a server says of a project that has no plan these pages can show (packages/web/src/server/app/state.ts). */
+export const PLANLESS: Record<Planless, string> = {
+  "not set up": "n-dx isn't set up in this project yet. You can do that on its dashboard.",
+  "no plan": "This project has no plan yet.",
+  "older plan": "This project's plan is in an older format that these pages can't show. Its dashboard still shows it.",
+};
+const OF_A_PLAN = ["part", "ability", "rule", "request", "step", "review", "problem", "run", "save"];
+/** The invented project as its server answers for it then: what is known without a plan, and nothing to ask of it. */
+export function withoutPlan(why: Planless): AppState {
+  const nodes = fixture.nodes.filter((n) => !OF_A_PLAN.includes(n.kind)).map((n) => ({ ...n, firstKept: undefined }) as AppNode);
+  const here = new Set(nodes.map((n) => n.id)), edges = fixture.edges.filter((e) => here.has(e.from) && here.has(e.to));
+  return { ...fixture, nodes, edges, more: {}, can: [], gaps: [{ about: "plan", said: PLANLESS[why], why }] };
+}
 
 /* A project of any size, for tests of what a page does with a lot, with little and with nothing. */
 export interface Sizes { parts?: number; abilities?: number; pending?: number; kept?: number; older?: number }

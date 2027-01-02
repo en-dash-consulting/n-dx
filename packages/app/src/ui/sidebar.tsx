@@ -29,9 +29,12 @@ const SECTIONS: Record<string, { name: string; icon: IconName; /** It can't be h
   health: { name: "Project health", icon: "health" },
 };
 
-/** A section with nothing to be about is neither drawn nor offered: what needs the person, and a share of a plan that is recorded. */
-const canShow = (id: string, shop: Shop, waiting: Need[]) =>
-  (id === "needs" ? waiting.length > 0 : id !== "usage" || shop.plan !== undefined);
+/** A section with nothing to be about is neither drawn nor offered. `shop.plan` is an AI's plan for the week. */
+function canShow(id: string, shop: Shop, waiting: Need[]): boolean {
+  if (id === "needs") return waiting.length > 0;
+  if (id === "ideas" || id === "results") return !shop.planless;
+  return id !== "usage" || shop.plan !== undefined;
+}
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="nx-empty">{children}</p>;
 
