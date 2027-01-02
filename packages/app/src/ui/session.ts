@@ -20,6 +20,8 @@ export interface Session {
   /** Whether the Guide is open, and what was said in it. */
   guide: boolean;
   log: Said[];
+  /** What is typed in the Guide and not sent yet. Closing the Guide keeps it. */
+  typed: string;
   /** What to say in the corner, by the id of the need it is about. The newest first. */
   notices: string[];
   /** What was undone or stopped, or put `back`, each said in the corner until that is answered. The newest last. */
@@ -34,7 +36,7 @@ export interface Session {
 
 export const START: Session = {
   narrow: false, open: false, rail: false, shown: ["needs", "building", "projects", "computer"], closed: [], picking: false,
-  scheme: "dark", guide: false, log: [], notices: [], took: [], alone: false, calm: false, showing: {},
+  scheme: "dark", guide: false, log: [], typed: "", notices: [], took: [], alone: false, calm: false, showing: {},
 };
 
 let state: Session = START;

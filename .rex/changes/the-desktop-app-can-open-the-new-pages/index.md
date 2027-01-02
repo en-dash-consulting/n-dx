@@ -4,7 +4,7 @@ type: "change"
 title: "The desktop app can open the new pages"
 slug: "the-desktop-app-can-open-the-new-pages"
 summary: "A setting in the desktop app switches a project to the new look, and tells you when a build is ready even if the window is closed."
-intent: "Desktop comes first for the new look. It is a preview: off by default, one press to turn on and off, and the dashboard is one press away. Design: the prototype Ryan reviewed page by page (local copy at `.local_testing/prototype/`, not committed; its README says why each page is as it is). How it is built: `.local_testing/PLAN.md`. What goes between server and pages: `.local_testing/contract.ts`. Read all three first; PLAN.md wins on architecture."
+intent: "Desktop comes first for the new look. It is a preview: off by default, one press to turn on and off, and the dashboard is one press away. How it is built, and the rules every page and answer keeps to: `docs/architecture/desktop-new-look.md`. Read it first; it wins over any design note. What goes between server and pages: `packages/web/src/shared/app-contract.ts`, which the change before this one adds, and its copy `packages/app/src/contract.ts`. The look and the words of the pages come from the prototype Ryan reviewed page by page, `mockups/ndx-graview-desktop/` on the branch `feat/ui-ux-prototype-refinement-fa4275`; its README says why each page is as it is."
 acceptanceCriteria:
   - "With the new look off, the desktop app is exactly as it was"
   - "With it on, a project opens on the new pages in the whole window"

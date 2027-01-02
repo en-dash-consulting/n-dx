@@ -54,7 +54,8 @@ describe("preloads", () => {
   it("restate the IPC channel names exactly", () => {
     const shell = read("preload/shell.cts");
     for (const channel of [IPC.getState, IPC.command, IPC.state]) expect(shell).toContain(`"${channel}"`);
-    expect(read("preload/dashboard.cts")).toContain(`"${IPC.dashboardTheme}"`);
+    const dashboard = read("preload/dashboard.cts");
+    for (const channel of [IPC.dashboardTheme, IPC.pageCovered, IPC.uncoverPage]) expect(dashboard).toContain(`"${channel}"`);
   });
 
   it("expose no generic IPC and require nothing but electron", () => {
