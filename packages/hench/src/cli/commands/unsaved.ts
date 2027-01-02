@@ -18,7 +18,7 @@ import { resolve } from "node:path";
 import { askYesNoWithSuspendedSigint } from "../../agent/lifecycle/shared.js";
 import { operationName } from "../../process/git-operation.js";
 import { readKnownTree, UnsavedFilesUncheckedError } from "../../process/known-tree.js";
-import { asRefusal, FilesNotSaved, reasonOf,SavePointRefused, type RefusalCode } from "../../process/save-point-refusal.js";
+import { asRefusal, FilesNotSaved, reasonOf, SavePointRefused, type RefusalCode } from "../../process/save-point-refusal.js";
 import { aloneInFolder, refuseDuringBuild } from "../../process/save-points.js";
 import { isOfWorktree, readCopies, removeCopy, worktreeOf, type CopyList } from "../../process/unsaved-copy.js";
 import { countReplaced, putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";

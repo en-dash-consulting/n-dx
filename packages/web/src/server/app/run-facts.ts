@@ -159,7 +159,7 @@ export function mentionedIn(text: string, paths: readonly string[]): string[] {
   return paths.filter((path) => found.has(path));
 }
 
-/** The most reviewers hench starts.The field list is held to hench's own schema. */
+/** The most reviewers hench starts. The field list is held to hench's own schema. */
 const MOST_REVIEWERS = CONFIG_FIELD_META.find((f) => f.path === "quickReview.reviews")!.max!;
 
 /** Its review names a number of reviewers there can't be, so that part of it is left out. */

@@ -46,6 +46,7 @@ describe("why files were not saved", () => {
     ["hook-refused", /^The project's own check refused logo\.png/, [again]],
     ["hook-in-the-way", /^The app can't save logo\.png because of the project's own check\./, []],
     ["changed-meanwhile", /at the same moment/, [again]],
+    ["not-noted", /^logo\.png is saved in the project, but .* Try again\.$/, [saves("Try again", now)]],
     ["no-answer", /could not find out/, [again]],
     ["something new", /^n-dx could not save logo\.png\. Nothing was changed\.$/, [again]],
   ])("%s", (code, said, ways) => {
@@ -105,6 +106,11 @@ describe("the files the AI's last words name", () => {
   ])("%s", (text, named) => {
     expect(mentionedIn(text, paths)).toEqual(named);
   });
+
+  it("any sign in a name is only that sign", () => {
+    const odd = ["my-logo.png", "a+b (1) [x].txt", "$1^{2}|3.txt", "logo.png"];
+    for (const name of odd) expect(mentionedIn(`I need "${name}" first.`, odd)).toEqual([name]);
+  });
 });
 
 const RUN = { id: "r1", taskId: "c", status: "failed", startedAt: "2026-12-31T10:00:00.000Z", finishedAt: "2026-12-31T10:01:00.000Z" };
@@ -115,11 +121,11 @@ const copied = (commit?: string) => ({
 });
 
 describe("a build that did not finish", () => {
-  const request = (run: JudgedRun, unsaved: string[], asked?: Partial<AskedBuild>) => composeRequests(
+  const request = (run: JudgedRun, unsaved: string[], asked?: Partial<AskedBuild>, others: Record<string, AskedBuild> = {}) => composeRequests(
     readRequests(planOf({ product: [], changes: [{ type: "change", id: "c", title: "c", slug: "c", acceptanceCriteria: ["Works"] }] } as unknown as V2Tree), null), {
       runs: [run], today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown",
       unsaved: (path) => (unsaved.includes(path) ? { path, fingerprint: "now" } : undefined),
-      ...(asked ? { asked: new Map([["c", { is: "failed", step: "c", since: "", ...asked } as AskedBuild]]) } : {}),
+      ...(asked ? { asked: new Map([["c", { is: "failed", step: "c", since: "", ...asked } as AskedBuild], ...Object.entries(others)]) } : {}),
     },
   ).nodes[0]!;
 
@@ -137,6 +143,8 @@ describe("a build that did not finish", () => {
     expect(request(factsOf({ unsavedBefore, summary }), ["other.txt"])).not.toHaveProperty("toSave");
     expect(request(factsOf({ unsavedBefore, summary, unsavedTouched: ["logo.png"] }), ["logo.png"])).not.toHaveProperty("toSave");
     expect(request(factsOf({ unsavedBefore, summary }), ["logo.png"], { filesKept: ["logo.png"] })).not.toHaveProperty("toSave");
+    const other = { is: "failed", step: "d", since: "", filesKept: ["logo.png"] } as AskedBuild;
+    expect(request(factsOf({ unsavedBefore, summary }), ["logo.png"], {}, { d: other })).not.toHaveProperty("toSave");
     expect(request(factsOf({ unsavedBefore, summary, host: "another-computer" }), ["logo.png"])).not.toHaveProperty("toSave");
     expect(request(factsOf({ unsavedBefore, summary, status: "completed" }), ["logo.png"])).not.toHaveProperty("toSave");
   });

@@ -144,6 +144,12 @@ describe("while a build is there", () => {
     expect(await p.until(id, (r) => r.filesKept !== undefined)).not.toHaveProperty("toSave");
     const reply = no(await save(id, [{ path: "notes.txt", fingerprint: "any" }]));
     expect(reply.ways.map((way) => "act" in way && way.act)).toEqual(["files-back", "files-fine"]);
+
+    const other = await p.ask("Vouchers", ["Only"]);
+    p.repo.put("logo.png", "the picture\n");
+    p.says(dirty);
+    const { canSave, said } = no(await p.act("build-now", { id: other.id }));
+    expect([said, canSave?.files.map(({ path }) => path)]).toEqual([expect.any(String), ["logo.png"]]);
   });
 });
 

@@ -96,6 +96,40 @@ describe("saving files somebody added", () => {
     expect(r.git("status", "--porcelain").trim()).toBe("");
   });
 
+  it("keeps the mode of a program where git is set not to look at it", async () => {
+    r.put("tool.sh", "#!/bin/sh\n");
+    r.git("add", "tool.sh");
+    r.git("update-index", "--chmod=+x", "tool.sh");
+    r.git("commit", "-qm", "a program");
+    r.git("config", "core.fileMode", "false");
+    r.put("tool.sh", "#!/bin/sh\necho changed\n");
+    await saveFiles(r.dir, await shown("tool.sh"));
+    expect(committed("tool.sh")).toContain("changed");
+    expect([r.git("ls-tree", "HEAD", "tool.sh").slice(0, 6), inIndex("tool.sh").slice(0, 6)]).toEqual(["100755", "100755"]);
+  });
+
+  it.each(["--assume-unchanged", "--skip-worktree"])("does not list one that git was told not to look at, and saves it when it is named (%s)", async (mark) => {
+    r.git("update-index", mark, "keep.txt");
+    r.put("keep.txt", "mine\n");
+    expect((await listSavable(r.dir)).files).toEqual([]);
+    const { versions } = await refused(() => saveFiles(r.dir, [{ path: "keep.txt", fingerprint: "not known" }]));
+    await saveFiles(r.dir, versions);
+    expect([inCommit(), committed("keep.txt")]).toEqual([["keep.txt"], "mine\n"]);
+  });
+
+  it("is finished by a second try when git's list could not be written after the commit", async () => {
+    r.put("logo.png", "the picture\n");
+    const lock = join(r.commonDir(), "index.lock");
+    hook("post-commit", `touch '${lock}'`);
+    const refusal: unknown = await saveFiles(r.dir, await shown("logo.png")).catch((err: unknown) => err);
+    expect(refusal).toMatchObject({ code: "not-noted", files: ["logo.png"] });
+    const head = r.head();
+    expect(inCommit()).toEqual(["logo.png"]);
+    await rm(lock);
+    expect(await saveFiles(r.dir, (refusal as FilesNotSaved).versions)).toEqual({ commit: null, files: ["logo.png"] });
+    expect([r.head(), r.git("status", "--porcelain").trim()]).toEqual([head, ""]);
+  });
+
   it("has nothing left to do for one that was saved meanwhile", async () => {
     r.put("logo.png", "the picture\n");
     const files = await shown("logo.png");
@@ -274,6 +308,20 @@ describe("what it refuses, with nothing changed", () => {
     await saveFiles(r.dir, third.versions);
     expect(committed("keep.txt")).toBe(lines("keep", { 1: "edited since" }));
     expect(r.git("status", "--porcelain").trim()).toBe("");
+  });
+
+  it("one that changed since, without letting another staged version be replaced by the answer to that", async () => {
+    r.put("keep.txt", lines("keep", { 1: "staged" }));
+    r.git("add", "keep.txt");
+    r.put("keep.txt", lines("keep", { 1: "in the folder" }));
+    r.put("logo.png", "the picture\n");
+    const files = await shown("keep.txt", "logo.png");
+    for (const path of ["keep.txt", "logo.png"]) {
+      r.put(path, `${path}, edited since\n`);
+      const { code, versions } = await refused(() => saveFiles(r.dir, files));
+      expect([code, versions.map(({ staged }) => staged)]).toEqual(["changed-since", [undefined, undefined]]);
+      expect(await refused(() => saveFiles(r.dir, versions))).toMatchObject({ code: "staged-other", files: ["keep.txt"] });
+    }
   });
 
   it("one that is staged as deleted and is there again, until that is named", async () => {
