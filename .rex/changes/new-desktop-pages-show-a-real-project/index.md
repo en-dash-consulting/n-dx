@@ -4,7 +4,7 @@ type: "change"
 title: "New desktop pages show a real project the way a newcomer reads it"
 slug: "new-desktop-pages-show-a-real-project"
 summary: "The redesigned pages (home, about, pending work, building, health, usage, this computer), built on Graview and filled from the project's real records."
-intent: "Builds the pages of the reviewed prototype as a private package, `@n-dx/app`, served by the project's own server at `/app/`. Nothing links to it from the dashboard; the desktop app opens it in a later change. Design: the prototype Ryan reviewed page by page (local copy at `.local_testing/prototype/`, not committed; its README says why each page is as it is). How it is built: `.local_testing/PLAN.md`. What goes between server and pages: `.local_testing/contract.ts`. Read all three first; PLAN.md wins on architecture."
+intent: "Builds the pages of the reviewed prototype as a private package, `@n-dx/app`, served by the project's own server at `/app/`. Nothing links to it from the dashboard; the desktop app opens it in a later change. How it is built, and the rules every page and answer keeps to: `docs/architecture/desktop-new-look.md`. Read it first; it wins over any design note. What goes between server and pages: `packages/web/src/shared/app-contract.ts`, which the change before this one adds, and its copy `packages/app/src/contract.ts`. The look and the words of the pages come from the prototype Ryan reviewed page by page, `mockups/ndx-graview-desktop/` on the branch `feat/ui-ux-prototype-refinement-fa4275`; its README says why each page is as it is."
 acceptanceCriteria:
   - "Opening /app/ on a real project draws every page from its records, with no sample data in the build"
   - "A page whose records are missing says what is missing"
