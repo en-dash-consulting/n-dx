@@ -83,6 +83,16 @@ items:
     resolutionDetail: "Files in ignored folders are read at the start of a --keep-unsaved build and compared everywhere single ignored files are; what ignored files hold right before a pre-commit hook counts for that commit."
     lastModified: "2027-01-02T06:36:23.494Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4f32a91b-2819-47b7-8d12-86fbfd8666f3":
+    status: "completed"
+    startedAt: "2027-01-02T09:55:30.958Z"
+    completedAt: "2027-01-02T10:05:24.182Z"
+    endedAt: "2027-01-02T10:05:24.182Z"
+    activeIntervals: [{"end":"2027-01-02T10:05:24.182Z","start":"2027-01-02T09:55:30.958Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Clean-up settings go through GIT_CONFIG_PARAMETERS for calls with their own index; wasStopped knows the output limit and outside signals."
+    lastModified: "2027-01-02T10:05:24.182Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0":
     status: "completed"
     startedAt: "2026-12-31T21:17:13.740Z"
@@ -105,7 +115,7 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bd1df2b-44d4-4ebc-b1c2-349a7f0b73ca":
     createdAt: "2026-12-31T20:38:13.155Z"
-    lastModified: "2027-01-02T07:55:17.556Z"
+    lastModified: "2027-01-02T09:54:56.813Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bf33b23-6143-4029-a9ae-f2465f2bc864":
     lastModified: "2026-12-31T20:39:30.830Z"
