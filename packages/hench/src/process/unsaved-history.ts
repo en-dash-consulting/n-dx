@@ -186,10 +186,11 @@ export async function committedAmong(root: string, objects: readonly string[], t
     const args = ["log", "-1", "-m", "--format=%H", `--find-object=${objects[0]}`, "--stdin"];
     return new Set((await readList(root, args, undefined, from)).length > 0 ? objects : []);
   }
-  const args = ["rev-list", "--objects", "--no-object-names", "--ignore-missing", "--stdin"];
+  // A partial clone has not every old blob. Git would fetch each, and so it only names them, with a `?` in front.
+  const args = ["rev-list", "--objects", "--no-object-names", "--ignore-missing", "--missing=print", "--stdin"];
   const [listed = ""] = await readList(root, args, undefined, from, HISTORY_BUFFER);
   const held = new Set(listed.split("\n"));
-  return new Set(objects.filter((object) => held.has(object)));
+  return new Set(objects.filter((object) => held.has(object) || held.has(`?${object}`)));
 }
 
 export type ObjectFormat = "sha1" | "sha256";

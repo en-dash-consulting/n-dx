@@ -232,15 +232,22 @@ export class CommitLook {
     throw new CommitRefusedError(formatOnlyStaged([...this.kept.values()].map(({ name }) => name)));
   }
 
-  /** Those of the objects that the person's file, or the one it leads to, still holds, in any form git has for it. */
+  /**
+   * Those of the objects that the person's file, or the one it leads to, still holds, in any form git has for it, or
+   * that another unsaved or ignored file of theirs holds.
+   */
   private async stillHeld(root: string, originals: ReadonlyMap<string, string>): Promise<Set<string>> {
     const held = new Set<string>();
     if (originals.size === 0) return held;
     const format = await readObjectFormat(root);
-    const files = await readableFiles(root, [...new Set(originals.values())], stat);
-    const asCommitted = await objectsByPath(root, files, format).catch(() => new Map<string, string[]>());
-    const inFile = new Map<string, readonly string[]>();
-    for (const path of files) inFile.set(path, [...await objectsOfFile(join(root, path), format) ?? [], ...asCommitted.get(path) ?? []]);
+    const readNow = async (paths: Iterable<string>): Promise<Map<string, readonly string[]>> => {
+      const files = await readableFiles(root, [...new Set(paths)], stat);
+      const asCommitted = await objectsByPath(root, files, format).catch(() => new Map<string, string[]>());
+      const inFile = new Map<string, readonly string[]>();
+      for (const path of files) inFile.set(path, [...await objectsOfFile(join(root, path), format) ?? [], ...asCommitted.get(path) ?? []]);
+      return inFile;
+    };
+    const inFile = await readNow(originals.values());
     const read = [keepUnsavedStart(this.projectDir)?.ignored, this.beforeHooks];
     for (const [object, original] of originals) {
       const isForm = (one: string): boolean =>
@@ -249,6 +256,19 @@ export class CommitLook {
         || await objectOfText(join(root, original), format) === object;
       if (isHeld) held.add(object);
     }
+    const missing = [...originals].filter(([object]) => !held.has(object));
+    if (missing.length === 0) return held;
+    // An original is only one of the files that held the same.
+    const changed = new Set(missing.map(([, original]) => original));
+    const others = new Set(this.recorded.map(({ path }) => path));
+    for (const contents of read) {
+      for (const paths of contents?.holders.values() ?? []) {
+        if (paths.some((path) => changed.has(path))) for (const path of paths) others.add(path);
+      }
+    }
+    const inOthers = new Set<string | undefined>([...(await readNow(others)).values()].flat());
+    for (const path of others) inOthers.add(await objectOfText(join(root, path), format));
+    for (const [object] of missing) if (inOthers.has(object)) held.add(object);
     return held;
   }
 
