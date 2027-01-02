@@ -100,6 +100,19 @@ export interface SpendCapLimits {
 
 const usd = (n: number): string => `$${n.toFixed(2)}`;
 
+/** How far below a cap, as a share of it, spend still counts as having reached it. */
+const CAP_TOLERANCE = 1e-9;
+
+/**
+ * Whether spend has reached a cap. Spend is a sum of floating-point prices, so
+ * spend equal to the cap can total slightly less. The tolerance is relative
+ * because every price is positive, which keeps the sum's error proportional to
+ * the sum.
+ */
+function hasReachedCap(spentUsd: number, capUsd: number): boolean {
+  return spentUsd >= capUsd * (1 - CAP_TOLERANCE);
+}
+
 /**
  * Compare spend against the caps. A cap is reached at equality: a run that has
  * spent its whole allowance does not get another session.
@@ -109,7 +122,7 @@ export function checkSpendCaps(
   spend: { runUsd: number; dayUsd?: number },
 ): SpendCapExceeded | undefined {
   const perRun = limits.maxCostUsdPerRun ?? 0;
-  if (perRun > 0 && spend.runUsd >= perRun) {
+  if (perRun > 0 && hasReachedCap(spend.runUsd, perRun)) {
     return {
       cap: "maxCostUsdPerRun",
       limitUsd: perRun,
@@ -120,7 +133,7 @@ export function checkSpendCaps(
     };
   }
   const perDay = limits.maxCostUsdPerDay ?? 0;
-  if (perDay > 0 && spend.dayUsd !== undefined && spend.dayUsd >= perDay) {
+  if (perDay > 0 && spend.dayUsd !== undefined && hasReachedCap(spend.dayUsd, perDay)) {
     return {
       cap: "maxCostUsdPerDay",
       limitUsd: perDay,

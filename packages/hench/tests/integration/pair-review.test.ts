@@ -18,7 +18,8 @@ import {
 import { messageLine, sumRows, usageResultLine, withCacheSplit } from "../helpers/claude-usage-streams.js";
 import { loadConfig, saveConfig } from "../../src/store/config.js";
 import { loadRun, saveRun } from "../../src/store/runs.js";
-import type { RunRecord } from "../../src/schema/index.js";
+import { priceRunUsage } from "../../src/prd/llm-gateway.js";
+import type { HenchConfig, RunRecord } from "../../src/schema/index.js";
 import type { ReviewFinding } from "../../src/agent/analysis/adversarial-review.js";
 
 /**
@@ -371,26 +372,36 @@ describe("cliLoop — pair review", () => {
     });
   });
 
-  describe("token totals under heartbeats", () => {
-    type Counts = [input: number, output: number, cacheWrite: number, cacheRead: number];
-    // Every figure is distinct, so a session lost or counted twice shows.
-    const WORK: Counts = [11, 101, 1_009, 10_007];
-    const RETRY: Counts = [13, 211, 2_003, 20_011];
-    const FIX: Counts = [17, 307, 3_001, 30_011];
+  type Counts = [input: number, output: number, cacheWrite: number, cacheRead: number];
+  // Every figure is distinct, so a session lost or counted twice shows.
+  const WORK: Counts = [11, 101, 1_009, 10_007];
+  const RETRY: Counts = [13, 211, 2_003, 20_011];
+  const FIX: Counts = [17, 307, 3_001, 30_011];
 
-    /** A session whose cache writes are all 1-hour: one message, and the result line that completes it. */
-    const claudeSession = (id: string, turns: number, [input, output, write, read]: Counts): object[] => [
-      initLine(id),
-      withCacheSplit(messageLine(`msg-${id}`, [input, 1, write, read])),
-      withCacheSplit(usageResultLine(turns, [input, output, write, read])),
-    ];
-    const claudeUsage = (...sessions: Counts[]) => {
-      const sum = (at: number): number => sessions.reduce((total, counts) => total + counts[at]!, 0);
-      return {
-        input: sum(0), output: sum(1), cacheCreationInput: sum(2), cacheCreation1hInput: sum(2), cacheReadInput: sum(3),
-      };
+  /** A session whose cache writes are all 1-hour: one message, and the result line that completes it. */
+  const claudeSession = (id: string, turns: number, [input, output, write, read]: Counts): object[] => [
+    initLine(id),
+    withCacheSplit(messageLine(`msg-${id}`, [input, 1, write, read])),
+    withCacheSplit(usageResultLine(turns, [input, output, write, read])),
+  ];
+  const claudeUsage = (...sessions: Counts[]) => {
+    const sum = (at: number): number => sessions.reduce((total, counts) => total + counts[at]!, 0);
+    return {
+      input: sum(0), output: sum(1), cacheCreationInput: sum(2), cacheCreation1hInput: sum(2), cacheReadInput: sum(3),
     };
+  };
+  /** A reviewer's session. Codex counts cached input inside its input. */
+  const codexSession = (input: number, cached: number, output: number): object[] => [
+    { type: "thread.started", thread_id: `review-${input}` },
+    { type: "item.completed", item: { type: "agent_message", text: "Report written." } },
+    { type: "turn.completed", usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } },
+  ];
+  const commitsFix = (): void => {
+    writeFileSync(join(projectDir, "feature.ts"), "export const feature = 0;\n", "utf-8");
+    execFileSync("git", ["commit", "-am", "fix: feature 0"], { cwd: projectDir, stdio: "ignore" });
+  };
 
+  describe("token totals under heartbeats", () => {
     let beat: () => Promise<void>;
     let beats: RunRecord[];
 
@@ -420,15 +431,7 @@ describe("cliLoop — pair review", () => {
       return { lines, code, beforeClose: () => beat() };
     };
     const reviews = (findings: ReviewFinding[], input: number, cached: number, output: number): ScriptedTurn =>
-      beating(reviewerReports(findings), [
-        { type: "thread.started", thread_id: `review-${input}` },
-        { type: "item.completed", item: { type: "agent_message", text: "Report written." } },
-        { type: "turn.completed", usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } },
-      ]);
-    const commitsFix = (): void => {
-      writeFileSync(join(projectDir, "feature.ts"), "export const feature = 0;\n", "utf-8");
-      execFileSync("git", ["commit", "-am", "fix: feature 0"], { cwd: projectDir, stdio: "ignore" });
-    };
+      beating(reviewerReports(findings), codexSession(input, cached, output));
 
     it.each([["event pipeline", true], ["legacy path", false]])(
       "keeps every review and fix session in the saved total (%s)",
@@ -497,6 +500,152 @@ describe("cliLoop — pair review", () => {
       expect(sumRows(saved.turnTokenUsage ?? [])).toEqual(claudeUsage(WORK, RETRY));
       expect(saved.turns).toBe(7);
     });
+  });
+
+  describe("spend caps", () => {
+    const EXECUTOR = "claude-opus-5-6";
+    const REVIEWER = "gpt-5.5";
+    const price = (model: string, tokenUsage: RunRecord["tokenUsage"]): number =>
+      priceRunUsage({ model, tokenUsage }).totalRaw;
+    const beforeFix = price(EXECUTOR, claudeUsage(WORK)) +
+      price(REVIEWER, { input: 50_021 - 40_009, output: 503, cacheReadInput: 40_009 });
+    const afterFix = beforeFix + price(EXECUTOR, claudeUsage(FIX));
+    // Above float noise, and below the price of any session.
+    const MARGIN = 1e-6;
+
+    const turn = (act: (call: CliInvocation) => unknown, lines: object[]): ScriptedTurn => (call) => {
+      act(call);
+      return { lines };
+    };
+
+    // Before the outer teardown, and after a failed test too.
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    interface FirstSessions { work: Counts; review: Parameters<typeof codexSession>; fix: Counts }
+
+    /** Executor, review, fix, second review: as many of them as the caps let start. */
+    async function runCapped(
+      caps: Partial<HenchConfig>,
+      { work, review, fix }: FirstSessions = { work: WORK, review: [50_021, 40_009, 503], fix: FIX },
+    ) {
+      writeFileSync(join(projectDir, ".n-dx.json"), JSON.stringify({
+        llm: { vendor: "claude", claude: { model: EXECUTOR }, codex: { reviewModel: REVIEWER } },
+      }));
+      await saveConfig(henchDir, { ...(await loadConfig(henchDir)), ...caps });
+      cli.script(
+        turn(workCommits, claudeSession(WORK_SESSION, 3, work)),
+        turn(reviewerReports([MUST_FIX]), codexSession(...review)),
+        turn(commitsFix, claudeSession("sess-fix-pair", 5, fix)),
+        turn(reviewerReports([]), codexSession(70_001, 60_013, 701)),
+      );
+      const { run } = await runLoop({ model: EXECUTOR });
+      expect(run.model).toBe(EXECUTOR);
+      return { run, sessions: cli.invocations.length };
+    }
+
+    it("uses an executor and a reviewer with different known prices", () => {
+      const tokenUsage = { input: 1_000, output: 1_000 };
+      expect(priceRunUsage({ model: EXECUTOR, tokenUsage }).known).toBe(true);
+      expect(priceRunUsage({ model: REVIEWER, tokenUsage }).known).toBe(true);
+      expect(price(EXECUTOR, tokenUsage)).not.toBe(price(REVIEWER, tokenUsage));
+    });
+
+    it("does not start the fix when the cap is just below the executor plus the first review", async () => {
+      const { run, sessions } = await runCapped({ maxCostUsdPerRun: beforeFix - MARGIN });
+
+      expect(sessions).toBe(2);
+      expect(run.status).toBe("failed");
+      expect(run.reviewRounds).toMatchObject([{ verdict: "executor-failed" }]);
+    });
+
+    it("starts the fix just above that, but not the second review once the fix passes the cap", async () => {
+      const { run, sessions } = await runCapped({ maxCostUsdPerRun: beforeFix + MARGIN });
+
+      expect(sessions).toBe(3);
+      expect(run.status).toBe("failed");
+      expect(run.reviewRounds).toMatchObject([{ verdict: "reviewer-failed" }]);
+      expect(run.review).toMatchObject({
+        failed: "spawn-failed",
+        detail: expect.stringContaining("hench.maxCostUsdPerRun"),
+      });
+    });
+
+    it("does not start the second review when the cap is just below all three sessions", async () => {
+      const { sessions } = await runCapped({ maxCostUsdPerRun: afterFix - MARGIN });
+
+      expect(sessions).toBe(3);
+    });
+
+    it("starts the second review when the cap is just above all three sessions", async () => {
+      const { run, sessions } = await runCapped({ maxCostUsdPerRun: afterFix + MARGIN });
+
+      expect(sessions).toBe(4);
+      expect(run.status).toBe("completed");
+      // The reviews' share only: the fix is the run's own work.
+      expect(run.reviewSpend).toEqual({
+        turns: 2,
+        input: 50_021 - 40_009 + (70_001 - 60_013),
+        output: 503 + 701,
+        cacheCreationInput: 0,
+        cacheReadInput: 40_009 + 60_013,
+      });
+    });
+
+    it.each([["below", -MARGIN, 3], ["above", MARGIN, 4]])(
+      "counts the fix against the daily cap (cap just %s the day's spend)",
+      async (_side, margin, expected) => {
+        // Held at noon: past a real midnight, the earlier run would leave the day's spend.
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date().setHours(12, 0, 0, 0));
+        const earlier: RunRecord = {
+          id: "earlier-run",
+          taskId: "other",
+          taskTitle: "Other",
+          startedAt: new Date().toISOString(),
+          status: "completed",
+          turns: 1,
+          tokenUsage: { input: 100_003, output: 0 },
+          toolCalls: [],
+          model: EXECUTOR,
+        };
+        await saveRun(henchDir, earlier);
+        const daySpend = price(EXECUTOR, earlier.tokenUsage) + afterFix;
+
+        const { run, sessions } = await runCapped({ maxCostUsdPerDay: daySpend + margin });
+
+        expect(sessions).toBe(expected);
+        expect(run.status).toBe(expected === 4 ? "completed" : "failed");
+      },
+    );
+
+    it.each(["maxCostUsdPerRun", "maxCostUsdPerDay"] as const)(
+      "does not start the second review when the three sessions cost exactly %s",
+      async (cap) => {
+        const CAP_USD = 0.5;
+        // $0.06, $0.21 and $0.23.
+        const exact: FirstSessions = {
+          work: [14_000, 200, 0, 0],
+          review: [38_400, 0, 600],
+          fix: [56_500, 200, 0, 0],
+        };
+        // Added as the loop adds them: the charged sessions first, then the executor's attempts.
+        const charged = price(REVIEWER, { input: 38_400, output: 600 }) + price(EXECUTOR, claudeUsage(exact.fix));
+        const spent = price(EXECUTOR, claudeUsage(exact.work)) + charged;
+        expect(spent, "prices changed: pick counts whose sum falls just below the cap").toBeLessThan(CAP_USD);
+        expect(spent, "prices changed: pick counts that cost exactly the cap").toBeCloseTo(CAP_USD, 12);
+
+        const { run, sessions } = await runCapped({ [cap]: CAP_USD }, exact);
+
+        expect(sessions).toBe(3);
+        expect(run.status).toBe("failed");
+        expect(run.review).toMatchObject({
+          failed: "spawn-failed",
+          detail: expect.stringContaining(`hench.${cap}`),
+        });
+      },
+    );
   });
 
   it("preserves a rejected reviewer pin and reports the authentication choice", async () => {
