@@ -293,7 +293,9 @@ passwords.
 - n-dx looks at what its commit would hold after the `pre-commit` hooks and
   before git makes it. What a hook added of a file that was unsaved or ignored,
   also under another name, is taken out, and the run says so. A tracked file that
-  got such content is committed as n-dx had it before the hook.
+  got such content is committed as n-dx had it before the hook. A copy the build
+  itself made is in none of n-dx's commits, also not in the one of a review's
+  repairs or in the one `hench.commitMsgTimeoutMs` makes: git gets no such commit.
 - When a hook staged such a version and no file holds it any more, n-dx does not
   commit: the run fails, names it, and it stays staged. The run also fails
   without a commit when n-dx cannot finish that look.

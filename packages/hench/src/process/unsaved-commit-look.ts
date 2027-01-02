@@ -3,7 +3,8 @@
  * makes it. A hook can stage anything, and a commit that held a person's file
  * for a moment stays in git's local history. So what the index holds after the
  * hooks is compared with what n-dx handed to git, and what was the person's
- * alone is put back to that.
+ * alone is put back to that. What n-dx hands to git is looked at first: the
+ * agent can have made or staged a copy itself, and then there is no commit.
  *
  * Only the index counts, never the file on disk: git makes the commit from it.
  *
@@ -20,10 +21,10 @@ import { execCheckedGit, execGitMutation, type CheckedGitOptions } from "./git-m
 import { heldByIndexOnly, objectsInFile } from "./index-only.js";
 import { realIndexPath, withScratchIndex } from "./scratch-index.js";
 import { readTreeFacts } from "./tree-files.js";
-import { LIST_BUFFER, readIndexEntries, recordedPaths } from "./unsaved-files.js";
+import { LIST_BUFFER, readCommitEntries, readIndexEntries, recordedPaths } from "./unsaved-files.js";
 import { readObjectFormat } from "./unsaved-history.js";
 import { wasIgnored } from "./unsaved-ignored.js";
-import { formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
+import { formatNotHanded, formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
 import { draftOf, keepUnsavedStart } from "./unsaved-start.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -78,17 +79,25 @@ export class CommitLook {
   /** What hooks staged that is in no file: no commit takes it, and it stays staged. */
   private readonly kept = new Map<string, string>();
 
+  /**
+   * @param own Planning files n-dx means to commit. They were unsaved as well, so
+   *   one that holds the same as another unsaved file is no copy of it.
+   */
   constructor(
     private readonly projectDir: string,
     private readonly recorded: ReadonlyArray<Pick<UnsavedFile, "path"> & Partial<UnsavedFile>>,
+    private readonly own: readonly string[] = [],
   ) {}
 
-  /** Remember what git gets, and have the commit looked at when a hook can change that. */
+  /** Look at what git gets, remember it, and have the commit looked at again when a hook can change that. */
   readonly handOver: HandOver = async (what) => {
-    if (!await hasPreCommitHook(this.projectDir)) return {};
     const { root } = await this.orRefuse(() => readTreeFacts(this.projectDir));
     const handed = await this.orRefuse(() =>
       "paths" in what ? entriesOfPaths(this.projectDir, root, what.paths) : entriesIn(root, what.env));
+    const theirs = await this.orRefuse(() => this.theirsAmong(root, handed));
+    // A failed commit like any other: whether the build fails for it is for its own check of the folder to say.
+    if (theirs.length > 0) throw new Error(formatNotHanded(theirs));
+    if (!await hasPreCommitHook(this.projectDir)) return {};
     return { beforeCommit: (indexFile) => this.orRefuse(() => this.look(root, handed, resolve(root, indexFile))) };
   };
 
@@ -119,12 +128,34 @@ export class CommitLook {
     return keepUnsavedStart(this.projectDir)?.ignored.held.get(object) ?? await draftOf(this.projectDir, object);
   }
 
+  /** Whether a path itself was unsaved or ignored when the build started. */
+  private namedPaths(): (path: string) => boolean {
+    const ignored = keepUnsavedStart(this.projectDir)?.ignored;
+    const isTheirs = recordedPaths(this.recorded);
+    return (path) => isTheirs(path) || (ignored !== undefined && wasIgnored(ignored, path));
+  }
+
+  /** What a commit made from `handed` would add that was the person's alone. */
+  private async theirsAmong(root: string, handed: Entries): Promise<string[]> {
+    const start = keepUnsavedStart(this.projectDir);
+    const isNamed = this.namedPaths();
+    const committed = await readCommitEntries(root, getCurrentHead(root));
+    const names: string[] = [];
+    for (const [path, entry] of handed) {
+      if (entry === committed.get(path)) continue;
+      const object = objectIn(entry);
+      const original = this.own.includes(path) ? start?.ignored.held.get(object) : await this.originalOf(object);
+      if (isNamed(path)) names.push(path);
+      else if (original !== undefined) names.push(sameAs(path, original));
+    }
+    return names;
+  }
+
   private async look(root: string, handed: Entries, indexFile: string): Promise<void> {
     const env = { ...process.env, GIT_INDEX_FILE: indexFile };
     const now = await entriesIn(root, env);
-    const ignored = keepUnsavedStart(this.projectDir)?.ignored;
     const isTheirs = recordedPaths(this.recorded);
-    const isNamed = (path: string): boolean => isTheirs(path) || (ignored !== undefined && wasIgnored(ignored, path));
+    const isNamed = this.namedPaths();
     /** Paths to put back, each with the person's file whose content it has. */
     const swept = new Map<string, string | undefined>();
     for (const path of new Set([...now.keys(), ...handed.keys()])) {

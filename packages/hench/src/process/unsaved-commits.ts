@@ -155,7 +155,7 @@ export async function commitAndSettle(
     for (const commit of made) if (await isOwn(commit)) return true;
     return false;
   };
-  const look = new CommitLook(projectDir, recorded);
+  const look = new CommitLook(projectDir, recorded, opts.own);
   const start = keepUnsavedStart(projectDir);
   if (start) start.settling = { before };
   try {

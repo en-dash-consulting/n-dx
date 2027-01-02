@@ -71,6 +71,10 @@ export function formatOnlyStaged(names: readonly string[]): string {
     "n-dx did not commit, and left them staged. Save them somewhere before you unstage them.";
 }
 
+/** The build's own work holds what was the person's alone, so n-dx does not hand it to git. */
+export const formatNotHanded = (names: readonly string[]): string =>
+  `the commit would hold what was unsaved or ignored before the build: ${names.join(", ")}`;
+
 /** n-dx could not say what its commit would hold. */
 export function formatNotLookedAt(reason: string): string {
   return `⚠ n-dx could not check what its commit would hold, so it did not commit. The work is still in the folder. The reason: ${reason}`;

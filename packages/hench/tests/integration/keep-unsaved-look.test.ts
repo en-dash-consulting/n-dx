@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
+import type { RunRecord } from "../../src/schema/index.js";
 
 /**
  * A `--keep-unsaved` run looks at what a commit would hold before git makes it,
@@ -120,6 +121,48 @@ describe("a file of the person's that a hook adds is in no commit git ever made"
     expect(p.read(".git/order")).toBe("mine\n");
     expect(blobsEverCommitted()).not.toContain(idOf("secret.env"));
     expect(blobsEverCommitted()).not.toContain(idOf("notes.txt"));
+  });
+});
+
+describe("a copy the build made is not in a commit n-dx makes before its own check either", () => {
+  const COPIES = [["secret.env", SECRET], ["notes.txt", "the person's notes\n"]] as const;
+
+  it.each(COPIES)("when it is among the review's repairs (%s)", async (original, content) => {
+    p.leaveUnsavedFiles();
+    const unsavedBefore = await p.start();
+    const from = p.head();
+    const { commitReviewRepairsIfNeeded } = await import("../../src/agent/lifecycle/shared.js");
+    p.put("app.txt", "repaired\n");
+    p.put("copy.txt", content);
+    const record = { id: "run-1", taskId: "task-1", unsavedBefore, review: { repairedFiles: ["app.txt", "copy.txt"] } };
+
+    await expect(commitReviewRepairsIfNeeded(p.projectDir, record as unknown as RunRecord))
+      .rejects.toThrow(`copy.txt (it holds the same as ${original})`);
+
+    expect(p.head()).toBe(from);
+    expect(blobsEverCommitted()).not.toContain(idOf("copy.txt"));
+    expect(p.read("app.txt")).toBe("repaired\n");
+    await p.end();
+  });
+
+  it.each(COPIES)("when the agent staged it and the commit timer runs out (%s)", async (original, content) => {
+    p.leaveUnsavedFiles();
+    const unsavedBefore = await p.start();
+    const from = p.head();
+    const { startCommitMsgWatcher } = await import("../../src/agent/lifecycle/commit-msg-watcher.js");
+    p.put("app.txt", "the run's change\n");
+    p.put("copy.txt", content);
+    p.git("add", "app.txt", "copy.txt");
+    const watcher = startCommitMsgWatcher({ projectDir: p.projectDir, timeoutMs: 1, unsavedBefore });
+    p.put(".hench-commit-msg.txt", "feat: the app\n");
+
+    await vi.waitFor(() => expect(p.output()).toContain("Auto-commit"), { timeout: 20_000 });
+    watcher.cancel();
+
+    expect(p.output()).toContain(`copy.txt (it holds the same as ${original})`);
+    expect([watcher.didAutoCommit(), p.head()]).toEqual([false, from]);
+    expect(blobsEverCommitted()).not.toContain(idOf("copy.txt"));
+    await p.end();
   });
 });
 
