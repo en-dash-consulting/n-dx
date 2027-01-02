@@ -395,6 +395,41 @@ describe("stop-build and carry-on", () => {
     expect((await p.request(id)).filesKept).toBeUndefined();
   });
 
+  it("says that the person's own file ended the build, before and after it is put back", async () => {
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.repo.put("notes.txt", "mine\n");
+    p.says({ steps: { [steps[0]!]: { writes: { "notes.txt": "better\n" }, then: "fails" } } });
+    await p.act("build-now", { id, without: ["unsaved-work"] });
+    const trouble = "The build stopped because notes.txt, a file of your own, changed while it was running.";
+    expect(await p.until(id, (r) => r.filesKept !== undefined && r.stage === "ready"))
+      .toMatchObject({ trouble, troubleWhy: expect.stringMatching(/^notes\.txt.* n-dx kept a copy/) });
+    expect(await p.act("files-back", { id })).toEqual({ ok: true, id });
+    expect(await p.request(id)).toMatchObject({
+      trouble, troubleWhy: "You had not saved it yet, and a build has to leave such files as they are.",
+    });
+  });
+
+  it("is one build, and not one that starts, while it is being stopped", async () => {
+    const { id, steps } = await p.ask("Gift cards");
+    p.says({ steps: { [steps[0]!]: { writes: { "app.txt": "half\n" }, then: "waits" } } });
+    await p.act("build-now", { id });
+    await isRunning(id);
+    let goOn!: () => void;
+    const held = new Promise<void>((resolve) => { goOn = resolve; }), endAll = processes.endAll;
+    const ending = vi.spyOn(processes, "endAll").mockImplementationOnce(async (...args) => {
+      await held;
+      return endAll(...args);
+    });
+    const stop = p.act("stop-build", { id });
+    await vi.waitFor(() => expect(ending).toHaveBeenCalled(), { timeout: 20_000 });
+    const phase = buildOf(p.ctx, id)?.phase, { nodes } = await p.state();
+    goOn();
+    expect(await stop).toEqual({ ok: true, id });
+    expect(phase).toBe("stopping");
+    expect(nodes.filter((n) => n.kind === "run")).toEqual([expect.objectContaining({ id: p.runRecords()[0]!.id, state: "working" })]);
+    expect(nodes.find((n) => n.id === steps[0])).toMatchObject({ state: "working", stage: "building" });
+  });
+
   it("says so when n-dx is at work on the files of the folder already, and does it once that has ended", async () => {
     const { id, steps } = await p.ask("Gift cards", ["Only"]);
     p.repo.put("notes.txt", "mine\n");

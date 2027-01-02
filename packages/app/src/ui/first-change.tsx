@@ -31,7 +31,10 @@ export function nextFor(shop: Shop, path: string): Next {
   }
   if (path.startsWith("/ask/")) return { at: 0, said: "Say what is still missing. Nothing is built until you say so." };
   if (path === "/ask") return { at: 0, said: "Check what was understood. Nothing is built until you say so." };
-  const pick = shop.pending.some(canBuild);
+  const ideas = shop.pending.filter(canBuild), pick = ideas.length > 0;
+  // "Build it" is on these pages already.
+  if (ideas.some((r) => path === `/requests/${r.id}` || path === pathOf(r))) return { at: 1, said: "Build it when you're ready." };
+  if (pick && path === "/pending") return { at: 1, said: "Pick an idea to build." };
   const ask = shop.can("read") ? "Say what you want, in your own words." : "Nothing is ready to build yet.";
   const said = pick ? "Pick an idea to build." : ask;
   return at(pick ? 1 : 0, "/", "Go to Home", said, said);

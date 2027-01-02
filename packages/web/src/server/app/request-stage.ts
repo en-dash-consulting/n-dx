@@ -7,6 +7,7 @@
 
 import { dayHere } from "./day-here.js";
 import type { RunFacts } from "./run-facts.js";
+import { theirs } from "./stop-refusals.js";
 
 export type RequestStage = "idea" | "ready" | "building" | "trying" | "kept" | "out";
 
@@ -68,7 +69,7 @@ export function hasFailed(run: Pick<RunFacts, "status">): boolean {
   return FAILED.has(run.status!);
 }
 
-type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit">;
+type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit" | "unsavedTouched">;
 
 /**
  * One sentence for what went wrong and one for why, from the diagnosis the run
@@ -85,7 +86,7 @@ export function troubleOf(run: Failed, stuckAfter: number | null): Trouble {
   };
 }
 
-function explain({ status, diagnosis, planLimit }: Failed): Trouble {
+function explain({ status, diagnosis, planLimit, unsavedTouched }: Failed): Trouble {
   if (planLimit) {
     return said(
       "The AI reached its plan's limit, so the build stopped.",
@@ -121,6 +122,13 @@ function explain({ status, diagnosis, planLimit }: Failed): Trouble {
     return said("The build reached its limit before it finished.", "It may be too much for one step.");
   }
   if (status === "running") return said("The build stopped before it finished.", "Nothing is running it anymore.");
+  if (unsavedTouched?.length) {
+    // Who changed them is not on record: it can have been the person too.
+    return said(
+      `The build stopped because ${theirs(unsavedTouched)} changed while it was running.`,
+      `You had not saved ${unsavedTouched.length > 1 ? "them" : "it"} yet, and a build has to leave such files as they are.`,
+    );
+  }
   return said("The build stopped before it finished.", "n-dx could not tell why.");
 }
 

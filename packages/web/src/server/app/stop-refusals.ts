@@ -132,7 +132,8 @@ export const leaveThem = (id: string, kept: readonly KeptFiles[]): WayOn => ({
   ...(kept.some((k) => k.replaced) ? { note: "This also deletes what was there before you put your files back." } : {}),
 });
 
-const theirs = (files: readonly string[]): string =>
+/** The person's own files by name, to go before what happened to them. */
+export const theirs = (files: readonly string[]): string =>
   (files.length > 3 ? `${listed(files)} of your own files` : `${listed(files)}, ${verb(files, "a file", "files")} of your own,`);
 
 /** What the record says of the person's own files. Undefined when there is nothing to say. */

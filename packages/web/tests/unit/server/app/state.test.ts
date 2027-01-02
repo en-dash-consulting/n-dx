@@ -41,14 +41,19 @@ describe("the plan and its builds, answered", () => {
   it("offers only the acts that would do something now", () => {
     const area = { type: "area", id: "p", title: "Checkout", slug: "checkout" };
     const withPart = (changes: unknown[]): PlanRead => ({ ...plan([]), tree: { product: [area], changes } } as unknown as PlanRead);
-    expect(state(withPart([])).can).toEqual(["read", "save"]);
-    expect(state(withPart([change("a", { status: "completed" })])).can).toEqual(["read", "save"]);
-    const builds = ["build-now", "stop-build", "carry-on"];
-    expect(state(plan([change("a")])).can).toEqual(["read", "save", "agree", ...builds]);
+    // What is saved can be built at once, so these go together.
+    const always = ["read", "save", "build-now"];
+    for (const read of [plan([]), withPart([]), withPart([change("a", { status: "completed" })])]) expect(state(read).can).toEqual(always);
+    const builds = ["stop-build", "carry-on"];
+    expect(state(plan([change("a")])).can).toEqual([...always, "agree", ...builds]);
     const two = state(withPart([change("a"), change("b")])).can;
     expect(two).toHaveLength(8);
-    expect(two).toEqual(expect.arrayContaining(["read", "save", "agree", "sort-into", "build-sooner", ...builds]));
+    expect(two).toEqual(expect.arrayContaining([...always, "agree", "sort-into", "build-sooner", ...builds]));
     for (const of of ["none", "old", "broken"] as const) expect(state({ of }).can).toEqual([]);
+  });
+
+  it("calls nothing missing from a plan that was read and has nothing in it yet", () => {
+    expect(state(plan([])).gaps).toEqual([]);
   });
 
   it("counts closed requests left out, and drops an edge to one", () => {
@@ -98,7 +103,6 @@ describe("the plan and its builds, answered", () => {
     ["no plan", { of: "none" }, "This project has no plan yet."],
     ["an old plan", { of: "old" }, "This project's plan is in an older format that this app can't show."],
     ["an unreadable plan", { of: "broken" }, "This project's plan could not be read."],
-    ["an empty plan", plan([]), "This project's plan is empty so far."],
     ["one unread record", plan([change("a")], 1), "One record in this project's plan could not be read."],
     ["several unread records", plan([], 3), "3 records in this project's plan could not be read."],
   ])("says so in one sentence for %s, and still names the project", (_, read, said) => {

@@ -7,7 +7,8 @@
  * Used by the tests of the desktop app's builds. rex and hench have to be built.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -87,7 +88,7 @@ if (args.includes("--resolve")) {
 }
 const work = told.steps[step] ?? { then: "done" };
 if (work.refuses) { console.error(work.refuses); process.exit(1); }
-if (args.includes("--keep-unsaved")) await beginKeepUnsaved(dir);
+const unsaved = args.includes("--keep-unsaved") ? await beginKeepUnsaved(dir) : undefined;
 while (work.waitsFor && !existsSync(join(here, work.waitsFor))) await new Promise((resolve) => setTimeout(resolve, 20));
 // The copy has the name of the run it was made for.
 const id = keepUnsavedStart(dir)?.runId ?? randomUUID(), startedAt = new Date().toISOString();
@@ -130,7 +131,12 @@ if (work.then === "done" || work.then === "cut") {
   }
   execFileSync("git", ["commit", "-qm", "step " + step, "--", ...files], { cwd: dir });
 }
-record({ status: work.then === "done" ? "completed" : "failed", finishedAt: new Date().toISOString() });
+// hench ends a run like that when a file that was unsaved before it is not as it was.
+const touched = (unsaved?.unsavedBefore ?? []).map((f) => f.path).filter((path) => work.then === "fails" && edits.includes(path));
+record({
+  status: work.then === "done" ? "completed" : "failed", finishedAt: new Date().toISOString(),
+  ...(touched.length > 0 ? { unsavedBefore: unsaved.unsavedBefore, unsavedTouched: touched } : {}),
+});
 process.exit(work.then === "done" ? 0 : 1);
 `;
 
@@ -220,7 +226,7 @@ export class BuildProject {
     await this.served.close();
     dropAppGroups(this.ctx);
     vi.unstubAllEnvs();
-    for (const dir of [this.repo.root, this.away]) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    for (const dir of [this.repo.root, this.away]) await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   /** As a server that was just started: nothing in memory. */

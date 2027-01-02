@@ -313,6 +313,39 @@ describe("the line that leads to a first change", () => {
     expect(line()).toBeNull();
   });
 
+  /** Nothing is built or being built, so the next thing is to build one. */
+  const ideas: AppState = {
+    ...first, nodes: first.nodes.filter((n) => n.kind !== "request" || n["stage"] === "ready" || n["stage"] === "idea"),
+  };
+  ideas.edges = first.edges.filter((e) => [e.from, e.to].every((id) => ideas.nodes.some((n) => n.id === id)));
+  const said = () => [line()!.querySelector("p")!.textContent, line()!.querySelector("a")?.getAttribute("href")];
+
+  it.each([
+    ["/pending", "Pick an idea to build."], ["/requests/search", "Build it when you're ready."],
+  ])("has no button that leads away from where a request can be built: %s", async (path, words) => {
+    await open(ideas, path);
+    expect(drawn.buttons().some((b) => b.startsWith("Build it"))).toBe(true);
+    expect(said()).toEqual([words, undefined]);
+  });
+
+  it("has none on the page of a build that failed and can be built again", async () => {
+    await open(changed("search", { trouble: "It stopped" }, ideas), "/building/search");
+    expect(said()).toEqual(["Build it when you're ready.", undefined]);
+  });
+
+  it("leads to the ideas from anywhere else, also from a request that can't be built yet", async () => {
+    await open(ideas, "/about");
+    expect(said()).toEqual(["Pick an idea to build.", "/"]);
+    await drawn.close();
+    await open(ideas, "/requests/sharing");
+    expect(said()).toEqual(["Pick an idea to build.", "/"]);
+  });
+
+  it("begins with asking on a project with nothing in it", async () => {
+    await open({ ...empty, can: ["read", "save", "build-now"] });
+    expect(said()).toEqual(["Say what you want, in your own words.", undefined]);
+  });
+
   it("is not drawn where nothing can be built, or once it was put away", async () => {
     await open({ ...first, can: [] });
     expect(line()).toBeNull();

@@ -43,8 +43,9 @@ export function composePlan(read: PlanRead, me: string | null): ReadPlan {
 function actsOn(product: Composed, { requests }: PlanRequests): AppActName[] {
   const open = requests.filter((r) => !r.completed && !r.applied && !r.calledOff).length;
   const hasParts = product.nodes.some((n) => n.kind === "part");
-  const can: AppActName[] = ["read", "save"];
-  if (open > 0) can.push("agree", "build-now", "stop-build", "carry-on");
+  // What is saved can be built at once, also the very first request.
+  const can: AppActName[] = ["read", "save", "build-now"];
+  if (open > 0) can.push("agree", "stop-build", "carry-on");
   if (open > 0 && hasParts) can.push("sort-into");
   if (open > 1) can.push("build-sooner");
   return can;
@@ -124,7 +125,7 @@ function planGap(read: PlanRead): string | null {
       return "This project's plan could not be read.";
     case "plan":
       if (read.unread === 1) return "One record in this project's plan could not be read.";
-      if (read.unread > 1) return `${read.unread} records in this project's plan could not be read.`;
-      return read.tree.product.length + read.tree.changes.length === 0 ? "This project's plan is empty so far." : null;
+      // One with nothing in it was read too, so nothing is missing from it.
+      return read.unread > 1 ? `${read.unread} records in this project's plan could not be read.` : null;
   }
 }

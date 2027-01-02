@@ -94,7 +94,7 @@ describe("GET /api/app/state", () => {
       { kind: "builds-with", from: "project", to: "claude" },
     ]));
     expect(planGaps(state)).toEqual([]);
-    expect(state).toMatchObject({ can: ["read", "save", "agree", "build-now", "stop-build", "carry-on", "sort-into"], more: {} });
+    expect(state).toMatchObject({ can: ["read", "save", "build-now", "agree", "stop-build", "carry-on", "sort-into"], more: {} });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {
@@ -185,11 +185,6 @@ describe("GET /api/app/state", () => {
   it.each([
     ["no plan", () => {}, "This project has no plan yet."],
     ["a v1 plan", () => mkdirSync(join(rexDir, "prd_tree"), { recursive: true }), "This project's plan is in an older format that this app can't show."],
-    ["an empty plan", () => {
-      usePlan();
-      rmSync(join(rexDir, "changes"), { recursive: true });
-      rmSync(join(rexDir, "product", "checkout"), { recursive: true });
-    }, "This project's plan is empty so far."],
     ["a plan from a newer n-dx", () => {
       usePlan();
       const index = join(rexDir, "product", "index.md");
@@ -201,6 +196,16 @@ describe("GET /api/app/state", () => {
     const state = await answer();
     warn.mockRestore();
     expect(planGaps(state)).toEqual([{ about: "plan", said }]);
+    expect(planNodes(state).map((n) => n.kind)).toEqual(["project"]);
+  });
+
+  it("offers to build what is saved in a plan with nothing in it, and calls nothing missing from it", async () => {
+    usePlan();
+    rmSync(join(rexDir, "changes"), { recursive: true });
+    rmSync(join(rexDir, "product", "checkout"), { recursive: true });
+    const state = await answer();
+    expect(state.can).toEqual(["read", "save", "build-now"]);
+    expect(planGaps(state)).toEqual([]);
     expect(planNodes(state).map((n) => n.kind)).toEqual(["project"]);
   });
 

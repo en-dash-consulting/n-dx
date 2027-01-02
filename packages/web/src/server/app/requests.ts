@@ -77,6 +77,8 @@ export interface AskedBuild {
   /** The task that was sent. */
   step: string;
   since: string;
+  /** When its step was started, while that runs or is being stopped. */
+  began?: string;
   /** The run it came to. */
   run?: string;
   /** Its place in line, from 1. */
@@ -156,7 +158,7 @@ function own(owners: Map<string, Owner>, node: RuleNode, request: string, step: 
 }
 
 export function composeRequests({ requests, owners }: PlanRequests, building: Building): ComposedRequests {
-  const builds = buildsByRequest(building.runs, owners);
+  const builds = buildsByRequest(withStillGoing(requests, building), owners);
   const staged = requests.map((request) => {
     const its = builds.get(request.node.id), asked = building.asked?.get(request.node.id);
     return { request, its, asked, stage: askedStage(request, its, asked) ?? requestStage(request, its, building.today) };
@@ -201,6 +203,24 @@ export function composeRequests({ requests, owners }: PlanRequests, building: Bu
   const leftOut = shut.slice(CLOSED_REQUESTS_SENT).filter((s) => s.stage === "kept").length;
   return { nodes, edges, leftOut, ...(firstKept ? { firstKept } : {}) };
 }
+
+/**
+ * The runs, where the one a start of this app came to goes on until that build
+ * is over: a run that is stopped or fails ends its record a moment before. One
+ * that finished its step is over, and the next step is what comes.
+ */
+function withStillGoing(requests: readonly PlanRequest[], { runs, asked }: Building): readonly JudgedRun[] {
+  const going = new Set(requests.flatMap((request) => {
+    const { step, began } = asked?.get(request.node.id) ?? {};
+    if (began === undefined || isStepDone(request, step!)) return [];
+    const its = runs.filter((run) => run.taskId === step && (run.startedAt ?? "") >= began);
+    return its.sort((a, b) => b.startedAt!.localeCompare(a.startedAt!)).slice(0, 1).filter((run) => !isLive(run));
+  }));
+  return going.size === 0 ? runs : runs.map((run) => (going.has(run) ? { ...run, status: "running", liveness: "live" } : run));
+}
+
+const isStepDone = ({ steps, completed }: PlanRequest, id: string | null): boolean =>
+  completed || steps.some((s) => s.id === id && s.state === "done");
 
 /**
  * The numbers in line: only what still waits has one. What is being built, was
@@ -289,9 +309,8 @@ function builtFields(
 }
 
 /** What is wrong with its newest build, while a step of it is not done. */
-function troubleOfRequest({ steps, completed }: PlanRequest, builds: RequestBuilds | undefined, stuckAfter: number): Trouble | undefined {
-  const isDone = (id: string | null): boolean => completed || steps.some((s) => s.id === id && s.state === "done");
-  return builds && troubleWith(builds, isDone, stuckAfter);
+function troubleOfRequest(request: PlanRequest, builds: RequestBuilds | undefined, stuckAfter: number): Trouble | undefined {
+  return builds && troubleWith(builds, (id) => isStepDone(request, id), stuckAfter);
 }
 
 /** Hench puts off what it built when that failed or ran out of time. After any other end it stays in line. */

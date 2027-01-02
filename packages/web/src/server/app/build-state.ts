@@ -45,7 +45,9 @@ function shown(build: Build, admission: HubAdmissionHeader | null, lost: Map<str
     }
     return { ...its, is: "waiting", ...(entry?.position ? { place: entry.position } : {}) };
   }
-  if (isBusy(build)) return { ...its, is: "going" };
+  // Between two steps the time is still that of the step before.
+  const began = build.phase === "running" || build.phase === "stopping" ? build.startedAt : undefined;
+  if (isBusy(build)) return { ...its, is: "going", ...(began ? { began } : {}) };
   const { trouble, troubleWhy, stillInFolder, notSaved } = build;
   return {
     ...its, is: build.phase === "done" ? "done" : build.phase === "stopped" ? "stopped" : "failed",

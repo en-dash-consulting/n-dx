@@ -71,7 +71,14 @@ items:
     lastModified: "2026-12-31T22:23:29.071Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7b53b3c5-926b-4e9b-ae87-60e0950f38bb":
-    lastModified: "2027-01-02T07:30:25.130Z"
+    status: "completed"
+    startedAt: "2027-01-02T07:30:54.533Z"
+    completedAt: "2027-01-02T07:41:26.911Z"
+    endedAt: "2027-01-02T07:41:26.911Z"
+    activeIntervals: [{"end":"2027-01-02T07:41:26.911Z","start":"2027-01-02T07:30:54.533Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "build-now goes with save, a build ended by the person's own unsaved file says so, a build being stopped is shown as one, and the first-change line has no button where a request can be built."
+    lastModified: "2027-01-02T07:41:26.911Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "870a0d13-78a0-4bba-a8dc-03c7799917d2":
     status: "completed"

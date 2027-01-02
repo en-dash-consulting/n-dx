@@ -3,12 +3,13 @@
  *
  * @see src/server/app/builds.ts
  */
+import { hostname } from "node:os";
 import { describe, it, expect } from "vitest";
 import type { V2Tree } from "../../../../src/server/rex-gateway.js";
 import type { RunLiveness } from "../../../../src/server/run-liveness.js";
 import type { JudgedRun } from "../../../../src/server/app/builds.js";
 import { planOf } from "../../../../src/server/app/plan.js";
-import { composeRequests, readRequests, type Building } from "../../../../src/server/app/requests.js";
+import { composeRequests, readRequests, type AskedBuild, type Building } from "../../../../src/server/app/requests.js";
 import { runFactsOf } from "../../../../src/server/app/run-facts.js";
 import { readLog } from "../../../../src/server/app/run-log.js";
 
@@ -340,6 +341,19 @@ describe("a build that went wrong", () => {
     expect(compose([three[0]!, run("ok", { startedAt: "2026-12-29T10:00:00.000Z" }), three[2]!], open).request.troubleWhy).not.toContain("in a row");
   });
 
+  it("names only the person's own unsaved files, and only of a build on this computer", () => {
+    const record = {
+      diagnosis: undefined, host: hostname(),
+      unsavedBefore: ["notes.txt", "same.txt", ".rex/config.json"].map((path) => ({ path, file: "1", index: "" })),
+      unsavedTouched: ["notes.txt", "copy-of-notes.txt", ".rex/config.json"],
+    };
+    const troubleOn = (more: Record<string, unknown> = {}) => compose([failed("r1", 30, { ...record, ...more })], open).request.trouble;
+    expect(troubleOn()).toBe("The build stopped because notes.txt, a file of your own, changed while it was running.");
+    for (const more of [{ host: "another-computer" }, { unsavedBefore: undefined }, { unsavedTouched: undefined }]) {
+      expect(troubleOn(more)).toBe("The build stopped before it finished.");
+    }
+  });
+
   it("is over once a newer build is running or the step is done", () => {
     expect(compose([failed("r1", 29), running("r2")], open).request).not.toHaveProperty("trouble");
     expect(compose([failed("r1", 29)]).request).not.toHaveProperty("trouble");
@@ -347,6 +361,43 @@ describe("a build that went wrong", () => {
 
   it("is not trouble when a person stopped it", () => {
     expect(compose([run("r1", { status: "cancelled", commits: [] })], open).request).not.toHaveProperty("trouble");
+  });
+});
+
+describe("a build whose run has ended while this app still has it as going on", () => {
+  const began = "2026-12-30T09:00:00.000Z", two = { children: [task("t1", "in_progress"), task("t2", "pending")] };
+  const COMING = ["c1:waiting", "working", undefined];
+  const going = (more: Partial<AskedBuild> = {}) => new Map<string, AskedBuild>([["c1", { is: "going", step: "t1", since: began, began, ...more }]]);
+  const events = [{ kind: "file_edited", at: "2026-12-30T09:01:00.000Z", summary: "Edited a.ts", detail: "a.ts" }];
+  const ended = (more: Record<string, unknown> = {}, liveness?: RunLiveness) =>
+    run("r1", { status: "failed", commits: [], startedAt: "2026-12-30T09:00:01.000Z", ...more }, liveness, events);
+  const shown = ({ of }: ReturnType<typeof compose>) => of("run").map((r) => [r.id, r.state, r.failed]);
+
+  it.each<[string, JudgedRun]>([
+    ["failed", ended()], ["was called off", ended({ status: "cancelled" })],
+    ["lost its process", ended({ status: "running", finishedAt: undefined }, "orphaned")],
+  ])("is one build that is going on, at the step where it was, when it %s", (_, last) => {
+    const composed = compose([last], two, going());
+    expect(shown(composed)).toEqual([["r1", "working", undefined]]);
+    expect(composed.request).toMatchObject({ stage: "building" });
+    expect(composed.request.trouble).toBeUndefined();
+    expect(composed.step).toMatchObject({ id: "t1", state: "working", stage: "building" });
+    expect(composed.step).not.toHaveProperty("seconds");
+  });
+
+  it("is the same for a request nobody split", () => {
+    expect(shown(compose([ended({ taskId: "c1" })], { children: [] }, going({ step: "c1" })))).toEqual([["r1", "working", undefined]]);
+  });
+
+  it("is never a run from before this start, nor that of another step", () => {
+    expect(shown(compose([ended({ startedAt: "2026-12-30T08:00:00.000Z" })], two, going()))).toEqual([COMING, ["r1", "finished", true]]);
+    expect(shown(compose([ended({ taskId: "t2" })], two, going()))).toEqual([COMING, ["r1", "finished", true]]);
+  });
+
+  it("still has its coming build while it starts, and once its step is done", () => {
+    expect(shown(compose([ended()], two, going({ began: undefined })))).toEqual([COMING, ["r1", "finished", true]]);
+    const done = { children: [task("t1", "completed"), task("t2", "pending")] };
+    expect(shown(compose([ended({ status: "completed" })], done, going()))).toEqual([COMING, ["r1", "finished", undefined]]);
   });
 });
 
