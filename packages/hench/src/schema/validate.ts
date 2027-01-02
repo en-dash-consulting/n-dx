@@ -583,6 +583,7 @@ export const RunRecordSchema = z.object({
   }).passthrough().optional(),
   unsavedCopy: z.object({ files: z.array(z.string()), run: z.string().optional() }).passthrough().optional(),
   ignoredUnchecked: z.array(z.object({ path: z.string(), why: z.string() }).passthrough()).optional(),
+  hookVersions: z.array(z.object({ path: z.string(), object: z.string() }).passthrough()).optional(),
   claimLost: z
     .object({ at: z.string(), taskId: z.string(), holderWorktree: z.string() })
     .optional(),

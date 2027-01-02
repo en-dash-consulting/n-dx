@@ -663,9 +663,8 @@ export async function performPreRunCommitGateIfNeeded(
       );
     }
   } catch (err) {
-    info(
-      `⚠ Pre-run ${choice} failed: ${(err as Error).message} — stopping before work starts.`,
-    );
+    // The reason can end with a command, so nothing follows on its line.
+    info(`⚠ Pre-run ${choice} failed: ${(err as Error).message}\nStopping before work starts.`);
     return "stop";
   } finally {
     try {
@@ -707,7 +706,7 @@ async function commitPlanningBeforeRun(
   try {
     await commitPlanning(projectDir, paths, opts.itemId);
   } catch (err) {
-    info(`⚠ Could not commit n-dx planning files: ${(err as Error).message} — stopping before work starts.`);
+    info(`⚠ Could not commit n-dx planning files: ${(err as Error).message}\nStopping before work starts.`);
     return "stop";
   }
   info(`Committed ${paths.length} n-dx planning file(s) before the run (${PLANNING_COMMIT_SUBJECT}).`);
