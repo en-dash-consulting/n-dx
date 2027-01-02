@@ -419,6 +419,9 @@ export interface PlanningSplit {
  * pre-run commit stages by path, and a rename out of `src/` into `.rex/`
  * would otherwise land half of an operator's change in n-dx's commit.
  *
+ * Each file counts once. Git has two lines for one that was taken out with
+ * `git rm --cached` and is still in the folder: deleted, and untracked.
+ *
  * @param porcelainLines - porcelain lines, as produced for `projectDir`
  * @param projectDir - the directory those lines were collected for
  */
@@ -429,7 +432,8 @@ export async function splitPlanningPaths(
   const prefix = await repoRelativePrefix(projectDir);
   const isPlanning = (path: string): boolean => matchesProjectPath(path, PLANNING_PATHS, prefix);
   const split: PlanningSplit = { planning: [], other: [] };
-  for (const line of porcelainLines) {
+  const once = new Map(porcelainLines.map((line) => [formatPorcelainPath(line), line]));
+  for (const line of once.values()) {
     const path = parsePorcelainPath(line);
     const source = renameSource(line);
     // Rex's locks, backups and derived cache: neither committed nor refused on.

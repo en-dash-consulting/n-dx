@@ -172,4 +172,35 @@ describe("the Guide's panel", () => {
     await uncover();
     expect([guide() !== null, covered()]).toEqual([true, false]);
   });
+
+  const sidebar = () => drawn.page.querySelector(".nx")!.classList.contains("is-over");
+
+  it("is not alone in that: the whole sidebar lies over a narrow window too, and both give way", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => (
+      { media, matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }
+    ));
+    drawn = await draw(fixture);
+    const main = drawn.page.querySelector("main")!, field = main.appendChild(document.createElement("input"));
+    await drawn.press("Widen the sidebar");
+    act(() => field.focus());
+    expect([sidebar(), covered(), main.hidden]).toEqual([true, true, false]);
+    await uncover();
+    expect([sidebar(), covered()]).toEqual([false, false]);
+    expect(document.activeElement).toBe(field);
+
+    await drawn.press("Guide");
+    await drawn.press("Widen the sidebar");
+    await drawn.press("Narrow the sidebar");
+    expect([sidebar(), covered()]).toEqual([false, true]);
+    await drawn.press("Widen the sidebar");
+    await uncover();
+    expect([guide(), sidebar(), covered(), main.hidden]).toEqual([null, false, false, false]);
+  });
+
+  it("is told apart from a sidebar that has a place of its own", async () => {
+    drawn = await draw(fixture);
+    await drawn.press("Narrow the sidebar");
+    await drawn.press("Widen the sidebar");
+    expect(covered()).toBe(false);
+  });
 });

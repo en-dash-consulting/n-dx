@@ -31,7 +31,11 @@ items:
     lastModified: "2026-12-31T21:01:39.984Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1ae5ee81-30eb-4f46-ad9f-a6a20a89f26f":
-    lastModified: "2026-12-31T20:39:37.985Z"
+    status: "in_progress"
+    startedAt: "2027-01-01T06:04:03.035Z"
+    activeIntervals: [{"end":"2027-01-01T08:06:46.586Z","start":"2027-01-01T06:04:03.035Z"},{"start":"2027-01-01T19:34:04.035Z"}]
+    failureReason: "The run timed out before finishing."
+    lastModified: "2027-01-01T19:34:06.597Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1d2f997f-7ef1-486d-b38f-a7827f4b5ce0":
     status: "completed"
@@ -103,6 +107,16 @@ items:
     resolutionDetail: "Commits and checks compare by content, put-back keeps displaced staged versions, permissions are set back, and quick review defers fixes for hidden unsaved files."
     lastModified: "2026-12-31T22:23:29.071Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7b53b3c5-926b-4e9b-ae87-60e0950f38bb":
+    status: "completed"
+    startedAt: "2027-01-02T07:30:54.533Z"
+    completedAt: "2027-01-02T07:41:26.911Z"
+    endedAt: "2027-01-02T07:41:26.911Z"
+    activeIntervals: [{"end":"2027-01-02T07:41:26.911Z","start":"2027-01-02T07:30:54.533Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "build-now goes with save, a build ended by the person's own unsaved file says so, a build being stopped is shown as one, and the first-change line has no button where a request can be built."
+    lastModified: "2027-01-02T07:41:26.911Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "870a0d13-78a0-4bba-a8dc-03c7799917d2":
     status: "completed"
     startedAt: "2026-12-31T21:20:50.622Z"
@@ -137,6 +151,16 @@ items:
     resolutionDetail: "The process lock is held from before the copy is made until after it is settled, on every way out; outside git the option is refused as unsaved-no-git."
     lastModified: "2026-12-31T20:59:19.263Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b29c7fc1-169d-45cd-8ce4-ffb185f8ce6a":
+    status: "completed"
+    startedAt: "2027-01-02T09:52:57.350Z"
+    completedAt: "2027-01-02T10:19:15.335Z"
+    endedAt: "2027-01-02T10:19:15.335Z"
+    activeIntervals: [{"end":"2027-01-02T10:19:15.335Z","start":"2027-01-02T09:52:57.350Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A save holds once git made its commit, the index is written before the project's post-commit hook, removals and word checks have answers of their own, and the page says at once what was saved, offered or stopped."
+    lastModified: "2027-01-02T10:19:15.335Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b59cfc14-2dc0-472d-b289-c680b2647ff5":
     status: "completed"
     startedAt: "2027-01-02T06:38:12.558Z"
@@ -158,5 +182,22 @@ items:
     lastModified: "2027-01-02T08:09:30.016Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fd0f966e-b909-42e1-817c-093f3af52371":
-    lastModified: "2027-01-01T22:12:54.128Z"
+    status: "completed"
+    startedAt: "2027-01-02T08:13:33.802Z"
+    completedAt: "2027-01-02T08:54:43.217Z"
+    endedAt: "2027-01-02T08:54:43.217Z"
+    activeIntervals: [{"end":"2027-01-02T08:54:43.217Z","start":"2027-01-02T08:13:33.802Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "hench unsaved files|save|put-mine-back, the acts save-files and my-version-back, and the app's pages before a build and after one that stopped"
+    lastModified: "2027-01-02T08:54:43.217Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "fe97b757-2494-4cd9-876f-3dd6587e0109":
+    status: "completed"
+    startedAt: "2027-01-02T07:50:27.167Z"
+    completedAt: "2027-01-02T07:56:54.664Z"
+    endedAt: "2027-01-02T07:56:54.664Z"
+    activeIntervals: [{"end":"2027-01-02T07:56:54.664Z","start":"2027-01-02T07:50:27.167Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "A plan gap says whether the project isn't set up, has no plan or has an older one, and the pages say so with a button to its dashboard."
+    lastModified: "2027-01-02T07:56:54.664Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

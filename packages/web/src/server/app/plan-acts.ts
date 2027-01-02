@@ -16,7 +16,7 @@ import { answersIn } from "./act-args.js";
 import { areaOf, clip, oneLine, planOf, textOf, type Plan } from "./plan.js";
 import { ActRefused, changedSince } from "./refusal.js";
 import {
-  APP_SOURCE, finishLine, isAgreed, isClosed, isHeldAsIdea, isStep, partOfRequest, pendingInOrder, PRIORITIES,
+  APP_SOURCE, finishLine, isAgreed, isClosed, isHeldAsIdea, isStep, partOfRequest, pendingInOrder, PRIORITIES, startableIn,
 } from "./requests.js";
 
 export interface PlanEdit {
@@ -111,7 +111,8 @@ function savedJustNow(plan: Plan, id: string, label: string | undefined, now: Da
   const seen = (request: RuleNode): string => {
     const { title, intent, question, summary, acceptanceCriteria, fix, children } = request as Request;
     // The files keep no order of their own, so a step's place is what it waits for.
-    const steps = ((children ?? []) as Request[])
+    // One in the request's own words came with its build, and nobody typed it.
+    const steps = ((children ?? []) as Request[]).filter((step) => step.title !== title)
       .map((step) => [step.title, ...(step.blockedBy ?? []).map((before) => plan.index.resolve(before)?.title)].join("\n")).sort();
     const part = partOfRequest(plan, request)?.id;
     return JSON.stringify([title, intent, question, summary, acceptanceCriteria, fix, steps, part].map((v) => v ?? null));
@@ -267,10 +268,12 @@ export function sortInto(tree: V2Tree, args: AppActs["sort-into"], now: Date): P
 /**
  * Move a request up the order things are built in: to the lowest priority that
  * puts it before one it now comes after, so there is still room above it.
+ * `notInLine` are the requests the pages show no number for, though the plan
+ * has them in its order: they are before nobody.
  */
-export function buildSooner(tree: V2Tree, { id: ref }: AppActs["build-sooner"]): PlanEdit {
+export function buildSooner(tree: V2Tree, { id: ref }: AppActs["build-sooner"], notInLine: ReadonlySet<string> = new Set()): PlanEdit {
   const { id, priority: own = "medium" } = openRequest(planOf(tree), ref);
-  const waitingBehind = (plan: Plan): number => pendingInOrder(plan).findIndex((r) => r.id === id);
+  const waitingBehind = (plan: Plan): number => pendingInOrder(plan).filter((r) => r.id === id || !notInLine.has(r.id)).findIndex((r) => r.id === id);
   const before = waitingBehind(planOf(tree));
   const edit = (sooner: V2Tree, detail: string): PlanEdit =>
     ({ tree: sooner, id, log: { event: "item_edited", detail: `${detail} (via app)` } });
@@ -289,6 +292,17 @@ export function buildSooner(tree: V2Tree, { id: ref }: AppActs["build-sooner"]):
     if (waitingBehind(plan) < before) return edit(next, `Priority set to ${priority} to build it sooner`);
   }
   throw new ActRefused(409, "This request can't go any sooner. What comes before it is just as urgent, or has to be built first.");
+}
+
+/** Whether moving this request up does something for it: it is in line, and {@link buildSooner} would not refuse. */
+export function canGoSooner(tree: V2Tree, id: string, notInLine: ReadonlySet<string>): boolean {
+  if (!startableIn(planOf(tree)).some((request) => request.id === id)) return false;
+  try {
+    buildSooner(tree, { id }, notInLine);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 interface ActCall { act: AppActName; args: Record<string, unknown> }

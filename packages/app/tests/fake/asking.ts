@@ -1,4 +1,4 @@
-import type { ActReply, AppActName, AppActs, AppNode, AppState, Asking, Reading, WayOn } from "../../src/contract.js";
+import type { ActReply, AppActName, AppActs, AppNode, AppState, Asking, BuildRisk, Reading, WayOn } from "../../src/contract.js";
 
 /*
  * WHAT A PROJECT'S SERVER SAYS WHILE SOMEBODY ASKS, for the fake one. It goes
@@ -100,13 +100,22 @@ function sorting(state: AppState, args: AppActs["sort-into"]): ActReply | undefi
   ]);
 }
 
+/** One that is marked as blocked is asked about at every press, and the answer is kept nowhere. */
+function blocked({ id }: AppNode, without: BuildRisk[]): ActReply | undefined {
+  if (without.includes("blocked")) return undefined;
+  const anyway: WayOn = { label: "Build it anyway", act: "build-now", args: { id, without: [...without, "blocked"] } };
+  return { ok: false, said: "This is marked as blocked. Somebody may have done that on purpose.", needs: "blocked", ways: [anyway] };
+}
+
 /** What it says in place of doing the act, or undefined when the act is to be done. */
 export function insteadOf(state: AppState, name: AppActName, args: unknown): ActReply | undefined {
   if (name === "read") return { ok: true, reading: readingOf(state, args as AppActs["read"]) };
   if (name === "sort-into") return sorting(state, args as AppActs["sort-into"]);
   if (name === "agree") return agreeing(state, args as AppActs["agree"]);
   if (name === "build-now" || name === "carry-on") {
-    const { id } = args as { id: string }, left = state.nodes.some((n) => n.id === id && n["stillInFolder"]);
+    const { id, without = [] } = args as AppActs["build-now"], r = state.nodes.find((n) => n.id === id), left = r?.["stillInFolder"];
+    const marked = r?.["held"] === "blocked" ? blocked(r, without) : undefined;
+    if (marked) return marked;
     const aside: WayOn = { label: "Set it aside", act: "stop-build", args: { id }, note: GOES_ALONG };
     return left ? { ok: false, said: "What the last build of this had done is still in the folder.", needs: "unsaved-work", ways: [aside] }
       : undefined;

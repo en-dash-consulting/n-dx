@@ -150,6 +150,8 @@ export function fakeServer(first: AppState = fixture) {
       starting = name === "try-it" ? "pressed" : undefined;
       return { ok: true };
     }
+    // No file is behind this project, and nothing in the records says what is in one.
+    if (name === "my-version-back") return { ok: true, id: (args as AppActs["my-version-back"]).id };
     const before = new Set(state.nodes.map((n) => n.id)), after = await actOn(state, name, args);
     if (typeof after === "string") return { ok: false, said: after, ways: [{ label: "See pending work", open: "/pending" }] };
     server.change(after);

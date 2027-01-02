@@ -115,7 +115,7 @@ export const request = defineNode("request", {
     /** Its turn among the requests that would be started now, from 1. */
     turn: z.number().int().min(1).optional(),
     /** What keeps it from being started when it has no turn. "failed" is one that was put off because its build failed. */
-    held: z.enum(["failed", "put off", "blocked", "waits", "no part"]).optional(),
+    held: z.enum(["failed", "no steps", "no part", "put off", "blocked", "waits", "nothing to wait for"]).optional(),
     /** Who has it, when that is not the person at this computer. */
     holder: z.string().optional(),
     keptOn: isoDate.optional(),
@@ -125,14 +125,26 @@ export const request = defineNode("request", {
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
     /**
-     * Its build was stopped, and trying once more to set aside what that had done can work. Not there when it can't:
-     * its `trouble` alone says then that the work is still in the folder.
+     * Its build was stopped or failed, and what that had done is still in the folder and can be set aside. Not there when
+     * it can't: the `trouble` of one that was stopped says then that the work is still in the folder.
      */
     stillInFolder: z.boolean().optional(),
+    /** It is built, and what its last step made is not saved in the project yet. Carrying on does that. */
+    notSaved: z.boolean().optional(),
     /** It went wrong so many times in a row that it won't be started again on its own. */
     stuck: z.boolean().optional(),
     /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */
     elsewhere: z.boolean().optional(),
+    /**
+     * The person's own files that a build changed, or saved in the project. A copy of them as they were is kept until
+     * `files-back` or `files-fine`.
+     */
+    filesKept: z.array(z.string()).optional(),
+    /** Unsaved files that its last build, which did not finish, is about: the contract's ToSave. */
+    toSave: z.object({
+      files: z.array(z.object({ path: z.string(), fingerprint: z.string(), staged: z.string().optional() })),
+      more: z.number().int().optional(), said: z.string().optional(),
+    }).optional(),
   }),
   edges: {
     about: { to: ["part"], cardinality: "one", description: "the part it changes", inverse: "requests about this part" },
@@ -215,6 +227,8 @@ export const run = defineNode("run", {
     took: z.string().optional(),
     /** "finished" says only that it ended. ui/model.ts reads it together with `failed`. */
     state: z.enum(["working", "waiting", "finished"]),
+    /** Its place in line across this computer, from 1, while it waits. */
+    place: z.number().int().optional(),
     startedAt: z.string().optional(),
     seconds: z.number().min(0).optional(),
     /** It ended without doing its work. */

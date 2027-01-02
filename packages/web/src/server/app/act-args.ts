@@ -47,7 +47,16 @@ const draft: z.ZodType<Draft> = z.strictObject({
 }, { error: MIXED_UP });
 
 /** The acts this server has. */
-export type ServedAct = "read" | "save" | "agree" | "sort-into" | "build-sooner" | "try-it" | "stop-trying";
+export type ServedAct =
+  | "read" | "save" | "agree" | "sort-into" | "build-sooner" | "build-now" | "stop-build" | "carry-on" | "files-back" | "files-fine"
+  | "save-files" | "my-version-back" | "try-it" | "stop-trying";
+
+/** As many as a page offers at once. */
+const MAX_FILES = 200;
+const file = { path: z.string({ error: MIXED_UP }).min(1, MIXED_UP).max(4_096, MIXED_UP), fingerprint: id };
+const files = <T>(shape: z.ZodType<T>) => z.array(shape, { error: MIXED_UP }).min(1, "Choose a file first.").max(MAX_FILES, MIXED_UP);
+
+const named = z.strictObject({ id }, { error: MIXED_UP });
 
 const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
   read: z.strictObject({ said: words(MAX_SAID, NO_WORDS), before, question, answer }, { error: MIXED_UP }),
@@ -62,8 +71,19 @@ const SHAPES: { [K in ServedAct]: z.ZodType<AppActs[K]> } = {
     .refine((args) => args.done !== undefined || args.answer !== undefined, NO_FINISH),
   "sort-into": z.strictObject({ id, part: id, fix: yesOrNo, fixes: id.optional(), all: yesOrNo }, { error: MIXED_UP })
     .refine(({ fix, fixes, all }) => (fix !== false || (fixes === undefined && !all)) && !(all && fixes !== undefined), MIXED_UP),
-  "build-sooner": z.strictObject({ id }, { error: MIXED_UP }),
-  "try-it": z.strictObject({ id }, { error: MIXED_UP }),
+  "build-sooner": named,
+  "build-now": z.strictObject({
+    id, without: z.array(z.enum(["unsaved-work", "no-tests", "blocked"], { error: MIXED_UP }), { error: MIXED_UP }).max(3, MIXED_UP).optional(),
+  }, { error: MIXED_UP }),
+  "stop-build": named,
+  "carry-on": named,
+  "files-back": named,
+  "files-fine": named,
+  "save-files": z.strictObject({
+    id, files: files(z.strictObject({ ...file, staged: id.optional(), mine: id.optional() }, { error: MIXED_UP })),
+  }, { error: MIXED_UP }),
+  "my-version-back": z.strictObject({ id, files: files(z.strictObject({ ...file, mine: id }, { error: MIXED_UP })) }, { error: MIXED_UP }),
+  "try-it": named,
   "stop-trying": z.strictObject({}, { error: MIXED_UP }),
 };
 

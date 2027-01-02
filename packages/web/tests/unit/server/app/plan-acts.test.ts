@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import type { ChangeNode, RuleNode, V2Tree } from "../../../../src/server/rex-gateway.js";
+import { begin } from "../../../../src/server/app/build-folder.js";
 import { agree, buildSooner, saveDraft, sortInto } from "../../../../src/server/app/plan-acts.js";
 import { planOf } from "../../../../src/server/app/plan.js";
 import { ActRefused } from "../../../../src/server/app/refusal.js";
@@ -277,6 +278,13 @@ describe("saving the same thing twice", () => {
     expect(again.tree).toBe(tree);
   });
 
+  it("keeps one when the build of the first has begun already, which gave it a step of its own", () => {
+    const args = { said: SAID, draft: { ...DRAFT, plan: [] } }, { tree, id } = saved(args, 5);
+    const begun = begin(tree, { id, without: [], requestOf: () => undefined }, { step: id, failing: [], released: false }, NOW);
+    expect(find(begun.tree, id).children).toMatchObject([{ id: begun.step, title: SAID }]);
+    expect(saveDraft(begun.tree, args, NOW).id).toBe(id);
+  });
+
   it("keeps both when anything differs, when the first is closed, and when it was a while ago", () => {
     const { tree } = saved({ said: SAID, draft: DRAFT }, 5);
     for (const draft of [
@@ -386,6 +394,13 @@ describe("building it sooner", () => {
   it("changes nothing when it is first", () => {
     const before = plan(change("a", placed), change("b", placed));
     expect(buildSooner(before, { id: "a" }).tree).toBe(before);
+  });
+
+  it("counts nothing that is being built or was given up on as before it", () => {
+    const building = change("a", { ...placed, children: [node("task", "t", { status: "in_progress" })] });
+    const before = plan(building, change("b", placed), change("c", placed));
+    expect(buildSooner(before, { id: "b" }, new Set(["a"])).tree).toBe(before);
+    expect(order(buildSooner(before, { id: "c" }, new Set(["a"])).tree)).toEqual(["a", "c", "b"]);
   });
 
   it("says so when it can't go any sooner", () => {

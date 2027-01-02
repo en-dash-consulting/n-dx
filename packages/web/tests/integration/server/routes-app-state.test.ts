@@ -74,6 +74,13 @@ const CARE = new Set(["assistant", "running"]);
 const planNodes = (state: AppState) => state.nodes.filter((n) => !CARE.has(n.kind));
 const planGaps = (state: AppState) => state.gaps.filter((g) => !["code", "usage", "computer"].includes(g.about));
 
+const NOT_SET_UP = { about: "plan", said: "n-dx isn't set up in this project yet. You can do that on its dashboard.", why: "not set up" };
+const OLDER = "This project's plan is in an older format that these pages can't show. Its dashboard still shows it.";
+function analyze(): void {
+  mkdirSync(ctx.svDir, { recursive: true });
+  writeFileSync(join(ctx.svDir, "manifest.json"), "{}");
+}
+
 describe("GET /api/app/state", () => {
   it("answers with the plan's records as the contract's kinds, and their edges", async () => {
     usePlan();
@@ -94,7 +101,9 @@ describe("GET /api/app/state", () => {
       { kind: "builds-with", from: "project", to: "claude" },
     ]));
     expect(planGaps(state)).toEqual([]);
-    expect(state).toMatchObject({ can: ["read", "save", "agree", "sort-into"], more: {} });
+    expect(state).toMatchObject({
+      can: ["read", "save", "build-now", "save-files", "my-version-back", "agree", "stop-build", "carry-on", "sort-into"], more: {},
+    });
   });
 
   it("gives the same answer from the server's parsed copy as from the files", async () => {
@@ -183,24 +192,46 @@ describe("GET /api/app/state", () => {
   });
 
   it.each([
-    ["no plan", () => {}, "This project has no plan yet."],
-    ["a v1 plan", () => mkdirSync(join(rexDir, "prd_tree"), { recursive: true }), "This project's plan is in an older format that this app can't show."],
-    ["an empty plan", () => {
-      usePlan();
-      rmSync(join(rexDir, "changes"), { recursive: true });
-      rmSync(join(rexDir, "product", "checkout"), { recursive: true });
-    }, "This project's plan is empty so far."],
+    ["nothing of n-dx", () => {}, NOT_SET_UP.said, NOT_SET_UP.why],
+    ["an analysis only", analyze, "This project has no plan yet.", "no plan"],
+    ["a v1 plan", () => mkdirSync(join(rexDir, "prd_tree"), { recursive: true }), OLDER, "older plan"],
+    ["a plan older than that", () => { mkdirSync(rexDir); writeFileSync(join(rexDir, "prd.md"), "# Shop\n"); }, OLDER, "older plan"],
     ["a plan from a newer n-dx", () => {
       usePlan();
       const index = join(rexDir, "product", "index.md");
       writeFileSync(index, readFileSync(index, "utf-8").replace("rex/v2", "rex/v9"));
     }, "This project's plan could not be read."],
-  ])("answers 200 with a gap for %s", async (_, arrange, said) => {
+  ])("answers 200 with a gap for %s", async (_, arrange, said, why?: string) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     arrange();
     const state = await answer();
     warn.mockRestore();
-    expect(planGaps(state)).toEqual([{ about: "plan", said }]);
+    expect(planGaps(state)).toEqual([{ about: "plan", said, ...(why ? { why } : {}) }]);
+    expect(planNodes(state).map((n) => n.kind)).toEqual(["project"]);
+  });
+
+  it("notices that a project was set up, and that it got a plan", async () => {
+    expect(planGaps(await answer())).toEqual([NOT_SET_UP]);
+    analyze();
+    expect(planGaps(await answer())).toMatchObject([{ why: "no plan" }]);
+    usePlan();
+    expect(planGaps(await answer())).toEqual([]);
+  });
+
+  it("calls nothing missing from a plan without an analysis", async () => {
+    usePlan();
+    const state = await answer();
+    expect(planGaps(state)).toEqual([]);
+    expect(state.can).toContain("save");
+  });
+
+  it("offers to build what is saved in a plan with nothing in it, and calls nothing missing from it", async () => {
+    usePlan();
+    rmSync(join(rexDir, "changes"), { recursive: true });
+    rmSync(join(rexDir, "product", "checkout"), { recursive: true });
+    const state = await answer();
+    expect(state.can).toEqual(["read", "save", "build-now", "save-files", "my-version-back"]);
+    expect(planGaps(state)).toEqual([]);
     expect(planNodes(state).map((n) => n.kind)).toEqual(["project"]);
   });
 

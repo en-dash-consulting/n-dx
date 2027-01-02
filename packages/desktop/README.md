@@ -38,7 +38,8 @@ While it is on, the app also calls you back:
   its project is away, as soon as that is back. None
   comes for the page you are looking at, for what was already waiting when the
   app opened, or for a build on another computer. In a narrow window the Guide
-  covers the page: then one comes, and pressing it closes the Guide.
+  or the whole sidebar can lie over the page: then one comes, and pressing it
+  closes them.
   **View > Notifications** turns them off. Turned on again, they leave out every
   build that ended before that.
 - The Dock icon shows how many things are listed under "Needs you", over all

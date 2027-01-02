@@ -1,5 +1,5 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import type { AgreedLine, AppActName, WhereItIs } from "../contract.js";
+import type { AgreedLine, AppActName, Planless, ToSave, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { splitOf, weekOf, type Rec, type Records } from "../domain/usage.js";
@@ -56,8 +56,14 @@ export interface Req {
   said?: string;
   /** What it was when it was set aside. */
   outWas?: "building" | "trying" | "kept";
-  /** What its stopped build had done can still be set aside. */
+  /** What its build had done before it was stopped or failed can still be set aside. */
   stillInFolder?: boolean;
+  /** It is built, and what its last step made is not saved in the project yet. */
+  notSaved?: boolean;
+  /** The person's own files that a build changed. `troubleWhy` is about them then, and also when there is no `trouble`. */
+  filesKept?: string[];
+  /** Unsaved files its last build is about, which can be saved in the project. */
+  toSave?: ToSave;
   /** What will be different, in a sentence or two. */
   plain?: string;
   /** The steps it would be built in, before it has any of its own. */
@@ -69,7 +75,7 @@ export interface Req {
   /** Where it comes in the plan's own order. */
   order?: number;
   /** Its turn in the plan, or what keeps it from having one. */
-  turn?: number; held?: "failed" | "put off" | "blocked" | "waits" | "no part";
+  turn?: number; held?: "failed" | "no steps" | "no part" | "put off" | "blocked" | "waits" | "nothing to wait for";
   /** Its number in line: its turn, when it is ready to build. A request that isn't can have a turn between two of these. */
   rank?: number;
   steps: Step[];
@@ -159,14 +165,15 @@ function standingOf(r: Rec, { part, after, run, ai, sorted }: Around): Standing 
   if (r["holder"]) return "held";
   // The plan starts none that is in no part, and a person can put it in one. A project without parts has none to choose.
   if (r["held"] === "no part" && sorted) return "sort";
-  // The plan still has a turn for one that failed too often, but it isn't started again.
-  return r["turn"] && !r["stuck"] ? "ready" : "parked";
+  return r["turn"] ? "ready" : "parked";
 }
 
-/** Whether it would be started when a person asks for it. One that is blocked, waits or is in no part would only be refused. */
-export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || held === "failed" || held === "put off";
+/** What keeps a request from starting on its own, though not when a person asks for it. Of a blocked one they are asked once more. */
+const ON_A_PRESS = new Set<Req["held"]>(["failed", "put off", "blocked", "nothing to wait for"]);
+/** Whether a person can have it started. One that waits or is in no part would only be refused. */
+export const isStartable = ({ turn, held }: Pick<Req, "turn" | "held">) => turn !== undefined || ON_A_PRESS.has(held);
 /** Whether something keeps it from being built that doesn't end when what it waits for is kept. */
-export const isBarred = ({ held }: Pick<Req, "held">) => held === "blocked" || held === "no part";
+export const isBarred = ({ held }: Pick<Req, "held">) => held === "no part" || held === "no steps";
 /** Whether there is a "Build it" for a request that was agreed on. */
 export const canBuild = (r: Req) => (r.standing === "ready" || r.standing === "parked") && isStartable(r);
 
@@ -185,6 +192,9 @@ function nowOf(standing: Standing, steps: Step[], ai: Rec | undefined, trouble: 
   const working = steps.find((s) => s.state === "working");
   return working ? (working.log.at(-1)?.said ?? working.label) : "Starting";
 }
+
+/** The reasons these pages know. A newer server can have another. */
+const PLANLESS: Planless[] = ["not set up", "no plan", "older plan"];
 
 /** The newest build first. One that has not begun comes last. */
 const byStart = (a: Req, b: Req) => (b.runs[0]?.startedAt ?? "").localeCompare(a.runs[0]?.startedAt ?? "");
@@ -294,6 +304,8 @@ export function read(store: Pick<AppStore, "graph">, said: Said) {
     now: said.now, heardAt: said.heardAt, gaps: said.gaps,
     /** What could not be read at all, so an empty list is not said to be good news. */
     missing: (about: Said["gaps"][number]["about"]) => said.gaps.some((x) => x.about === about),
+    /** Why there is no plan to show, when that won't pass by itself. The plan is `missing` then too. */
+    planless: said.gaps.map((x) => x.why).find((why) => why !== undefined && PLANLESS.includes(why)),
     /** Records of a kind that were left out of the answer, on top of the ones here. */
     more: (kind: keyof Said["more"]) => said.more[kind] ?? 0,
     /** Whether this server can do it for this project now. A button for anything else is not drawn. */

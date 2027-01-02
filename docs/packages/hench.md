@@ -356,10 +356,11 @@ passwords.
   The same holds for a file you took out of git and ignored, once it differs
   from the last commit: only its removal from git is kept.
 - The run does not start when a file cannot be read or copied
-  (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
-  repository of its own, a submodule included: its branches, stash and ignored
-  files could not all be kept (`unsaved-repository`). Nor does it start in a
-  folder that is not in a git repository (`unsaved-no-git`).
+  (`unsaved-unreadable` in `--resolve`), when the disk has no room for the copy
+  (`unsaved-no-room`), or when an unsaved folder is a git repository of its own,
+  a submodule included: its branches, stash and ignored files could not all be
+  kept (`unsaved-repository`). Nor does it start in a folder that is not in a git
+  repository (`unsaved-no-git`).
 - The run counts toward `guard.maxConcurrentProcesses` from before the copy is
   made, also while it waits for free memory.
 
@@ -399,6 +400,38 @@ in, which may be moved or renamed.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
 
+The desktop app saves files somebody added with three more. They read which
+files as JSON from the standard input, `{"files": [{"path", "fingerprint"}]}`:
+
+```sh
+hench unsaved files --format=json .          # what can be saved, with a fingerprint of each; reads no input
+hench unsaved save --format=json .           # one commit with these files alone, in your name
+hench unsaved put-mine-back --format=json .  # your version, after a commit hook changed a file
+```
+
+`save` runs the project's commit hooks and commits exactly what the fingerprints
+are of. What a hook adds beside these files is left out of the commit. When a
+hook refuses or changes one of them, nothing is committed: the refusal has the
+new fingerprint and, as `mine`, what `put-mine-back` needs. Name `mine` too when
+you save the changed version, and it is kept if a hook changes that again. `save`
+also refuses a file that changed since, is ignored, is gone or is in a repository
+of its own, a folder where a build runs or a merge is half done, and git without
+your name. With an `index.lock` that stays for five seconds it answers
+`git-locked` with the path of that file, and nothing is committed. A file with another version staged needs
+that version's `staged` from the refusal. So does one you took out with
+`git rm --cached`, whose refusal is `taken-out` and `staged` is `deleted`. What
+else is staged or unsaved stays as it was.
+
+The commit is called `chore: save <file>`, or `chore: save 2 files` with the
+list below. The first line has at most 72 characters and no other more than 100.
+When `commit-msg` or `prepare-commit-msg` still refuses it, the code is
+`hook-words`; `hook-refused` is the `pre-commit` hook. A hook set in git's
+configuration and a failed signature are `failed`. Once git made the commit, the files are saved,
+whatever git or a later hook reports. Your index has them before the project's
+own `post-commit` hook runs, whose output is dropped. What you stage or commit
+while the hooks run stays. `commit` in the answer is the id of this commit, or
+`null` when the newest commit had the files already.
+
 ### Save points
 
 A save point is a copy of every unsaved file of the project, made before a
@@ -424,7 +457,8 @@ file of the step's the line ends git writes there.
 
 - Every file that had nothing unsaved at the save point and has now counts as
   the step's, also when you changed it meanwhile. The answer lists all of them,
-  and under `unnamed` those the run's record does not name.
+  and under `unnamed` those the AI is not recorded to have edited: yours, or
+  what a command it ran wrote.
 - They go back to what the newest commit has. Commits stay, and so do your own
   unsaved files, ignored files and what the build recorded in the plan.
 - It is all or nothing. When one of your own unsaved files is different now, a

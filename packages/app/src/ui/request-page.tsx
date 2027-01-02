@@ -2,15 +2,18 @@ import { Link, useParams } from "@graview/pages";
 import { useRef, type ReactNode, type RefObject } from "react";
 import { ActButton } from "./act-button.js";
 import { Title } from "./ask-parts.js";
-import { againLine, stoppedLine } from "./build.js";
+import { againLine, besideOwn, setsAside, stoppedLine } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { canBuild, isLeft, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { NotSaved } from "./not-saved.js";
 import { building, useStanding } from "./on-its-way.js";
+import { OwnFiles } from "./own-files.js";
 import { lackOf } from "./settle.js";
-import { useToldOf } from "./stopped.js";
+import { StopButton, useToldOf } from "./stopped.js";
 import { PutBack } from "./undo.js";
-import { ago, count, figure, sentence, standingOf, whereItIs, whereOf, whyNotInLine } from "./words.js";
+import { NoPlan } from "./unread.js";
+import { ago, count, figure, goneLine, sentence, standingOf, whereItIs, whereOf, whyNotInLine } from "./words.js";
 
 /*
  * A REQUEST'S OWN PAGE: what it is, when it is finished, and what stands
@@ -29,8 +32,10 @@ export function RequestPage({ context }: { context: Ctx }) {
     return (
       <Page
         narrow trail={[PENDING, { label: "Not here" }]} title="This request isn't here"
-        sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/pending">See pending work</Go>}
-      />
+        sub={goneLine(shop, gone)} actions={<Go to="/pending">See pending work</Go>}
+      >
+        <NoPlan shop={shop} />
+      </Page>
     );
   }
   return <Request key={r.id} shop={shop} r={r} />;
@@ -41,8 +46,8 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
   const { said, tone } = standingOf(r), trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
   /** Pending work again after a build that failed. Anywhere else, trouble doesn't change where it stands. */
   const failed = (r.standing === "ready" || r.standing === "parked") && trouble;
-  const facts = factsOf(shop, r), left = isLeft(r) && !told ? stoppedLine(r) : "";
-  const again = r.standing === "out" ? `${left} ${againLine(shop, r)}`.trim() : "";
+  const facts = factsOf(shop, r), left = isLeft(r) && !told ? stoppedLine(besideOwn(r)) : "";
+  const again = r.standing === "out" || setsAside(r) ? `${left} ${againLine(shop, r)}`.trim() : "";
   const lacks = r.standing === "question" ? undefined : lackOf(shop, r);
   // The way to its part says already that it is in none.
   const why = r.standing === "sort" && lacks?.way ? "" : whyNotInLine(r);
@@ -58,6 +63,8 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
       {again ? <p className="nx-strip">{again}</p> : null}
       {lacks?.way ? <Settle tone="ask" said={lacks.said} {...lacks.way} /> : null}
       {why ? <div className="nx-strip"><p>{why}</p></div> : null}
+      <OwnFiles shop={shop} r={r} />
+      <NotSaved r={r} />
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}
       <Steps r={r} />
@@ -92,11 +99,13 @@ function Acts({ shop, r, heading }: { shop: Shop; r: Req; heading: RefObject<HTM
     <>
       {/* Always here: why a build didn't start is said on this page also when the request can't be built right now. */}
       <ActButton
-        act="build-now" args={{ id: r.id }} look="primary" busy="Starting…" disabled={shop.stopped} offered={here} entry={entry}
-        slot="build-now" {...(here ? {} : { place: heading })}
+        act="build-now" args={{ id: r.id }} look="primary" busy="Starting…" disabled={shop.stopped} entry={entry}
+        slot="build-now" offered={here && !setsAside(r)} {...(here ? {} : { place: heading })}
       >
         Build it
       </ActButton>
+      {/* One that is set aside has it with Carry on, and one that is being built is stopped on its build's page. */}
+      {shop.pending.includes(r) ? <StopButton r={r} look="primary" /> : null}
       {r.rank && r.rank > 1 ? <ActButton act="build-sooner" args={{ id: r.id }} busy="Moving…">Build it sooner</ActButton> : null}
       {here ? null : <Elsewhere shop={shop} r={r} />}
     </>

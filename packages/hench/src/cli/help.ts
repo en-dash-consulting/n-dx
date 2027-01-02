@@ -51,7 +51,7 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { flag: "--loop", description: "Run continuously until all tasks complete or Ctrl+C" },
       { flag: "--loop-pause=<ms>", description: "Pause between loop iterations (default: config value)" },
       { flag: "--priority=<level>", description: "Override task scheduling priority (critical|high|medium|low)" },
-      { flag: "--reset-deferred", description: "Reset all deferred/failing tasks to pending before running" },
+      { flag: "--reset-deferred", description: "Reset all deferred/failing tasks to pending before running; with --task, only that task and what it is part of" },
       { flag: "--dry-run", description: "Print the task brief without calling Claude" },
       { flag: "--resolve", description: "With --task: print the settings the run would use, where each came from, and why it would refuse, as JSON. Runs nothing (see below)" },
       { flag: "--plan-queue", description: "Print tracks of ready tasks that can run side by side, each with its command, and why every other ready task is left out. Advisory: runs nothing (see below)" },
@@ -190,9 +190,11 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
           "             unsaved-unreadable (--keep-unsaved, and an unsaved file or\n" +
           "             folder cannot be read, or no copy of it can be kept),\n" +
           "             unsaved-repository (--keep-unsaved, and an unsaved folder\n" +
-          "             is a git repository of its own). files names them.\n" +
+          "             is a git repository of its own), unsaved-no-room\n" +
+          "             (--keep-unsaved, and the disk has no room for the copy),\n" +
           "             unsaved-no-git (--keep-unsaved in a folder that is not\n" +
-          "             in a git repository)\n" +
+          "             in a git repository).\n" +
+          "             files names them, and the files of dirty-tree\n" +
           "  warnings   [{code, message}] for a condition that does not stop the\n" +
           "             run: untrusted-repository, no-test-command (the full test\n" +
           "             gate would find nothing to run), or a saved setting that\n" +
@@ -407,8 +409,8 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
   unsaved: {
     tool: "hench",
     command: "unsaved",
-    summary: "see, put back or delete the copies of unsaved files a build kept",
-    usage: "hench unsaved list|put-back|done [run-id] [options] [dir]",
+    summary: "see, put back or delete the copies of unsaved files a build kept, or save files you added",
+    usage: "hench unsaved list|put-back|done [run-id] [options] [dir]\n  hench unsaved files|save|put-mine-back [options] [dir]",
     description:
       "A build started with --keep-unsaved first copies every unsaved file, as\n" +
       "it is in the folder and as it is staged, to a folder inside git's own\n" +
@@ -423,9 +425,23 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       "             was staged; what stands there now is kept in the same copy\n" +
       "  done       delete a copy; asks first in a terminal\n" +
       "\n" +
-      "The run id can be left out while there is one copy. None of these runs\n" +
-      "while a build runs in this folder.",
+      "The run id can be left out while there is one copy.\n" +
+      "\n" +
+      "The app saves files you added with these. They read the files as JSON\n" +
+      "from the standard input: {\"files\": [{\"path\", \"fingerprint\"}]}.\n" +
+      "\n" +
+      "  files          the unsaved files that can be saved, each with a\n" +
+      "                 fingerprint of the version in the folder\n" +
+      "  save           one commit with these files alone, in your name; the\n" +
+      "                 project's hooks run. Refuses when a file changed since.\n" +
+      "                 To replace another staged version of a file, pass the\n" +
+      "                 \"staged\" that the refusal gave\n" +
+      "  put-mine-back  after a hook changed a file: your version again, with\n" +
+      "                 the \"mine\" that the refusal gave. Saves nothing\n" +
+      "\n" +
+      "None of these runs while a build runs in this folder.",
     options: [
+      { flag: "--only", description: "files: only those named on the standard input" },
       { flag: "--path=<file>", description: "put-back: only this file, named as 'list' shows it" },
       { flag: "--yes", description: "done: delete without asking; needed outside a terminal" },
       { flag: "--format=json", description: "Output as JSON" },

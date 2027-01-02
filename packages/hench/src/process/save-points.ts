@@ -318,8 +318,8 @@ export interface FolderNow {
  * ours to write in. A file git ignored at `earlier` and still does not track is
  * left out, also when `.gitignore` changed since, unless `earlier` holds a copy
  * of it; an ignore file that is new since then and ignored, as one with only `*`
- * ignores itself, is not, unless all else in its folder is ignored too, as in the
- * caches of pytest and others. `env` can name another index than the real one.
+ * ignores itself, is not, unless all else in its folder is ignored too, as in
+ * the caches of pytest and others. `env` can name another index than the real one.
  */
 export async function readFolder(
   projectDir: string, dir: string, earlier?: BeforePoint, env?: NodeJS.ProcessEnv,

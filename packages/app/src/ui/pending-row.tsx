@@ -3,12 +3,12 @@ import type { RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
 import { useTab } from "./kept.js";
-import { againLine, stoppedLine } from "./build.js";
+import { againLine, setsAside, stoppedLine } from "./build.js";
 import { Button, Chip, Go } from "./kit.js";
 import { canBuild, isBarred, isLeft, pathOf, type Req, type Shop } from "./model.js";
-import { useSending } from "./on-its-way.js";
+import { building, LISTED, useSending } from "./on-its-way.js";
 import { lackOf } from "./settle.js";
-import { useToldOf } from "./stopped.js";
+import { StopButton, useToldOf } from "./stopped.js";
 import { PutBack } from "./undo.js";
 import { settled, settling, useUnsent } from "./unsaved.js";
 import { brief, figure, sentence, standingOf, whyNotInLine } from "./words.js";
@@ -73,9 +73,9 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   if (r.standing === "shape") return <p>Nobody has said yet how to tell when it's finished.</p>;
   if (r.standing === "held" && r.trouble) return <p>{sentence(`${r.holder} has this`)}</p>;
   const again = againLine(shop, r);
-  if (r.standing === "out") return again ? <p>{again}</p> : null;
+  if (r.standing === "out" || r.standing === "ready") return again ? <p>{again}</p> : null;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
-  const why = whyNotInLine(r);
+  const why = [whyNotInLine(r), again].filter(Boolean).join(" ");
   if (!first) return why ? <p>{why}</p> : null;
   const link = <Link to={pathOf(first)}>{brief(first.label, 100)}</Link>;
   // Such a one still can't be built once the others are kept.
@@ -92,13 +92,21 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
     const way = lackOf(shop, r)?.way;
     return way ? <Go small to={way.to}>{way.action}</Go> : null;
   }
-  if (!canBuild(r)) return null;
+  return canBuild(r) ? <BuildIt shop={shop} r={r} onHold={onHold} /> : null;
+}
+
+/** Builds one from a list. What its last build left in the folder is set aside first, with the button that does that in its place. */
+export function BuildIt({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
   return (
-    <ActButton
-      small act="build-now" args={{ id: r.id }} name={`Build it: ${r.label}`} busy="Starting…" disabled={shop.stopped} onHold={onHold}
-    >
-      Build it
-    </ActButton>
+    <>
+      <ActButton
+        small act="build-now" args={{ id: r.id }} name={`Build it: ${r.label}`} busy="Starting…" disabled={shop.stopped} onHold={onHold}
+        entry={building(r.id)} slot={LISTED} offered={!setsAside(r)}
+      >
+        Build it
+      </ActButton>
+      <StopButton small named r={r} onHold={onHold} />
+    </>
   );
 }
 

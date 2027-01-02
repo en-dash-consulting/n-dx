@@ -2,6 +2,8 @@
 .nx-split { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.2rem; align-items: start; }
 .nx-split > .nx-panel:only-child { grid-column: 1 / -1; }
 .nx-page-part:empty { display: none; }
+/* what a build does to the folder: small and close to what is over it, so the picture stays on the first screen */
+.nx .nx-folder { margin-top: -.6rem; color: var(--dim); font-size: .8125rem; text-wrap: pretty; }
 
 /* Rex, or where he can't be drawn, his logo */
 .nx-rex { display: block; width: 100%; height: 100%; }

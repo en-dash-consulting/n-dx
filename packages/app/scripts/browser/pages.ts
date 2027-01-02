@@ -4,6 +4,7 @@ import { TRUST_PATH } from "../../src/source/trust.js";
 import type { FakeServer } from "../../tests/fake/server.js";
 import { BYPASS, LONG, NEW_KIND, type FakeSettings } from "../../tests/fake/trust.js";
 import { COPY } from "../../tests/fake/unbuilt.js";
+import { withoutPlan } from "../../tests/made-up.js";
 
 /*
  * WHAT THE BROWSER CHECK OPENS: every page that is drawn, over the invented
@@ -36,13 +37,46 @@ const BUSY: ActReply = {
 /** The question about sharing, with nothing agreed on and no part. */
 const unsettled = (server: FakeServer) => server.change({ edges: fixture.edges.filter((e) => e.from !== "sharing") });
 
+const having = (id: string, fields: Record<string, unknown>) =>
+  ({ nodes: fixture.nodes.map((n) => (n.id === id ? { ...n, ...fields } : n)) });
 /** Changes the request that is ready to try. */
-const distance = (fields: Record<string, unknown>) => (server: FakeServer) =>
-  server.change({ nodes: fixture.nodes.map((n) => (n.id === "distance" ? { ...n, ...fields } : n)) });
+const distance = (fields: Record<string, unknown>) => (server: FakeServer) => server.change(having("distance", fields));
+const FAILED = { stage: "ready", trouble: "Some tests do not pass with this change." };
+/** A build changed files of the person's own. More of them than are shown at once, and one with a long name. */
+export const ownFiles = (id: string, fields: Record<string, unknown> = {}) => (server: FakeServer) => server.change({
+  ...having(id, {
+    filesKept: [
+      "notes.txt", "a-drawing-of-the-whole-coast-with-every-harbor-and-lighthouse-on-it.png",
+      "walk-1.gpx", "walk-2.gpx", "walk-3.gpx", "walk-4.gpx",
+    ],
+    troubleWhy: "The build changed 6 files of yours that weren't saved yet.", ...fields,
+  }),
+  can: [...fixture.can, "files-back", "files-fine"],
+});
 /** A build that was stopped, and what it had done could not be set aside yet. */
 export const LEFT = {
   stage: "out", outWas: "building", trouble: "What it had done is still in the folder.",
   troubleWhy: "app.log keeps changing, so it could not be set aside.", stillInFolder: true,
+};
+/** Files somebody added and that aren't saved: several to choose from, and the one the AI mentioned. */
+const MANY = [
+  "a-drawing-of-the-whole-coast-with-every-harbor-and-lighthouse-on-it.png", "notes.txt", ...[1, 2, 3, 4].map((n) => `walk-${n}.gpx`),
+].map((path) => ({ path, fingerprint: path }));
+const mentioned = (files = MANY.slice(0, 1)) => (server: FakeServer) => server.change({
+  ...having("distance", {
+    ...FAILED, stillInFolder: true, toSave: { said: `The AI mentioned ${files[0]!.path}, which isn't saved yet.`, files },
+  }),
+  can: [...fixture.can, "save-files", "my-version-back"],
+});
+/** Nothing was ever kept, and the only thing that was asked for was stopped. */
+const stoppedFirst = (server: FakeServer) => {
+  const { nodes } = having("search", { stage: "out", outWas: "building" });
+  const here = nodes.filter((n) => n.kind !== "request" || n.id === "search");
+  const has = (id: string) => here.some((n) => n.id === id);
+  server.change({
+    nodes: here.map((n) => (n.kind === "project" ? { ...n, firstKept: undefined } : n)), more: {},
+    edges: fixture.edges.filter((e) => has(e.from) && has(e.to)),
+  });
 };
 /** Has the project's own app in one of its states. */
 const itsApp = (tryIt: TryIt) => (server: FakeServer) => server.app(tryIt);
@@ -113,6 +147,27 @@ export const PAGES: Opened[] = [
     name: "Stopped, and nothing can set its work aside", route: "/building/:id", path: "/building/distance",
     given: distance({ ...LEFT, stillInFolder: undefined }),
   },
+  { name: "The first request, stopped. Its page", route: "/requests/:id", path: "/requests/search", given: stoppedFirst },
+  { name: "The first request, stopped. Home", route: "/", path: "/", given: stoppedFirst },
+  {
+    name: "Failed, with files of the person's own", route: "/building/:id", path: "/building/distance",
+    given: ownFiles("distance", FAILED),
+  },
+  { name: "Stopped over an unsaved file. Its build", route: "/building/:id", path: "/building/distance", given: mentioned() },
+  { name: "Stopped over several unsaved files. Its request", route: "/requests/:id", path: "/requests/distance", given: mentioned(MANY) },
+  { name: "Ready to try, with files of the person's own", route: "/result/:id", path: "/result/distance", given: ownFiles("distance") },
+  { name: "A request with files of the person's own", route: "/requests/:id", path: "/requests/distance", given: ownFiles("distance") },
+  { name: "Going on, with files of the person's own", route: "/building/:id", path: "/building/photos", given: ownFiles("photos") },
+  ...([
+    ["Its build", "/building/:id", "/building/distance"], ["Its request", "/requests/:id", "/requests/distance"],
+    ["Pending work", "/pending", "/pending"], ["Home", "/", "/"],
+  ] as const).map(([name, route, path]): Opened => (
+    { name: `Failed, with its work still in the folder. ${name}`, route, path, given: distance({ ...FAILED, stillInFolder: true }) }
+  )),
+  ...([
+    ["Not set up. Home", "/", "not set up"], ["No plan. Home", "/", "no plan"], ["An older plan. Home", "/", "older plan"],
+    ["An older plan. Pending work", "/pending", "older plan"], ["An older plan. About", "/about", "older plan"],
+  ] as const).map(([name, path, why]): Opened => ({ name, route: path, path, given: (server) => server.change(withoutPlan(why)) })),
   { name: "Project health", route: "/health", path: "/health" },
   { name: "Project health, a group picked", route: "/health", path: "/health?code=pages-code" },
   { name: "Usage", route: "/usage", path: "/usage" },

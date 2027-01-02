@@ -13,5 +13,3 @@ The early preview at `/app/` now lets you ask for something in your own words, c
 - Where your AI may not read requests, you save your words as they are and agree on the details later.
 - A saved request that still needs an answer, a way to tell it is finished or a part has a page that asks for just that. Its own page and Pending work lead there.
 - A request that was agreed on and is in no part now says it still has to be sorted.
-
-It can't start a build yet.

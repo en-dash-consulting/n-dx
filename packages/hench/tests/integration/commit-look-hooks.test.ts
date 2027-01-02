@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareConfinedHooks, type BeforeCommit } from "../../src/guard/git-hooks.js";
+import { prepareConfinedHooks, type AfterCommit, type BeforeCommit } from "../../src/guard/git-hooks.js";
 import { detectSandboxBackend, exec } from "../../src/prd/llm-gateway.js";
 import { execGitMutation } from "../../src/process/git-mutation.js";
 import { initGitFixtureRepoSync } from "../helpers/index.js";
@@ -49,11 +49,11 @@ function repoWithHooks(hooks: Record<string, string>): string {
 // The stand-in is a shell script, and a sandbox exists only on macOS and Linux.
 describe.skipIf(process.platform === "win32")("a look at a commit before git makes it", () => {
   /** Commits what is staged. The sandbox here is a `bwrap` that only marks what it runs. */
-  async function commit(project: string, setting: typeof on | typeof off, beforeCommit: BeforeCommit) {
+  async function commit(project: string, setting: typeof on | typeof off, beforeCommit?: BeforeCommit, afterCommit?: AfterCommit) {
     const bin = tempDir();
     const standIn = '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nBOXED=boxed; export BOXED\nexec "$@"\n';
     writeFileSync(join(bin, "bwrap"), standIn, { mode: 0o755 });
-    const hooks = (await prepareConfinedHooks(project, { setting, backend: bwrap, beforeCommit }))!;
+    const hooks = (await prepareConfinedHooks(project, { setting, backend: bwrap, beforeCommit, afterCommit }))!;
     try {
       return await hooks.answering!(() => exec("git", ["-c", `core.hooksPath=${hooks.hooksPath}`, "commit", "-q", "-m", "x"], {
         cwd: project, timeout: 30_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
@@ -108,6 +108,31 @@ describe.skipIf(process.platform === "win32")("a look at a commit before git mak
 
     expect([result.exitCode, result.stderr]).toEqual([1, expect.stringContaining("could not check what this commit would hold")]);
   });
+
+  it.each([
+    ["in the sandbox", on, "boxed"],
+    ["without one", off, "plain"],
+  ])("is followed by what comes after the commit, and then by the project's own post-commit, %s", async (_how, setting, kind) => {
+    const project = repoWithHooks({ "post-commit": 'echo "post-commit ${BOXED:-plain}" >> order.txt\necho said\necho said >&2' });
+    let said = "";
+    const result = await commit(project, setting, undefined, async () => {
+      said = git(project, "log", "-1", "--format=%s");
+      writeFileSync(join(project, "order.txt"), "after\n", { flag: "a" });
+    });
+    expect([result.exitCode, result.stdout, result.stderr, said]).toEqual([0, "", "", "x\n"]);
+    expect(readFileSync(join(project, "order.txt"), "utf-8")).toBe(`after\npost-commit ${kind}\n`);
+  });
+
+  it("throws what failed after the commit, which is there, and the project's hook has run", async () => {
+    const project = repoWithHooks({ "post-commit": "echo ran > hook-ran.txt" });
+    await expect(commit(project, off, undefined, async () => { throw new Error("not written"); })).rejects.toThrow("not written");
+    expect([git(project, "log", "-1", "--format=%s"), existsSync(join(project, "hook-ran.txt"))]).toEqual(["x\n", true]);
+  });
+
+  it("does not keep the project's post-commit waiting when it gets no answer", async () => {
+    const project = repoWithHooks({ "post-commit": "echo ran > hook-ran.txt" }), ran = join(project, "hook-ran.txt");
+    await commit(project, off, undefined, () => vi.waitFor(() => expect(existsSync(ran)).toBe(true), { timeout: 60_000, interval: 50 }));
+  }, 90_000);
 });
 
 const live = detectSandboxBackend();

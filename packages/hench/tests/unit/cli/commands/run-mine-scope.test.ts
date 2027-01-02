@@ -20,12 +20,13 @@
 
 import { describe, it, expect, vi } from "vitest";
 import {
+  collectResettableTasks,
   countTasksByStatus,
   resetDeferredTasks,
   formatNoAssignedTasksLines,
   formatMineLoopCompletionLines,
 } from "../../../../src/cli/commands/run.js";
-import type { PRDItem } from "../../../../src/prd/rex-gateway.js";
+import type { PRDItem, TaskClaim, V2Tree } from "../../../../src/prd/rex-gateway.js";
 
 const ALICE = "alice <alice@example.com>";
 const BOB = "bob <bob@example.com>";
@@ -146,6 +147,58 @@ describe("resetDeferredTasks scoped to --mine", () => {
     expect(await resetDeferredTasks(store as never, { assignee: ALICE })).toBe(
       countTasksByStatus(items, ["deferred", "failing"], ALICE),
     );
+  });
+});
+
+describe("resetDeferredTasks scoped to --task", () => {
+  it("resets the task and what it is part of, and no other", async () => {
+    const items = tree();
+    items[1]!.status = "deferred";
+    const { store, updated } = buildStore(items);
+    expect(await resetDeferredTasks(store as never, { task: "task-bob" })).toBe(2);
+    expect(updated.sort()).toEqual(["epic-open", "task-bob"]);
+  });
+
+  it("leaves what is inside the task as it was", async () => {
+    const items = tree();
+    items[1]!.children![1]!.children = [item({ id: "sub", title: "Part", level: "subtask", status: "deferred" })];
+    const { store, updated } = buildStore(items);
+    await resetDeferredTasks(store as never, { task: "task-bob" });
+    expect(updated).toEqual(["task-bob"]);
+  });
+
+  it("resets nothing for a task that is not there or, with --mine, is somebody else's", async () => {
+    const { store, updated } = buildStore();
+    expect(await resetDeferredTasks(store as never, { task: "gone" })).toBe(0);
+    expect(await resetDeferredTasks(store as never, { task: "task-bob", assignee: ALICE })).toBe(0);
+    expect(updated).toEqual([]);
+  });
+
+  describe("on a v2 tree", () => {
+    const change = (id: string, tasks: Array<[string, string]>) => ({
+      id, type: "change", title: id, slug: id, status: "deferred", touches: ["cap"],
+      children: tasks.map(([task, status]) => ({ id: task, type: "task", title: task, slug: task, status })),
+    });
+    const v2 = () => {
+      const changes = [change("gift-cards", [["one", "deferred"], ["two", "deferred"]]), change("vouchers", [["only", "deferred"]])];
+      const project = (nodes: unknown[]): PRDItem[] => (nodes as Array<PRDItem & { type: string }>)
+        .map((n) => ({ ...n, level: n.type === "change" ? "epic" : "task", ...(n.children ? { children: project(n.children) } : {}) }) as PRDItem);
+      return { items: project(changes), tree: { product: [], changes } as unknown as V2Tree };
+    };
+    const reset = (ref: string, foreign?: ReadonlyMap<string, TaskClaim>): string[] => {
+      const { items, tree: v2Tree } = v2();
+      return collectResettableTasks(items, undefined, { ref, tree: v2Tree, foreign }).map((t) => t.id);
+    };
+
+    it("resets the named step with its change, and no other step or change", () => {
+      expect(reset("two")).toEqual(["gift-cards", "two"]);
+    });
+
+    it("resets, for a change that is named, the one step that would run", () => {
+      expect(reset("gift-cards")).toEqual(["gift-cards", "one"]);
+      // Another worktree holds the first, so the run takes the next.
+      expect(reset("gift-cards", new Map([["one", {} as TaskClaim]]))).toEqual(["gift-cards", "two"]);
+    });
   });
 });
 

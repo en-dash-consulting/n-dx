@@ -8,7 +8,7 @@ import { needs } from "./needs.js";
 import { Unread } from "./unread.js";
 import { NotSavedLine } from "./unsaved-list.js";
 import { askNew, useTyping } from "./unsaved.js";
-import { sentence } from "./words.js";
+import { NOT_HERE, sentence } from "./words.js";
 
 /**
  * What to ask for, what is waiting for the person, and the work in three columns.
@@ -27,7 +27,7 @@ export function Home({ context }: { context: Ctx }) {
           <Go look="primary" to={first.to}>{first.action}</Go>
         </section>
       ) : null}
-      {shop.project ? <Board shop={shop} /> : null}
+      {shop.project && !shop.planless ? <Board shop={shop} /> : null}
     </div>
   );
 }
@@ -51,6 +51,7 @@ function Ask({ shop }: { shop: Shop }) {
     setTouched(true);
     type(words);
   };
+  const cant = shop.planless ? NOT_HERE : "Asking isn't possible right now. What you typed is kept.";
   return (
     <header className="nx-ask">
       <h1>{fresh ? "What should your first change be?" : "What do you want to build or change?"}</h1>
@@ -62,7 +63,7 @@ function Ask({ shop }: { shop: Shop }) {
         />
         <Button look="primary" type="submit" disabled={!able}>Ask</Button>
       </form>
-      <p>{able ? "You see what was understood before anything is built." : "Asking isn't possible right now. What you typed is kept."}</p>
+      <p>{able ? "You see what was understood before anything is built." : cant}</p>
       <NotSavedLine shop={shop} />
     </header>
   );

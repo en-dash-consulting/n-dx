@@ -1,24 +1,27 @@
 import { Link, useParams } from "@graview/pages";
 import { useState } from "react";
 import { ActButton } from "./act-button.js";
+import { Title } from "./ask-parts.js";
 import { Build, Look } from "./board.js";
 import {
-  actsFor, againLine, endOf, headline, howOf, isGoing, OFFERS, openStep, setsAside, stepWord, titleOf, wayOn, whyOf, workOf, type How,
-  type Offer,
+  actsFor, againLine, besideOwn, endOf, headline, howOf, isGoing, OFFERS, openStep, setsAside, stepWord, titleOf, troubleOf, wayOn, whyOf,
+  workOf, type How, type Offer,
 } from "./build.js";
 import { Icon } from "./icon.js";
 import { Chip, Go, More, Page, Panel, useFew } from "./kit.js";
 import { useLive } from "./live-context.js";
 import { pathOf, useShop, type Ctx, type Req, type Run, type Shop, type Step } from "./model.js";
 import { building, useStanding } from "./on-its-way.js";
+import { NotSaved } from "./not-saved.js";
+import { OwnFiles } from "./own-files.js";
 import { RexScene } from "./rex/scene.js";
 import { useSession } from "./session.js";
 import { StepView, Still } from "./step-view.js";
 import { StopButton, useToldOf } from "./stopped.js";
 import { Story, storyOf } from "./story.js";
 import { StopApp } from "./try-it.js";
-import { Unread } from "./unread.js";
-import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
+import { NoPlan, Unread } from "./unread.js";
+import { count, countText, figure, goneLine, lasted, momentOf, sentence, STANDING, toneOf, whereOf } from "./words.js";
 
 /*
  * THE BUILDS, AND THE PAGE OF ONE. That page takes any request, whatever
@@ -28,6 +31,9 @@ import { count, countText, figure, lasted, momentOf, sentence, STANDING, toneOf,
 const BUILDS = { label: "Builds", to: "/building" };
 /** What is shown before the rest is asked for. */
 const ROWS = 5, STEPS = 8;
+/** Said while a build is going on here, before anybody stops it. */
+const HANDS_OFF = "Better not change anything in this folder while it builds. What you change there is saved with the build, "
+  + "or set aside with it when you stop it.";
 
 /* ---------------------------------------------------------------- the list */
 
@@ -89,8 +95,10 @@ export function Building({ context }: { context: Ctx }) {
   return (
     <Page
       narrow trail={[BUILDS, { label: "Not here" }]} title="This build isn't here"
-      sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/building">See all builds</Go>}
-    />
+      sub={goneLine(shop, gone)} actions={<Go to="/building">See all builds</Go>}
+    >
+      <NoPlan shop={shop} />
+    </Page>
   );
 }
 
@@ -99,14 +107,17 @@ function One({ shop, r }: { shop: Shop; r: Req }) {
   const how = howOf(r), at = openStep(r), seen = r.steps.find((s) => s.id === picked && s.stage) ?? at;
   const flying = how === "going" || how === "paused" || how === "queued";
   // What a refusal says is not said a second time.
-  const why = [useToldOf(r).left ? "" : whyOf(r, shop.missing("runs")), againLine(shop, r)].filter(Boolean).join(" ");
+  const why = [useToldOf(r).left ? "" : whyOf(besideOwn(r), shop.missing("runs")), againLine(shop, r)].filter(Boolean).join(" ");
   return (
     <Page
-      trail={[BUILDS, { label: r.label }]} title={titleOf(r)} sub={why || r.plain} actions={<Acts shop={shop} r={r} />}
+      trail={[BUILDS, { label: r.label }]} title={<Title>{titleOf(r)}</Title>} sub={why || r.plain} actions={<Acts shop={shop} r={r} />}
       chips={flying || how === "elsewhere" ? <><Chip tone={toneOf(r)}>{whereOf(r)}</Chip>{r.ai ? <Chip>{r.ai.label}</Chip> : null}</>
         : how === "finished" ? <Chip tone={STANDING[r.standing].tone}>{STANDING[r.standing].said}</Chip> : null}
     >
-      <Next shop={shop} r={r} />
+      {how === "going" || how === "quiet" ? <p className="nx-folder">{HANDS_OFF}</p> : null}
+      <Next shop={shop} r={besideOwn(r)} />
+      <OwnFiles shop={shop} r={r} />
+      <NotSaved r={r} />
       <Unread shop={shop} about={["runs"]} />
       {how === "finished" && storyOf(r).length ? <Panel title="How it came together"><Story r={r} /></Panel> : null}
       <div className={r.steps.length ? "nx-split" : "nx-page-part"}>
@@ -137,8 +148,7 @@ function Before({ r, how }: { r: Req; how: How }) {
 /** What went wrong with a result, and what lets a build go on when there is no button for that. */
 function Next({ shop, r }: { shop: Shop; r: Req }) {
   const { dashboard } = useLive(), way = wayOn(r, shop);
-  const finished = howOf(r) === "finished" && r.trouble;
-  if (finished) return <p className="nx-strip stop">{[r.trouble, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ")}</p>;
+  if (howOf(r) === "finished" && r.trouble) return <p className="nx-strip stop">{troubleOf(r)}</p>;
   if (!way) return null;
   return (
     <div className="nx-strip">
@@ -155,8 +165,8 @@ function Next({ shop, r }: { shop: Shop; r: Req }) {
  * whether it was done is what the records show next.
  */
 function Acts({ shop, r }: { shop: Shop; r: Req }) {
-  const { sending, refused } = useStanding(building(r.id)), fit = actsFor(r), how = howOf(r);
-  const says = (act: Offer["act"]) => sending?.slot === act || (!!refused[act] && !refused[act].refusal.unanswered);
+  const { sending, refused, told } = useStanding(building(r.id)), fit = actsFor(r), how = howOf(r);
+  const says = (act: Offer["act"]) => sending?.slot === act || told?.slot === act || (!!refused[act] && !refused[act].refusal.unanswered);
   return (
     <>
       {OFFERS.filter(({ act }) => fit.includes(act) || says(act)).map(({ act, said, busy }) => (
@@ -167,7 +177,7 @@ function Acts({ shop, r }: { shop: Shop; r: Req }) {
           {act === "build-now" && r.runs.length ? "Build it again" : said}
         </ActButton>
       ))}
-      <StopButton r={r} look={how === "out" ? "primary" : ""} />
+      <StopButton r={r} look={setsAside(r) ? "primary" : ""} />
       {how === "finished" ? <Go look="primary" to={pathOf(r)}>{r.standing === "trying" ? "Try it" : "See the result"}</Go> : null}
     </>
   );

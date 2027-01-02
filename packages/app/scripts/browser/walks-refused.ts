@@ -83,4 +83,25 @@ export const REFUSED_WALKS: Walk[] = [
       await arrive(page, "/building/photos", "Photos on a walk");
     },
   },
+  {
+    name: "Building over what can't be set aside", from: "/requests/photos",
+    async go({ page, server }) {
+      const photos = (fields: object) => server.change({ nodes: fixture.nodes.map((n) => (n.id === "photos" ? { ...n, ...fields } : n)) });
+      photos(LEFT);
+      server.replies["stop-build"] = {
+        ok: false, said: "The build is stopped. What it had done is still in the folder, because app.log keeps changing.",
+        ways: [
+          { label: "Try again", act: "stop-build", args: { id: "photos" } },
+          { label: "Build anyway", act: "build-now", args: { id: "photos", without: ["unsaved-work"] }, note: COPY },
+        ],
+      };
+      await button(page, "Set it aside");
+      server.replies = { "build-now": { ok: true, id: "photos" } };
+      server.before = async (one) => { if (one.path.endsWith("/act/build-now")) photos({}); };
+      await button(page, "Build anyway");
+      await page.locator("main").getByRole("link", { name: "Watch it", exact: true }).waitFor();
+      // The button that was pressed is gone, and the next Tab still goes on from the page.
+      await holds(page, page.locator("h1 .nx-heading"), "Photos on a walk");
+    },
+  },
 ];

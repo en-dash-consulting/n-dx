@@ -18,7 +18,7 @@ import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
 import { readKnownPrefix, readKnownTree } from "../../process/known-tree.js";
 import {
-  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, isOfWorktree, readCopies, removeCopy,
+  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, hasRoomFor, isOfWorktree, readCopies, removeCopy,
   UnsavedCopyError, worktreeOf,
   type CopiedFile, type CopyList,
 } from "../../process/unsaved-copy.js";
@@ -39,7 +39,8 @@ import { info, warn } from "../../types/output.js";
 import { committedIgnoredFiles } from "./keep-unsaved-checks.js";
 import { listAllDirtyPaths, PRD_COMMIT_PATHS, withoutNeverCommitted } from "./uncommitted-work-gate.js";
 
-export type KeepUnsavedRefusalCode = "unsaved-unreadable" | "unsaved-repository" | "unsaved-no-git";
+/** `unsaved-no-room`: the disk has no room for the copy. */
+export type KeepUnsavedRefusalCode = "unsaved-unreadable" | "unsaved-repository" | "unsaved-no-git" | "unsaved-no-room";
 
 /** Why a `--keep-unsaved` run does not start. The folder is as the person left it. */
 export class KeepUnsavedRefusal extends Error {
@@ -70,6 +71,16 @@ async function refuseRepositories(projectDir: string, recorded: readonly Unsaved
     { files: folders, code: "unsaved-repository" },
   );
 }
+
+/** The same whether the room was compared before the copy or ran out during it. What the system says then holds full paths. */
+function noRoom(cause?: unknown): KeepUnsavedRefusal {
+  return new KeepUnsavedRefusal(
+    `The build did not start, because this computer has no room for a copy of the unsaved files.\n${NOTHING_CHANGED}`,
+    { code: "unsaved-no-room", cause },
+  );
+}
+
+const DISK_FULL: ReadonlySet<unknown> = new Set(["ENOSPC", "EDQUOT"]);
 
 /** Every unsaved file as it is now. Refuses a folder whose files no copy could keep. */
 async function recordOrRefuse(projectDir: string): Promise<RecordedEntry[]> {
@@ -107,6 +118,7 @@ function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
     );
   }
   if (err instanceof UnsavedCopyError) {
+    if (DISK_FULL.has((err.cause as NodeJS.ErrnoException | undefined)?.code)) return noRoom(err);
     const files = err.paths.length > 0 ? `:\n${named(err.paths)}\n` : ". ";
     return new KeepUnsavedRefusal(
       `The build did not start, because n-dx could not keep a copy of the unsaved files${files}` +
@@ -121,11 +133,16 @@ function asRefusal(err: unknown): KeepUnsavedRefusal | undefined {
  * Whether the run could start, for `--resolve`: reads what the start reads and
  * writes nothing. Gives back the refusal, or undefined.
  */
-export async function keepUnsavedRefusal(projectDir: string): Promise<KeepUnsavedRefusal | undefined> {
+export async function keepUnsavedRefusal(
+  projectDir: string, room?: (dir: string) => Promise<number>,
+): Promise<KeepUnsavedRefusal | undefined> {
   try {
     const recorded = await recordOrRefuse(projectDir);
-    const reason = recorded.length > 0 ? await copyRefusal(projectDir) : undefined;
-    return reason === undefined ? undefined : asRefusal(new UnsavedCopyError([], new Error(reason)));
+    if (recorded.length === 0) return undefined;
+    const reason = await copyRefusal(projectDir);
+    if (reason !== undefined) return asRefusal(new UnsavedCopyError([], new Error(reason)));
+    // Of one that git ignores now there is no copy.
+    return await hasRoomFor(projectDir, recorded.filter(({ ignored }) => !ignored), room) ? undefined : noRoom();
   } catch (err) {
     const refusal = asRefusal(err);
     if (!refusal) throw err;

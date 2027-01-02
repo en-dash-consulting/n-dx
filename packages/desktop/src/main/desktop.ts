@@ -197,7 +197,7 @@ export class Desktop {
   readonly #look: NewLook;
   /** The view's page is one of the new pages, and was answered: it brings its own top bar. */
   #appShown = false;
-  /** That page says something in it lies over it, as the Guide does in a narrow window. */
+  /** That page says something in it lies over it, as the Guide or the sidebar does in a narrow window. */
   #covered = false;
   /** Bumped by each load; one that another replaced while it was asking is dropped. */
   #loads = 0;

@@ -18,6 +18,7 @@ an assistant reads them at most to diagnose something, never to edit.
 | `.sourcevision/.cache/analyze-progress.json` | Live progress of the current or last `sv analyze` — phase, enrichment pass, batch k of n, LLM use so far — rewritten as the run moves and marked complete/failed at the end; served as `progress` on `GET /api/commands/sv-analyze/status`. Read it through `readAnalyzeProgress`, which reports a `running` file as `interrupted` when its pid is dead or, where `ps` can tell, now belongs to another program. Machine-local; safe to delete |
 | `.n-dx-web.pid`, `.n-dx-web.port` (`.ndx/web.pid`, `.ndx/web.port`) | Dashboard process and port markers written by `ndx start`. `ndx init` and `ndx migrate-layout` gitignore them with the ledger. Machine-local; safe to delete when no dashboard runs |
 | `.n-dx-web-usage.jsonl` (`.ndx/web-usage.jsonl`) | Dashboard LLM spend ledger — one line per Ask call (vendor, model, token classes, outcome). Read by the LLM Utilization view as the `web` package bucket; not attributed to any PRD item. Machine-local; safe to delete |
+| `<ndx home>/app-builds/<hash of the folder>.json` | The builds the desktop app asked for in one project folder: what waits, runs or was stopped, the save point from before its step, and the copies of the person's files still to be decided on. There while it has any. Deleting it loses nothing of the project, but a stopped step can then no longer be set aside from the app |
 
 ## See also
 

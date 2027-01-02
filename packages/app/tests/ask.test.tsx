@@ -279,6 +279,15 @@ describe("on a project that can only read, save, agree and sort", () => {
   });
 });
 
+describe("the first request of a project with nothing in it", () => {
+  it("can be saved for later or built at once", async () => {
+    // What the server answers then: routes-app-state.test.ts in the web package.
+    const nodes = fixture.nodes.filter((n) => n.kind === "project");
+    await ask(DRAWING, { ...fixture, nodes, edges: [], more: {}, can: ["read", "save", "build-now"] });
+    expect([...main().querySelectorAll(".nx-decide button")].map((b) => b.textContent)).toEqual(["Save for later", "Build now"]);
+  });
+});
+
 describe("every state", () => {
   const each = it.each(["Something nicer", DRAWING, "Can I print a walk?", "Weather on the day"]);
   each("has names a screen reader can say: %s", async (said) => {

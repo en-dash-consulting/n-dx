@@ -8,11 +8,13 @@
  * The accept is refused while a run holds the config.
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { holdConfigForRun, protectedConfigChangedSinceRun, recordProtectedConfig } from "@n-dx/llm-client";
+import {
+  holdConfigForRun, protectedConfigChangedSinceRun, protectedConfigRecordPath, recordProtectedConfig,
+} from "@n-dx/llm-client";
 import type { ServerContext } from "../../../src/server/types.js";
 import { handleHenchRoute, resetHenchRouteStateForTests, shutdownActiveExecutions } from "../../../src/server/routes-hench.js";
 import { startRouteTestServer, removeTestDir, type RouteTestServer } from "../../helpers/server-route-test-support.js";
@@ -109,6 +111,48 @@ describe("POST /api/hench/config/accept", () => {
     // Neither was accepted.
     expect(protectedConfigChangedSinceRun(dir).sort()).toEqual([".mcp.json", ".n-dx.local.json"]);
   });
+
+  const changes = async () => (await fetch(`${server.baseUrl}/api/hench/config/changes`)).json();
+
+  it("shows what changed with a token, and accepts exactly that by it", async () => {
+    const shown = await changes();
+    expect(shown).toEqual({ paths: [".mcp.json"], token: expect.stringMatching(/^[0-9a-f]{32}$/) });
+
+    const res = await post("config/accept", { token: shown.token });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: [".mcp.json"], remaining: [] });
+    // Again: nothing stands in the way any more.
+    expect(await (await post("config/accept", { token: shown.token })).json()).toEqual({ accepted: [], remaining: [] });
+  }, SPAWN_TIMEOUT_MS);
+
+  it("accepts nothing by token when a shown file changed again, and answers what is there now", async () => {
+    const shown = await changes();
+    await writeFile(join(dir, ".mcp.json"), '{"mcpServers":{}}');
+
+    const res = await post("config/accept", { token: shown.token });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body).toMatchObject({ code: "config-changed-again", ...(await changes()) });
+    expect(body.token).not.toBe(shown.token);
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([".mcp.json"]);
+  });
+
+  it("refuses a token that is not one", async () => {
+    for (const token of ["", "--expect=x", 7, null]) {
+      expect((await post("config/accept", { token })).status, String(token)).toBe(400);
+    }
+  });
+
+  it("says a lost record is lost, and never where it was", async () => {
+    await rm(protectedConfigRecordPath(dir));
+    const shown = await changes();
+    expect(shown).toEqual({ paths: [], recordLost: true, token: expect.any(String) });
+
+    const body = await (await post("config/accept", { token: shown.token })).json();
+    expect(body.remaining).toEqual([]);
+    expect(JSON.stringify(body)).not.toContain(protectedConfigRecordPath(dir));
+    expect(protectedConfigChangedSinceRun(dir)).toEqual([]);
+  }, SPAWN_TIMEOUT_MS);
 
   it("is refused while a run holds the config, and accepts nothing", async () => {
     const release = holdConfigForRun(dir);

@@ -45,6 +45,11 @@ const tree = {
     }),
     node("change", "scale", { title: "Weigh the flour", acceptanceCriteria: ["It weighs"] }),
     node("change", "crust", { title: "Brush the crust", acceptanceCriteria: ["It shines"] }),
+    // "seeds" is the one that only waits for its turn.
+    ...["glaze", "sugar", "salt", "seeds"].map((id) => node("change", id, { acceptanceCriteria: ["It is on"] })),
+    node("change", "starter", { status: "in_progress", acceptanceCriteria: ["It rises"], children: [node("task", "feed", { status: "completed" })] }),
+    node("change", "crumb", { acceptanceCriteria: ["It is gone"], children: [node("task", "sweep", { status: "cancelled" })] }),
+    node("change", "ash", { acceptanceCriteria: ["It is out"], blockedBy: ["smoke"] }),
     node("change", "door", { status: "completed", completedAt: "2026-03-02T10:00:00.000Z", acceptanceCriteria: ["It shuts"] }),
     node("change", "smoke", { status: "cancelled", endedAt: "2026-03-03T10:00:00.000Z" }),
   ],
@@ -65,15 +70,26 @@ const quickReview = {
 const runs = [
   { ...run("ringing", "switch", { status: "running", finishedAt: undefined, vendor: "claude" }), liveness: "live" },
   { ...run("brushing", "crust", { status: "running", finishedAt: undefined }), liveness: "foreign" },
-  ...[1, 2, 3].map((n) => run(`weighing-${n}`, "scale", { status: "failed" })),
+  ...[1, 2, 3].map((n) => run(`weighing-${n}`, "scale", {
+    status: "failed", summary: "I need flour.png for this.", unsavedBefore: [{ path: "flour.png", file: "a", index: "" }],
+  })),
   run("shutting", "door", { startedAt: "2026-03-02T08:00:00.000Z", commits: [{ sha: "c".repeat(40), subject: "Shut the door" }], quickReview }),
 ];
+
+/** Builds the app asked for: one in line, one stopped, and one that changed a file of the person's. */
+const since = "2026-03-04T08:00:00.000Z", trouble = "What it had done is still in the folder.";
+const asked = new Map([
+  ["glaze", { is: "waiting", step: "glaze", since, place: 2 }],
+  ["sugar", { is: "stopped", step: "sugar", since, trouble, troubleWhy: "app.log keeps changing, so it could not be set aside.", stillInFolder: true }],
+  ["starter", { is: "stopped", step: "starter", since, trouble: "What was built isn't saved in the project yet.", notSaved: true }],
+  ["salt", { is: "stopped", step: "salt", since, trouble, stillInFolder: true, filesKept: ["notes.txt"], filesSaid: "notes.txt changed." }],
+]);
 
 const plan = composePlan({ of: "plan", title: "Bakery", tree, unread: 0 }, "Ann Lee <ann@bakery.example>");
 const work = composeWork({
   project: { name: "bakery", description: "Bread, by the hour." },
   plan,
-  building: { runs, today: "2026-04-04", stuckAfter: 3, whereIs: () => "here" },
+  building: { runs, today: "2026-04-04", stuckAfter: 3, whereIs: () => "here", asked, unsaved: (path) => ({ path, fingerprint: "a" }) },
   unreadRuns: 0,
   unreadLogs: 0,
   // No state has both an address and a sentence; here for every field to be checked.
@@ -160,11 +176,11 @@ describe("an answer made by a project's own server", () => {
       ability: ["label", "order", "state"],
       rule: ["label"],
       request: [
-        "done", "elsewhere", "held", "holder", "keptOn", "label", "lines", "order", "plain", "priority", "question", "said", "size",
-        "stage", "stuck", "trouble", "troubleWhy", "turn", "where",
+        "done", "elsewhere", "filesKept", "held", "holder", "keptOn", "label", "lines", "notSaved", "order", "outWas", "plain", "priority",
+        "question", "said", "size", "stage", "stillInFolder", "stuck", "toSave", "trouble", "troubleWhy", "turn", "where",
       ],
       step: ["label", "log", "note", "order", "seconds", "stage", "stages", "startedAt", "state", "undone"],
-      run: ["failed", "label", "seconds", "startedAt", "state", "took"],
+      run: ["failed", "label", "place", "seconds", "startedAt", "state", "took"],
       review: ["label", "order", "reads", "state"],
       problem: ["label", "order", "state", "where", "why"],
       save: ["label", "ref"],

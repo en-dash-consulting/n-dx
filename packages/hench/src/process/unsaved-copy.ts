@@ -24,7 +24,9 @@
 
 import { randomUUID } from "node:crypto";
 import { constants, copyFileSync, linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { access, chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access, chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, statfs, symlink, writeFile,
+} from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { getGitCommonDir } from "../prd/llm-gateway.js";
 import type { UnsavedFile } from "../schema/index.js";
@@ -301,11 +303,45 @@ export async function createIn<L>(copies: string, id: string, fill: (dir: string
   }
 }
 
-/** Why no copy could be written here, or undefined. Writes nothing. */
-export async function copyRefusal(projectDir: string): Promise<string | undefined> {
+/** The folder the copies are in, or the closest one above it that is there already. */
+async function copiesDirSoFar(projectDir: string): Promise<string | null> {
   let at = copiesDir(projectDir);
   while (at && !(await lstat(at).then(() => true, () => false)) && dirname(at) !== at) at = dirname(at);
+  return at;
+}
+
+/** Why no copy could be written here, or undefined. Writes nothing. */
+export async function copyRefusal(projectDir: string): Promise<string | undefined> {
+  const at = await copiesDirSoFar(projectDir);
   return at ? access(at, constants.W_OK | constants.X_OK).then(() => undefined, (err: Error) => err.message) : undefined;
+}
+
+/** How many bytes the disk `dir` is on has left for this user. */
+export async function roomAt(dir: string): Promise<number> {
+  const { bavail, bsize } = await statfs(dir);
+  return bavail * bsize;
+}
+
+/**
+ * Whether the disk has room for a copy of these files. A disk that copies
+ * without taking room is not told apart: too careful there, never too late.
+ */
+export async function hasRoomFor(projectDir: string, files: readonly Pick<UnsavedFile, "path">[], room = roomAt): Promise<boolean> {
+  const at = await copiesDirSoFar(projectDir);
+  if (!at) return true;
+  const { root } = await readKnownTree(projectDir);
+  let size = 0;
+  for (const { path } of files) size += await sizeOf(join(root, path));
+  return size <= await room(at);
+}
+
+/** What a file, or all a folder holds, takes. Nothing for one that is not there. */
+async function sizeOf(path: string): Promise<number> {
+  const entry = await lstat(path).catch(() => undefined);
+  if (!entry?.isDirectory()) return entry?.size ?? 0;
+  let size = 0;
+  for (const name of await readdir(path)) size += await sizeOf(join(path, name));
+  return size;
 }
 
 /** {@link changedUnsavedFiles}, and those with other permission bits. */

@@ -6,7 +6,9 @@
  */
 
 import { dayHere } from "./day-here.js";
+import { listed } from "./plain.js";
 import type { RunFacts } from "./run-facts.js";
+import { theirs } from "./stop-refusals.js";
 
 export type RequestStage = "idea" | "ready" | "building" | "trying" | "kept" | "out";
 
@@ -15,6 +17,8 @@ export const TRYING_DAYS = 14;
 
 export interface RequestFacts {
   applied: boolean;
+  /** It is open still with every step of it done. */
+  built?: boolean;
   completed: boolean;
   calledOff: boolean;
   /** Somebody agreed how anybody will know it is finished. */
@@ -28,16 +32,18 @@ export interface RequestFacts {
 }
 
 /**
- * The one rule for a request's stage. Nobody can record a decision to keep a
- * result yet, so until they can: a change that is applied counts as kept, and
- * so does one that was completed, except in the {@link TRYING_DAYS} days after
- * its last build finished. `today` is `YYYY-MM-DD`.
+ * The one rule for a request's stage. One that is open with every step done
+ * waits for somebody to decide, for as long as that takes: what this app builds
+ * ends like that. What somebody builds in a terminal is completed by the plan
+ * itself. That counts as kept once it is applied, and otherwise
+ * {@link TRYING_DAYS} days after its last build finished. `today` is
+ * `YYYY-MM-DD`.
  */
 export function stageOf(request: RequestFacts, today: string): RequestStage {
   if (request.live) return "building";
   if (request.applied) return "kept";
   if (request.calledOff) return "out";
-  if (isTrying(request, today)) return "trying";
+  if (request.built || isTrying(request, today)) return "trying";
   if (request.completed) return "kept";
   return request.agreed ? "ready" : "idea";
 }
@@ -64,7 +70,7 @@ export function hasFailed(run: Pick<RunFacts, "status">): boolean {
   return FAILED.has(run.status!);
 }
 
-type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit">;
+type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit" | "unsavedTouched" | "draftCopies">;
 
 /**
  * One sentence for what went wrong and one for why, from the diagnosis the run
@@ -81,7 +87,9 @@ export function troubleOf(run: Failed, stuckAfter: number | null): Trouble {
   };
 }
 
-function explain({ status, diagnosis, planLimit }: Failed): Trouble {
+function explain({ status, diagnosis, planLimit, unsavedTouched, draftCopies }: Failed): Trouble {
+  // hench records this only when it is why the run made no commit.
+  if (draftCopies?.length && !unsavedTouched?.length) return copied(draftCopies);
   if (planLimit) {
     return said(
       "The AI reached its plan's limit, so the build stopped.",
@@ -117,7 +125,26 @@ function explain({ status, diagnosis, planLimit }: Failed): Trouble {
     return said("The build reached its limit before it finished.", "It may be too much for one step.");
   }
   if (status === "running") return said("The build stopped before it finished.", "Nothing is running it anymore.");
+  if (unsavedTouched?.length) {
+    // Who changed them is not on record: it can have been the person too.
+    return said(
+      `The build stopped because ${theirs(unsavedTouched)} changed while it was running.`,
+      `You had not saved ${unsavedTouched.length > 1 ? "them" : "it"} yet, and a build has to leave such files as they are.`,
+    );
+  }
   return said("The build stopped before it finished.", "n-dx could not tell why.");
+}
+
+/** A build may not put in the project what the person had not saved. Said of the past: they can have saved it since. */
+function copied(copies: NonNullable<Failed["draftCopies"]>): Trouble {
+  const pairs = listed(copies.map(({ path, copyOf }) => `${path} is a copy of ${copyOf}`)), originals = [...new Set(copies.map((c) => c.copyOf))];
+  const inProject = copies.filter((c) => c.saved).map((c) => c.path), isOne = inProject.length === 1;
+  return said(
+    `The build stopped because ${pairs}, which you had not saved yet.`,
+    inProject.length > 0
+      ? `${listed(inProject)} ${isOne ? "is" : "are"} in the project already, and ${isOne ? "stays" : "stay"} there when the work is set aside.`
+      : `A build can use ${listed(originals)} once ${originals.length === 1 ? "it is" : "they are"} saved in the project.`,
+  );
 }
 
 /** A build that is still there but has not recorded anything for some minutes. */

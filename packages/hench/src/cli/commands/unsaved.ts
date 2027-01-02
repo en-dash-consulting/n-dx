@@ -3,7 +3,8 @@
  * were unsaved before it: which there are, putting files back, and being done
  * with one. The app reads the JSON; it starts hench and never imports it. With
  * `--format=json` a refusal is an answer too, as `hench save-points` gives it:
- * `{ ok: false, code, said, files }`, with exit code 1.
+ * `{ ok: false, code, said, files }`, with exit code 1. Saving files somebody
+ * added is in `unsaved-save.ts`.
  *
  * None of them runs while a build runs in this folder: the files are held to
  * what they were, and one put back would count as changed by the build. Nor does
@@ -17,7 +18,7 @@ import { resolve } from "node:path";
 import { askYesNoWithSuspendedSigint } from "../../agent/lifecycle/shared.js";
 import { operationName } from "../../process/git-operation.js";
 import { readKnownTree, UnsavedFilesUncheckedError } from "../../process/known-tree.js";
-import { asRefusal, reasonOf, SavePointRefused, type RefusalCode } from "../../process/save-point-refusal.js";
+import { asRefusal, FilesNotSaved, reasonOf, SavePointRefused, type RefusalCode } from "../../process/save-point-refusal.js";
 import { aloneInFolder, refuseDuringBuild } from "../../process/save-points.js";
 import { isOfWorktree, readCopies, removeCopy, worktreeOf, type CopyList } from "../../process/unsaved-copy.js";
 import { countReplaced, putBack, readCopyStates, type CopyState } from "../../process/unsaved-put-back.js";
@@ -25,10 +26,12 @@ import { resolveHenchPaths } from "../../store/paths.js";
 import { loadRun } from "../../store/runs.js";
 import { CLIError } from "../errors.js";
 import { result } from "../output.js";
+import { actOnFiles, isSaveSubcommand, SAVE_SUBCOMMANDS } from "./unsaved-save.js";
 
-export const UNSAVED_SUBCOMMANDS = ["list", "put-back", "done"] as const;
+export const UNSAVED_SUBCOMMANDS = ["list", "put-back", "done", ...SAVE_SUBCOMMANDS] as const;
 
-const USAGE = "Usage: hench unsaved list|put-back|done [run-id] [--path=<file>] [--yes] [--format=json] [dir]";
+const USAGE = "Usage: hench unsaved list|put-back|done [run-id] [--path=<file>] [--yes] [--format=json] [dir]\n"
+  + "       hench unsaved files|save|put-mine-back [--only] [--format=json] [dir]";
 
 /** One copy, as `hench unsaved list --format=json` prints it. */
 export interface UnsavedCopyReport {
@@ -165,12 +168,15 @@ async function done(dir: string, copy: CopyList, flags: Record<string, string>, 
 }
 
 async function act(positional: readonly string[], flags: Record<string, string>, isSetUp: (dir: string) => boolean): Promise<void> {
-  const { subcommand, runId, dir } = parseUnsavedArgs(positional);
+  const { subcommand, runId, ...parsed } = parseUnsavedArgs(positional);
+  // These take their files from stdin, so what follows is the folder whatever it looks like.
+  const dir = isSaveSubcommand(subcommand) ? resolve(positional[1] ?? ".") : parsed.dir;
   if (!subcommand) throw refusal("usage", "Missing subcommand.", USAGE);
   if (!(UNSAVED_SUBCOMMANDS as readonly string[]).includes(subcommand)) {
     throw refusal("usage", `Unknown unsaved subcommand: ${subcommand}.`, `Known subcommands: ${UNSAVED_SUBCOMMANDS.join(", ")}`);
   }
   if (!isSetUp(dir)) throw refusal("not-set-up", `n-dx is not set up in ${dir}.`, "Run 'n-dx init' there first.");
+  if (isSaveSubcommand(subcommand)) return actOnFiles(subcommand, dir, flags);
   // Read before a build's lock is looked for: a build has its lock before its copy, so
   // no copy listed here belongs to one that starts after the answer.
   const copies = await copiesHere(dir);
@@ -195,12 +201,13 @@ export async function cmdUnsaved(
   try {
     await act(positional, flags, isSetUp);
   } catch (err) {
-    const { code, message, advice, files } = asRefusal(err);
+    const refused = asRefusal(err), { code, message, advice, files } = refused;
     if (flags.format !== "json") {
       const named = files.map((file) => `\n  ${file}`).join("");
       throw Object.assign(new CLIError(`${message}${named}`, advice || undefined), { cause: err });
     }
     process.exitCode = 1;
-    result(JSON.stringify({ ok: false, code, said: advice ? `${message} ${advice}` : message, files }, null, 2));
+    const versions = refused instanceof FilesNotSaved ? { versions: refused.versions } : {};
+    result(JSON.stringify({ ok: false, code, said: advice ? `${message} ${advice}` : message, files, ...versions }, null, 2));
   }
 }

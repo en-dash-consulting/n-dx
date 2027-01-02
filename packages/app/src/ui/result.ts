@@ -1,5 +1,5 @@
 import type { AgreedLine } from "../contract.js";
-import { problemsOf, stoppedLine } from "./build.js";
+import { besideOwn, problemsOf, stoppedLine } from "./build.js";
 import type { Tone } from "./kit.js";
 import type { Problem, Req, Shop } from "./model.js";
 import { ago, count, sentence } from "./words.js";
@@ -61,7 +61,7 @@ export function headOf(shop: Shop, r: Req, just: boolean): { title: string; sub:
       if (!just) return { title: label, sub: r.keptOn ? `It was kept ${ago(r.keptOn, shop.now)}.` : "It was kept." };
       if (isOnlyOne(shop, r)) return { title: "Your first change is kept", sub: `“${label}” is part of ${name} from now on.` };
       return { title: `${label} is kept`, sub: `It is part of ${name} from now on.` };
-    case "out": return { title: `${label} is ${r.outWas === "building" ? "stopped" : "set aside"}`, sub: wasOut(r) };
+    case "out": return { title: `${label} is ${r.outWas === "building" ? "stopped" : "set aside"}`, sub: wasOut(besideOwn(r)) };
     default:
       return shop.inFlight.includes(r)
         ? { title: `${label} is being built`, sub: "There is a result to look at once the build is finished." }

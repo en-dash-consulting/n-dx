@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { Agreed } from "./agreed.js";
 import { Decide, Title } from "./ask-parts.js";
-import { againLine, outcomeOf, setsAside } from "./build.js";
+import { againLine, besideOwn, outcomeOf, setsAside } from "./build.js";
 import { Chip, Disclosure, Facts, Go, Page, Panel, Tick, useFew } from "./kit.js";
 import { useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useWhenDone } from "./on-its-way.js";
+import { OwnFiles } from "./own-files.js";
 import { ProductMap } from "./product-map.js";
 import { changedIn, checksOf, fixLeft, fixTrouble, headOf, leftIn, viewOf, type View } from "./result.js";
 import { useToldOf } from "./stopped.js";
@@ -14,9 +15,9 @@ import { Story, storyOf } from "./story.js";
 import { TryItPanel } from "./try-it.js";
 import { NO_PLAN, Tweak } from "./tweak.js";
 import { PutBack, Undo, waitsForPlan } from "./undo.js";
-import { Unread } from "./unread.js";
+import { NoPlan, Unread } from "./unread.js";
 import { tweaking } from "./unsaved.js";
-import { count, list, sentence, standingOf, whereItIs } from "./words.js";
+import { count, goneLine, list, sentence, standingOf, whereItIs } from "./words.js";
 
 /*
  * THE RESULT OF A REQUEST: what was agreed next to what the build made, and
@@ -44,8 +45,9 @@ function Opened({ shop, id, now }: { shop: Shop; id: string; now: Req | undefine
   return (
     <Page
       narrow trail={[BUILDS, { label: "Not here" }]} title="This result isn't here"
-      sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/about/changes">See what changed</Go>}
+      sub={goneLine(shop, gone)} actions={<Go to="/about/changes">See what changed</Go>}
     >
+      <NoPlan shop={shop} />
       <TryItPanel shop={shop} r={undefined} />
       {/* Always here: it draws nothing without words, and what was discarded can only be brought back while it stays. */}
       <Tweak gone shop={shop} r={nobody(id)} />
@@ -77,8 +79,10 @@ function One({ shop, r, gone }: { shop: Shop; r: Req; gone: boolean }) {
       )}
     >
       {gone ? <p className="nx-strip" role="status">This request isn't in the list anymore. This is what was here last.</p> : null}
+      <NoPlan shop={shop} />
       <Unread shop={shop} about={["runs"]} />
-      {view === "trying" && r.trouble && !gone ? <Trouble shop={shop} r={r} /> : null}
+      {view === "trying" && r.trouble && !gone ? <Trouble shop={shop} r={besideOwn(r)} /> : null}
+      <OwnFiles shop={shop} r={r} gone={gone} />
       {just ? <Landed shop={shop} r={r} /> : null}
       <Body shop={shop} r={r} view={view} gone={gone} had={had.current} />
       {gone ? null : <Decision shop={shop} r={r} view={view} just={just} onKeep={setKept} />}
@@ -126,8 +130,14 @@ const FixIt = ({ shop, r, slot, said, children }: { shop: Shop; r: Req; slot: st
 const Trouble = ({ shop, r }: { shop: Shop; r: Req }) => (
   <section className="nx-strip stop" aria-label="What is wrong">
     <p><b>{sentence(r.trouble!)}</b> {sentence(r.troubleWhy ?? "")}</p>
-    <FixIt shop={shop} r={r} slot="trouble" said={fixTrouble(r)}>Ask for it to be fixed</FixIt>
-    {shop.stopped && shop.can("ask-tweak") ? <p>{NO_PLAN}</p> : null}
+    {r.notSaved ? (
+      <ActButton act="carry-on" args={{ id: r.id }} look="primary" busy="Saving it…">Save it</ActButton>
+    ) : (
+      <>
+        <FixIt shop={shop} r={r} slot="trouble" said={fixTrouble(r)}>Ask for it to be fixed</FixIt>
+        {shop.stopped && shop.can("ask-tweak") ? <p>{NO_PLAN}</p> : null}
+      </>
+    )}
   </section>
 );
 

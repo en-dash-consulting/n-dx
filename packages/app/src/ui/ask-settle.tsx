@@ -1,5 +1,5 @@
 import { useParams } from "@graview/pages";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActButton } from "./act-button.js";
 import { Lines, PartChoice, Said, sendNothing, Title } from "./ask-parts.js";
 import { linesOf } from "./asking.js";
@@ -9,7 +9,9 @@ import { Button, Go, Page, Panel } from "./kit.js";
 import { pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { canSettle, missingIn, type Missing } from "./settle.js";
+import { NoPlan } from "./unread.js";
 import { answeredIn, discardUnsent, lacking, piecesUnsent, settled, settling, useUnsent, type BringBack, type Unsent } from "./unsaved.js";
+import { goneLine, NOT_HERE } from "./words.js";
 
 /*
  * WHAT A SAVED REQUEST STILL NEEDS: an answer, a way to know it is finished,
@@ -45,7 +47,6 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
   const tab = useTab(), [gone, setGone] = useState<BringBack>(), field = useRef<HTMLTextAreaElement>(null);
   /** Where "See the question" leads from an answer to one that isn't open anymore. */
   const there: RefObject<HTMLElement | null> = { get current() { return field.current ?? heading.current; } };
-  useHeadingAfter(heading);
   const drop = (what: Unsent) => {
     const back = discardUnsent(id, { ...(unsent.label ? { label: unsent.label } : {}), ...what }, tab);
     // One press brings back all that was discarded on this page.
@@ -62,8 +63,9 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
     return (
       <Page
         narrow trail={[PENDING, { label: "Not here" }]} title="This request isn't here"
-        sub={shop.missing("plan") ? "The plan can't be read right now." : gone} actions={<Go to="/pending">See pending work</Go>}
+        sub={goneLine(shop, gone)} actions={<Go to="/pending">See pending work</Go>}
       >
+        <NoPlan shop={shop} />
         {discarded}
       </Page>
     );
@@ -86,6 +88,7 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
       narrow trail={[PENDING, { label }]} title={<Title ref={heading}>{label}</Title>} sub={subOf(shop, r, missing, able)}
       actions={<Go look={able.length ? "" : "primary"} to={to}>{r ? "See the request" : "See pending work"}</Go>}
     >
+      <NoPlan shop={shop} />
       {r?.said ? <Said said={r.said} /> : null}
       {discarded}
       {questions.map((q) => (
@@ -105,23 +108,8 @@ function Settle({ shop, id, r }: { shop: Shop; id: string; r: Req | undefined })
 }
 const answerSlot = (question: string) => `answer:${question}`;
 
-/** Takes the keyboard to the heading when what had it is gone, and leaves it alone everywhere else. */
-function useHeadingAfter(heading: RefObject<HTMLElement | null>): void {
-  const had = useRef<Element>(null);
-  useEffect(() => {
-    const note = (e: FocusEvent) => { had.current = e.target as Element; };
-    document.addEventListener("focusin", note);
-    return () => document.removeEventListener("focusin", note);
-  }, []);
-  useLayoutEffect(() => {
-    if (!had.current || had.current.isConnected || document.activeElement !== document.body) return;
-    had.current = null;
-    heading.current?.focus();
-  });
-}
-
-function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing[]): string {
-  if (!r) return shop.missing("plan") ? "The plan can't be read right now." : "This request isn't here anymore.";
+function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing[]): string | undefined {
+  if (!r) return goneLine(shop, "This request isn't here anymore.");
   if (!missing.length) return "Nothing is missing from this request.";
   if (!able.length) return "Something is still missing from this request, and it can't be settled here right now.";
   return able.length === 1 ? "One thing is still missing." : "A few things are still missing. You can settle them in any order.";
@@ -129,6 +117,7 @@ function subOf(shop: Shop, r: Req | undefined, missing: Missing[], able: Missing
 
 /** What happened to a panel somebody typed in. `has`: the record has one already. `left`: what that means for what was typed. */
 function pastOf(shop: Shop, r: Req | undefined, needs: Missing, has: boolean, left: string): string {
+  if (shop.planless) return NOT_HERE;
   if (!r && shop.missing("plan")) return "This can't be saved while the plan can't be read. It is kept here.";
   if (!r) return `The request isn't in the list anymore. ${left}`;
   if (has && needs === "answer") {

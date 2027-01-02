@@ -50,11 +50,16 @@ export interface AppEdge {
   to: string;
 }
 
+/** Why a project has no plan these pages can show, when that won't pass by itself. Its dashboard is where it goes on. */
+export type Planless = "not set up" | "no plan" | "older plan";
+
 /** Something the server could not read. The pages say so, so an empty list never reads as good news. */
 export interface AppGap {
   about: "plan" | "runs" | "logs" | "usage" | "code" | "computer" | "history";
-  /** One sentence: what is missing and why. */
+  /** What is missing and why, in a sentence or two. */
   said: string;
+  /** Only about the plan. Without it, or with a value the pages don't know, the plan just can't be read right now. */
+  why?: Planless;
 }
 
 export interface AppState {
@@ -137,6 +142,24 @@ export type Reading =
   /** The same thing is here already. */
   | { of: "already"; id: string };
 
+/** An unsaved file, and the version of it the page showed. */
+export interface FileShown {
+  path: string;
+  fingerprint: string;
+  /** Another version prepared in git that saving this one replaces. Only ever from a refusal that said so. */
+  staged?: string;
+  /** Their version from before it changed while the project's own check ran, for `my-version-back`. Only ever from a refusal. */
+  mine?: string;
+}
+
+/** Unsaved files that can be saved in the project from the page, and what there is to say of them. */
+export interface ToSave {
+  files: FileShown[];
+  /** Further ones that are not listed. */
+  more?: number;
+  said?: string;
+}
+
 /** The arguments of every act. An act whose arguments are wrong is refused and changes nothing. */
 export interface AppActs {
   /**
@@ -179,6 +202,16 @@ export interface AppActs {
   "files-back": { id: string };
   /** Says those files are fine as they are now, and lets go of the copy. */
   "files-fine": { id: string };
+  /**
+   * Saves these files in the project as the page showed them, in the person's own name, and nothing else. `id` is the
+   * request they are for. One that changed since is refused, and the refusal has a way to save it as it is now.
+   */
+  "save-files": { id: string; files: FileShown[] };
+  /**
+   * Puts the person's version of these files back after they changed while the project's own check ran, and saves nothing.
+   * `fingerprint` is of the changed version, and `mine` is as the refusal of `save-files` gave it.
+   */
+  "my-version-back": { id: string; files: Array<{ path: string; fingerprint: string; mine: string }> };
   "ask-tweak": { id: string; said: string };
   "try-it": { id: string };
   "stop-trying": Record<string, never>;
@@ -192,7 +225,7 @@ export interface AppActs {
 export type AppActName = keyof AppActs;
 
 /** What can stand between a request and its build, each with a way on from the page that says so. */
-export type BuildRisk = "unsaved-work" | "no-tests";
+export type BuildRisk = "unsaved-work" | "no-tests" | "blocked";
 export type Need = BuildRisk | "trust" | "sign-in" | "plan-limit" | "busy" | "changed-since";
 
 /** A way on. `act` is offered as a button; `open` is a page of the app. */
@@ -215,6 +248,8 @@ export type ActReply =
       /** Why not, in one or two sentences a newcomer understands. Never a command to run. */
       said: string;
       needs?: Need;
+      /** Of a build that is refused over unsaved files: those that can be saved first. None is chosen for the person. */
+      canSave?: ToSave;
       /** The first is the one to press. Empty only when there is nothing the person can do. */
       ways: WayOn[];
     };

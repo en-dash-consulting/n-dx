@@ -81,7 +81,7 @@ export function Pending({ context }: { context: Ctx }) {
       {shop.inFlight.length ? <More to="/building">{count(shop.inFlight.length, "more is", "more are")} being built</More> : null}
       {left.length ? <Panel title="Stopped"><div>{left.map((r) => <PendingRow key={r.id} {...row(r)} />)}</div></Panel> : null}
       {aside.length ? <SetAside shop={shop} rows={aside} row={row} /> : null}
-      {rows.length ? <Waiting shop={shop} rows={rows} row={row} place={place} /> : (
+      {rows.length ? <Waiting shop={shop} rows={rows} row={row} place={place} /> : shop.planless ? null : (
         <p className="nx-empty" ref={place} tabIndex={-1}>
           {shop.missing("plan") ? "What is waiting can't be read right now." : "Nothing is waiting to be built."}
         </p>

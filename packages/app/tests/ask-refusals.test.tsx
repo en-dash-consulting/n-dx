@@ -7,6 +7,7 @@ import { fixture } from "../src/source/fixture.js";
 import { drawOver, named, type Drawn } from "./draw.js";
 import { fakeServer, type FakeServer } from "./fake/server.js";
 import { write } from "./keyboard.js";
+import { PLANLESS } from "./made-up.js";
 
 /*
  * EVERY REFUSAL THE SERVER HAS FOR ASKING, in the words of packages/web/src/server/app/:
@@ -24,8 +25,9 @@ const anyAct = (act: AppActName, args: Record<string, unknown>) => [
   refusal("This project's server can't do that yet.", PENDING),
   { ...refusal("A build is using this project's plan right now.", again(act, args)), needs: "busy" as const },
   refusal("That did not work. Look at pending work before you try it again.", PENDING, again(act, args)),
-  refusal("This project has no plan yet.", { label: "About this project", open: "/about" }),
-  refusal("This project's plan is in an older format that this app can't show.", { label: "About this project", open: "/about" }),
+  refusal(PLANLESS["no plan"], { label: "About this project", open: "/about" }),
+  refusal(PLANLESS["not set up"], { label: "About this project", open: "/about" }),
+  refusal(PLANLESS["older plan"], { label: "About this project", open: "/about" }),
   refusal("This project's plan could not be read.", again(act, args)),
 ];
 const words = ["That is too long. Say it in fewer words.", "Say what you want to change first."].map((said) => refusal(said, PENDING));

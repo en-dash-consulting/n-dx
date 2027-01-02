@@ -7,8 +7,8 @@
  * The dashboard keys every stylesheet on `data-theme` ("light" | "dark") on
  * <html> (packages/web/src/viewer/components/theme-toggle.ts), resolving
  * "system" itself, so that attribute is watched. The new pages set it too, and
- * `data-page-covered` while their Guide lies over the page; they close it on
- * the event this sends them (packages/app/src/frame.ts; the root's
+ * `data-page-covered` while their Guide or sidebar lies over the page; they
+ * close it on the event this sends them (packages/app/src/frame.ts; the root's
  * tests/unit/desktop-needs-parity.test.js holds the names together).
  * The channels are restated from `IPC` (src/shared/ipc.ts);
  * tests/unit/ipc-and-preloads.test.ts holds the two together.

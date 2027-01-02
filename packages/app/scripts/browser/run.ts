@@ -6,6 +6,7 @@ import { LOOKS, PAGES, type Look } from "./pages.js";
 import { named, verdict } from "./problems.js";
 import { answerFrom, MOUNT, serve } from "./site.js";
 import { check, checkMoving, cutShort, firstLine } from "./visit.js";
+import { OWN_WALKS } from "./walks-own.js";
 import { REFUSED_WALKS } from "./walks-refused.js";
 import { walk, WALKS } from "./walks.js";
 
@@ -70,7 +71,7 @@ export async function openAll(browser: Browser, origin: string, server: FakeServ
       await tell(named(page.name, look), check(still, origin, page, look));
       server.reset();
     }
-    for (const one of [...WALKS, ...REFUSED_WALKS]) await tell(named(one.name, look), walk(still, origin, server, one, look));
+    for (const one of [...WALKS, ...REFUSED_WALKS, ...OWN_WALKS]) await tell(named(one.name, look), walk(still, origin, server, one, look));
     await still.close();
   }
   const look = LOOKS[0]!, build = PAGES.find((p) => p.route === "/building/:id")!;

@@ -167,6 +167,54 @@ describe("stopping a build whose work can't be set aside", () => {
   });
 });
 
+describe("going on with a build that was stopped", () => {
+  const OVER = "What it had done stays in the folder, and counts as your own work from then on.";
+  const build = { label: "Build anyway", act: "build-now" as const, args: { id: "tides", without: ["unsaved-work" as const] }, note: OVER };
+  const starts = () => {
+    drawn.server.replies = { "build-now": { ok: true, id: "tides" }, "carry-on": { ok: true, id: "tides" } };
+    drawn.server.before = async (one) => { if (/build-now|carry-on/.test(one.path)) drawn.server.change(GOING); };
+  };
+  /** Presses it with the keyboard on it, as somebody without a mouse does. */
+  const press = async (within: Element, name: string) => {
+    const button = [...within.querySelectorAll("button")].find((b) => named(b).startsWith(name))!;
+    await act(async () => { button.focus(); button.click(); });
+  };
+  /** Sets it aside, which can't be done, and builds over it. */
+  const buildOver = async (within: () => Element) => {
+    const again = { label: "Try again", act: "stop-build" as const, args: { id: "tides" } };
+    drawn.server.replies["stop-build"] = { ok: false, said: REFUSED, ways: [again, build] };
+    await press(within(), "Set it aside");
+    expect(within().querySelector('[role="alert"]')!.textContent).toContain(OVER);
+    starts();
+    await press(within(), "Build anyway");
+    expect(posts().at(-1)).toEqual({ act: "build-now", args: build.args });
+    await drawn.look();
+  };
+
+  it.each(PAGES)("gives the keyboard a place after “Build anyway”: %s", async (path) => {
+    await open(again, path);
+    await buildOver(main);
+    expect(main().contains(document.activeElement)).toBe(true);
+  });
+
+  // Pending work lists only those that left something in the folder.
+  it.each(PAGES.slice(0, 3))("gives the keyboard a place after “Carry on”: %s", async (path) => {
+    await open(changed("tides", { stage: "out", outWas: "building" }, GOING), path);
+    starts();
+    await press(main(), "Carry on");
+    await drawn.look();
+    expect(main().contains(document.activeElement)).toBe(true);
+  });
+
+  it("is said in the corner, also when “Build anyway” was pressed there", async () => {
+    await open(again, "/");
+    await act(async () => tookOut("tides"));
+    await buildOver(() => message()!);
+    expect(message()!.querySelector("b")!.textContent).toBe("“Tide times” carries on");
+    expect(document.activeElement).toBe(message());
+  });
+});
+
 describe("a build that is refused for what another one left", () => {
   it("sends the way's own args, and says what was done about that request", async () => {
     const map: AppNode = { id: "map", kind: "request", label: "A bigger map", stage: "ready", order: 5, turn: 3 };

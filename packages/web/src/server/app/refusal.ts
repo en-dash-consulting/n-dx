@@ -21,7 +21,7 @@ export class ActRefused extends Error {
   readonly reply: Refusal;
 
   constructor(
-    readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING], more: Pick<Refusal, "needs" | "id"> = {},
+    readonly status: 400 | 404 | 409, said: string, ways: WayOn[] = [SEE_PENDING], more: Pick<Refusal, "needs" | "id" | "canSave"> = {},
   ) {
     super(said);
     this.name = "ActRefused";

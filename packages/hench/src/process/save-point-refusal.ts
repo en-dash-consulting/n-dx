@@ -14,7 +14,25 @@ import { UnsavedFilesUnreadableError } from "./unsaved-files.js";
 export type RefusalCode =
   | "usage" | "needs-yes" | "not-found" | "other-folder" | "no-repository" | "build-running" | "git-busy"
   | "unreadable" | "not-saved" | "files-differ" | "repository-changed" | "in-the-way" | "changed-meanwhile" | "half-done"
-  | "not-set-up" | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed";
+  | "not-set-up" | "copy-damaged" | "not-written" | "not-undone" | "not-noted" | "failed"
+  | SaveRefusalCode;
+
+/** Why `hench unsaved save` saved none of the files it was given. */
+export type SaveRefusalCode =
+  | "changed-since" | "ignored" | "deleted" | "inner-repository" | "git-locked" | "no-name" | "staged-other" | "taken-out"
+  | "hook-refused" | "hook-words" | "hook-changed" | "hook-in-the-way";
+
+/** A file that was to be saved, as it is now. */
+export interface FileVersion {
+  /** Repository-relative. */
+  path: string;
+  /** `hashFile` of it. */
+  fingerprint: string;
+  /** What is staged of it when that is another version: mode and object, or `deleted`. */
+  staged?: string;
+  /** The version they had before a hook changed it, for `putMineBack`. It goes along when the changed one is saved. */
+  mine?: string;
+}
 
 /**
  * Nothing was done, or all of it was undone but for what somebody changed
@@ -28,6 +46,17 @@ export class SavePointRefused extends Error {
   ) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "SavePointRefused";
+  }
+}
+
+/** None of the files was saved. `versions` has each of them as it is now, for a second try. */
+export class FilesNotSaved extends SavePointRefused {
+  constructor(
+    code: RefusalCode, message: string, files: readonly string[] = [], readonly versions: readonly FileVersion[] = [], cause?: unknown,
+    advice = "",
+  ) {
+    super(code, message, files, cause, advice);
+    this.name = "FilesNotSaved";
   }
 }
 

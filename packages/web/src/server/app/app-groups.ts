@@ -14,26 +14,30 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveLayout } from "@n-dx/llm-client";
 import { isRecord } from "../../shared/index.js";
+import type { AppNode, HubAdmissionHeader } from "../../shared/index.js";
 import { loadPRDSync, prdCopyPath } from "../prd-io.js";
 import { errorMessage } from "../response-utils.js";
 import { loadPrdModel, prdLayout, resolveActor, rexDirHoldsPrd } from "../rex-gateway.js";
 import type { RuleNode } from "../rex-gateway.js";
 import { dashboardExecutionsFor } from "../routes-hench.js";
 import { projectNameOf } from "../routes-project.js";
+import { isProjectInitialized } from "../routes-static.js";
 import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf, type LiveLock } from "../run-liveness.js";
 import { maxFailedAttemptsOf } from "../stuck-tasks.js";
 import type { ServerContext } from "../types.js";
 import { WorkspaceScoped } from "../workspace-scoped.js";
-import type { JudgedRun } from "./builds.js";
+import { askedBuilds } from "./build-state.js";
+import type { JudgedRun, Owner } from "./builds.js";
 import { CodeGroup, ComputerGroup, UsageGroup } from "./care-groups.js";
 import { dayHere } from "./day-here.js";
 import { groupOf, type Group } from "./group.js";
 import { Kept, type KeptValue, type ReadFiles } from "./kept.js";
 import type { ProjectFacts } from "./product.js";
-import type { RunFacts } from "./run-facts.js";
+import { filesAbout, type RunFacts } from "./run-facts.js";
 import { RunFiles } from "./run-files.js";
 import { composePlan, composeWork, type PlanRead, type ReadPlan } from "./state.js";
 import { Trying } from "./try-acts.js";
+import { UnsavedNow } from "./unsaved-now.js";
 import { Whereabouts } from "./where.js";
 
 /** One workspace's kept values: one of each, whatever happens. */
@@ -43,6 +47,7 @@ class Slot {
   readonly runs = new RunFiles();
   readonly stuckAfter = new Kept<number>();
   readonly where = new Whereabouts();
+  readonly unsaved = new UnsavedNow();
   readonly trying = new Trying();
   readonly work = new Kept<{ group: Group; runs: Set<string> }>();
   readonly code = new CodeGroup();
@@ -62,8 +67,31 @@ export function keptWorkspaceCount(): number {
   return slots.size;
 }
 
-/** `now` says which day it is, whether a build still reports, and what is due to be looked at again. */
-export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]> {
+/** Every run recorded in the project, and whether those that say they are going really are. */
+export async function runsNow(ctx: ServerContext, now: Date): Promise<JudgedRun[]> {
+  const { projectDir } = ctx, { henchDir } = resolveLayout(projectDir);
+  return judge((await slots.get(ctx).runs.read(join(henchDir, "runs"), projectDir)).runs, henchDir, projectDir, now);
+}
+
+const recordsNow = async (ctx: ServerContext, now: Date): Promise<AppNode[]> =>
+  (await groupsFor(ctx, now)).flatMap((group) => JSON.parse(`[${group.nodes}]`) as AppNode[]);
+
+/** The AIs as the pages are shown them. */
+export async function assistantsNow(ctx: ServerContext, now: Date): Promise<AppNode[]> {
+  return (await recordsNow(ctx, now)).filter((node) => node.kind === "assistant");
+}
+
+/** The requests that are being built, wait to be kept or were given up on, so nothing in line comes after them. */
+export async function notInLine(ctx: ServerContext, now: Date): Promise<Set<string>> {
+  const isOut = ({ stage, held, turn }: AppNode): boolean => turn === undefined && ((stage !== "ready" && stage !== "idea") || held === "failed");
+  return new Set((await recordsNow(ctx, now)).filter((node) => node.kind === "request" && isOut(node)).map((node) => node.id));
+}
+
+/**
+ * `now` says which day it is, whether a build still reports, and what is due to
+ * be looked at again. `admission` is what the hub said of its queue.
+ */
+export async function groupsFor(ctx: ServerContext, now: Date, admission: HubAdmissionHeader | null = null): Promise<Group[]> {
   const slot = slots.get(ctx);
   const { projectDir } = ctx;
   const plan = await planFor(ctx);
@@ -80,17 +108,24 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   const newestFirst = [...runs].sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
   slot.where.check(projectDir, newestFirst.flatMap((r) => r.commits.map((c) => c.sha)));
 
+  // While something is built, its files are the build's to change.
+  if (!judged.some((run) => run.liveness === "live")) slot.unsaved.check(projectDir, filesOfLast(newestFirst, plan.value.requests.owners));
+
   const today = dayHere(now);
   const trying = slot.trying.get(ctx, now.getTime());
+  const asked = askedBuilds(ctx, admission, now.getTime());
   const key = [
-    plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, today, trying,
+    plan.id, project.id, runsId, broken, silent, judged.flatMap((r) => r.liveness ?? []), stuckAfter.id, slot.where.id, slot.unsaved.id, today, trying,
+    [...asked],
   ];
   const work = await slot.work.get(JSON.stringify(key), () => {
     const records = composeWork({
       project: project.value.facts,
       unreadName: project.value.unread,
       plan: plan.value,
-      building: { runs: judged, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits) },
+      building: {
+        runs: judged, asked, today, stuckAfter: stuckAfter.value, whereIs: (commits) => slot.where.of(commits), unsaved: (path) => slot.unsaved.of(path),
+      },
       unreadRuns: broken,
       unreadLogs: silent,
       trying,
@@ -105,11 +140,28 @@ export async function groupsFor(ctx: ServerContext, now: Date): Promise<Group[]>
   ])];
 }
 
+/** The files the newest build of each request is about. */
+function filesOfLast(newestFirst: readonly RunFacts[], owners: ReadonlyMap<string, Owner>): string[] {
+  const seen = new Set<string>();
+  return newestFirst.flatMap((run) => {
+    const request = owners.get(run.taskId)?.request;
+    if (request === undefined || seen.has(request)) return [];
+    seen.add(request);
+    return filesAbout(run);
+  });
+}
+
+/** These were saved just now, so the next answer does not offer them again. */
+export function savedNow(ctx: ServerContext, paths: readonly string[]): void {
+  slots.get(ctx).unsaved.saved(paths);
+}
+
 /** The plan as the pages see it, kept until it changes. */
 export async function planFor(ctx: ServerContext): Promise<KeptValue<ReadPlan & { group: Group }>> {
   const { projectDir, rexDir } = ctx;
   const [layout, me] = await Promise.all([prdLayout(rexDir), resolveActor(projectDir)]);
-  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : "none";
+  // In the key, so that setting the project up is noticed. One that has a plan is set up, whatever else it lacks.
+  const held = layout === "v2" ? "v2" : rexDirHoldsPrd(rexDir) ? "old" : isProjectInitialized(ctx) ? "none" : "unset";
   return slots.get(ctx).plan.get(JSON.stringify([rexDir, held, me]), async (files) => {
     const read = composePlan(held === "v2" ? await readPlan(rexDir, files) : { of: held }, me);
     return { ...read, group: groupOf(read.product) };

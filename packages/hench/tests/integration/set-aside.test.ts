@@ -541,10 +541,15 @@ const RUN = {
   tokenUsage: { input: 0, output: 0 }, toolCalls: [],
 };
 
-it("the answer lists every file, and names those the run's record does not", async () => {
+it("the answer lists every file, and names those the AI is not recorded to have edited", async () => {
   const id = await save();
   doStep(r);
-  r.put(".hench/runs/run-1.json", JSON.stringify(RUN));
+  // When a run ends, its summary lists all git sees changed, whoever did it.
+  const structuredSummary = {
+    filesChanged: ["app.txt", "made/new.txt", "run.sh"], filesRead: [], commandsExecuted: [], testsRun: [],
+    counts: { filesRead: 0, filesChanged: 3, commandsExecuted: 0, testsRun: 0, toolCallsTotal: 0 },
+  };
+  r.put(".hench/runs/run-1.json", JSON.stringify({ ...RUN, structuredSummary }));
   const event = (detail: string) => JSON.stringify({ kind: "file_edited", at: RUN.startedAt, summary: "Edited", detail });
   r.put(".hench/runs/run-1.events.jsonl", `${event(r.at("app.txt"))}\n${event("made/new.txt")}\nhalf a li`);
 

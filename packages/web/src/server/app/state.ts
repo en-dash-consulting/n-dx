@@ -14,10 +14,13 @@ import { composeProduct, composeProject, type ProjectFacts } from "./product.js"
 import { composeRequests, readRequests, type Building, type PlanRequests } from "./requests.js";
 import type { TryingNow } from "./try-acts.js";
 
-/** What reading the plan came to. `unread` counts the records in it that could not be read. */
+/**
+ * What reading the plan came to. `unread` counts the records in it that could not be read. "unset": n-dx isn't set up in
+ * the project, so there is no plan either.
+ */
 export type PlanRead =
   | { of: "plan"; title: string; tree: V2Tree; unread: number }
-  | { of: "none" | "old" | "broken" };
+  | { of: "unset" | "none" | "old" | "broken" };
 
 /** The plan, read once: its product as a group, and its requests for {@link composeWork}. */
 export interface ReadPlan {
@@ -43,8 +46,9 @@ export function composePlan(read: PlanRead, me: string | null): ReadPlan {
 function actsOn(product: Composed, { requests }: PlanRequests): AppActName[] {
   const open = requests.filter((r) => !r.completed && !r.applied && !r.calledOff).length;
   const hasParts = product.nodes.some((n) => n.kind === "part");
-  const can: AppActName[] = ["read", "save"];
-  if (open > 0) can.push("agree");
+  // What is saved can be built at once, also the very first request.
+  const can: AppActName[] = ["read", "save", "build-now", "save-files", "my-version-back"];
+  if (open > 0) can.push("agree", "stop-build", "carry-on");
   if (open > 0 && hasParts) can.push("sort-into");
   if (open > 1) can.push("build-sooner");
   return can;
@@ -86,7 +90,7 @@ export function composeWork(
         : []),
     ],
     more: leftOut > 0 ? { request: leftOut } : {},
-    can,
+    can: nodes.some((n) => n.filesKept !== undefined) ? [...can, "files-back", "files-fine"] : can,
   };
 }
 
@@ -110,21 +114,25 @@ function logsGap(unread: number): string {
 
 /** What a person is told is missing from the plan. */
 function planGaps(read: PlanRead): AppGap[] {
-  const said = planGap(read);
-  return said ? [{ about: "plan", said }] : [];
+  const gap = planGap(read);
+  return gap ? [{ about: "plan", ...gap }] : [];
 }
 
-function planGap(read: PlanRead): string | null {
+function planGap(read: PlanRead): Omit<AppGap, "about"> | null {
   switch (read.of) {
+    case "unset":
+      return { said: "n-dx isn't set up in this project yet. You can do that on its dashboard.", why: "not set up" };
     case "none":
-      return "This project has no plan yet.";
+      return { said: "This project has no plan yet.", why: "no plan" };
     case "old":
-      return "This project's plan is in an older format that this app can't show.";
+      return {
+        said: "This project's plan is in an older format that these pages can't show. Its dashboard still shows it.", why: "older plan",
+      };
     case "broken":
-      return "This project's plan could not be read.";
+      return { said: "This project's plan could not be read." };
     case "plan":
-      if (read.unread === 1) return "One record in this project's plan could not be read.";
-      if (read.unread > 1) return `${read.unread} records in this project's plan could not be read.`;
-      return read.tree.product.length + read.tree.changes.length === 0 ? "This project's plan is empty so far." : null;
+      if (read.unread === 1) return { said: "One record in this project's plan could not be read." };
+      // One with nothing in it was read too, so nothing is missing from it.
+      return read.unread > 1 ? { said: `${read.unread} records in this project's plan could not be read.` } : null;
   }
 }

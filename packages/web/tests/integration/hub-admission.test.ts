@@ -65,7 +65,7 @@ async function startFakeChild(dir: string): Promise<FakeChild> {
       });
     }
     // A real project server strips the `/w/<key>` slot itself; the hub forwards it.
-    if (url.endsWith("/api/live") || /\/api\/hench\/prep\/[^/]+$/.test(url)) {
+    if (url.endsWith("/api/live") || url.endsWith("/api/app/state") || /\/api\/hench\/prep\/[^/]+$/.test(url)) {
       const header = req.headers["x-ndx-hub-admission"];
       child.liveAdmission.push((Array.isArray(header) ? header[0] : header) ?? null);
       return json(200, {});
@@ -731,8 +731,54 @@ describe("hub admission gate", () => {
     // project, so beta's queued task-2 rides along and alpha's running task-1
     // does not appear at all.
     expect(header.queue).toEqual([
-      { taskId: "task-2", workspace: null, enqueuedAt: expect.any(String) },
+      { taskId: "task-2", workspace: null, enqueuedAt: expect.any(String), position: 1 },
     ]);
+  });
+
+  it("states it on the desktop app's state read, with each run's place among all that wait here", async () => {
+    const h = await startTestHub(1);
+    await execute(h.port, "/p/alpha/api/hench/execute", "task-1");
+    await execute(h.port, "/p/alpha/api/hench/execute", "task-1b");
+    await execute(h.port, "/p/beta/api/hench/execute", "task-2");
+
+    await fetch(`http://127.0.0.1:${h.port}/p/beta/api/app/state`);
+    expect(JSON.parse(beta.liveAdmission[0]!).queue).toEqual([
+      { taskId: "task-2", workspace: null, enqueuedAt: expect.any(String), position: 2 },
+    ]);
+  });
+
+  describe("DELETE /api/hub/queue/:taskId", () => {
+    const takeOut = (path: string, headers: Record<string, string> = {}) =>
+      fetch(`http://127.0.0.1:${hub!.port}${path}`, { method: "DELETE", headers });
+    const waiting = async (): Promise<Array<{ taskId: string; workspace: string | null }>> =>
+      (await (await fetch(`http://127.0.0.1:${hub!.port}/api/hub/queue`)).json()).entries;
+
+    it("takes a project's own waiting run out, and it never starts", async () => {
+      const h = await startTestHub(1);
+      await execute(h.port, "/p/alpha/api/hench/execute", "task-1");
+      await execute(h.port, "/p/beta/api/hench/execute", "task-2");
+      await execute(h.port, "/p/beta/api/hench/execute", "task-3");
+
+      expect((await takeOut("/p/beta/api/hub/queue/task-2")).status).toBe(200);
+      expect((await takeOut("/p/beta/api/hub/queue/task-2")).status).toBe(404);
+      alpha.running.delete("task-1");
+      await waitFor(() => beta.received.length === 1, 4_000);
+      expect(beta.received.map((r) => r.taskId)).toEqual(["task-3"]);
+    });
+
+    it("finds nothing from the root, for another project or in another worktree", async () => {
+      const h = await startTestHub(1);
+      await execute(h.port, "/p/alpha/api/hench/execute", "task-1");
+      await execute(h.port, "/p/beta/w/feature/api/hench/execute", "task-2");
+
+      for (const path of [
+        "/api/hub/queue/task-2", "/p/alpha/w/feature/api/hub/queue/task-2",
+        "/p/beta/api/hub/queue/task-2", "/p/beta/w/other/api/hub/queue/task-2", "/p/alpha/api/hub/queue/task-1",
+      ]) expect((await takeOut(path)).status, path).toBe(404);
+      expect((await waiting()).map((e) => e.workspace)).toEqual(["feature"]);
+      expect((await takeOut("/p/beta/w/feature/api/hub/queue/task-2")).status).toBe(200);
+      expect(await waiting()).toEqual([]);
+    });
   });
 
   it("narrows the queue to the proxied project when another project is queued too", async () => {
