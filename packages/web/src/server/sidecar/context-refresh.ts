@@ -37,7 +37,10 @@ export interface Exchange {
   assistant: string;
 }
 
-/** The context a call read: what it sent in, cached or not. */
+/**
+ * The context a call read: what it sent in, cached or not. Zero for usage that
+ * holds only output tokens, which is no call's own (Claude's `result` line).
+ */
 export function contextTokens(usage: TokenUsage): number {
   return usage.input + (usage.cacheCreationInput ?? 0) + (usage.cacheReadInput ?? 0);
 }

@@ -1,5 +1,69 @@
 # @n-dx/llm-client
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`4488c78`](https://github.com/en-dash-consulting/n-dx/commit/4488c78b551e09ee9212eba7913b635c22bc2f80) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Costs of new Claude usage in `ndx usage`, `ndx analyze` and the dashboard are higher, because 1-hour cache writes are now charged at 2x the input price.
+  
+  They were priced at the 5-minute rate, 1.25x the input price. Usage recorded before this change does not say how long a cache write was kept, so it keeps the 5-minute price. Token counts and token budgets are unchanged. A dollar budget (`budget.cost` in the rex config) may be reached sooner.
+  
+  The cost of a PRD item, as `get_token_usage` reports it, now includes the cache tokens of runs saved by `ndx work`. Those were counted as tokens but cost nothing, so item costs rise for older runs too. The dashboard's cost for an analysis in progress now includes cache tokens as well.
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`b998cf8`](https://github.com/en-dash-consulting/n-dx/commit/b998cf8641484714f024d655632d32aba1f21c04) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `hench.maxCostUsdPerRun` and `hench.maxCostUsdPerDay` now charge Claude's 1-hour cache writes at 2x the input price, so new Claude runs reach a spend cap sooner.
+  
+  Action needed: if a run now stops at its cap too early, raise it, for example with `ndx config hench.maxCostUsdPerRun <usd> .`.
+  
+  Anthropic bills a cache write kept for 5 minutes at 1.25x the input price and one kept for 1 hour at 2x. The Claude CLI uses the 1-hour cache for its main conversation, and n-dx priced every write at the 5-minute rate. Run records and `hench record` now store the 1-hour share as `cacheCreation1hInput`, a part of `cacheCreationInput` that changes the price only. Token totals, `hench.tokenBudget` and printed token counts stay the same.
+  
+  Older records do not have the share and keep the 5-minute price. Codex, OpenAI and Google costs are unchanged.
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`1c908ff`](https://github.com/en-dash-consulting/n-dx/commit/1c908ffd920fa6842142f3bdb6cbcc5188ebcb70) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Token counts and costs shown for new Claude CLI runs of `ndx work` are lower than before, often about half, because each session's tokens are now counted once.
+  
+  Action needed: if you tuned `hench.tokenBudget` or a spend cap such as `hench.maxCostUsdPerDay` on the old numbers, lower it. The same value now allows more work.
+  
+  The Claude CLI reports usage on each message and again as a total on its closing `result` line. Runs added the two together, so input and cache tokens counted twice. The `result` line now adds only what the messages left out, which is mostly output tokens: a message's own output count is a placeholder. Subagent tokens still count, and a session that ends without a `result` line still reports the usage of its messages.
+  
+  Run records saved before this change keep their old, higher numbers, so totals that span the upgrade mix both. Codex runs are unchanged.
+
+- [#1276](https://github.com/en-dash-consulting/n-dx/pull/1276) [`a75295b`](https://github.com/en-dash-consulting/n-dx/commit/a75295ba493cb0da6c0e1469a43889931390f02a) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Claude now defaults to `claude-sonnet-5-6` for standard work and `claude-opus-5-6` for the heavy tier, the reviewer and the `opus` alias, at unchanged prices.
+  
+  Action needed: `claude-opus-5-6` requires 30-day data retention. A zero-data-retention organization pins the previous model with `ndx config llm.tiers.claude.heavy claude-opus-5-5 .` and `ndx config llm.reviewModel claude-opus-5-5 .`.
+  
+  Models you configured yourself are unchanged, and `claude-opus-5-5` and `claude-sonnet-5-5` stay selectable and priced. `ndx init` lists both 5.6 models, with Sonnet 5.6 recommended. Unrecorded models are now priced as Sonnet 5.6, at the same rates as before.
+  
+  With no `llm.effort` rule, Claude API requests send `high` effort to `claude-opus-5-6` and `claude-opus-5-5` and none to other models, so the standard tier now runs Sonnet 5.6 at its API default of `medium`. Set an `llm.effort` rule to choose another level.
+
+- [#1305](https://github.com/en-dash-consulting/n-dx/pull/1305) [`d39d897`](https://github.com/en-dash-consulting/n-dx/commit/d39d89775fcdc549d96507fbacd1cd62fcd5de3e) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx work` now uses GPT-6.3 Astra by default for heavy Codex tasks and heavy reviews.
+  
+  Action needed: If your account lacks GPT-6.3 Astra, run `ndx config llm.tiers.codex.heavy gpt-6.2-astra .` to keep the previous heavy default.
+  
+  Standard work and routine reviews still use GPT-6.2 Sol. Light work still uses GPT-6 Luna. Existing model pins stay in effect.
+
+- [#1261](https://github.com/en-dash-consulting/n-dx/pull/1261) [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Internal: development-only dependency updates with no behavior change.
+  
+  `typescript` ^7.0.2 → ^7.1.2 (every package listed here), `playwright` / `@playwright/test` ^1.65.2 → ^1.66.1 (graview-face, web), and `@types/react` ^19.3.3 → ^19.3.4 (graview-face).
+
+- [#1268](https://github.com/en-dash-consulting/n-dx/pull/1268) [`fd2d9dd`](https://github.com/en-dash-consulting/n-dx/commit/fd2d9ddd3790a09a20cc0619126685151c0a7c64) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: a session turn whose fork reports its parent's id, and a command stopped for passing `maxBuffer`, now return only after their process-tree kill has finished.
+  
+  Before, both started the kill and returned when the CLI closed, so the kill could keep reading the process table after the caller moved on. The results are unchanged, except that a `maxBuffer` stop now carries `treeKill` like a timeout or abort stop. A timeout or abort that lands during that kill waits on it instead of starting a second one, and the call still reports the first reason it was stopped for, so a `maxBuffer` stop followed by an abort says its output was cut short.
+  
+  If stopping a command fails (`kill` errors with `EPERM`, for example), the call still waits for the kill to end and reports the command as launched. Before, it returned at once and said the command had never started, and a second kill error was thrown as an uncaught exception.
+
+- [#1280](https://github.com/en-dash-consulting/n-dx/pull/1280) [`16121a9`](https://github.com/en-dash-consulting/n-dx/commit/16121a9a868e2e54e6f6060aae07891135c0612c) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Internal: the exited-command timeout test now waits for its worker to start, so a slow build machine no longer fails it.
+  
+  An attempt whose worker had not recorded its pid and first tick inside the 1 s timeout gets one more, with a 3 s timeout, in a fresh directory. A worker that never starts still fails the test.
+
+- [#1301](https://github.com/en-dash-consulting/n-dx/pull/1301) [`a1af654`](https://github.com/en-dash-consulting/n-dx/commit/a1af654ee903615fe0cafe9227c880b7802fcee1) Thanks [@ryrykeith](https://github.com/ryrykeith)! - A run reviewed by another model now shows that model's price for the review in PRD item costs and dashboard costs.
+  
+  Those costs priced the whole run at the run's own model, so they could differ from the spend caps for the same run. Each turn is now priced at the model that used it, and any usage no turn covers is priced at the run's model. `ndx usage` and the dashboard's utilization page now use that rule for uncovered usage too; before, `ndx usage` priced it at a default rate and the utilization page left it out of the cost.
+  
+  Costs of runs already recorded change with this. Token counts do not.
+
+- [#1265](https://github.com/en-dash-consulting/n-dx/pull/1265) [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: tests that start processes retry their temp-directory removal, so a Windows `EBUSY` at teardown no longer fails a passing test.
+  
+  One helper, `tests/temp-dir.mjs`, retries 10 times 100 ms apart, then warns on Windows for a lock error (`EBUSY`, `EPERM`, `ENOTEMPTY`) and throws for anything else; the package helpers delegate to it. The branch-health integration tests wait for the git commands they started before removing anything. `tests/e2e/temp-dir-removal-policy.test.js` fails a test file that starts a process, directly or through one of the repository's process wrappers, and removes a directory recursively without retrying.
+
 ## 1.0.3
 
 ### Patch Changes
