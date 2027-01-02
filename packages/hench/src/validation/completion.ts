@@ -20,6 +20,8 @@ export interface CompletionValidationResult {
   reason?: string;
   testsRan?: boolean;
   testsPassed?: boolean;
+  /** What `reason` is made of when the test command ran and failed. */
+  testFailure?: TestFailure;
 }
 
 export interface CompletionValidationOptions {
@@ -126,69 +128,160 @@ const TERMINAL_CODES = new RegExp(
   ].map((part) => part.source).join("|"),
   "gu",
 );
-/** The private key blocks {@link redactSecrets} masks: its only rule that removes lines. */
+/** Cursor moves to the right, which a terminal shows as a gap. */
+const CURSOR_FORWARD = /(?:(?:\x1b\[|\x9b)[0-9]*C)+/g;
 const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[^]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g;
-const KEY_MARK = "[redacted:private-key]";
+
+/** How many code positions of one output are checked, from the end. */
+const MAX_CHECKED_CODES = 4_000;
+/** How much of the line after and before a code is redacted to judge it. */
+const CHARS_AFTER_CODE = 200;
+const CHARS_BEFORE_CODE = 12;
+/** Makes the redactor look for AWS secrets; the `;` keeps it from being read as a value. */
+const AWS_CONTEXT = "\n;aws-secret";
 
 /**
- * Printed text without terminal codes and with its secrets masked.
+ * Part the pieces that are redacted together. Stripped text holds neither
+ * character. A rule may look across the first, which is whitespace, as it would
+ * across a line break; none looks across the second.
+ */
+const CHECKED_FROM = "\n\v\n";
+const NEXT_OUTPUT = "\n\0\n";
+
+interface PrintedText {
+  text: string;
+  /** Earlier text was left out. */
+  cut: boolean;
+}
+
+/** Text without its terminal codes, and where in it they were. */
+function removeCodes(output: string): { text: string; positions: number[] } {
+  const positions: number[] = [];
+  let removed = 0;
+  const text = output
+    .replace(/\r\n?/g, "\n")
+    .replace(CURSOR_FORWARD, " ")
+    .replace(TERMINAL_CODES, (code: string, offset: number) => {
+      const at = offset - removed;
+      if (positions.at(-1) !== at) positions.push(at);
+      removed += code.length;
+      return "";
+    });
+  return { text, positions };
+}
+
+/**
+ * Printed text without terminal codes, in two parts: what may be shown, and the
+ * text before it, whose codes are too many to check.
  *
  * A code can split a secret, or be all that parts it from the text before it.
- * So the text is redacted twice, with the codes removed and with a space for
- * them, and each line comes from the copy that masked more of it. A key block
- * is first masked line by line, which keeps the lines of both copies in step.
- *
- * Known limit: when one line holds both a split secret and one a code parts
- * from text, the end of the split one can still show.
+ * So a code leaves a space only where more is masked without the text before it,
+ * and nothing anywhere else.
  */
-function stripAndRedact(output: string): string {
-  const text = output.replace(/\r\n?/g, "\n");
-  const removed = text.replace(TERMINAL_CODES, "");
-  if (removed === text) return redactSecrets(text);
+function stripCodes(output: string): { unchecked: string; checked: string } {
+  const { text, positions } = removeCodes(output);
+  const between = positions.filter(
+    (at) => at > 0 && at < text.length && !/\s/.test(text[at - 1]) && !/\s/.test(text[at]),
+  );
 
-  // One space for a run of codes: a long run of spaces is slow to redact.
-  const spaced = text.replace(TERMINAL_CODES, "\0").replace(/\0+/g, " ");
-  const redactLines = (copy: string): string[] =>
-    redactSecrets(copy.replace(KEY_BLOCK, (key) => key.replace(/^.*$/gm, KEY_MARK))).split("\n");
-  // A key block outranks any number of other marks, so a masked block never comes back.
-  const masked = (line: string): number =>
-    line.split("[redacted:").length + (line.includes(KEY_MARK) ? output.length : 0);
+  let start = 0;
+  if (between.length > MAX_CHECKED_CODES) {
+    // From the next line on: the first checked code may split a secret, and the
+    // rest of one is not recognised without its start.
+    const lineEnd = text.indexOf("\n", between[between.length - MAX_CHECKED_CODES]);
+    start = lineEnd < 0 ? text.length : lineEnd + 1;
+  }
 
-  const spacedLines = redactLines(spaced);
-  return redactLines(removed)
-    .map((line, i) => (masked(spacedLines[i]) > masked(line) ? spacedLines[i] : line))
-    .join("\n")
-    .replace(/(\[redacted:private-key\])(?:\n\1)+/g, "$1");
-}
+  // Dots and progress bars repeat the same text after many codes.
+  const known = new Map<string, number>();
+  const marks = (part: string): number => {
+    let count = known.get(part);
+    if (count === undefined) {
+      count = redactSecrets(part + AWS_CONTEXT).split("[redacted:").length - 1;
+      known.set(part, count);
+    }
+    return count;
+  };
 
-/** One labelled stream, cut to its end; empty when nothing was printed. */
-function streamSection(label: string, output: string): string[] {
-  // Redacted before the cut, which could leave half a secret no pattern matches.
-  const text = stripAndRedact(output).trim();
-  if (!text) return [];
-  if (text.length <= MAX_STREAM_CHARS) return [`${label}:`, text];
-  // A cut inside a surrogate pair leaves its second half at the start.
-  const tail = text.slice(-MAX_STREAM_CHARS).replace(/^[\uDC00-\uDFFF]/, "");
-  return [`${label} (cut to the last ${MAX_STREAM_CHARS} characters):`, tail];
+  let checked = "";
+  let from = start;
+  for (const at of between) {
+    if (at <= start) continue;
+    const next = text.slice(at, at + CHARS_AFTER_CODE).split("\n", 1)[0];
+    const alone = marks(next);
+    if (alone === 0) continue;
+    const before = text.slice(Math.max(0, at - CHARS_BEFORE_CODE), at).split("\n").at(-1)!;
+    if (alone <= marks(before + next)) continue;
+    checked += `${text.slice(from, at)} `;
+    from = at;
+  }
+  return { unchecked: text.slice(0, start), checked: checked + text.slice(from) };
 }
 
 /**
- * Why a launched test command failed: one fixed line, then both streams.
+ * Outputs without terminal codes and with their secrets masked.
  *
- * The first line never holds printed text or `error.message`, which embeds the
- * sandbox argv. The run verdict (agent/analysis/run-verdict.ts) recognises the
- * line by its "Tests failed: " prefix.
+ * Redacted in one pass, unchecked text included, because what makes a secret
+ * recognisable, such as an AWS key id or the start of a private key, can be in
+ * another part than the secret.
+ */
+function stripAndRedact(outputs: string[]): PrintedText[] {
+  const stripped = outputs.map(stripCodes);
+  const whole = stripped
+    .map(({ unchecked, checked }) => unchecked + CHECKED_FROM + checked)
+    .join(NEXT_OUTPUT)
+    // A key block that runs across parts is masked in each, so none is lost.
+    .replace(KEY_BLOCK, (block) =>
+      block.split(/(\n[\v\0]\n)/).map((part, i) => (i % 2 ? part : "[redacted:private-key]")).join(""));
+  return redactSecrets(whole).split(NEXT_OUTPUT).map((output, i) => ({
+    text: output.split(CHECKED_FROM)[1].trim(),
+    cut: stripped[i].unchecked !== "",
+  }));
+}
+
+/** What one stream of a failed test command printed. */
+interface StreamText extends PrintedText {
+  label: string;
+}
+
+/** A failed test command: one fixed line, and the streams that printed something. */
+interface TestFailure {
+  headline: string;
+  streams: StreamText[];
+}
+
+/** The end of `text`, at most `max` characters. */
+function endOf(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // A cut inside a surrogate pair leaves its second half at the start.
+  return text.slice(text.length - max).replace(/^[\uDC00-\uDFFF]/, "");
+}
+
+/** One labelled stream, cut to its last `max` characters. */
+function streamSection({ label, text, cut }: StreamText, max: number): string {
+  const note = cut || text.length > max ? ` (cut to the last ${Math.min(max, text.length)} characters)` : "";
+  return `${label}${note}:${text && `\n${endOf(text, max)}`}`;
+}
+
+/**
+ * Why a launched test command failed.
+ *
+ * The headline never holds printed text or `error.message`, which embeds the
+ * sandbox argv. The run verdict (agent/analysis/run-verdict.ts) recognises it
+ * by its "Tests failed: " prefix.
  */
 function describeTestFailure(
   command: string,
   timeoutMs: number,
   result: { error: Error; stdout: string; stderr: string },
-): string {
-  return [
-    `Tests failed: ${nameCommand(command)} ${describeEnding(result.error, timeoutMs)}.`,
-    ...streamSection("stdout", result.stdout),
-    ...streamSection("stderr", result.stderr),
-  ].join("\n");
+): TestFailure {
+  // Redacted before any cut, which could leave half a secret no pattern matches.
+  const [stdout, stderr] = stripAndRedact([result.stdout, result.stderr]);
+  return {
+    headline: `Tests failed: ${nameCommand(command)} ${describeEnding(result.error, timeoutMs)}.`,
+    streams: [{ label: "stdout", ...stdout }, { label: "stderr", ...stderr }]
+      .filter(({ text, cut }) => text || cut),
+  };
 }
 
 /**
@@ -328,13 +421,18 @@ export async function validateCompletion(
     }
 
     if (testError) {
+      const testFailure = describeTestFailure(testCommand, timeout, { error: testError, stdout, stderr });
       return {
         valid: false,
         hasChanges: true,
         diffSummary,
         testsRan: true,
         testsPassed: false,
-        reason: describeTestFailure(testCommand, timeout, { error: testError, stdout, stderr }),
+        reason: [
+          testFailure.headline,
+          ...testFailure.streams.map((stream) => streamSection(stream, MAX_STREAM_CHARS)),
+        ].join("\n"),
+        testFailure,
       };
     }
 
@@ -354,8 +452,33 @@ export async function validateCompletion(
   };
 }
 
+/** Longest formatted test failure: the rex log keeps 2,000 characters, and a caller may add a sentence. */
+const MAX_FORMATTED_CHARS = 1_600;
+const MAX_FORMATTED_LINE = 300;
+/** What a section adds to its text: a line break, its label with the cut note, and another line break. */
+const SECTION_CHARS = "\nstdout (cut to the last 0000 characters):\n".length;
+
+/** `text` without its middle when it is longer than `max`. */
+function cutMiddle(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const half = Math.floor((max - 3) / 2);
+  return `${text.slice(0, half).replace(/[\uD800-\uDBFF]$/, "")} … ${endOf(text, half)}`;
+}
+
+/** A test failure that is too long, shortened so that the end of each stream stays. */
+function shortenTestFailure(changes: string, { headline, streams }: TestFailure): string {
+  const opening = [cutMiddle(changes, MAX_FORMATTED_LINE), cutMiddle(headline, MAX_FORMATTED_LINE)].join("\n");
+  const room = MAX_FORMATTED_CHARS - opening.length - streams.length * SECTION_CHARS;
+  const total = streams.reduce((sum, { text }) => sum + text.length, 0);
+  // An equal share each, and what a shorter stream leaves over.
+  const sections = streams.map((stream) =>
+    streamSection(stream, Math.max(Math.floor(room / streams.length), room - (total - stream.text.length))));
+  return [opening, ...sections].join("\n");
+}
+
 /**
- * Format a validation result as a human-readable string.
+ * Format a validation result as a human-readable string. A failed test
+ * command's output is shortened; `reason` holds more of it.
  */
 export function formatValidationResult(result: CompletionValidationResult): string {
   const lines: string[] = [];
@@ -369,8 +492,14 @@ export function formatValidationResult(result: CompletionValidationResult): stri
   }
 
   if (result.testsRan) {
-    lines.push(result.testsPassed ? "Tests: passed" : `Tests failed: ${result.reason ?? "unknown error"}`);
+    const reason = result.reason ?? "unknown error";
+    lines.push(
+      result.testsPassed ? "Tests: passed" : reason.startsWith("Tests failed:") ? reason : `Tests failed: ${reason}`,
+    );
   }
 
-  return lines.join("\n");
+  const text = lines.join("\n");
+  return result.testFailure && text.length > MAX_FORMATTED_CHARS
+    ? shortenTestFailure(lines[0], result.testFailure)
+    : text;
 }

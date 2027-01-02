@@ -515,6 +515,6 @@ describe("formatValidationResult", () => {
     const lines = text.split("\n");
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe("Changes detected: src/app.ts | 4 ++--");
-    expect(lines[1]).toBe("Tests failed: Tests failed: FAIL src/app.test.ts");
+    expect(lines[1]).toBe("Tests failed: FAIL src/app.test.ts");
   });
 });

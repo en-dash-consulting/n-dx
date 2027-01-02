@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "79675a2e-4625-41ce-9037-c61b8d3ee036":
+    status: "completed"
+    startedAt: "2027-01-01T22:10:31.003Z"
+    completedAt: "2027-01-02T03:24:22.258Z"
+    endedAt: "2027-01-02T03:24:22.258Z"
+    activeIntervals: [{"end":"2027-01-02T03:24:22.258Z","start":"2027-01-01T22:10:31.003Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Each terminal code is judged on its own before redaction, both streams are redacted together, at most 4,000 codes are checked, and the formatted result is shortened to 1,600 characters."
+    appliedAt: "2027-01-02T03:24:22.258Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2027-01-01T22:08:58.870Z"
-    lastModified: "2027-01-01T22:08:58.870Z"
+    lastModified: "2027-01-02T03:24:22.258Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
