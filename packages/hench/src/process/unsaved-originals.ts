@@ -44,17 +44,19 @@ export async function ignoredOriginals(
   for (const object of asked) {
     const original = contents.held.get(object);
     if (original === undefined) continue;
-    if (contents.inFolders.has(object)) {
-      let isOld = start.inHistory.get(object);
+    let isOld: boolean | undefined = false;
+    // Git may have it with other line ends than the file in the folder.
+    for (const form of contents.inFolders.get(object) ?? []) {
+      isOld = start.inHistory.get(form);
       if (isOld === undefined) {
         const { root } = await readTreeFacts(projectDir);
         // When git cannot say, it is named: once too often is better than not at all.
-        isOld = await wasCommitted(root, object, start.history.tips).catch(() => false);
-        start.inHistory.set(object, isOld);
+        isOld = await wasCommitted(root, form, start.history.tips).catch(() => false);
+        start.inHistory.set(form, isOld);
       }
-      if (isOld) continue;
+      if (isOld) break;
     }
-    originals.set(object, original);
+    if (!isOld) originals.set(object, original);
   }
   return originals;
 }

@@ -134,7 +134,8 @@ export async function listFolders(
     const open = [top];
     for (let folder = open.pop(); folder !== undefined; folder = open.pop()) {
       const entries = await readdir(join(root, folder), { withFileTypes: true }).catch((err: unknown) => {
-        if (!isGone(err)) unchecked.set(folder!, "unreadable");
+        // As in `stampFiles`: a name that is no UTF-8 cannot be asked for.
+        if (!isGone(err) || folder!.includes("�")) unchecked.set(folder!, "unreadable");
         return [];
       });
       const names = new Set(entries.map(({ name }) => name));

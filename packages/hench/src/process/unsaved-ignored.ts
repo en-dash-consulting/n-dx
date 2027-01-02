@@ -29,9 +29,12 @@ const LIST_BUFFER = 64 * 1024 * 1024;
 export class IgnoredContents {
   /** The ignored file a git object holds the content of. What is not private is left out. */
   readonly held = new Map<string, string>();
-  /** Objects of {@link held} that only files in ignored folders hold: an older commit can have them already. */
-  readonly inFolders = new Set<string>();
-  /** Files too large to be read, as they were. They are read when something has their size. */
+  /**
+   * Objects of {@link held} that only files in ignored folders hold, each with all objects of its file: an older
+   * commit can have one of them already.
+   */
+  readonly inFolders = new Map<string, readonly string[]>();
+  /** Files too large to be read, as they were. They are read when something has a size they can be committed with. */
   readonly past = new Map<string, { stamp: Stamp; isInFolder: boolean }>();
 
   /** @param isOpen Whether an object is no secret, as one the project has committed. */
@@ -44,7 +47,7 @@ export class IgnoredContents {
       // The rule for a single file is the stricter one, so those come first.
       if (this.held.has(object)) continue;
       this.held.set(object, path);
-      if (isInFolder) this.inFolders.add(object);
+      if (isInFolder) this.inFolders.set(object, objects);
     }
     return true;
   }
@@ -190,9 +193,9 @@ export async function readIgnoredNow(
 }
 
 /**
- * Read the files past the limits that are as large as something a commit would
- * hold: `objects` of git's, or files of these `sizes`. One that is no longer as
- * it was cannot be compared.
+ * Read the files past the limits that can be as large as something a commit would
+ * hold: `objects` of git's, or files of these `sizes`. Plain line ends make a
+ * file smaller, by half at most. One that is no longer as it was cannot be compared.
  */
 export async function readPast(
   projectDir: string, ignored: IgnoredAtStart, contents: IgnoredContents, objects: readonly string[], sizes: readonly number[] = [],
@@ -209,8 +212,9 @@ export async function readPast(
     // For one git does not have, the line is no number.
     for (const line of listed.split("\n").filter(Boolean)) wanted.add(Number(line));
   }
+  const allWanted = [...wanted];
   for (const [path, { stamp, isInFolder }] of [...contents.past]) {
-    if (!wanted.has(stamp.size)) continue;
+    if (!allWanted.some((size) => size <= stamp.size && size >= stamp.size / 2)) continue;
     contents.past.delete(path);
     const isAsBefore = async (): Promise<boolean> => {
       const [file] = await stampFiles(root, [path], new Map());
