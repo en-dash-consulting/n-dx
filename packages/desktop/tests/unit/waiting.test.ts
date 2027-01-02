@@ -161,8 +161,8 @@ describe("when a build ended", () => {
     expect(ended(withRuns(BUILDING, first), withRuns(FAILED, first, run("two", { seconds: 90 }), run("three", { seconds: 80 })))).toEqual([90_500]);
     // An old one that nobody recorded the end of is no news.
     expect(ended(withRuns(BUILDING, crashed), withRuns(FAILED, crashed, run("two", { seconds: 90 })))).toEqual([90_500]);
-    // The plan can say a moment after the build that it is done.
-    expect(ended(withRuns(BUILDING, first), withRuns(TRYING, first))).toEqual([60_500]);
+    // What comes up with no build ended since the last look is not dated by an older one.
+    expect(ended(withRuns(BUILDING, first), withRuns(TRYING, first))).toEqual([undefined]);
   });
 
   it("is not known for one that went quiet, one without an end, or one nobody recorded", () => {

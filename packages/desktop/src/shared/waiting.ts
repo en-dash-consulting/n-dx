@@ -219,12 +219,12 @@ function endOf(run: Rec): number {
 
 /**
  * By when what is new about a request had happened: the last end among the
- * builds that were not over at the last look, or among all when that is none.
- * Nothing when one of them has no end on record.
+ * builds that were not over at the last look. Nothing when there are none, as
+ * an older build doesn't date it, or when one of them has no end on record.
  */
 function datedBy(runs: readonly Rec[], over: ReadonlySet<string> | undefined): { endedBy?: number } {
   const since = runs.filter((run) => !over?.has(run.id));
-  const endedBy = Math.max(...(since.length > 0 ? since : runs).map(endOf));
+  const endedBy = Math.max(...since.map(endOf));
   return Number.isFinite(endedBy) ? { endedBy } : {};
 }
 
