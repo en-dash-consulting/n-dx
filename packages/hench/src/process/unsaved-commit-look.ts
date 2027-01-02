@@ -233,8 +233,8 @@ export class CommitLook {
   }
 
   /**
-   * Those of the objects that the person's file, or the one it leads to, still holds, in any form git has for it, or
-   * that another unsaved or ignored file of theirs holds.
+   * Those of the objects that the person's file, or the one it leads to, still holds, as it is, with other line ends
+   * or once git commits it, or that another unsaved or ignored file of theirs holds.
    */
   private async stillHeld(root: string, originals: ReadonlyMap<string, string>): Promise<Set<string>> {
     const held = new Set<string>();
@@ -251,7 +251,7 @@ export class CommitLook {
     const read = [keepUnsavedStart(this.projectDir)?.ignored, this.beforeHooks];
     for (const [object, original] of originals) {
       const isForm = (one: string): boolean =>
-        read.some((contents) => contents?.held.get(object) === original && contents.held.get(one) === original);
+        read.some((contents) => contents?.held.get(object) === original && contents.sameButLineEnds.get(object)!.includes(one));
       const isHeld = inFile.get(original)?.some((one) => one === object || isForm(one))
         || await objectOfText(join(root, original), format) === object;
       if (isHeld) held.add(object);
@@ -283,7 +283,10 @@ export class CommitLook {
     try {
       const staged = new Map((await listDirtyEntries(this.projectDir))
         .filter((entry) => entry.staged || entry.index === INTENT_TO_ADD).map(({ path, index }) => [path, index]));
-      const free = [...this.kept].filter(([path]) => !staged.has(path));
+      // Git can't hold a file and another one below its path: staging one drops the other.
+      const isTaken = (path: string): boolean => staged.has(path)
+        || [...staged.keys()].some((other) => other.startsWith(`${path}/`) || path.startsWith(`${other}/`));
+      const free = [...this.kept].filter(([path]) => !isTaken(path));
       for (const [path, { entry }] of this.kept) if (staged.get(path) === entry) left.add(path);
       await setEntries(this.projectDir, new Map(free.map(([path, { entry }]) => [path, entry])));
       for (const [path] of free) left.add(path);
@@ -292,6 +295,9 @@ export class CommitLook {
     }
     const named = (isLeft: boolean) => [...this.kept].filter(([path]) => left.has(path) === isLeft)
       .map(([path, { entry, name }]) => ({ path, name, object: objectIn(entry) }));
+    const unstaged = keepUnsavedStart(this.projectDir)?.hookVersions;
+    for (const { path, object } of named(true)) unstaged?.delete(`${object} ${path}`);
+    for (const { path, object } of named(false)) unstaged?.set(`${object} ${path}`, { path, object });
     this.refused = this.refusal(new CommitRefusedError(formatHookVersions(named(true), named(false))));
   }
 }

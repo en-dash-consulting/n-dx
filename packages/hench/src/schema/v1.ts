@@ -2007,6 +2007,14 @@ export interface IgnoredUnchecked {
   why: "unreadable" | "too-many" | "changed";
 }
 
+/** A version of a file a commit hook staged that only git's object store holds. */
+export interface HookVersion {
+  /** Repository-relative. */
+  path: string;
+  /** Git's name for it: `git cat-file -p <object>` shows it. */
+  object: string;
+}
+
 /** A file of the build that holds what a person's unsaved file held when the run started. */
 export interface DraftCopy {
   /** Repository-relative, as {@link copyOf} is. */
@@ -2479,6 +2487,15 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   ignoredUnchecked?: IgnoredUnchecked[];
+  /**
+   * Versions of files a commit hook staged during a `--keep-unsaved` run that no
+   * file holds and that are not staged, each once: only git still has them, for
+   * a while. Also there when a later commit went through and the run is
+   * completed. Absent when there is none.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  hookVersions?: HookVersion[];
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by

@@ -180,14 +180,21 @@ export async function committedUnsavedFiles(
   return recorded.map(({ path }) => path).filter((path) => committed.has(path));
 }
 
-/** Those of `objects` that a commit which leads to one of `tips` holds. Git is asked once. */
+/** Whether this is a clone that left out old files, which git fetches when it needs them. */
+async function isPartialClone(root: string): Promise<boolean> {
+  const names = await readList(root, ["config", "--list", "--name-only", "-z"]);
+  return names.some((name) => /^(remote\..+\.promisor|extensions\.partialclone)$/is.test(name));
+}
+
+/** Those of `objects` that a commit which leads to one of `tips` holds. Git is asked once about all of them. */
 export async function committedAmong(root: string, objects: readonly string[], tips: readonly string[]): Promise<Set<string>> {
   // Without a tip git would start at HEAD.
   if (tips.length === 0 || objects.length === 0) return new Set();
   const from = tips.map((id) => `${id}\n`).join("");
-  if (objects.length === 1) {
+  if (objects.length === 1 && !await isPartialClone(root)) {
     const args = ["log", "-1", "-m", "--format=%H", `--find-object=${objects[0]}`, "--stdin"];
-    return new Set((await readList(root, args, undefined, from)).length > 0 ? objects : []);
+    const commits = await readList(root, args, undefined, from).catch(() => undefined);
+    if (commits) return new Set(commits.length > 0 ? objects : []);
   }
   // A partial clone has not every old blob. Git would fetch each, and so it only names them, with a `?` in front.
   const args = ["rev-list", "--objects", "--no-object-names", "--ignore-missing", "--missing=print", "--stdin"];

@@ -2173,7 +2173,8 @@ export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRe
   } catch (err) {
     const error = err as Error;
     info(
-      `⚠ Review repairs could not be committed (${error.message}). ` +
+      // The reason can end with a command, so nothing follows on its line.
+      `⚠ Review repairs could not be committed: ${error.message}\n` +
         `They remain in the working tree: ${paths.join(", ")}`,
     );
     throw error;

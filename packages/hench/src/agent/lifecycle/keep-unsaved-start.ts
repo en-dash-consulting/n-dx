@@ -316,6 +316,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     leftStaged: new Set(),
     isPlanFile,
     stagedOver: new Map(),
+    hookVersions: new Map(),
   };
   setKeepUnsavedStart(projectDir, start);
   sayUnchecked(projectDir);
