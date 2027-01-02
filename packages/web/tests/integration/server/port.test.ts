@@ -1,14 +1,16 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { createServer, type Server } from "node:net";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { createServer, Server } from "node:net";
 import {
   checkPort,
   checkPortWithRetry,
   findAvailablePort,
+  BROWSER_BLOCKED_PORTS,
   DEFAULT_PORT,
   PORT_RANGE_START,
   PORT_RANGE_END,
 } from "../../../src/server/port.js";
 import { PORT_FILE } from "../../../src/server/start.js";
+import { holdPort, occupyPairBelowEphemeral } from "../../helpers/ports.js";
 
 /** Occupy a port by binding a TCP server to it. */
 function occupyPort(port: number): Promise<Server> {
@@ -324,6 +326,87 @@ describe("port utilities", () => {
       expect(result.requestedPort).toBe(port);
       expect(result.port).toBeGreaterThan(port);
       expect(result.port).toBeLessThanOrEqual(port + 10);
+    });
+
+    it("stays just above an occupied preferred port outside the fallback range", async () => {
+      // The next port is taken too, so the scan must go on past it.
+      const port = await occupyPairBelowEphemeral(servers);
+
+      const result = await findAvailablePort(port);
+
+      expect(result.port).toBeGreaterThan(port + 1);
+      expect(result.port).toBeLessThanOrEqual(port + (PORT_RANGE_END - PORT_RANGE_START));
+      expect(result.isOriginal).toBe(false);
+      expect(result.isFallback).toBe(true);
+      expect(result.requestedPort).toBe(port);
+    });
+
+    it("takes an ephemeral port when every port just above is occupied", async () => {
+      // A two-port range makes the window above the preferred port one port wide.
+      const port = await occupyPairBelowEphemeral(servers);
+
+      const result = await findAvailablePort(port, PORT_RANGE_START, PORT_RANGE_START + 1);
+
+      expect(result.port).toBeGreaterThan(port + 1);
+      expect(result.isFallback).toBe(true);
+      expect(result.requestedPort).toBe(port);
+    });
+
+    /**
+     * A blocked port that is free, between two free ports browsers open: 6000
+     * between 5999 and 6001, unless this machine uses one of them.
+     */
+    async function findFreeBlockedPort(): Promise<number> {
+      const isFree = async (port: number): Promise<boolean> => (await checkPort(port)).available;
+      for (const port of [6000, 10080, 6566, 3659, 4190, 2049, 4045, 6679, 6697]) {
+        if (await isFree(port - 1) && await isFree(port) && await isFree(port + 1)) return port;
+      }
+      throw new Error("No browser-blocked port is free together with both its neighbours");
+    }
+
+    it("skips a free port that browsers block", async () => {
+      const blocked = await findFreeBlockedPort();
+      servers.push(await holdPort(blocked - 1));
+
+      const result = await findAvailablePort(blocked - 1);
+
+      expect(result.port).toBe(blocked + 1);
+      expect(result.isFallback).toBe(true);
+    });
+
+    it("uses a blocked port that was asked for", async () => {
+      const blocked = await findFreeBlockedPort();
+
+      const result = await findAvailablePort(blocked);
+
+      expect(result.port).toBe(blocked);
+      expect(result.isFallback).toBe(false);
+    });
+
+    it("asks the OS again when it answers with a blocked port", async () => {
+      const address = vi.spyOn(Server.prototype, "address")
+        .mockReturnValueOnce({ address: "127.0.0.1", family: "IPv4", port: 6000 });
+      try {
+        const result = await findAvailablePort(0);
+
+        expect(address).toHaveBeenCalledTimes(2);
+        expect(result.port).toBeGreaterThan(0);
+        expect(BROWSER_BLOCKED_PORTS.has(result.port)).toBe(false);
+      } finally {
+        address.mockRestore();
+      }
+    });
+
+    it("never looks past 65535", async () => {
+      // Nothing is above 65535, so only an ephemeral port is left.
+      if ((await checkPort(65535)).available) servers.push(await occupyPort(65535));
+
+      const result = await findAvailablePort(65535);
+
+      expect(result.port).toBeGreaterThan(0);
+      expect(result.port).toBeLessThan(65535);
+      expect(result.isFallback).toBe(true);
+      expect(result.requestedPort).toBe(65535);
     });
   });
 });
