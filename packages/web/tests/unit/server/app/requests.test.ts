@@ -244,6 +244,16 @@ describe("when a request would be started", () => {
     expect(after).toEqual([{ kind: "after", from: "for-both", to: "open" }]);
   });
 
+  it("waits for a step of another request only while that step is open", () => {
+    const edges = (status: string) => compose([
+      change("other", { children: [node("task", "first", { status }), node("task", "second")] }), change("c", { blockedBy: ["first"] }),
+    ], product);
+    expect(edges("pending").edges).toContainEqual({ kind: "after", from: "c", to: "other" });
+    const done = edges("completed");
+    expect(done.edges.filter((e) => e.kind === "after")).toEqual([]);
+    expect(done.nodes.find((n) => n.id === "c")).toMatchObject({ turn: expect.any(Number) });
+  });
+
   it("has neither once it is closed", () => {
     const { nodes } = compose([change("k", { status: "completed" }), change("x", { status: "cancelled" })]);
     for (const n of nodes) for (const field of ["turn", "held"]) expect(n).not.toHaveProperty(field);

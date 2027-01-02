@@ -146,6 +146,31 @@ describe("build-now", () => {
     });
   });
 
+  it("waits for a step of another request, and only until that step is finished", async () => {
+    const one = await p.ask("Gift cards", ["Codes", "Values"]), two = await p.ask("Vouchers");
+    await p.edit((changes) => { changes.find((c) => c.id === two.id)!.blockedBy = [one.steps[0]!]; });
+    expect(no(await p.act("build-now", { id: two.id }))).toEqual({
+      ok: false, said: "This waits until \"Gift cards\" is finished.",
+      ways: [{ label: "Build that first", act: "build-now", args: { id: one.id } }, { label: "See pending work", open: "/pending" }],
+    });
+    expect(p.started()).toEqual([]);
+    expect(await p.request(two.id)).toMatchObject({ held: "waits" });
+    await p.edit((changes) => { changes.find((c) => c.id === one.id)!.children!.find((s) => s.id === one.steps[0])!.status = "completed"; });
+    expect((await p.request(two.id)).turn).toEqual(expect.any(Number));
+    p.says({ steps: { [two.steps[0]!]: { then: "waits" } } });
+    expect(await p.act("build-now", { id: two.id })).toEqual({ ok: true, id: two.id });
+    expect(await p.haveStarted(1)).toEqual([two.steps[0]]);
+  });
+
+  it("stops before a step that waits for a step of another request, and says so", async () => {
+    const one = await p.ask("Gift cards", ["Codes"]), two = await p.ask("Vouchers", ["Alpha", "Beta"]);
+    await p.edit((changes) => { changes.find((c) => c.id === two.id)!.children!.find((s) => s.id === two.steps[1])!.blockedBy = [one.steps[0]!]; });
+    p.says({ steps: { [two.steps[0]!]: { writes: { "one.txt": "made\n" }, then: "done" } } });
+    expect(await p.act("build-now", { id: two.id })).toEqual({ ok: true, id: two.id });
+    expect(await p.until(two.id, (r) => r.trouble !== undefined)).toMatchObject({ trouble: "This waits until \"Gift cards\" is finished." });
+    expect(p.startedSteps()).toEqual([two.steps[0]]);
+  });
+
   it("leads to the result of the one it waits for once that is built", async () => {
     const one = await p.ask("Gift cards"), two = await p.ask("Vouchers");
     await p.edit((changes) => {

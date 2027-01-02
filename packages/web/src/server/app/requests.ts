@@ -473,7 +473,9 @@ function requestEdges(plan: Plan, node: RuleNode): AppEdge[] {
   const about = partOfRequest(plan, node);
   if (about) edges.push({ kind: "about", from: node.id, to: about.id });
 
-  const before = blockedBy.map((ref) => plan.index.resolve(ref)).filter((other) => other?.status === "completed" || !isOver(plan, other));
+  // A request that is finished is kept first. A step has no more than its own status.
+  const before = blockedBy.map((ref) => plan.index.resolve(ref))
+    .filter((other) => !isOver(plan, other) || (other?.type === "change" && other.status === "completed"));
   const after = new Set(before.flatMap((other) => requestOf(plan, other)?.id ?? []));
   for (const id of after) if (id !== node.id) edges.push({ kind: "after", from: node.id, to: id });
 

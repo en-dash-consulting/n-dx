@@ -26,7 +26,7 @@ import { besideChanges, replaceCopy } from "./plan-copy.js";
 import { momentSaid } from "./plan-limit.js";
 import { clip, planOf, textOf, type Plan } from "./plan.js";
 import type { ActRefused } from "./refusal.js";
-import { finishLine, hasOnlyCalledOff, inBuildOrder, isAgreed, isClosed, isStep, requestOf, withEnclosing } from "./requests.js";
+import { finishLine, hasOnlyCalledOff, inBuildOrder, isAgreed, isClosed, isOver, isStep, requestOf, withEnclosing } from "./requests.js";
 
 /** The request a build is of, with the plan it is in. */
 export interface Wanted {
@@ -74,7 +74,7 @@ export type Next = { of: "step"; id: string; status: string | undefined } | { of
 /** The first unfinished step whose own blockers are finished, or the request itself when nobody split it. */
 export function nextStep({ asked, plan, request }: Wanted): Next {
   const waits = (node: RuleNode): RuleNode[] => (node.blockedBy ?? []).flatMap((ref) => plan.index.resolve(ref) ?? [])
-    .filter((other) => other.status !== "completed" && !isClosed(other));
+    .filter((other) => !isOver(plan, other));
   const waitsFor = (blockers: RuleNode[]): Next => {
     const other = blockers.map((b) => asked.requestOf(b.id)).find((r) => r && r.id !== request.id);
     return { of: "waits", refusal: other ? waitsUntil(other) : waitsForSomething() };
