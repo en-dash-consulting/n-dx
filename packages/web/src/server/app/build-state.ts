@@ -46,11 +46,11 @@ function shown(build: Build, admission: HubAdmissionHeader | null, lost: Map<str
     return { ...its, is: "waiting", ...(entry?.position ? { place: entry.position } : {}) };
   }
   if (isBusy(build)) return { ...its, is: "going" };
-  const { trouble, troubleWhy, stillInFolder } = build;
+  const { trouble, troubleWhy, stillInFolder, notSaved } = build;
   return {
     ...its, is: build.phase === "done" ? "done" : build.phase === "stopped" ? "stopped" : "failed",
     ...(trouble ? { trouble } : {}), ...(troubleWhy ? { troubleWhy } : {}), 
     // Setting a step aside is refused while the person's own files differ, so those are settled first.
-    ...(stillInFolder && changed.length === 0 ? { stillInFolder } : {}),
+    ...(stillInFolder && changed.length === 0 ? { stillInFolder } : {}), ...(notSaved ? { notSaved } : {}),
   };
 }

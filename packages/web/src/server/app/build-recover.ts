@@ -14,6 +14,7 @@ import { SERVER_INSTANCE_ID } from "../routes-hench.js";
 import type { ServerContext } from "../types.js";
 import { runsNow } from "./app-groups.js";
 import { takeBack } from "./build-begun.js";
+import { isFinished, settleFinished } from "./build-finished.js";
 import { nextStep, wanted } from "./build-folder.js";
 import { mayBeThere, newestRunOf } from "./build-processes.js";
 import { notStarted } from "./build-refusals.js";
@@ -93,6 +94,11 @@ async function whenGone(ctx: ServerContext, build: Build, wasGoing = false): Pro
     const isBuilt = !(now instanceof ActRefused) && nextStep(now).of === "built";
     if (isBuilt) endBuild(ctx, putBuild(ctx, known));
     else putBuild(ctx, { ...known, phase: "stopped" });
+    return;
+  }
+  // It was finished, and everything ended before its work was saved.
+  if (!(now instanceof ActRefused) && isFinished(now, build)) {
+    await settleFinished(ctx, now, putBuild(ctx, { ...known, before }));
     return;
   }
   const isLeft = before !== undefined && left?.length !== 0;

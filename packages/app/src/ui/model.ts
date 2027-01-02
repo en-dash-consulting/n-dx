@@ -58,6 +58,8 @@ export interface Req {
   outWas?: "building" | "trying" | "kept";
   /** What its build had done before it was stopped or failed can still be set aside. */
   stillInFolder?: boolean;
+  /** It is built, and what its last step made is not saved in the project yet. */
+  notSaved?: boolean;
   /** The person's own files that a build changed. `troubleWhy` is about them then, and also when there is no `trouble`. */
   filesKept?: string[];
   /** What will be different, in a sentence or two. */

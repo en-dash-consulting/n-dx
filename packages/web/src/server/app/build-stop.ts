@@ -16,6 +16,7 @@ import { runStatusOf } from "../run-slot.js";
 import type { ServerContext } from "../types.js";
 import { callOffAsked } from "./build-acts.js";
 import { takeBack } from "./build-begun.js";
+import { isFinished, settleFinished } from "./build-finished.js";
 import { liveRunOf, nextStep, wanted, type Wanted } from "./build-folder.js";
 import { endAll, newestRunOf, processesOf, theBuilds, writtenAt } from "./build-processes.js";
 import { savedSaid, savedSince } from "./build-saved.js";
@@ -163,7 +164,13 @@ async function tryAgain(ctx: ServerContext, build: Build): Promise<ActReply> {
 }
 
 async function setAside(ctx: ServerContext, build: Build, isFirst: boolean): Promise<ActReply> {
-  const { projectDir } = ctx, { before, run, request: id } = build;
+  const { projectDir } = ctx, { before, run, request: id } = build, now = await wanted(ctx, { id });
+  // What a finished step made is meant to stay, and its request says so when it can't be saved.
+  if (!(now instanceof ActRefused) && isFinished(now, build)) {
+    const kept = await readKept(projectDir, build.kept, build.startedAt, build.saved ?? []) ?? build.kept;
+    await settleFinished(ctx, now, putBuild(ctx, { ...build, kept }));
+    return done(id);
+  }
   const result = before ? await askTwice(projectDir, before.id, run) : await withoutCopy(projectDir);
   const known: Build = { ...build, kept: await readKept(projectDir, build.kept, build.startedAt, build.saved ?? []) ?? build.kept };
   if (!result.ok) return stays(ctx, known, result);

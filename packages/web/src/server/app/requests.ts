@@ -85,6 +85,8 @@ export interface AskedBuild {
   troubleWhy?: string;
   /** What it did is still in the folder, and it can be tried again to set it aside. */
   stillInFolder?: true;
+  /** What a finished step made is not saved in the project yet. */
+  notSaved?: true;
   /** The person's own files that were changed, or saved in the project, while it was built. */
   filesKept?: string[];
   /** What there is to say of them. */
@@ -240,12 +242,14 @@ function askedStage(request: PlanRequest, builds: RequestBuilds | undefined, ask
 /** It takes the place of what the runs say went wrong, except of why a build that has a record of its own failed. */
 function askedFields(asked: AskedBuild | undefined, stage: RequestStage, isComing: boolean): Partial<AppNode> {
   if (!asked) return {};
-  const { is, filesKept, filesSaid, trouble, troubleWhy, stillInFolder } = asked;
+  const { is, filesKept, filesSaid, trouble, troubleWhy, stillInFolder, notSaved } = asked;
   const names = filesKept ? { filesKept } : {};
   if (stage === "building") return { ...(isComing ? NO_TROUBLE : {}), ...names };
   const files = { ...(filesSaid ? { troubleWhy: filesSaid } : {}), ...names };
   const why = { ...(troubleWhy ? { troubleWhy } : {}), ...(stillInFolder ? { stillInFolder } : {}) };
   if (stage === "out" && is === "stopped") return { outWas: "building", ...NO_TROUBLE, ...(trouble ? { trouble } : {}), ...why, ...files };
+  // The page of one that is built offers to save it. Carrying on with one that isn't does it first.
+  if (stage === "trying" && notSaved) return { notSaved, trouble, ...why, ...files };
   const isOpen = stage === "idea" || stage === "ready";
   return { ...(is === "failed" && isOpen ? { ...(trouble ? { ...NO_TROUBLE, trouble } : {}), ...why } : {}), ...files };
 }

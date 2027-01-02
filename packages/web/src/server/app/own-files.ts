@@ -50,8 +50,11 @@ async function hench(projectDir: string, args: string[]): Promise<Record<string,
 const records = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter(isRecord) : []);
 const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
 
-/** n-dx's own folders and its log, wherever in the repository the project is: they are not the person's work. */
-const OURS = /(?:^|\/)(?:\.(?:rex|hench|sourcevision|ndx)\/|claude_commands\.log)/;
+/** Where the AI leaves the words for a step's commit. */
+export const COMMIT_MESSAGE = ".hench-commit-msg.txt";
+
+/** n-dx's own folders and files, wherever in the repository the project is: they are not the person's work. */
+const OURS = /(?:^|\/)(?:\.(?:rex|hench|sourcevision|ndx)\/|\.hench-commit-msg\.txt$|claude_commands\.log)/;
 export const isTheirs = (path: string): boolean => !OURS.test(path);
 
 async function copiesOf(projectDir: string): Promise<Copy[] | null> {

@@ -76,6 +76,8 @@ export interface Build {
   troubleWhy?: string;
   /** What the step did is still in the folder, and trying again to set it aside can work. */
   stillInFolder?: true;
+  /** The step is finished, and what it made is not saved in the project yet. It is never set aside. */
+  notSaved?: true;
   /** It was tried, and only the person can change that it does not work: their own files are different now, for example. */
   cantSetAside?: true;
   /** What was saved in the project while the step was built, once it ended. Null when that is not known. */
@@ -162,7 +164,7 @@ export function withoutTrouble(build: Build): Build {
 
 /** A record that says nothing of what is in the folder and why, before it says something else. */
 export function withoutReason(build: Build): Build {
-  const { trouble: _trouble, troubleWhy: _why, stillInFolder: _still, cantSetAside: _cant, ...left } = build;
+  const { trouble: _trouble, troubleWhy: _why, stillInFolder: _still, cantSetAside: _cant, notSaved: _notSaved, ...left } = build;
   return left;
 }
 

@@ -128,8 +128,14 @@ const FixIt = ({ shop, r, slot, said, children }: { shop: Shop; r: Req; slot: st
 const Trouble = ({ shop, r }: { shop: Shop; r: Req }) => (
   <section className="nx-strip stop" aria-label="What is wrong">
     <p><b>{sentence(r.trouble!)}</b> {sentence(r.troubleWhy ?? "")}</p>
-    <FixIt shop={shop} r={r} slot="trouble" said={fixTrouble(r)}>Ask for it to be fixed</FixIt>
-    {shop.stopped && shop.can("ask-tweak") ? <p>{NO_PLAN}</p> : null}
+    {r.notSaved ? (
+      <ActButton act="carry-on" args={{ id: r.id }} look="primary" busy="Saving it…">Save it</ActButton>
+    ) : (
+      <>
+        <FixIt shop={shop} r={r} slot="trouble" said={fixTrouble(r)}>Ask for it to be fixed</FixIt>
+        {shop.stopped && shop.can("ask-tweak") ? <p>{NO_PLAN}</p> : null}
+      </>
+    )}
   </section>
 );
 

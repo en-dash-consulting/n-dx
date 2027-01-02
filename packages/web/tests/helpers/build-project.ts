@@ -43,8 +43,12 @@ export interface StepWork {
   leaves?: Record<string, string>;
   /** It prints this before it recorded anything, and ends. */
   refuses?: string;
-  /** "done" finishes and saves the step, "fails" ends without, and "waits" goes on until it is stopped. */
-  then: "done" | "fails" | "waits";
+  /**
+   * "done" finishes and saves the step, "fails" ends without, and "waits" goes
+   * on until it is stopped. "cut" is killed after it finished the step and
+   * before it saved it: what it wrote is staged then.
+   */
+  then: "done" | "fails" | "waits" | "cut";
   /** It also starts an AI that goes on writing this file, whatever becomes of the build. */
   ai?: string;
 }
@@ -110,12 +114,17 @@ if (work.then === "waits") {
   setInterval(() => {}, 1000);
   await new Promise(() => {});
 }
-if (work.then === "done") {
+if (work.then === "done" || work.then === "cut") {
   await withPrdModelTransaction(join(dir, ".rex"), ({ tree }) => (
     { tree: completeWork(tree, step, { applyOn: told.applyOn ?? "complete", now: new Date() }).tree, result: null }
   ));
   const files = [...Object.keys(work.writes ?? {}), ".rex/changes", ".rex/product"];
   execFileSync("git", ["add", "-A", "--", ...files], { cwd: dir });
+  if (work.then === "cut") {
+    put(".hench-commit-msg.txt", "feat: " + step + "\\n\\nN-DX-Item: " + step + "\\nCo-Authored-By: A <a@example.com>\\n");
+    process.kill(process.pid, "SIGKILL");
+    await new Promise(() => {});
+  }
   execFileSync("git", ["commit", "-qm", "step " + step, "--", ...files], { cwd: dir });
 }
 record({ status: work.then === "done" ? "completed" : "failed", finishedAt: new Date().toISOString() });

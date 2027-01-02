@@ -92,13 +92,15 @@ async function build(ctx: ServerContext, through: Through, now: Wanted, released
   if (known && isBusy(known) && await isGoingOn(ctx, known)) return { ok: true, id };
 
   const next = nextStep(now);
-  if (next.of === "built") throw builtAlready(id);
+  if (next.of === "built" && !known?.notSaved) throw builtAlready(id);
   const unsettled = markedAsBlocked(now, true);
   if (unsettled) throw unsettled;
   const busy = await inTheWay(ctx, through, now, next.of === "step" ? next.id : undefined);
   if (busy) throw busy;
   const left = await leftInTheWay(ctx, now);
   if (left) throw left;
+  // All there was to do was to save what its last step made.
+  if (next.of === "built") return { ok: true, id };
   const half = await finishHalfDone(ctx, asked);
   if (half) throw half;
   if (next.of === "waits") throw next.refusal;

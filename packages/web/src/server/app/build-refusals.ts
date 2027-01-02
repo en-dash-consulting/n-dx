@@ -124,6 +124,14 @@ export function leftBehind(asked: Asked, request: string, canStay: boolean): Act
     setAsideWay(request, "Set it aside"), ...(canStay ? [buildOver(asked.id, asked.without)] : []),
   ], "unsaved-work");
 }
+/** What the finished step of `request` made could not be saved in the project. `canBuild` while there is something left to build. */
+export function resultNotSaved(asked: Asked, request: string, canBuild: boolean): ActRefused {
+  const isOwn = request === asked.id, other = asked.requestOf(request)?.label;
+  const whose = isOwn ? "the last build of this" : other ? `the build of "${other}"` : "another build";
+  return refuse(`What ${whose} made isn't saved in the project yet, and saving it did not work.`, [
+    isOwn ? { label: "Try again", act: "carry-on", args: { id: request } } : again(asked), ...(canBuild ? [buildOver(asked.id, asked.without)] : []),
+  ], "unsaved-work");
+}
 export const halfSetAside = ({ id, label }: Named): ActRefused => refuse(
   `A build of "${label}" was stopped, and part of what it had done is still in this folder.`, [setAsideWay(id, "Set it aside")],
 );

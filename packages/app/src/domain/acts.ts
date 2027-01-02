@@ -182,11 +182,13 @@ const carryOn = defineMutation("carry-on", {
   title: "Carry on",
   description: "Carry on with a build that stopped. The finished steps stay, and the unfinished one starts again.",
   subject: onRequest,
-  writes: ["stage", "outWas", "trouble", "troubleWhy"],
+  writes: ["stage", "outWas", "trouble", "troubleWhy", "notSaved"],
   sets: { stage: "building" },
   input: oneRequest,
   describe: (args, graph) => `Carry on with ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
+    // All that is left to do for one that is built is to save it.
+    if (nodeOf(ctx, id)?.["notSaved"]) return ctx.patchNode(id, { notSaved: undefined, ...over(nodeOf(ctx, id)) });
     const stage = mustBe(ctx, id, ["building", "out"], "It was not being built.");
     if (stage === "out" && nodeOf(ctx, id)?.["outWas"] !== "building") throw new ActRefusal("It was already built. You can put it back.");
     ctx.patchNode(id, { stage: "building", outWas: undefined, ...over(nodeOf(ctx, id)) });

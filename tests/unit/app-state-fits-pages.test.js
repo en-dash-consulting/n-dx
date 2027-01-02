@@ -47,6 +47,7 @@ const tree = {
     node("change", "crust", { title: "Brush the crust", acceptanceCriteria: ["It shines"] }),
     // "seeds" is the one that only waits for its turn.
     ...["glaze", "sugar", "salt", "seeds"].map((id) => node("change", id, { acceptanceCriteria: ["It is on"] })),
+    node("change", "starter", { status: "in_progress", acceptanceCriteria: ["It rises"], children: [node("task", "feed", { status: "completed" })] }),
     node("change", "door", { status: "completed", completedAt: "2026-03-02T10:00:00.000Z", acceptanceCriteria: ["It shuts"] }),
     node("change", "smoke", { status: "cancelled", endedAt: "2026-03-03T10:00:00.000Z" }),
   ],
@@ -76,6 +77,7 @@ const since = "2026-03-04T08:00:00.000Z", trouble = "What it had done is still i
 const asked = new Map([
   ["glaze", { is: "waiting", step: "glaze", since, place: 2 }],
   ["sugar", { is: "stopped", step: "sugar", since, trouble, troubleWhy: "app.log keeps changing, so it could not be set aside.", stillInFolder: true }],
+  ["starter", { is: "stopped", step: "starter", since, trouble: "What was built isn't saved in the project yet.", notSaved: true }],
   ["salt", { is: "stopped", step: "salt", since, trouble, stillInFolder: true, filesKept: ["notes.txt"], filesSaid: "notes.txt changed." }],
 ]);
 
@@ -170,7 +172,7 @@ describe("an answer made by a project's own server", () => {
       ability: ["label", "order", "state"],
       rule: ["label"],
       request: [
-        "done", "elsewhere", "filesKept", "held", "holder", "keptOn", "label", "lines", "order", "outWas", "plain", "priority",
+        "done", "elsewhere", "filesKept", "held", "holder", "keptOn", "label", "lines", "notSaved", "order", "outWas", "plain", "priority",
         "question", "said", "size", "stage", "stillInFolder", "stuck", "trouble", "troubleWhy", "turn", "where",
       ],
       step: ["label", "log", "note", "order", "seconds", "stage", "stages", "startedAt", "state", "undone"],

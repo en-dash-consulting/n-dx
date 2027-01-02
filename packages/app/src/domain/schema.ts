@@ -129,6 +129,8 @@ export const request = defineNode("request", {
      * it can't: the `trouble` of one that was stopped says then that the work is still in the folder.
      */
     stillInFolder: z.boolean().optional(),
+    /** It is built, and what its last step made is not saved in the project yet. Carrying on does that. */
+    notSaved: z.boolean().optional(),
     /** It went wrong so many times in a row that it won't be started again on its own. */
     stuck: z.boolean().optional(),
     /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */

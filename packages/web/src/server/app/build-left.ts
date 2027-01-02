@@ -7,8 +7,9 @@
  */
 
 import type { ServerContext } from "../types.js";
-import type { Wanted } from "./build-folder.js";
-import { leftBehind } from "./build-refusals.js";
+import { isFinished, settleFinished } from "./build-finished.js";
+import { nextStep, type Wanted } from "./build-folder.js";
+import { leftBehind, resultNotSaved } from "./build-refusals.js";
 import { savedSaid } from "./build-saved.js";
 import { buildOf, buildsIn, endBuild, putBuild, withoutTrouble, type Build } from "./build-store.js";
 import { leftInFolder } from "./own-files.js";
@@ -18,11 +19,16 @@ import { filesOf } from "./stop-refusals.js";
 /**
  * Why nothing is built before that is set aside, or null. Its request's own
  * comes first. Building over it is accepted only once setting it aside was
- * tried and can't work, so that nothing is ever stuck for good.
+ * tried and can't work, so that nothing is ever stuck for good. What a finished
+ * step made is saved instead.
  */
-export async function leftInTheWay(ctx: ServerContext, { asked }: Wanted): Promise<ActRefused | null> {
-  const builds = buildsIn(ctx).filter((build) => build.stillInFolder);
+export async function leftInTheWay(ctx: ServerContext, now: Wanted): Promise<ActRefused | null> {
+  const { asked } = now, builds = buildsIn(ctx).filter((build) => build.stillInFolder || build.notSaved);
   for (const build of [...builds.filter((b) => b.request === asked.id), ...builds.filter((b) => b.request !== asked.id)]) {
+    if (isFinished(now, build)) {
+      if (await settleFinished(ctx, now, build) || asked.without.includes("unsaved-work")) continue;
+      return resultNotSaved(asked, build.request, nextStep(now).of !== "built");
+    }
     if (!await isThereStill(ctx, build)) continue;
     // The person's own files the build changed are decided on first.
     const canStay = build.cantSetAside === true && filesOf(build.kept).length === 0;

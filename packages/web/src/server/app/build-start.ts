@@ -22,6 +22,7 @@ import { isProjectRestricted } from "../trust-gate.js";
 import type { ServerContext } from "../types.js";
 import { takeBack } from "./build-begun.js";
 import { aheadRefusal, optionsOf, readAnswer, routeRefusal } from "./build-check.js";
+import { isFinished, notSavedYet, saveFinished } from "./build-finished.js";
 import { inTheWay, markedAsBlocked, nextStep, notBuildable, wanted, type Wanted } from "./build-folder.js";
 import { newestRunOf } from "./build-processes.js";
 import {
@@ -214,12 +215,18 @@ async function afterRun(ctx: ServerContext, broadcast: Through["broadcast"], run
   const build: Build = { ...running, saved, kept, ...(run ? { run, begun: undefined } : {}) };
   if (now instanceof ActRefused) return failed(ctx, running, build, now);
 
-  const step = now.plan.index.resolve(running.step), next = nextStep(now);
-  if (next.of !== "built" && step?.status !== "completed") {
+  const next = nextStep(now), isDone = isFinished(now, running);
+  if (next.of !== "built" && !isDone) {
     if (!end.ok) console.warn(`[app-build] a build ended without finishing its step (exit ${end.exitCode}): ${end.output}`);
     // One that recorded itself says why on its own record.
     return failed(ctx, running, build, fromRunEnd(now.asked, end.output) ?? (run ? undefined : notStarted(now.asked)));
   }
+  // One that was killed can have finished its step and not saved it.
+  if (!end.ok && isDone && !await saveFinished(ctx, now, build)) {
+    if (!isOver()) putBuild(ctx, notSavedYet(build));
+    return;
+  }
+  if (isOver()) return;
   if (next.of === "built") return endBuild(ctx, putBuild(ctx, build));
   const between = putBuild(ctx, { ...withoutTrouble(build), begun: undefined, saved: [], phase: "asked" });
   if (next.of === "waits") return failed(ctx, between, between, next.refusal);

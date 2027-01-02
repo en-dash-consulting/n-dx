@@ -132,6 +132,17 @@ describe("what is wrong", () => {
     expect(main().querySelector(".nx-trail")!.textContent).toBe("Home/Builds/Tide times");
   });
 
+  it("is a result that isn't saved yet, which one press saves", async () => {
+    await open(result({ notSaved: true, trouble: "What was built isn't saved in the project yet.", troubleWhy: "n-dx ended before it was saved." }));
+    expect(main().querySelector('section[aria-label="What is wrong"]')!.textContent)
+      .toContain("What was built isn't saved in the project yet. n-dx ended before it was saved.");
+    for (const never of ["Ask for it to be fixed", "Set it aside"]) expect(drawn.buttons()).not.toContain(never);
+    await drawn.press("Save it");
+    expect(sentTo("carry-on")).toEqual([{ id: "tides" }]);
+    expect(main().querySelector('section[aria-label="What is wrong"]')).toBeNull();
+    expect(heading()).toBe("Tide times is ready to try");
+  });
+
   it("is what the reviews left too, each with why", async () => {
     const problems = [
       { label: "The hour is wrong in winter", state: "later", why: "It needs a list of time zones." },
