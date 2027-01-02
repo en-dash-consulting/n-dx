@@ -335,6 +335,12 @@ describe("helpers", () => {
     expect(latestContextTokens([])).toBe(0);
     expect(latestContextTokens([usage(1, 100), usage(2, 500)])).toBe(510);
     expect(latestContextTokens([usage(1, 500), usage(2, 9_999, true)])).toBe(510);
+    // The usage Claude's result line adds holds only output tokens: no call's context.
+    const outputOnly: SidecarFrame = { seq: 3, at: "t", type: "event", event: { type: "token_usage", tokenUsage: { input: 0, output: 278 } } };
+    expect(latestContextTokens([usage(1, 100), usage(2, 500), outputOnly])).toBe(510);
+    // Nor is usage marked as a supplement, whatever it holds.
+    const supplement: SidecarFrame = { seq: 3, at: "t", type: "event", event: { type: "token_usage", tokenUsage: { input: 600, output: 278 }, tokenUsageSupplement: true } };
+    expect(latestContextTokens([usage(1, 100), usage(2, 500), supplement])).toBe(510);
     expect(latestContextTokens([usage(1, 500), { seq: 2, at: "t", type: "context-refreshed", notes: 3, contextTokens: 500 }])).toBe(0);
   });
 });

@@ -1,0 +1,43 @@
+schema: "rex/v2"
+items:
+  "03683c0c-eccc-4e11-8c71-4010483c75dd":
+    status: "completed"
+    startedAt: "2026-12-31T01:13:46.039Z"
+    completedAt: "2026-12-31T01:18:51.289Z"
+    endedAt: "2026-12-31T01:18:51.289Z"
+    activeIntervals: [{"end":"2026-12-31T01:18:51.289Z","start":"2026-12-31T01:13:46.039Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Release workflow bundles rex and hench via `bundle-clis.mjs --checkout` after build, before Changesets; test packs, extracts and runs the bundled packages."
+    lastModified: "2026-12-31T01:18:51.289Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "19f9a254-3347-4432-8b98-cdaa56537c84":
+    status: "completed"
+    startedAt: "2026-12-31T00:57:03.874Z"
+    completedAt: "2026-12-31T01:08:17.634Z"
+    endedAt: "2026-12-31T01:08:17.634Z"
+    activeIntervals: [{"end":"2026-12-31T01:08:17.634Z","start":"2026-12-31T00:57:03.874Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "scripts/bundle-clis.mjs bundles rex and hench CLIs into build-exe's staged install; integration test covers parity, hench lookups, licence comments, failures and checkout safety."
+    lastModified: "2026-12-31T01:08:17.634Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "22f42ba0-4e18-404f-b493-29f7e40d0fbe":
+    status: "completed"
+    startedAt: "2026-12-31T01:18:51.289Z"
+    completedAt: "2026-12-31T01:18:51.289Z"
+    endedAt: "2026-12-31T01:18:51.289Z"
+    activeIntervals: [{"end":"2026-12-31T01:18:51.289Z","start":"2026-12-31T01:18:51.289Z"}]
+    appliedAt: "2026-12-31T01:18:51.289Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T00:39:13.817Z"
+    lastModified: "2026-12-31T01:18:51.289Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "f82b0c54-6952-4d85-a3b4-a7cea2195acc":
+    status: "completed"
+    startedAt: "2026-12-31T00:45:27.239Z"
+    completedAt: "2026-12-31T00:51:41.153Z"
+    endedAt: "2026-12-31T00:51:41.153Z"
+    activeIntervals: [{"end":"2026-12-31T00:51:41.153Z","start":"2026-12-31T00:45:27.239Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "prd-model-reader reads folder entries and both layers concurrently through a process-wide 32-read limit, merges per-entry forks in listing order, and reads each index.md once."
+    lastModified: "2026-12-31T00:51:41.153Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

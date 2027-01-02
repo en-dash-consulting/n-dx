@@ -62,6 +62,8 @@ The sub-packages (`@n-dx/rex`, `@n-dx/hench`, etc.) are published independently 
 
 Verify with `pnpm pack --dry-run` from `packages/core/`.
 
+`@n-dx/rex` and `@n-dx/hench` ship esbuild-bundled CLI entries: after the build, the release job runs `node scripts/bundle-clis.mjs --checkout`, which replaces each package's `dist/cli/index.js` with a bundle and adds its chunks under `dist/bundle/`; the other `dist/` modules stay for library imports. A bundle that cannot be built or does not start fails the release. It is not a lifecycle hook (`.npmrc` sets `ignore-scripts`) and never part of `pnpm build`, and without `--checkout` the script refuses this checkout's `packages/`. `tests/integration/bundle-clis.test.js` packs both bundled packages, extracts them and runs them, including `rex release stamp`.
+
 Each language pack (`@n-dx/lang-java`, `@n-dx/lang-go`, `@n-dx/lang-sql`, `@n-dx/lang-terraform`, `@n-dx/lang-python`, `@n-dx/lang-php`) ships its own assets: query files (`queries/<lang>/`, none yet for Terraform) and its built tree-sitter grammar (`build/grammars/*.wasm`); `@n-dx/sourcevision` ships no grammar or query. Grammars are never committed, so the release workflow builds them with every package's `build:grammars` script (`pnpm -r --workspace-concurrency=1 run build:grammars`) before its tests and sets `SV_REQUIRE_GRAMMARS=1`. sourcevision's `tests/e2e/packed-tarball.test.ts` packs each pack, installs it into a pack directory and loads it from there, so a release whose pack tarball lacks a grammar or query fails before publish.
 
 ## CLI commands registered on install
