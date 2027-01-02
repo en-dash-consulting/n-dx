@@ -154,4 +154,34 @@ describe("a version only a hook staged", () => {
   });
 });
 
+describe("a file a hook staged and deleted that had the same content as another one", () => {
+  const SAME = "the same in both of them\n";
+
+  it.each<[string, string, string]>([
+    ["unsaved, and so is the other", "notes.txt", "notes-copy.txt"],
+    ["unsaved, and git ignores the other", "notes.txt", "backup/notes.txt"],
+    ["unsaved, and git ignores the other by its name", "notes.txt", "notes.private"],
+    ["ignored, and so is the other", "a.private", "notes.private"],
+    ["ignored, and the other is in an ignored folder", "notes.private", "backup/notes.txt"],
+    ["ignored, and the other is unsaved", "notes.private", "notes.txt"],
+  ])("is no reason to refuse the commit: it was %s", async (_what, gone, other) => {
+    p.put(".gitignore", "backup/\n*.private\n");
+    p.git("add", ".gitignore");
+    p.git("commit", "-qm", "ignore");
+    p.put(gone, SAME);
+    p.put(other, SAME);
+    const from = p.head();
+    p.hook("pre-commit", IN_WORK_COMMIT, `git add -f ${gone}`, `rm ${gone}`);
+    p.cli.script(p.agent());
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect(p.head()).not.toBe(from);
+    expect(p.git("ls-files", "--with-tree=HEAD", "--", gone, other)).toBe("");
+    expect(p.git("log", "--format=%H", `--find-object=${idOf(other)}`, "--all")).toBe("");
+    expect(`${run.error ?? ""}${p.output()}`).not.toContain("no file holds this version");
+    expect(p.read(other)).toBe(SAME);
+  });
+});
+
 vi.setConfig({ testTimeout: 60_000 });

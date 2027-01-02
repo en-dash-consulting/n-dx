@@ -1,7 +1,8 @@
 // @vitest-isolate: setupKeepUnsavedProject mocks child_process, which the scan of this file cannot see.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { gitMayFail, setupKeepUnsavedProject, type KeepUnsavedProject } from "../helpers/keep-unsaved-project.js";
 
 /**
@@ -149,6 +150,29 @@ describe("the other checks do too", () => {
     });
 
     expect(more).toEqual({});
+  });
+});
+
+describe("a clone without its old files", () => {
+  it("knows what its history holds without asking for it", async () => {
+    const old = ["one\n", "two\n"].map((text, i) => {
+      p.put(`old-${i}.txt`, text);
+      return p.git("hash-object", "--", `old-${i}.txt`).trim();
+    });
+    p.git("add", "-A");
+    p.git("commit", "-qm", "old files");
+    p.git("rm", "-q", "old-0.txt", "old-1.txt");
+    p.git("commit", "-qm", "without them");
+    p.git("config", "uploadpack.allowFilter", "true");
+    const clone = join(p.projectDir, "..", `${basename(p.projectDir)}-clone`);
+    p.cleanup.push(clone);
+    p.git("clone", "-q", "--filter=blob:none", pathToFileURL(p.projectDir).href, clone);
+    // Nobody answers there any more.
+    p.git("-C", clone, "remote", "set-url", "origin", pathToFileURL(join(clone, "gone")).href);
+    const { committedAmong } = await import("../../src/process/unsaved-history.js");
+
+    const absent = "1".repeat(40);
+    expect([...await committedAmong(clone, [...old, absent], [p.head()])].sort()).toEqual([...old].sort());
   });
 });
 
