@@ -78,8 +78,13 @@ export function notSaved(asked: AppActs["save-files"], { code, files, versions }
       return refuse(STILL_BUSY, [again(asked)], { needs: "busy" });
     case "git-busy":
       return refuse(
-        `Git is busy in this folder: another change to this project's history is going on or half done, so ${NOTHING}. `
-          + "Finish that or cancel it, then try again.", [again(asked)],
+        `Another change to this project's history is half done in this folder, so ${NOTHING}. Finish that or cancel it, then try again.`,
+        [again(asked)],
+      );
+    case "git-locked":
+      return refuse(
+        `Another program is using git in this folder, or left its lock there when it ended, so ${NOTHING}. Close that program and try again. `
+          + `If none is running, delete the file ${files[0] ?? ".git/index.lock"}.`, [again(asked)],
       );
     case "no-name":
       return refuse(
@@ -116,10 +121,8 @@ export function notSaved(asked: AppActs["save-files"], { code, files, versions }
           + `Something in ${one(about, "it", "them")} may not be accepted, or the check can't run from the app.`, [again(asked)],
       );
     case "hook-words":
-      // The words are always the same, so there is no way to try again.
       return refuse(
-        "This project checks the words that every change is saved with, and that check stopped this one. "
-          + `So ${NOTHING}, and the app can't save files in this project.`, [],
+        `This project checks the words that every change is saved with, and that check stopped this one. So ${NOTHING}.`, [again(asked)],
       );
     case "hook-changed":
       return changedByCheck(id, names, versions);

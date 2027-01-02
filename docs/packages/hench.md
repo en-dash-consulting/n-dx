@@ -417,15 +417,16 @@ you save the changed version, and it is kept if a hook changes that again. `save
 also refuses a file that changed since, is ignored, is gone or is in a repository
 of its own, a folder where a build runs or a merge is half done, and git without
 your name. With an `index.lock` that stays for five seconds it answers
-`git-busy`, and nothing is committed. A file with another version staged needs
+`git-locked` with the path of that file, and nothing is committed. A file with another version staged needs
 that version's `staged` from the refusal. So does one you took out with
 `git rm --cached`, whose refusal is `taken-out` and `staged` is `deleted`. What
 else is staged or unsaved stays as it was.
 
 The commit is called `chore: save <file>`, or `chore: save 2 files` with the
-list below, and no line is longer than 100 characters. When `commit-msg` or
-`prepare-commit-msg` still refuses it, the code is `hook-words`; `hook-refused`
-is the `pre-commit` hook. Once git made the commit, the files are saved,
+list below. The first line has at most 72 characters and no other more than 100.
+When `commit-msg` or `prepare-commit-msg` still refuses it, the code is
+`hook-words`; `hook-refused` is the `pre-commit` hook. A hook set in git's
+configuration and a failed signature are `failed`. Once git made the commit, the files are saved,
 whatever git or a later hook reports. Your index has them before the project's
 own `post-commit` hook runs, whose output is dropped. What you stage or commit
 while the hooks run stays. `commit` in the answer is the id of this commit, or

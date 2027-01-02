@@ -17,8 +17,8 @@ const GIT_TIMEOUT = 120_000;
 /** How long something else may use the index: this many looks, with this between them. */
 const INDEX_TRIES = 25;
 const INDEX_WAIT_MS = 200;
-/** The longest line that the usual checks of a commit's words let through. */
-const LONGEST_LINE = 100;
+/** The longest line that the usual checks of a commit's words let through, and the longest first one that the stricter ones do. */
+const LONGEST_LINE = 100, LONGEST_FIRST = 72;
 
 /** Whether another program still has the index after a while, by its lock file. */
 export async function isIndexLocked(lock: string): Promise<boolean> {
@@ -40,7 +40,7 @@ function listLine(name: string): string {
 /** The files' names, in the form most checks ask for. A control character, as a line break, is a space there. */
 export function messageFor(paths: readonly string[]): string {
   const names = paths.map((path) => path.replace(/\p{Cc}/gu, " ")), first = `chore: save ${names[0]}`;
-  if (names.length === 1 && first.length <= LONGEST_LINE) return `${first}\n`;
+  if (names.length === 1 && first.length <= LONGEST_FIRST) return `${first}\n`;
   const list = names.map((name) => `${listLine(name)}\n`).join("");
   return `chore: save ${names.length} ${names.length === 1 ? "file" : "files"}\n\n${list}`;
 }

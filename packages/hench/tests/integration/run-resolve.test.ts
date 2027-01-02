@@ -653,6 +653,17 @@ describe("refusals are reported, not thrown", () => {
     expect(allowed.warnings.map((w) => w.code)).not.toContain("planning-commit");
   });
 
+  it("dirty-tree names a file once that was taken out of git and is still in the folder", async () => {
+    await writeFile(join(projectDir, "config.env"), "KEY=1\n", "utf-8");
+    git(projectDir, "add", "config.env");
+    git(projectDir, "commit", "-q", "-m", "add config");
+    git(projectDir, "rm", "-q", "--cached", "config.env");
+
+    const refusal = (await resolve({ task: "t-pending" })).refusals.find((x) => x.code === "dirty-tree");
+    expect(refusal?.files).toEqual(["config.env"]);
+    expect(refusal?.message).toMatch(/working tree: config\.env\.$/);
+  });
+
   it("dirty-tree names a rename's source as well as its target", async () => {
     await mkdir(join(projectDir, "src"), { recursive: true });
     await writeFile(join(projectDir, "src", "app.ts"), "export {};\n", "utf-8");

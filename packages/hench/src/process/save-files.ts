@@ -14,8 +14,8 @@
  * @module hench/process/save-files
  */
 
-import { existsSync } from "node:fs";
-import { CommitNotLookedAtError, hasHook } from "../guard/git-hooks.js";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isConflict } from "./busy-index.js";
 import { exec, getCurrentHead } from "./exec.js";
 import { execGitMutation } from "./git-mutation.js";
@@ -56,6 +56,12 @@ async function ignoredAmong(root: string, paths: readonly string[]): Promise<str
   // Git answers 1 when it ignores none.
   if (!result.launched || (result.exitCode !== 0 && result.exitCode !== 1)) throw gitUnread(result.error);
   return result.stdout.split("\0").filter(Boolean).map((path) => path.slice(here.length));
+}
+
+/** A file's path in the repository at `root`, or the whole one of a file outside it. */
+function nameIn(root: string, file: string): string {
+  const name = relative(realpathSync(root), join(realpathSync(dirname(file)), basename(file)));
+  return name.startsWith("..") || isAbsolute(name) ? file : name.split(sep).join("/");
 }
 
 /** Git makes up a name from the computer's when it has none, unless it is told not to. */
@@ -174,7 +180,7 @@ export async function saveFiles(projectDir: string, files: readonly FileToSave[]
         const lock = `${scratch.realIndex}.lock`;
         if (!await isIndexLocked(lock)) return;
         throw refuse(
-          "git-busy", "Another program is using git in this folder, or left its lock there when it ended.", [], undefined,
+          "git-locked", "Another program is using git in this folder, or left its lock there when it ended.", [nameIn(root, lock)], undefined,
           `Let it finish, then try again. If none is running, delete ${lock}.`,
         );
       };
@@ -276,9 +282,8 @@ async function commit(
   };
   const refuseMeanwhile = (about: readonly string[], cause?: unknown): FilesNotSaved =>
     refuse("changed-meanwhile", "Something else was saved or staged in this project meanwhile.", about, cause, "Try again.");
-  let hasLooked = false;
+  let refusedBy: string | undefined;
   const beforeCommit = async (indexFile: string): Promise<void> => {
-    hasLooked = true;
     await refuseChanged();
     await lookAtSave({ root, indexFile, handed, index, saving, refuse });
     // A hook can have left a lock. And who has it now can commit before they let go of it, so what follows comes after the wait.
@@ -297,7 +302,7 @@ async function commit(
   try {
     await execGitMutation(
       projectDir, [...ONLY_FROM_SETTINGS, "commit", "-q", "--cleanup=whitespace", "-F", "-"], COMMIT_TIMEOUT, withoutNames(scratch.env),
-      { beforeCommit, afterCommit, input: messageFor(saving), maxBuffer: COMMIT_OUTPUT },
+      { beforeCommit, afterCommit, hookRefused: (name) => { refusedBy = name; }, input: messageFor(saving), maxBuffer: COMMIT_OUTPUT },
     );
   } catch (err) {
     // Git can be ended, or report an error, after it made the commit.
@@ -307,23 +312,12 @@ async function commit(
     await refuseChanged(err);
     // Somebody else's commit came first, and git makes none on top of what it did not start from.
     if (getCurrentHead(projectDir) !== head) throw refuseMeanwhile([], err);
-    const hook = await refusingHook(projectDir, err, hasLooked);
-    if (hook) {
-      const check = hook === "hook-words" ? "check of a commit's words" : "own check";
-      throw refuse(hook, `The project's ${check} refused it: ${reasonOf(err)}.`, saving, err);
-    }
+    if (refusedBy === "pre-commit") throw refuse("hook-refused", `The project's own check refused it: ${reasonOf(err)}.`, saving, err);
+    if (refusedBy) throw refuse("hook-words", `The project's check of a commit's words refused it: ${reasonOf(err)}.`, saving, err);
     const { code, message, advice } = asRefusal(err);
     throw refuse(code, message, saving, err, advice);
   }
   const there = await made();
   if (there) return there;
   throw refuse("changed-meanwhile", "The commit was made, and something took it out again.", [], undefined, "Try again.");
-}
-
-/** Git does not say whether a hook refused or it failed itself. Here it is a hook when one ran last and git names nothing of its own. */
-async function refusingHook(projectDir: string, err: unknown, hasLooked: boolean): Promise<"hook-refused" | "hook-words" | undefined> {
-  if (err instanceof CommitNotLookedAtError || (err as { signal?: unknown }).signal) return undefined;
-  if (!hasLooked) return await hasHook(projectDir, "pre-commit") ? "hook-refused" : undefined;
-  if (/failed to (?:sign|write)|\.lock'|cannot lock ref/.test(reasonOf(err))) return undefined;
-  return await hasHook(projectDir, "prepare-commit-msg", "commit-msg") ? "hook-words" : undefined;
 }

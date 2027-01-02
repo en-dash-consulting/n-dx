@@ -170,6 +170,18 @@ describe("the project's own hooks", () => {
     expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code });
   });
 
+  it("is not blamed for what git itself or another hook refuses after it let the file through", async () => {
+    r.put("logo.png", "the picture\n");
+    for (const name of ["pre-commit", "prepare-commit-msg", "commit-msg"]) hook(name, "exit 0");
+    const files = await shown("logo.png"), failed = { code: "failed", files: ["logo.png"] };
+    r.git("config", "commit.gpgsign", "true");
+    r.git("config", "gpg.program", join(r.root, "no-such-program"));
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject(failed);
+    r.git("config", "commit.gpgsign", "false");
+    hook("reference-transaction", "exit 1");
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject(failed);
+  });
+
   it.each([["agrees", "exit 0"], ["refuses", "exit 1"]])(
     "when one changes the file and %s, nothing is saved, and either version can be had", async (_, end) => {
       r.put("notes.txt", "the password is 1234\n");
@@ -363,10 +375,11 @@ describe("what it refuses, with nothing changed", () => {
     r.put("logo.png", "the picture\n");
     const files = await shown("logo.png"), lock = join(r.commonDir(), "index.lock");
     writeFileSync(lock, "");
-    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code: "git-busy" });
+    const locked = { code: "git-locked", files: [".git/index.lock"] };
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject(locked);
     await rm(lock);
     hook("pre-commit", `touch '${lock}'`);
-    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject({ code: "git-busy" });
+    expect(await refused(() => saveFiles(r.dir, files))).toMatchObject(locked);
   });
 
   it.skipIf(isWindows || process.getuid?.() === 0)("one that can't be read, named by its path in the project", async () => {

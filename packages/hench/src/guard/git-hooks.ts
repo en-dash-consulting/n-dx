@@ -38,7 +38,7 @@
  */
 
 import {
-  accessSync, constants, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  accessSync, constants, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -61,10 +61,17 @@ export type BeforeCommit = (indexFile: string) => Promise<void>;
  */
 export type AfterCommit = () => Promise<void>;
 
+/**
+ * Told which hook of the project's hooks folder refused the commit, which git
+ * does not say. One set in git's configuration runs past the wrappers.
+ */
+export type HookRefused = (name: string) => void;
+
 /** What a caller does around a commit. */
 export interface CommitSteps {
   beforeCommit?: BeforeCommit | undefined;
   afterCommit?: AfterCommit | undefined;
+  hookRefused?: HookRefused | undefined;
 }
 
 /** The look at a commit could not be set up or answered, so git made none. What a look itself throws is not this. */
@@ -150,25 +157,27 @@ function executableHooks(hooksDir: string): string[] {
 }
 
 /**
- * Whether git would run a hook for one of `events` here, from the hooks folder
- * or from its own configuration. When git cannot say, it counts as one.
+ * Whether git would run a `pre-commit` hook here, from the hooks folder or from
+ * its own configuration. When git cannot say, it counts as one.
  */
-export async function hasHook(projectDir: string, ...events: string[]): Promise<boolean> {
+export async function hasPreCommitHook(projectDir: string): Promise<boolean> {
   const hooksDir = await resolveHooksDir(projectDir);
-  if (!hooksDir || executableHooks(hooksDir).some((name) => events.includes(name))) return true;
+  if (!hooksDir || executableHooks(hooksDir).includes("pre-commit")) return true;
   const named = await exec("git", ["config", "-z", "--get-regexp", "^hook\\..*\\.event$"], { cwd: projectDir, timeout: 10_000 });
   // Git answers 1 when nothing matches.
   if (!named.launched || (named.exitCode !== 0 && named.exitCode !== 1)) return true;
-  return named.stdout.split("\0").some((entry) => events.includes(entry.slice(entry.indexOf("\n") + 1)));
+  return named.stdout.split("\0").some((entry) => entry.slice(entry.indexOf("\n") + 1) === "pre-commit");
 }
-
-export const hasPreCommitHook = (projectDir: string): Promise<boolean> => hasHook(projectDir, "pre-commit");
 
 /** A path as `sh` takes it, on Windows too. */
 const shPath = (path: string): string => process.platform === "win32" ? path.replaceAll("\\", "/") : path;
 
 /** What the wrappers' questions are called, by what they ask for. */
 const LOOK = "look-", MADE = "made-";
+/** What a wrapper leaves when its hook refused, before the hook's name. */
+const REFUSED = "refused-";
+/** The hooks that can refuse a commit. */
+const REFUSING = ["pre-commit", "prepare-commit-msg", "commit-msg"];
 
 /** `ask` of a wrapper: asks the process that started git, and waits for its answer. It fails when there is none. */
 function askScript(wrapperDir: string, kind: string, tries: number): string[] {
@@ -202,7 +211,7 @@ const madeScript = (wrapperDir: string): string[] => [
 
 /** Answer every question of the wrappers in `dir` for as long as `git` runs. */
 async function answerWhile<T extends { exitCode: number | null; stderr: string }>(
-  dir: string, { beforeCommit: look, afterCommit }: CommitSteps, git: () => Promise<T>,
+  dir: string, { beforeCommit: look, afterCommit, hookRefused }: CommitSteps, git: () => Promise<T>,
 ): Promise<T> {
   let isOver = false;
   let failure: { cause: unknown } | undefined, failureAfter: { cause: unknown } | undefined;
@@ -258,6 +267,8 @@ async function answerWhile<T extends { exitCode: number | null; stderr: string }
     throw new CommitNotLookedAtError(new Error("the commit hook could not ask n-dx, or got no answer"));
   }
   if (failureAfter) throw failureAfter.cause;
+  // Not when git was ended by a signal, which ends the hook as well.
+  if (result.exitCode) for (const name of REFUSING) if (existsSync(join(dir, `${REFUSED}${name}`))) hookRefused?.(name);
   return result;
 }
 
@@ -279,7 +290,7 @@ export async function prepareConfinedHooks(
   projectDir: string,
   options: CreateToolSandboxOptions & CommitSteps = {},
 ): Promise<ConfinedHooks | null> {
-  const { beforeCommit, afterCommit } = options;
+  const { beforeCommit, afterCommit, hookRefused } = options;
   const asks = beforeCommit !== undefined || afterCommit !== undefined;
   const { posture, setting, backend } = resolveSandboxPosture(projectDir, options);
   const isConfined = posture.state === "confined";
@@ -350,16 +361,20 @@ export async function prepareConfinedHooks(
       const exports = Object.entries(hookEnv).map(([k, v]) => `${k}=${shQuote(v)}; export ${k}`);
       return [restoreConfig, ...exports, `exec ${[inv.file, ...inv.args].map(shQuote).join(" ")} "$@"`];
     };
+    /** The same in a shell of its own, which ends the wrapper when the hook fails. */
+    const runOrStop = (name: string): string[] => {
+      const note = hookRefused ? `: > ${shQuote(shPath(join(wrapperDir, `${REFUSED}${name}`)))}; ` : "";
+      return ["(", ...runHook(name), `) || { code=$?; ${note}exit "$code"; }`];
+    };
     const write = (name: string, lines: readonly string[]): void => {
       const path = join(wrapperDir, name);
       writeFileSync(path, ["#!/bin/sh", ...lines, ""].join("\n"), { mode: 0o700 });
       // Git passes over a hook it may not run, as in a temp folder that allows no programs.
       if (asks) accessSync(path, constants.X_OK);
     };
-    for (const name of hooks) write(name, runHook(name));
+    for (const name of hooks) write(name, hookRefused && REFUSING.includes(name) ? runOrStop(name) : runHook(name));
     if (beforeCommit) {
-      const own = hooks.includes("pre-commit") ? ["(", ...runHook("pre-commit"), ") || exit $?"] : [];
-      write("pre-commit", [...own, ...lookScript(wrapperDir)]);
+      write("pre-commit", [...(hooks.includes("pre-commit") ? runOrStop("pre-commit") : []), ...lookScript(wrapperDir)]);
     }
     if (afterCommit) {
       write("post-commit", [...madeScript(wrapperDir), ...(hooks.includes("post-commit") ? runHook("post-commit") : ["exit 0"])]);

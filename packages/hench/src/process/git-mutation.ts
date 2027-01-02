@@ -3,7 +3,7 @@
 import { devNull } from "node:os";
 import { exec } from "./exec.js";
 import type { ExecResult } from "./exec.js";
-import { CommitNotLookedAtError, prepareConfinedHooks, type AfterCommit, type BeforeCommit } from "../guard/git-hooks.js";
+import { CommitNotLookedAtError, prepareConfinedHooks, type AfterCommit, type BeforeCommit, type HookRefused } from "../guard/git-hooks.js";
 import { carefulStop, type GitCall, type GitKind } from "./careful-stop.js";
 
 /**
@@ -61,6 +61,8 @@ export interface CheckedGitOptions {
    * thrown after git ended, and the commit is there.
    */
   afterCommit?: AfterCommit;
+  /** For a commit with one of the two above. */
+  hookRefused?: HookRefused;
   /** Output limit in bytes, for a list that can pass exec's default. */
   maxBuffer?: number;
   /** Text for the command's stdin. */
@@ -116,7 +118,7 @@ async function runCheckedGit(
   const env = withoutCleanUp(callerEnv);
   const hooks = opts.hooksPath === undefined
     ? await prepareConfinedHooks(projectDir, {
-      ...(env?.GIT_INDEX_FILE ? { env } : {}), beforeCommit: opts.beforeCommit, afterCommit: opts.afterCommit,
+      ...(env?.GIT_INDEX_FILE ? { env } : {}), beforeCommit: opts.beforeCommit, afterCommit: opts.afterCommit, hookRefused: opts.hookRefused,
     })
       .catch((err: unknown) => { throw opts.beforeCommit ? new CommitNotLookedAtError(err) : err; })
     : undefined;

@@ -19,7 +19,7 @@ export type RefusalCode =
 
 /** Why `hench unsaved save` saved none of the files it was given. */
 export type SaveRefusalCode =
-  | "changed-since" | "ignored" | "deleted" | "inner-repository" | "no-name" | "staged-other" | "taken-out"
+  | "changed-since" | "ignored" | "deleted" | "inner-repository" | "git-locked" | "no-name" | "staged-other" | "taken-out"
   | "hook-refused" | "hook-words" | "hook-changed" | "hook-in-the-way";
 
 /** A file that was to be saved, as it is now. */

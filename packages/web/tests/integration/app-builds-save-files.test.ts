@@ -143,13 +143,13 @@ describe("before a build", () => {
     expect([p.repo.read("a.txt"), p.repo.read("b.txt")]).toEqual(["edited again\n", "mine\n"]);
   });
 
-  it("says that git is busy, and that a check of the words stands in the way, without trying again", async () => {
+  it("says that another program has git's lock and where it is, and that a check of the words stands in the way", async () => {
     const { id, files } = await refusedOver({ "logo.png": "the picture\n" }), head = p.repo.head();
     p.repo.put(".git/index.lock", "");
-    expect(no(await save(id, files)).said).toMatch(/^Git is busy in this folder/);
+    expect(no(await save(id, files)).said).toMatch(/^Another program is using git in this folder.* delete the file \.git\/index\.lock\.$/);
     p.repo.remove(".git/index.lock");
     hookNamed("commit-msg", "exit 1");
-    expect(no(await save(id, files))).toMatchObject({ said: expect.stringMatching(/^This project checks the words/), ways: [] });
+    expect(no(await save(id, files))).toMatchObject({ said: expect.stringMatching(/^This project checks the words/), ways: [{ label: "Try again" }] });
     expect(p.repo.head()).toBe(head);
     hookNamed("commit-msg", "grep -Eq '^(feat|fix|chore): ' \"$1\"");
     expect(await save(id, files)).toEqual({ ok: true, id });

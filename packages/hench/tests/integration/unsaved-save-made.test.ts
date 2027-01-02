@@ -57,10 +57,12 @@ describe("once the commit is there", () => {
 
   it("is saved when post-commit prints without end, fails, or leaves a program in the background", async () => {
     r.put("logo.png", "the picture\n");
-    hook("post-commit", "head -c 3000000 /dev/zero", "sleep 20 &", "exit 1");
-    const since = Date.now(), head = r.head();
+    // The program goes on until the test removes its file, so an answer that waits for it comes too late. The count is for a test run that was killed.
+    const program = "(n=0; while [ -e running ] && [ $n -lt 3000 ]; do n=$((n + 1)); sleep 0.1; done; touch ended) &";
+    hook("post-commit", "head -c 3000000 /dev/zero", "touch running", program, "exit 1");
+    const head = r.head();
     expect(await saveFiles(r.dir, await shown("logo.png"))).toEqual({ commit: r.head(), files: ["logo.png"] });
-    expect(Date.now() - since).toBeLessThan(15_000);
+    expect([r.has("running"), r.has("ended")]).toEqual([true, false]);
     expect(firstParent()).toBe(head);
     nextCommitKeeps("logo.png", "the picture\n");
   });
@@ -144,11 +146,16 @@ describe("a file the newest commit has, which the index is behind", () => {
 describe("what the commit says", () => {
   const LONG = `${"folder/".repeat(20)}logo.png`;
 
-  it("passes a check for the common form, with no line over 100 characters", async () => {
+  it("passes a check for the common form, with a first line of 72 characters at most and no other over 100", async () => {
     hook(
-      "commit-msg", "head -n 1 \"$1\" | grep -Eq '^(feat|fix|chore): [a-z].{0,90}$' || exit 1",
+      "commit-msg", "head -n 1 \"$1\" | grep -Eq '^(feat|fix|chore): .{1,65}$' || exit 1",
       "awk 'length($0) > 300 { exit 1 }' \"$1\"",
     );
+    for (const [path, first] of [[`${"a".repeat(56)}.txt`, `chore: save ${"a".repeat(56)}.txt`], [`${"b".repeat(57)}.txt`, "chore: save 1 file"]] as const) {
+      r.put(path, "any\n");
+      await saveFiles(r.dir, await shown(path));
+      expect(message().split("\n")[0]).toBe(first);
+    }
     r.put("logo.png", "one\n");
     await saveFiles(r.dir, await shown("logo.png"));
     expect(message()).toBe("chore: save logo.png");
