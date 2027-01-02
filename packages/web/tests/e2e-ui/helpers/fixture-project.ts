@@ -12,13 +12,14 @@
  * since the last build — the tests exercise dist/, not src/.
  */
 
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { describeIncompleteTreeKill, terminateProcessTree } from "@n-dx/llm-client";
 import { removeTempDir } from "../../../../../tests/temp-dir.mjs";
+import { spawnDashboardServer } from "./dashboard-spawn.mjs";
 
 // packages/web/tests/e2e-ui/helpers -> repo root is 5 levels up.
 const REPO_ROOT = resolve(import.meta.dirname, "../../../../..");
@@ -183,7 +184,8 @@ export async function startDashboard(dir: string): Promise<RunningDashboard> {
   const port = await getFreePort();
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const proc = spawn("node", [WEB_CLI, "serve", `--port=${port}`, dir], { stdio: "pipe" });
+  // Watches this worker: killed before its teardown, it takes the server down.
+  const proc = spawnDashboardServer(WEB_CLI, dir, port);
   proc.stdout?.on("data", (d) => stdout.push(String(d)));
   proc.stderr?.on("data", (d) => stderr.push(String(d)));
 
@@ -205,13 +207,40 @@ export function stopDashboard(proc: ChildProcess): void {
   }
 }
 
+const PS_ARGS = ["-A", "-o", "pid=,ppid="];
+
+/** How often the stop rechecks the dashboard's descendants, capped by its deadline. */
+const DESCENDANT_POLL_MS = 100;
+
 /**
  * Every live descendant of `root`, read from the POSIX process table — so the
  * stop below can wait for the processes a server started, whose pids it never
- * printed. Never called on Windows (see {@link stopDashboardAndWait}).
+ * printed. Asynchronous, and `ps` is killed through `signal`, so a slow query
+ * cannot hold the worker past the stop's deadline. Rejects when `ps` fails,
+ * including when a sandbox refuses to exec it (setuid `/bin/ps` on macOS) —
+ * which Node reports by throwing from `execFile` rather than through its
+ * callback, so both paths reject with the same named error.
+ * Never called on Windows (see {@link stopDashboardAndWait}).
  */
-function descendantPids(root: number): number[] {
-  const table = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf-8" });
+function descendantPids(root: number, signal: AbortSignal): Promise<number[]> {
+  return new Promise((resolveQuery, rejectQuery) => {
+    const fail = (err: Error): void => {
+      const code = (err as NodeJS.ErrnoException).code;
+      const reason = code ? ` (${code})` : "";
+      rejectQuery(new Error(`Dashboard stop: process query \`ps ${PS_ARGS.join(" ")}\` failed${reason}: ${err.message}`));
+    };
+    try {
+      execFile("ps", PS_ARGS, { encoding: "utf-8", signal }, (err, table) => {
+        if (err) fail(err);
+        else resolveQuery(descendantsIn(String(table), root));
+      });
+    } catch (err) {
+      fail(err as Error);
+    }
+  });
+}
+
+function descendantsIn(table: string, root: number): number[] {
   const childrenOf = new Map<number, number[]>();
   for (const line of table.split(/\r?\n/)) {
     const [pid, ppid] = line.trim().split(/\s+/).map(Number);
@@ -243,11 +272,18 @@ function hasExited(proc: ChildProcess): boolean {
   return proc.exitCode !== null || proc.signalCode !== null;
 }
 
-/** `work`, or a rejection naming `step` once `ms` pass first. */
-async function within<T>(work: Promise<T>, ms: number, step: string): Promise<T> {
+/**
+ * `work`, or a rejection naming `step` once `deadline` passes first. Each step
+ * gets only what the earlier steps left of the stop's `bound`, never a fresh one.
+ */
+async function within<T>(work: Promise<T>, deadline: number, bound: number, step: string): Promise<T> {
+  const left = Math.max(0, deadline - Date.now());
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`Dashboard stop: ${step} did not finish within ${ms}ms`)), Math.max(0, ms));
+    timer = setTimeout(
+      () => reject(new Error(`Dashboard stop: ${step} did not finish within ${bound}ms (this step had the last ${left}ms)`)),
+      left,
+    );
   });
   try {
     return await Promise.race([work, late]);
@@ -261,17 +297,22 @@ async function within<T>(work: Promise<T>, ms: number, step: string): Promise<T>
  * cleanup that follows does not hit EBUSY. Rejects, naming the step, when the
  * stop does not finish within `timeoutMs`.
  *
- * POSIX: SIGTERM, the way a test runner or an operator kills it, then wait.
- * The `ndx work` and `sv analyze` children watch the server and stop on their
- * own once it is gone.
+ * POSIX: list its descendants with an asynchronous `ps`, then SIGTERM, the way
+ * a test runner or an operator kills it, then wait. The `ndx work` and
+ * `sv analyze` children watch the server and stop on their own once it is gone.
+ * The dashboard is signalled and awaited even when `ps` fails, is refused (a
+ * sandbox denying setuid `/bin/ps` on macOS) or runs late, and the stop then
+ * rejects naming the query: its descendants went unchecked.
  *
  * Windows: `taskkill /T /F` through {@link terminateProcessTree}, which is
  * asynchronous and bounded. SIGTERM there is TerminateProcess anyway, so no
- * graceful shutdown is lost. Only the dashboard's own exit is awaited: the
- * descendants are left to taskkill, whose report is taken as it comes, so one
- * it failed to end while still exiting 0 goes unnoticed here. Listing them
- * would need a PowerShell process query, which can block the test worker for
- * tens of seconds.
+ * graceful shutdown is lost. The stop rejects when taskkill could not run, or
+ * exited non-zero while the dashboard kept running, leaving only the
+ * direct-child fallback. A non-zero exit after the dashboard had exited is
+ * taskkill's "process not found" race and passes. Only the dashboard's own exit
+ * is awaited, so a descendant taskkill missed while exiting 0 goes unnoticed:
+ * listing them would need a PowerShell process query, which can block the test
+ * worker for tens of seconds.
  */
 export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 20_000): Promise<void> {
   if (hasExited(proc)) return;
@@ -279,16 +320,36 @@ export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 20_00
   const exited = new Promise<void>((resolveExit) => proc.once("exit", () => resolveExit()));
 
   if (process.platform === "win32") {
-    const result = await within(terminateProcessTree(proc), timeoutMs, "tree kill");
+    const result = await within(terminateProcessTree(proc), deadline, timeoutMs, "tree kill");
     const incomplete = describeIncompleteTreeKill(result);
     if (incomplete) throw new Error(`Dashboard stop: ${incomplete}`);
-    if (!hasExited(proc)) await within(exited, deadline - Date.now(), "dashboard exit");
+    if (!hasExited(proc)) await within(exited, deadline, timeoutMs, "dashboard exit");
     return;
   }
 
-  const descendants = proc.pid ? descendantPids(proc.pid) : [];
+  // Read the table before the signal: once the dashboard dies its children are
+  // reparented and no longer traceable to it. The dashboard is signalled and
+  // awaited whatever the query does; a query that fails or runs late still
+  // fails the stop, because the descendants it should have listed went unchecked.
+  const abortQuery = new AbortController();
+  let descendants: number[] = [];
+  let queryError: Error | undefined;
+  try {
+    if (proc.pid) {
+      descendants = await within(descendantPids(proc.pid, abortQuery.signal), deadline, timeoutMs, "process query");
+    }
+  } catch (err) {
+    abortQuery.abort();
+    queryError = err as Error;
+  }
   stopDashboard(proc);
-  await within(exited, timeoutMs, "dashboard exit");
+  try {
+    await within(exited, deadline, timeoutMs, "dashboard exit");
+  } catch (err) {
+    if (!queryError) throw err;
+    throw new Error(`${queryError.message}; ${(err as Error).message}`);
+  }
+  if (queryError) throw queryError;
   while (descendants.some(pidAlive)) {
     if (Date.now() >= deadline) {
       throw new Error(
@@ -296,6 +357,8 @@ export async function stopDashboardAndWait(proc: ChildProcess, timeoutMs = 20_00
           descendants.filter(pidAlive).join(", "),
       );
     }
-    await new Promise((r) => setTimeout(r, 100));
+    // Never sleep past the deadline: a flat interval would let the rejection
+    // land up to one interval after the bound it names.
+    await new Promise((r) => setTimeout(r, Math.min(DESCENDANT_POLL_MS, deadline - Date.now())));
   }
 }

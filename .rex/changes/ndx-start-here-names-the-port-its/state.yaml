@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "9c59561c-f897-47a9-897e-ec244ec50746":
+    status: "completed"
+    startedAt: "2027-01-01T01:12:59.747Z"
+    completedAt: "2027-01-01T01:24:12.943Z"
+    endedAt: "2027-01-01T01:24:12.943Z"
+    activeIntervals: [{"end":"2027-01-01T01:24:12.943Z","start":"2027-01-01T01:12:59.747Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "web.js announces a background move once the bound port is known; findAvailablePort tries the 83 ports above a taken out-of-range port before an ephemeral one."
+    appliedAt: "2027-01-01T01:24:12.943Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2027-01-01T00:59:25.297Z"
+    lastModified: "2027-01-01T01:24:12.943Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

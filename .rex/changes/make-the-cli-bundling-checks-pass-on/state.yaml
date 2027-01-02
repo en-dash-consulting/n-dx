@@ -1,0 +1,23 @@
+schema: "rex/v2"
+items:
+  "69735d46-d171-4de8-b28b-4cbdc06696c0":
+    status: "completed"
+    startedAt: "2027-01-01T22:04:55.955Z"
+    completedAt: "2027-01-01T22:04:55.955Z"
+    endedAt: "2027-01-01T22:04:55.955Z"
+    activeIntervals: [{"end":"2027-01-01T22:04:55.955Z","start":"2027-01-01T22:04:55.955Z"}]
+    appliedAt: "2027-01-01T22:04:55.955Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2027-01-01T21:57:30.246Z"
+    lastModified: "2027-01-01T22:04:55.955Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "a02ebca6-aaca-43fb-b840-d67dad5d386d":
+    status: "completed"
+    startedAt: "2027-01-01T21:59:31.491Z"
+    completedAt: "2027-01-01T22:04:55.955Z"
+    endedAt: "2027-01-01T22:04:55.955Z"
+    activeIntervals: [{"end":"2027-01-01T22:04:55.955Z","start":"2027-01-01T21:59:31.491Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "smokeTest splits stderr on CRLF or LF; the three tests no longer pass line breaks on a command line or depend on LF checkouts."
+    lastModified: "2027-01-01T22:04:55.955Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
