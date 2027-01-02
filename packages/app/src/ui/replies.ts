@@ -60,9 +60,10 @@ function aboutRequest(r: Req, shop: Shop): Reply {
   switch (r.standing) {
     case "question": return say(`${name} can't start until one thing is settled.`, sentence(r.question ?? ""));
     case "sort": case "shape":
+      if (r.trouble) return say(`The last build of ${name} failed.`, sentence(r.trouble), whyNotInLine(r));
       return say(
         `${name} is an idea${r.standing === "sort" ? " that hasn't been sorted yet" : ""}.`,
-        r.done.length ? "" : "Nobody has said yet how to tell when it's finished.",
+        r.done.length ? whyNotInLine(r) : "Nobody has said yet how to tell when it's finished.",
       );
     case "ready": case "parked":
       if (r.trouble) return say(`The last build of ${name} failed.`, sentence(r.trouble), whyNotInLine(r));

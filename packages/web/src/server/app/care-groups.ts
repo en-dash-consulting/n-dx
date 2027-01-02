@@ -19,7 +19,7 @@ import { collectLiveLocks, judgeRunLiveness, livenessInputOf, locksDirOf } from 
 import { isPidAlive } from "../run-staleness.js";
 import type { ServerContext } from "../types.js";
 import {
-  ASSISTANTS, composeAssistants, momentsOf, troublesOf, type AssistantFacts, type AssistantId, type AssistantsHere,
+  ASSISTANTS, composeAssistants, momentsOf, troublesOf, workedOf, type AssistantFacts, type AssistantId, type AssistantsHere,
 } from "./assistants.js";
 import type { JudgedRun } from "./builds.js";
 import { claudeWeekOf } from "./claude-week.js";
@@ -29,7 +29,7 @@ import {
   composeComputer, copyName, MemoryInUse, type BuildFacts, type ComputerFacts, type CopyFacts, type ServerFacts,
 } from "./computer.js";
 import { groupOf, type Group, type GroupRecords } from "./group.js";
-import { Kept, type ReadFiles } from "./kept.js";
+import { Kept, type KeptValue, type ReadFiles } from "./kept.js";
 import type { PlanFigure } from "./plan-limit.js";
 import { Reading } from "./reading.js";
 
@@ -65,12 +65,16 @@ export class UsageGroup {
     limitMs: 500, restMs: 10_000, staleMs: LOOK_AGAIN_MS,
   });
   private readonly settings = new Kept<LLMConfig>();
-  private readonly told = new Kept<{ troubles: AssistantFacts["troubles"]; claude: PlanFigure | null }>();
+  private readonly told = new Kept<Pick<AssistantFacts, "troubles" | "worked"> & { claude: PlanFigure | null }>();
   private readonly group = new Kept<Group>();
 
-  async get(ctx: ServerContext, runs: readonly JudgedRun[], runsId: string, now: number): Promise<Group> {
+  /** `sent` are the ids of the runs the answer has, kept as they are read. */
+  async get(
+    ctx: ServerContext, runs: readonly JudgedRun[], runsId: string, sent: KeptValue<{ runs: Set<string> }>, now: number,
+  ): Promise<Group> {
     const sessions = codexSessionsDir();
-    const [here, codex, { value: told }] = await Promise.all([
+    const live = runs.filter((r) => r.liveness === "live").map((r) => r.id);
+    const [here, codex, told] = await Promise.all([
       this.here.get(ctx.projectDir, now, async (files) => {
         watchSettings(ctx.projectDir, files);
         // Kept apart, so looking for a program again reads no file again.
@@ -81,15 +85,18 @@ export class UsageGroup {
         return lookForAssistants(ctx.projectDir, value);
       }),
       this.codex.get(sessions, now, (files) => readCodexWeek(sessions, files)),
-      this.told.get(runsId, () => ({ troubles: troublesOf(runs), claude: claudeWeekOf(runs) })),
+      this.told.get(JSON.stringify([runsId, live]), () => (
+        { troubles: troublesOf(runs), worked: workedOf(runs), claude: claudeWeekOf(runs) })),
     ]);
     const facts: AssistantFacts = {
       assistants: here.value, missing: here.missing,
-      plans: { claude: { figure: told.claude, missing: null }, codex: { figure: codex.value, missing: codex.missing } },
-      troubles: told.troubles,
+      plans: { claude: { figure: told.value.claude, missing: null }, codex: { figure: codex.value, missing: codex.missing } },
+      troubles: told.value.troubles, worked: told.value.worked,
+      runs: runs.filter((r) => sent.value.runs.has(r.id)),
     };
     const passed = momentsOf(facts).map((moment) => moment <= now);
-    return (await this.group.get(JSON.stringify([here.id, codex.id, runsId, passed]), () => groupOf(composeAssistants(facts, now)))).value;
+    const key = JSON.stringify([here.id, codex.id, told.id, sent.id, passed]);
+    return (await this.group.get(key, () => groupOf(composeAssistants(facts, now)))).value;
   }
 }
 

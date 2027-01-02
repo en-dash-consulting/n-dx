@@ -28,6 +28,8 @@ export interface RunLog {
   stage?: Stage;
   /** Newest last, as `"09:38:30 building: Changed 3 files"`. */
   lines: string[];
+  /** When the AI that builds it last read or changed a file of the project. */
+  workedAt?: string;
   /** How the pass by another assistant went, when one started. */
   secondOpinion?: SecondOpinion;
 }
@@ -48,6 +50,7 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
   const lines: Line[] = [];
   let stage: Stage = "looking";
   let secondOpinion: SecondOpinion | undefined;
+  let workedAt: string | undefined;
   let changed = false;
 
   const say = (event: Event, at: Stage, said: string): void => {
@@ -68,6 +71,8 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
     const line = lines.at(-1)!;
     const counting = line.counting!;
     if (path !== undefined) counting.paths.add(path);
+    // During a second opinion it can be the other assistant.
+    if (secondOpinion !== "reading" && typeof event.at === "string") workedAt = event.at;
     counting.files = path === undefined ? counting.files + files : counting.paths.size;
     line.said = `${what === "read" ? "Read" : "Changed"} ${plural(counting.files, "file")}`;
   };
@@ -139,6 +144,7 @@ export function readLog(events: readonly Event[], root: string | null): RunLog {
     stages,
     ...(stages.size > 0 || stage === "testing" ? { stage } : {}),
     lines: lines.slice(-LOG_LINES_SENT).map((l) => `${clockOf(l.at)}${l.stage}: ${l.said}`),
+    ...(workedAt ? { workedAt } : {}),
     ...(secondOpinion ? { secondOpinion } : {}),
   };
 }

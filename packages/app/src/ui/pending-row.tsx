@@ -1,9 +1,13 @@
 import { Link } from "@graview/pages";
-import { useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
+import { useTab } from "./kept.js";
 import { Button, Chip, Go } from "./kit.js";
 import { canBuild, isBarred, pathOf, type Req, type Shop } from "./model.js";
+import { useSending } from "./on-its-way.js";
+import { lackOf } from "./settle.js";
+import { settled, settling, useUnsent } from "./unsaved.js";
 import { brief, figure, sentence, STANDING, whyNotInLine } from "./words.js";
 
 /*
@@ -57,7 +61,11 @@ export function StandingChip({ r, offered = false }: { r: Req; offered?: boolean
 
 /** What stands between it and a build, when the line above doesn't say it. */
 function Why({ shop, r }: { shop: Shop; r: Req }) {
-  if (r.standing === "sort") return <p>It can be built once it is in a part of the project.</p>;
+  if (r.standing === "sort") {
+    // The button beside it settles only the part, so what else is missing is said too.
+    const also = r.done.length ? "" : " Nobody has said yet how to tell when it's finished.";
+    return <p>It can be built once it is in a part of the project.{also}</p>;
+  }
   if (r.standing === "shape") return <p>Nobody has said yet how to tell when it's finished.</p>;
   if (r.standing === "held" && r.trouble) return <p>{sentence(`${r.holder} has this`)}</p>;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
@@ -80,6 +88,10 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
       </ActButton>
     );
   }
+  if (r.standing === "shape") {
+    const way = lackOf(shop, r)?.way;
+    return way ? <Go small to={way.to}>{way.action}</Go> : null;
+  }
   if (!canBuild(r)) return null;
   return (
     <ActButton
@@ -91,17 +103,20 @@ function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | und
 }
 
 function SortInto({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
-  const [part, setPart] = useState(""), id = `sort-${r.id}`;
+  // The same choice as on /ask/<id>, so it is there too, and neither is sent while the other is on its way.
+  const [unsent, keep] = useUnsent(r.id, r.label), entry = settling(r.id), locked = useSending(entry)?.slot === "part";
+  const part = shop.parts.find((p) => p.id === unsent.part)?.id ?? "", id = `sort-${r.id}`, tab = useTab();
   if (!shop.can("sort-into") || !shop.parts.length) return null;
   return (
     <>
       <label className="sr" htmlFor={id}>{`The part ${r.label} belongs to`}</label>
-      <select id={id} className="nx-field" value={part} onChange={(e) => setPart(e.target.value)}>
+      <select id={id} className="nx-field" disabled={locked} value={part} onChange={(e) => keep({ part: e.target.value })}>
         <option value="">Choose a part</option>
         {shop.parts.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
       </select>
       <ActButton
         small act="sort-into" args={{ id: r.id, part }} name={`Put it there: ${r.label}`} busy="Sorting…" disabled={!part} onHold={onHold}
+        entry={entry} slot="part" onDone={() => settled({ id: r.id, part }, tab)}
       >
         Put it there
       </ActButton>

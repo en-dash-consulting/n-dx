@@ -74,6 +74,6 @@
     { "kind": "started-by", "from": "builder", "to": "server" }
   ],
   "gaps": [],
-  "can": ["read", "save", "agree", "build-now", "stop-build", "keep", "put-back", "tick"],
+  "can": ["read", "save", "agree", "sort-into", "build-now", "stop-build", "keep", "put-back", "tick"],
   "more": { "request": 2 }
 }

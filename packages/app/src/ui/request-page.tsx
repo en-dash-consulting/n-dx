@@ -4,6 +4,7 @@ import { ActButton, type Hold } from "./act-button.js";
 import { Icon } from "./icon.js";
 import { Chip, Facts, Go, Page, Panel, useFew } from "./kit.js";
 import { canBuild, pathOf, useShop, type Ctx, type Req, type Shop } from "./model.js";
+import { lackOf } from "./settle.js";
 import { ago, count, figure, sentence, STANDING, whereItIs, whereOf, whyNotInLine } from "./words.js";
 
 /*
@@ -34,7 +35,9 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
   const { said, tone } = STANDING[r.standing], trouble = r.standing === "out" || r.elsewhere ? undefined : r.trouble;
   /** Pending work again after a build that failed. Anywhere else, trouble doesn't change where it stands. */
   const failed = (r.standing === "ready" || r.standing === "parked") && trouble;
-  const facts = factsOf(shop, r), why = whyNotInLine(r);
+  const facts = factsOf(shop, r), lacks = r.standing === "question" ? undefined : lackOf(shop, r);
+  // The way to its part says already that it is in none.
+  const why = r.standing === "sort" && lacks?.way ? "" : whyNotInLine(r);
   return (
     <Page
       narrow trail={[r.standing === "kept" ? CHANGED : PENDING, { label: r.label }]} title={r.label} sub={r.plain}
@@ -43,6 +46,7 @@ function Request({ shop, r }: { shop: Shop; r: Req }) {
     >
       {trouble ? <Settle tone="stop" said={trouble} to={pathOf(r)} action="Look at it" /> : null}
       {r.standing === "question" ? <Settle tone="ask" said={r.question!} to={pathOf(r)} action="Answer" /> : null}
+      {lacks?.way ? <Settle tone="ask" said={lacks.said} {...lacks.way} /> : null}
       {why ? <div className="nx-strip"><p>{why}</p></div> : null}
       {facts.length ? <Panel><Facts rows={facts} /></Panel> : null}
       {r.done.length ? <FinishLines r={r} /> : null}

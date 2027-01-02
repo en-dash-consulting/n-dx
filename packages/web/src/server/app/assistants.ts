@@ -1,7 +1,7 @@
 /**
  * The AIs n-dx builds with: whether each is on this computer, what its plan
- * says, and what the project's builds ran into. The `assistant` records, and
- * what is not known about them. Pure.
+ * says, and what the project's builds ran into. The `assistant` records, which
+ * one builds the project and built each run, and what is not known. Pure.
  *
  * Nothing says how much of a plan is used but the AI itself, so without its
  * own figure there is no share, only a gap.
@@ -9,9 +9,11 @@
  * @module web/server/app/assistants
  */
 
-import type { AppGap, AppNode } from "../../shared/index.js";
+import type { AppEdge, AppGap, AppNode } from "../../shared/index.js";
+import type { JudgedRun } from "./builds.js";
 import type { GroupRecords } from "./group.js";
 import { momentSaid, type PlanFigure } from "./plan-limit.js";
+import { PROJECT_ID } from "./product.js";
 import type { Missing } from "./reading.js";
 import { ranHere, type RunFacts } from "./run-facts.js";
 
@@ -39,19 +41,40 @@ export interface AssistantFacts {
   /** `figure` is null when none was recorded. */
   plans: Partial<Record<AssistantId, { figure: PlanFigure | null; missing: Missing }>>;
   troubles: Partial<Record<AssistantId, Trouble>>;
+  worked: Partial<Record<AssistantId, number>>;
+  /** The runs that are in the answer. */
+  runs: ReadonlyArray<Pick<RunFacts, "id" | "vendor">>;
 }
 
 const FAILED = new Set(["failed", "timeout", "budget_exceeded", "error_transient"]);
 
+/**
+ * The last moment each AI is known to have worked on a build that had not
+ * ended, on this computer. One that could not work would have stopped its
+ * build, so a build that is going counts from its start: it can take minutes
+ * to record a first file.
+ */
+export function workedOf(runs: readonly JudgedRun[]): AssistantFacts["worked"] {
+  const worked: AssistantFacts["worked"] = {};
+  for (const [id] of ASSISTANTS) {
+    const moments = runs.filter((r) => r.vendor === id && ranHere(r))
+      .flatMap((r) => [r.log.workedAt, r.liveness === "live" ? r.startedAt : null])
+      .flatMap((at) => Date.parse(at ?? "") || []);
+    if (moments.length > 0) worked[id] = Math.max(...moments);
+  }
+  return worked;
+}
+
 /** The newest thing that stopped each AI, from the project's runs on this computer. */
-export function troublesOf(runs: readonly RunFacts[]): AssistantFacts["troubles"] {
+export function troublesOf(runs: readonly JudgedRun[]): AssistantFacts["troubles"] {
   const troubles: AssistantFacts["troubles"] = {};
+  const worked = workedOf(runs);
   const newestFirst = runs.filter((r) => r.status !== "running" && ranHere(r))
     .map((run) => ({ run, at: endOf(run) })).sort((a, b) => b.at - a.at);
   for (const [id] of ASSISTANTS) {
     for (const { run, at } of newestFirst) {
       if (run.vendor !== id) continue;
-      if (run.status === "completed") break;
+      if (run.status === "completed" || (worked[id] ?? 0) > at) break;
       if (!FAILED.has(run.status!)) continue;
       // A sandbox that could not see the sign-in is not a person who signed out.
       if (run.planLimit) troubles[id] = { of: "limit", at, ...run.planLimit };
@@ -65,8 +88,9 @@ export function troublesOf(runs: readonly RunFacts[]): AssistantFacts["troubles"
   return troubles;
 }
 
-function endOf(run: RunFacts): number {
-  return Date.parse(run.finishedAt ?? run.lastActivityAt ?? run.startedAt ?? "") || 0;
+/** When a build ended, as far as its record says: never before the last thing it did. */
+function endOf(run: JudgedRun): number {
+  return Math.max(Date.parse(run.finishedAt ?? run.lastActivityAt ?? run.startedAt ?? "") || 0, Date.parse(run.log.workedAt ?? "") || 0);
 }
 
 /**
@@ -83,26 +107,39 @@ export function momentsOf({ plans, troubles }: AssistantFacts): number[] {
 
 /** `now` is only compared with {@link momentsOf}. */
 export function composeAssistants(facts: AssistantFacts, now: number): GroupRecords {
-  const { assistants, plans, troubles } = facts;
+  const { assistants, plans, troubles, worked } = facts;
   const nodes: AppNode[] = !assistants ? [] : ASSISTANTS.map(([id, label]) => {
     const figure = plans[id]?.figure ?? null;
     const known = figure && Date.parse(figure.resets) > now ? figure : null;
     const window = known?.window && Date.parse(known.window.resets) > now ? known.window : null;
     return {
       id, kind: "assistant", label,
-      ...stateOf(assistants.here[id], figure, troubles[id], now),
+      ...stateOf(assistants.here[id], figure, troubles[id], worked[id] ?? 0, now),
       role: assistants.builds === id ? "Used for builds" : assistants.here[id] ? "Can be used for builds" : "Not on this computer",
       ...(known ? { used: known.used, usedAt: known.usedAt, began: known.began, resets: known.resets } : {}),
       ...(window ? { windowLeft: window.left } : {}),
     };
   });
   const gaps = ASSISTANTS.flatMap(([id, label]) => usageGap(facts, id, label, now));
-  return { nodes, edges: [], gaps: [...(assistants && !facts.missing ? [] : [notLookedFor(facts.missing)]), ...gaps] };
+  const looked = assistants && !facts.missing ? [] : [notLookedFor(facts.missing)];
+  return { nodes, edges: assistants ? edgesTo(assistants, facts.runs) : [], gaps: [...looked, ...gaps] };
 }
 
-function stateOf(here: boolean, figure: PlanFigure | null, trouble: Trouble | undefined, now: number): { state: string; until?: string } {
+/** One n-dx has no record of, such as a model of the person's own, is left out. */
+function edgesTo({ builds }: AssistantsHere, runs: AssistantFacts["runs"]): AppEdge[] {
+  const isKnown = (vendor: string | null): vendor is AssistantId => ASSISTANTS.some(([id]) => id === vendor);
+  return [
+    ...(isKnown(builds) ? [{ kind: "builds-with", from: PROJECT_ID, to: builds }] : []),
+    ...runs.flatMap(({ id, vendor }) => (isKnown(vendor) ? [{ kind: "run-by", from: id, to: vendor }] : [])),
+  ];
+}
+
+function stateOf(
+  here: boolean, figure: PlanFigure | null, trouble: Trouble | undefined, worked: number, now: number,
+): { state: string; until?: string } {
   if (!here) return { state: "not here" };
-  const full = figure?.fullUntil ? Date.parse(figure.fullUntil) : 0;
+  // A full plan stops nobody who pays for more, so one that worked since is not stopped.
+  const full = figure?.fullUntil && worked <= Date.parse(figure.usedAt) ? Date.parse(figure.fullUntil) : 0;
   if (full > now) return { state: "at its limit", until: momentSaid(full, Date.parse(figure!.usedAt)) };
   if (trouble?.of === "signed out" && trouble.ends > now) return { state: "signed out" };
   if (trouble?.of === "limit" && limitOver(trouble, figure, full) > now) {

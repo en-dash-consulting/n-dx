@@ -1913,6 +1913,8 @@ export const TASK_CLASSES = {
   "zone.judge": "light",
   // web
   "sourcevision.ask": "standard",
+  // Reads one typed request into a draft: checked against a schema, and shown before it is saved.
+  "app.read": "light",
 };
 
 /**
@@ -2965,7 +2967,7 @@ Task routing (which model serves which kind of call):
     sourcevision code.classify (light)         zone.enrich-scan (light)
                  zone.enrich-deep (standard)   zone.meta-eval (standard)
                  finding.judge (light)         zone.judge (light)
-    web          sourcevision.ask (standard)
+    web          sourcevision.ask (standard)   app.read (light)
   code.classify, finding.judge and zone.judge are judgments: with TYPESAFE_API_KEY set
   they go to TypeSafe Jev, and a route of "typesafe" names that explicitly.
   Setting a route for a class not listed here still works — it may be a glob, or a

@@ -43,6 +43,7 @@ import { diagnoseCliInvocation, diagnoseCliNotFound, spawnCli } from "./exec.js"
 import { printRateLimitRetryLine } from "./progress-reporter.js";
 import { CLI_RATE_LIMIT_PATTERN, CLI_TRANSIENT_PATTERNS } from "./rate-limit.js";
 import { resolveVendorCliEnv } from "./child-env.js";
+import { terminateProcessTree } from "./process-tree.js";
 import { isLlmDebugEnabled } from "./output.js";
 
 const AUTH_PATTERNS = /unauthorized|invalid api key|api key was rejected|forbidden|not logged in|login required|auth failed|\b401\b/i;
@@ -504,16 +505,20 @@ async function spawnOnce(
       let timeoutId: NodeJS.Timeout | undefined;
       let timedOut = false;
       let aborted = false;
+      // Its whole tree at once: npm starts Codex through a launcher, and one that
+      // is signalled alone can end before what it started is found, and that would
+      // go on. It stays in our process group, so Ctrl-C in a terminal reaches it too.
+      const kill = () => void terminateProcessTree(proc, { forceKillTimeoutMs: 2000 });
       const timeoutMs = request.timeoutMs;
       if (timeoutMs && timeoutMs > 0) {
         timeoutId = setTimeout(() => {
           timedOut = true;
-          proc.kill("SIGTERM");
+          kill();
         }, timeoutMs);
       }
       const onAbort = () => {
         aborted = true;
-        proc.kill("SIGTERM");
+        kill();
       };
       request.signal?.addEventListener("abort", onAbort, { once: true });
 

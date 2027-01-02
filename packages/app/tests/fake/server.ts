@@ -7,6 +7,7 @@ import { app } from "../../src/domain/app.js";
 import { fixture } from "../../src/source/fixture.js";
 import { HUB_PROJECTS_PATH, HUB_QUEUE_PATH } from "../../src/source/hub.js";
 import { YOU } from "../../src/source/store.js";
+import { insteadOf } from "./asking.js";
 
 /*
  * A PROJECT'S SERVER WITH NO PROJECT BEHIND IT, for the tests and `pnpm dev`.
@@ -42,7 +43,11 @@ export async function actOn<Name extends AppActName>(state: AppState, name: Name
 function inLine(state: AppState): AppState {
   const stageOf = new Map(state.nodes.map((n) => [n.id, n["stage"]]));
   const waits = (id: string) => state.edges.some((e) => e.kind === "after" && e.from === id && stageOf.get(e.to) !== "kept");
-  const line = state.nodes.filter((n) => n.kind === "request" && n["stage"] === "ready" && !n["held"] && !waits(n.id))
+  const sorted = state.nodes.some((n) => n.kind === "part" && !n["leftOut"]);
+  const isLoose = (id: string) => sorted && !state.edges.some((e) => e.kind === "about" && e.from === id);
+  // "no part" may be this server's own word from the last answer, so it is worked out anew.
+  const isFree = (n: AppState["nodes"][number]) => n["stage"] === "ready" && (!n["held"] || n["held"] === "no part") && !waits(n.id);
+  const line = state.nodes.filter((n) => n.kind === "request" && isFree(n) && !isLoose(n.id))
     .sort((a, b) => Number(a["order"] ?? 0) - Number(b["order"] ?? 0)).map((n) => n.id);
   return {
     ...state,
@@ -50,7 +55,8 @@ function inLine(state: AppState): AppState {
       if (n.kind !== "request") return n;
       const { turn: _, ...rest } = n, at = line.indexOf(n.id);
       // Once somebody started it, nothing holds it.
-      if (n["stage"] === "building") delete rest["held"];
+      if (n["stage"] === "building" || isFree(n)) delete rest["held"];
+      if (isFree(n) && isLoose(n.id)) rest["held"] = "no part";
       return at < 0 ? rest : { ...rest, turn: at + 1 };
     }),
   };
@@ -88,6 +94,13 @@ export function fakeServer(first: AppState = fixture) {
       state = { ...state, ...patch };
       version += 1;
     },
+    /** Answers everything as it did at the start. */
+    reset() {
+      server.change(first);
+      server.down = false;
+      server.before = async () => undefined;
+      server.replies = {};
+    },
     fetch: (async (input, init): Promise<Response> => {
       const path = String(input), headers = new Headers(init?.headers), method = init?.method ?? "GET";
       const body = init?.body ? { body: JSON.parse(String(init.body)) as unknown } : {};
@@ -109,10 +122,13 @@ export function fakeServer(first: AppState = fixture) {
     }) as typeof fetch,
   };
   async function reply<Name extends AppActName>(name: Name, args: AppActs[Name]): Promise<ActReply> {
-    const after = await actOn(state, name, args);
+    const instead = insteadOf(state, name, args);
+    if (instead) return instead;
+    const before = new Set(state.nodes.map((n) => n.id)), after = await actOn(state, name, args);
     if (typeof after === "string") return { ok: false, said: after, ways: [{ label: "See pending work", open: "/pending" }] };
     server.change(after);
-    return { ok: true };
+    const id = after.nodes.find((n) => n.kind === "request" && !before.has(n.id))?.id ?? (args as { id?: string }).id;
+    return { ok: true, ...(id ? { id } : {}) };
   }
   return server;
 }

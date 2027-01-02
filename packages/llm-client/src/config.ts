@@ -591,6 +591,8 @@ export const DEFAULT_ROUTES: Record<string, TaskTier> = {
   "zone.judge": "light",
   // web
   "sourcevision.ask": "standard",
+  // Reads one typed request into a draft: checked against a schema, and shown before it is saved.
+  "app.read": "light",
 };
 
 /** What `resolveTaskModel` decided for one call. */

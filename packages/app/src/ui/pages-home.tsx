@@ -1,10 +1,13 @@
 import { useNavigate } from "@graview/pages";
-import { useState, type FormEvent } from "react";
+import { useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import { Board } from "./board.js";
-import { Button, Go } from "./kit.js";
+import { useTab } from "./kept.js";
+import { Button, Go, isComposing } from "./kit.js";
 import { useShop, type Ctx, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import { Unread } from "./unread.js";
+import { NotSavedLine } from "./unsaved-list.js";
+import { askNew, useTyping } from "./unsaved.js";
 import { sentence } from "./words.js";
 
 /**
@@ -29,26 +32,38 @@ export function Home({ context }: { context: Ctx }) {
   );
 }
 
+/** The most lines it starts with in a browser that can't make it as tall as what is in it. */
+const MOST_ROWS = 6;
+
 function Ask({ shop }: { shop: Shop }) {
-  const [said, setSaid] = useState(""), go = useNavigate();
-  if (!shop.can("read")) return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1></header>;
+  const [said, type] = useTyping(), go = useNavigate(), tab = useTab(), able = shop.can("read"), [touched, setTouched] = useState(false);
+  // A field with words in it is never taken away, nor one that is being emptied.
+  if (!able && !said && !touched) {
+    return <header className="nx-ask"><h1>{shop.project?.label ?? "Your project"}</h1><NotSavedLine shop={shop} /></header>;
+  }
   const fresh = !shop.requests.length && !shop.more("request") && !shop.missing("plan");
-  const ask = (e: FormEvent) => {
+  const ask = (e: SyntheticEvent) => {
     e.preventDefault();
-    if (said.trim()) go(`/ask?say=${encodeURIComponent(said.trim())}`);
+    if (able && said.trim()) go(askNew(said.trim(), tab));
+  };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !isComposing(e)) ask(e); };
+  const write = (words: string) => {
+    setTouched(true);
+    type(words);
   };
   return (
     <header className="nx-ask">
       <h1>{fresh ? "What should your first change be?" : "What do you want to build or change?"}</h1>
       <form onSubmit={ask}>
         <label className="sr" htmlFor="ask">Describe your request</label>
-        <input
-          id="ask" value={said} autoComplete="off" placeholder="Say what you want, in your own words"
-          onChange={(e) => setSaid(e.target.value)}
+        <textarea
+          id="ask" rows={Math.min(said.split("\n").length, MOST_ROWS)} value={said} autoComplete="off"
+          placeholder="Say what you want, in your own words" onKeyDown={onKey} onChange={(e) => write(e.target.value)}
         />
-        <Button look="primary" type="submit">Ask</Button>
+        <Button look="primary" type="submit" disabled={!able}>Ask</Button>
       </form>
-      <p>You see what was understood before anything is built.</p>
+      <p>{able ? "You see what was understood before anything is built." : "Asking isn't possible right now. What you typed is kept."}</p>
+      <NotSavedLine shop={shop} />
     </header>
   );
 }

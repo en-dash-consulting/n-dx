@@ -110,6 +110,10 @@ export interface Draft {
   plan: string[];
   /** The part of the product it changes, by id, when that is clear. */
   part?: string;
+  /** True when it repairs something that does not work as it should, false when it is something new. Left out when that is not clear. */
+  fix?: boolean;
+  /** What was taken for granted because the answers left it open, in one sentence. Shown with the plan, and kept with the request. */
+  assumed?: string;
 }
 
 /** One question whose answer would change the plan. */
@@ -117,6 +121,12 @@ export interface Asking {
   ask: string;
   why: string;
   picks: string[];
+}
+
+/** What a person answered, and what they were asked. */
+export interface Answered {
+  question?: string;
+  answer: string;
 }
 
 export type Reading =
@@ -129,13 +139,29 @@ export type Reading =
 
 /** The arguments of every act. An act whose arguments are wrong is refused and changes nothing. */
 export interface AppActs {
-  /** Reads what somebody typed. Saves nothing. One model call. */
-  read: { said: string; answer?: string };
-  /** Saves a draft as a request, and starts it when `build` is true. */
-  save: { said: string; answer?: string; draft: Draft; build?: boolean };
-  /** Answers the open question, or says how anybody will know an idea is finished. */
-  agree: { id: string; done?: string[]; answer?: string };
-  "sort-into": { id: string; part: string };
+  /**
+   * Reads what somebody typed. Saves nothing. One model call. `question` is the one asked that `answer` answers, and
+   * `before` holds the ones answered before it, oldest first. After two answers it asks nothing more: it drafts a best guess.
+   */
+  read: { said: string; before?: Answered[]; question?: string; answer?: string };
+  /**
+   * Saves a draft as a request, and starts it when `build` is true. Without a draft, what was typed is kept as an
+   * idea nobody has agreed on yet. `before`, `question` and `answer` are as in `read`. A `question` without its `answer`
+   * is left for later: it stays open on the request.
+   */
+  save: { said: string; before?: Answered[]; question?: string; answer?: string; draft?: Draft; build?: boolean };
+  /**
+   * Answers the open question, or says how anybody will know an idea is finished. `question` is the one `answer`
+   * answers, as the page showed it, and is always sent with it. When another one is open by now, or somebody else
+   * settled it another way, nothing is saved.
+   */
+  agree: { id: string; done?: string[]; question?: string; answer?: string };
+  /**
+   * Puts a request in a part. `fix` is as in a draft: the refusal asks for it when it matters and nobody said.
+   * `fixes` is the ability or rule kept in that part that it repairs. The refusal offers the likeliest, and with `all`
+   * every one; any of them is taken. Where somebody else put it in another part, it stays there.
+   */
+  "sort-into": { id: string; part: string; fix?: boolean; fixes?: string; all?: boolean };
   "build-sooner": { id: string };
   /** `without` accepts one named risk, for this build only. */
   "build-now": { id: string; without?: BuildRisk[] };

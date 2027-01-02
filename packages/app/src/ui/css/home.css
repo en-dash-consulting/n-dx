@@ -31,22 +31,26 @@
   background: var(--panel);
   border: 1px solid color-mix(in oklab, var(--dim) 60%, var(--edge));
 }
-/* The whole box is the field, so the box shows where the keyboard is and the input inside it does not. */
-.nx-ask form:has(input:focus-visible) {
+/* The whole box is the field, so the box shows where the keyboard is and the text inside it does not. */
+.nx-ask form:has(textarea:focus-visible) {
   border-color: var(--press);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--press) 30%, transparent);
 }
-.nx .nx-ask input {
+.nx .nx-ask textarea {
   flex: 1;
   min-width: 0;
   min-height: 2.6rem;
+  max-height: 12rem;
+  padding: .55rem 0;
+  resize: none;
+  field-sizing: content;
   border: 0;
   outline: 0;
   background: none;
   color: var(--ink);
   font: 400 1.0625rem/1.4 var(--graview-font-body);
 }
-.nx-ask input::placeholder { color: var(--dim); opacity: 1; }
+.nx-ask textarea::placeholder { color: var(--dim); opacity: 1; }
 .nx .nx-ask .nx-btn { min-height: 2.6rem; padding: 0 1.4rem; border-radius: 11px; }
 
 .nx-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; }

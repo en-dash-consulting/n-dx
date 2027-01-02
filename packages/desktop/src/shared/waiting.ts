@@ -137,6 +137,7 @@ function readAnswer(answer: AppAnswer): { requests: Req[]; ais: Rec[]; builder: 
   const into = linksOf(answer, "to");
   const project = nodes.find((n) => n.kind === "project");
   const builder = project && out(project.id, "builds-with")[0];
+  const sorted = nodes.some((n) => n.kind === "part" && !n.leftOut);
   const startOf = (run: Rec) => (typeof run.startedAt === "string" ? run.startedAt : "");
 
   const requests = nodes.filter((n) => n.kind === "request").map((rec): Req => {
@@ -144,12 +145,13 @@ function readAnswer(answer: AppAnswer): { requests: Req[]; ais: Rec[]; builder: 
     const run = runs[0];
     // A build whose AI isn't recorded waits for none: it may be another one than the project's.
     const ai = run ? out(run.id, "run-by")[0] : builder;
-    return { rec, ai, runs, standing: standingOf(rec, run, ai, out) };
+    return { rec, ai, runs, standing: standingOf(rec, run, ai, out, sorted) };
   });
   return { requests, builder, ais: nodes.filter((n) => n.kind === "assistant" && n.state !== "not here") };
 }
 
-function standingOf(rec: Rec, run: Rec | undefined, ai: Rec | undefined, out: Links): Standing {
+/** `sorted`: the project has parts to put a request in. */
+function standingOf(rec: Rec, run: Rec | undefined, ai: Rec | undefined, out: Links, sorted: boolean): Standing {
   const { stage } = rec;
   if (stage === "building") {
     if (rec.elsewhere) return "building";
@@ -158,9 +160,11 @@ function standingOf(rec: Rec, run: Rec | undefined, ai: Rec | undefined, out: Li
   }
   if (stage === "trying" || stage === "kept" || stage === "out") return stage;
   if (rec.question) return "question";
-  if (stage === "idea") return out(rec.id, "about").length > 0 ? "shape" : "sort";
+  const placed = out(rec.id, "about").length > 0 || !sorted;
+  if (stage === "idea") return placed ? "shape" : "sort";
   if (out(rec.id, "after").some((r) => r.stage !== "kept")) return "waiting";
   if (rec.holder) return "held";
+  if (rec.held === "no part" && sorted) return "sort";
   // The plan still has a turn for one that failed too often, but it isn't started again.
   return rec.turn && !rec.stuck ? "ready" : "parked";
 }

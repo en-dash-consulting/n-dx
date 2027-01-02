@@ -1,11 +1,13 @@
-import { useSearchParams } from "@graview/pages";
+import { Link, useSearchParams } from "@graview/pages";
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useHeld, usePlace } from "./held.js";
 import { Button, Disclosure, Dot, Go, More, Page, Panel, useFew } from "./kit.js";
 import { Lanes } from "./lanes.js";
-import { useShop, type Ctx, type Part, type Req, type Shop, type Standing } from "./model.js";
+import { pathOf, useShop, type Ctx, type Part, type Req, type Shop, type Standing } from "./model.js";
 import { PendingRow, type RowProps } from "./pending-row.js";
+import { lackOf } from "./settle.js";
 import { Unread } from "./unread.js";
+import { NotInIt } from "./unsaved-list.js";
 import { ago, count, figure, list } from "./words.js";
 
 /*
@@ -73,6 +75,7 @@ export function Pending({ context }: { context: Ctx }) {
       sub={pending.length ? `${count(pending.length, "request")} not built yet: ${standingLine(pending)}.${ranked}` : undefined}
     >
       <Unread shop={shop} about={["plan"]} />
+      <JustSaved shop={shop} />
       {shop.inFlight.length ? <More to="/building">{count(shop.inFlight.length, "more is", "more are")} being built</More> : null}
       {aside.length ? <SetAside shop={shop} rows={aside} row={row} /> : null}
       {rows.length ? <Waiting shop={shop} rows={rows} row={row} place={place} /> : (
@@ -82,6 +85,27 @@ export function Pending({ context }: { context: Ctx }) {
       )}
       <KeptSoFar shop={shop} />
     </Page>
+  );
+}
+
+/**
+ * The request somebody just saved, over the list it can be far down in. What is said of it comes from its record,
+ * since the server can have saved it without the part the draft named.
+ */
+function JustSaved({ shop }: { shop: Shop }) {
+  const [query] = useSearchParams(), saved = query.get("saved"), r = shop.pending.find((x) => x.id === saved);
+  if (!r) return null;
+  const lacks = lackOf(shop, r), fine = `${r.part ? `It's under ${r.part.label}. ` : ""}Nothing is missing from it.`;
+  return (
+    <section className="nx-strip saved" aria-label="Just saved">
+      <div>
+        <h2>Saved</h2>
+        <p><Link to={pathOf(r)}>{r.label}</Link></p>
+        <p className="nx-dim">{lacks?.said ?? fine}</p>
+        <NotInIt id={r.id} />
+      </div>
+      {lacks?.way ? <Go look="primary" to={lacks.way.to}>{lacks.way.action}</Go> : null}
+    </section>
   );
 }
 

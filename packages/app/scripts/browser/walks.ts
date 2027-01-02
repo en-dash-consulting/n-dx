@@ -14,14 +14,35 @@ export interface Walk { name: string; from: string; go: (walker: Walker) => Prom
 /** More presses of Tab than any page has stops. */
 const MOST = 200;
 
-/** Goes to something by Tab and presses Enter on it. */
-async function press(page: Page, what: Locator, name: string): Promise<void> {
+/** Goes to something by Tab. */
+async function reach(page: Page, what: Locator, name: string): Promise<void> {
   await what.waitFor();
   for (let n = 0; n < MOST; n += 1) {
     await page.keyboard.press("Tab");
-    if (await what.evaluate((e) => e === document.activeElement)) return page.keyboard.press("Enter");
+    if (await what.evaluate((e) => e === document.activeElement)) return;
   }
   throw new Error(`Tab never reaches "${name}"`);
+}
+/** Goes to something by Tab and presses Enter on it. */
+async function press(page: Page, what: Locator, name: string): Promise<void> {
+  await reach(page, what, name);
+  await page.keyboard.press("Enter");
+}
+const button = (page: Page, name: string) => press(page, page.locator("main").getByRole("button", { name, exact: true }), name);
+
+/** Types into the field on Home and presses Enter in it. */
+async function ask(page: Page, words: string): Promise<void> {
+  await reach(page, page.getByLabel("Describe your request"), "Describe your request");
+  await page.keyboard.type(words);
+  await page.keyboard.press("Enter");
+}
+const headed = (page: Page, name: string) => page.locator("main").getByRole("heading", { level: 1, name, exact: true }).waitFor();
+/** Saves the draft that is on the page, and finds it in Pending work. */
+async function saveDraft(page: Page): Promise<void> {
+  await headed(page, "Is this right?");
+  await button(page, "Save for later");
+  await arrive(page, "/pending", "Pending work");
+  await page.getByRole("region", { name: "Just saved" }).waitFor();
 }
 
 const follow = (page: Page, name: string) => press(page, page.locator("main").getByRole("link", { name, exact: true }), name);
@@ -51,6 +72,79 @@ export const WALKS: Walk[] = [
     async go({ page }) {
       await follow(page, "Photos on a walk");
       await arrive(page, "/building/photos", "Photos on a walk");
+    },
+  },
+  {
+    name: "From typing to a saved request", from: "/",
+    async go({ page }) {
+      await ask(page, "Let me put a drawing on a walk");
+      await saveDraft(page);
+    },
+  },
+  {
+    name: "To a saved request by way of a question", from: "/",
+    async go({ page }) {
+      await ask(page, "Something nicer");
+      await headed(page, "Who is it for?");
+      await button(page, "Members");
+      await saveDraft(page);
+    },
+  },
+  {
+    name: "To a saved request from an answer", from: "/",
+    async go({ page }) {
+      await ask(page, "Can I print a walk?");
+      await headed(page, "You asked a question");
+      await button(page, "It's something to build");
+      await saveDraft(page);
+    },
+  },
+  {
+    name: "To a saved request from one that is here already", from: "/",
+    async go({ page }) {
+      await ask(page, "Weather on the day");
+      await headed(page, "This is done already");
+      await button(page, "It's something else");
+      await saveDraft(page);
+    },
+  },
+  {
+    name: "An own answer typed under one answer, and another one saved", from: "/",
+    async go({ page }) {
+      await ask(page, "Something nicer");
+      await headed(page, "Who is it for?");
+      await button(page, "Members");
+      await headed(page, "Is this right?");
+      await page.goBack();
+      await headed(page, "Who is it for?");
+      await reach(page, page.getByLabel("Or say it in your own words"), "Or say it in your own words");
+      await page.keyboard.type("Only for guides");
+      await page.goForward();
+      await saveDraft(page);
+      await follow(page, "See what isn't saved");
+      await page.getByText("Your answer: “Only for guides”").waitFor();
+      await follow(page, "Something nicer");
+      await headed(page, "Who is it for?");
+      if (await page.getByLabel("Or say it in your own words").inputValue() !== "Only for guides") throw new Error("the answer is gone");
+    },
+  },
+  {
+    name: "A save that is answered after somebody left and came back", from: "/",
+    async go({ page, server }) {
+      await ask(page, "Let me put a drawing on a walk");
+      await headed(page, "Is this right?");
+      let answer = () => undefined as void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      server.before = (one) => (one.path.endsWith("/act/save") ? held : Promise.resolve());
+      await button(page, "Save for later");
+      await page.goBack();
+      await headed(page, "What do you want to build or change?");
+      await page.goForward();
+      await page.locator("main").getByRole("button", { name: "Saving…", exact: true }).waitFor();
+      if (await page.getByLabel("Line 1", { exact: true }).isEditable()) throw new Error("a line that is on its way can be changed");
+      answer();
+      await arrive(page, "/pending", "Pending work");
+      await page.getByRole("region", { name: "Just saved" }).waitFor();
     },
   },
   {
@@ -94,8 +188,7 @@ export async function walk(context: BrowserContext, origin: string, server: Fake
     const lost = await one.go({ page, server, heard }).then(() => [], (why: unknown) => [firstLine(why)]);
     return [...wrongIn(heard), ...lost];
   } finally {
-    server.down = false;
-    server.replies = {};
+    server.reset();
     await page.close();
   }
 }

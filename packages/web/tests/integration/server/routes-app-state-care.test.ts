@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AppState } from "../../../src/shared/index.js";
 import type { ServerContext } from "../../../src/server/types.js";
@@ -130,6 +130,36 @@ describe("GET /api/app/state with the code, the AIs and this computer", () => {
     const after = await answer();
     for (const field of ["used", "usedAt", "resets", "began"]) expect(nodes(after, "assistant")[0]).not.toHaveProperty(field);
     expect(said(after, "usage")).toContain("Claude has not said how much of its plan is used since its week started again.");
+  });
+
+  it("says which AI builds the project and which built each run, and never points at a record it did not send", async () => {
+    const task = nodes(await answer(), "step")[0]!.id;
+    const useRun = (id: string, more: Record<string, unknown>): void => {
+      mkdirSync(join(dir, ".hench", "runs"), { recursive: true });
+      const at = new Date().toISOString();
+      writeFileSync(join(dir, ".hench", "runs", `${id}.json`), JSON.stringify({ id, taskId: task, status: "completed", startedAt: at, finishedAt: at, ...more }));
+    };
+    const byAi = (state: AppState) => state.edges.filter((e) => e.kind === "builds-with" || e.kind === "run-by");
+    const sent = (state: AppState) => new Set(state.nodes.map((n) => n.id));
+    writeFileSync(join(dir, ".n-dx.json"), '{"llm":{"vendor":"codex"}}');
+    useRun("r1", { vendor: "claude" });
+    useRun("r2", { vendor: "codex", status: "running", finishedAt: undefined, host: hostname(), pid: process.pid });
+    useRun("no-ai", {});
+    useRun("another-ai", { vendor: "google" });
+    useRun("not-in-the-plan", { taskId: "t", vendor: "claude" });
+
+    const state = await answer();
+    expect(byAi(state)).toHaveLength(3);
+    expect(byAi(state)).toEqual(expect.arrayContaining([
+      { kind: "builds-with", from: "project", to: "codex" },
+      { kind: "run-by", from: "r1", to: "claude" },
+      { kind: "run-by", from: "r2", to: "codex" },
+    ]));
+    expect(nodes(state, "run")).toHaveLength(4);
+    for (const { from, to } of state.edges) expect([from, to].filter((id) => !sent(state).has(id))).toEqual([]);
+
+    writeFileSync(join(dir, ".n-dx.json"), '{"llm":{"vendor":"google"}}');
+    expect(byAi(await answer()).map((e) => e.kind)).toEqual(["run-by", "run-by"]);
   });
 
   it("answers 304 for an unchanged project and parses nothing to do it", async () => {

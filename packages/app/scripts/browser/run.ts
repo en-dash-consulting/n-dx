@@ -64,7 +64,11 @@ export async function openAll(browser: Browser, origin: string, server: FakeServ
   };
   for (const look of LOOKS) {
     const still = await contextOf(browser, look, "reduce");
-    for (const page of PAGES) await tell(named(page.name, look), check(still, origin, page, look));
+    for (const page of PAGES) {
+      page.given?.(server);
+      await tell(named(page.name, look), check(still, origin, page, look));
+      server.reset();
+    }
     for (const one of WALKS) await tell(named(one.name, look), walk(still, origin, server, one, look));
     await still.close();
   }

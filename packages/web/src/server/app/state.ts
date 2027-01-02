@@ -5,11 +5,11 @@
  * @module web/server/app/state
  */
 
-import type { AppGap } from "../../shared/index.js";
+import type { AppActName, AppGap } from "../../shared/index.js";
 import type { V2Tree } from "../rex-gateway.js";
 import type { JudgedRun } from "./builds.js";
 import type { GroupRecords } from "./group.js";
-import { planOf } from "./plan.js";
+import { planOf, type Composed } from "./plan.js";
 import { composeProduct, composeProject, type ProjectFacts } from "./product.js";
 import { composeRequests, readRequests, type Building, type PlanRequests } from "./requests.js";
 
@@ -20,6 +20,7 @@ export type PlanRead =
 
 /** The plan, read once: its product as a group, and its requests for {@link composeWork}. */
 export interface ReadPlan {
+  of: PlanRead["of"];
   title?: string;
   product: GroupRecords;
   requests: PlanRequests;
@@ -28,9 +29,24 @@ export interface ReadPlan {
 /** `me` is the current git user, or null when that could not be told. */
 export function composePlan(read: PlanRead, me: string | null): ReadPlan {
   const gaps = planGaps(read);
-  if (read.of !== "plan") return { product: { nodes: [], edges: [], gaps }, requests: { requests: [], owners: new Map() } };
+  if (read.of !== "plan") {
+    return { of: read.of, product: { nodes: [], edges: [], gaps }, requests: { requests: [], owners: new Map() } };
+  }
   const plan = planOf(read.tree);
-  return { title: read.title, product: { ...composeProduct(plan), gaps }, requests: readRequests(plan, me) };
+  const product = composeProduct(plan);
+  const requests = readRequests(plan, me);
+  return { of: "plan", title: read.title, product: { ...product, gaps, can: actsOn(product, requests) }, requests };
+}
+
+/** The acts this server has that would do something with the plan as it is. */
+function actsOn(product: Composed, { requests }: PlanRequests): AppActName[] {
+  const open = requests.filter((r) => !r.completed && !r.applied && !r.calledOff).length;
+  const hasParts = product.nodes.some((n) => n.kind === "part");
+  const can: AppActName[] = ["read", "save"];
+  if (open > 0) can.push("agree");
+  if (open > 0 && hasParts) can.push("sort-into");
+  if (open > 1) can.push("build-sooner");
+  return can;
 }
 
 export interface WorkFacts {

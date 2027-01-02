@@ -63,7 +63,7 @@ const quickReview = {
   fix: { vendor: "v", model: "m", findings: ["q1"], changedFiles: ["src/door.ts"], undone: "the check of the fix found a problem" },
 };
 const runs = [
-  { ...run("ringing", "switch", { status: "running", finishedAt: undefined }), liveness: "live" },
+  { ...run("ringing", "switch", { status: "running", finishedAt: undefined, vendor: "claude" }), liveness: "live" },
   { ...run("brushing", "crust", { status: "running", finishedAt: undefined }), liveness: "foreign" },
   ...[1, 2, 3].map((n) => run(`weighing-${n}`, "scale", { status: "failed" })),
   run("shutting", "door", { startedAt: "2026-03-02T08:00:00.000Z", commits: [{ sha: "c".repeat(40), subject: "Shut the door" }], quickReview }),
@@ -101,7 +101,7 @@ const assistants = composeAssistants({
       missing: null,
     },
   },
-  troubles: {},
+  troubles: {}, worked: {}, runs,
 }, NOW);
 const computer = composeComputer({
   self: { name: "bakery", port: 54082, startedAt: later(-2), memory: 0.21, registered: true },
@@ -174,8 +174,8 @@ describe("an answer made by a project's own server", () => {
       leftover: ["copies", "examples", "label", "order", "state", "tier", "why"],
     });
     expect([...new Set(answer.edges.map((e) => e.kind))].sort()).toEqual([
-      "ability-of", "about", "adds", "after", "found-in", "raised-by", "relies-on", "review-of", "rule-of", "run-of", "saved-by",
-      "started-by", "step-of",
+      "ability-of", "about", "adds", "after", "builds-with", "found-in", "raised-by", "relies-on", "review-of", "rule-of", "run-by",
+      "run-of", "saved-by", "started-by", "step-of",
     ]);
   });
 });

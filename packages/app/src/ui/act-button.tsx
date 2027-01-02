@@ -1,11 +1,11 @@
-import { useRef, useState, type ReactNode } from "react";
-import type { AppActName, AppActs, WayOn } from "../contract.js";
-import type { Refusal } from "../source/live.js";
-import { Button, Go, type Look } from "./kit.js";
+import { useRef, type ReactNode, type RefObject } from "react";
+import type { AppActName, AppActs } from "../contract.js";
+import { Button, type Look } from "./kit.js";
 import { useLive } from "./live-context.js";
+import type { Done } from "./on-its-way.js";
+import { Refused, useAct, type Hold } from "./refused.js";
 
-/** Why a page should keep a button drawn: its act is on its way, or the server refused it and that has to be read. */
-export type Hold = "sending" | "refused";
+export type { Hold };
 
 interface ActButtonProps<Name extends AppActName> {
   act: Name;
@@ -20,13 +20,22 @@ interface ActButtonProps<Name extends AppActName> {
   small?: boolean;
   /** Pressed by Enter in the form it is in. The form itself must send nothing. */
   submit?: boolean;
-  /** Told once the act was done and the page shows it. */
-  onDone?: () => void;
+  /** What it works on, when other buttons do too, and which of them this is. One act at a time is sent for it (on-its-way.ts). */
+  entry?: string;
+  slot?: string;
+  /** The words it saves, when other places can save them too. */
+  words?: string;
+  /** False where what it does can't be done anymore: only what came of pressing it is still said. */
+  offered?: boolean;
+  /** Told once the act was done and the page shows it. A way on that was pressed can have been another act. */
+  onDone?: (done: Done) => void;
   /**
    * Told why the page should keep it drawn, and undefined once there is no reason to. An act that got no answer is
    * no reason: whether it was done is what the next read shows, and offering it again after that could do it twice.
    */
   onHold?: (why: Hold | undefined) => void;
+  /** Where the keyboard goes from a refusal that goes away: the button, unless something else has to be chosen first. */
+  place?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -35,50 +44,23 @@ interface ActButtonProps<Name extends AppActName> {
  * can't be pressed again; a refusal is said right under it, with its ways on.
  */
 export function ActButton<Name extends AppActName>(props: ActButtonProps<Name>) {
-  const { act, args, busy, name, children, disabled, submit, onDone, onHold, ...looks } = props;
-  const { said, send } = useLive();
-  /** The label of the way on that was pressed, or "" for the button itself. */
-  const [sending, setSending] = useState<string>(), [refused, setRefused] = useState<Refusal>();
-  const button = useRef<HTMLButtonElement>(null), why = useRef<HTMLDivElement>(null);
-
-  const ask = async <Asked extends AppActName>(from: string, asked: Asked, its: AppActs[Asked]) => {
-    if (sending !== undefined) return;
-    setSending(from);
-    onHold?.("sending");
-    const reply = await send(asked, its);
-    // The way on that was pressed goes away with its refusal, so the keyboard goes back to the button.
-    if (why.current?.contains(document.activeElement)) button.current?.focus();
-    setRefused(reply.ok ? undefined : reply);
-    setSending(undefined);
-    onHold?.(reply.ok || reply.unanswered ? undefined : "refused");
-    if (reply.ok) onDone?.();
-  };
-
-  // `aria-disabled` and not `disabled` while it is on its way: a disabled button drops the keyboard's place.
-  const onItsWay = sending === undefined ? {} : { "aria-disabled": true };
-  const wayOn = (way: WayOn) => {
-    if ("open" in way) return <Go key={way.label} small to={way.open}>{way.label}</Go>;
-    if (!said.can.includes(way.act)) return null;
-    const press = () => void ask(way.label, way.act, way.args as unknown as AppActs[AppActName]);
-    return <Button key={way.label} small onClick={press} {...onItsWay}>{sending === way.label ? "Asking…" : way.label}</Button>;
-  };
-
+  const { act, args, busy, name, children, disabled, submit, entry, slot, words, offered = true, onDone, onHold, place, ...looks } = props;
+  const { said } = useLive(), button = useRef<HTMLButtonElement>(null);
+  const acting = useAct({ about: args, entry, slot, words, onDone, onHold, place: place ?? button });
+  const mine = acting.sending === act || acting.saving;
+  // `aria-disabled` and not `disabled` while something is on its way: a disabled button drops the keyboard's place.
+  const onItsWay = acting.busy || acting.saving ? { "aria-disabled": true } : {};
   return (
     <>
-      {said.can.includes(act) ? (
+      {offered && said.can.includes(act) ? (
         <Button
-          ref={button} disabled={disabled} onClick={() => void ask("", act, args)} {...looks} {...onItsWay}
-          {...(submit ? { type: "submit" as const } : {})} {...(name && sending !== "" ? { "aria-label": name } : {})}
+          ref={button} disabled={disabled} onClick={() => void acting.ask(act, act, args)} {...looks} {...onItsWay}
+          {...(submit ? { type: "submit" as const } : {})} {...(name && !mine ? { "aria-label": name } : {})}
         >
-          {sending === "" ? busy : children}
+          {mine ? busy : children}
         </Button>
       ) : null}
-      {refused ? (
-        <div className="nx-refused" role="alert" ref={why}>
-          <p>{refused.said}</p>
-          {refused.ways.length ? <div className="nx-actions">{refused.ways.map(wayOn)}</div> : null}
-        </div>
-      ) : null}
+      <Refused acting={acting} />
     </>
   );
 }

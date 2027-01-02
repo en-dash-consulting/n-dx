@@ -58,22 +58,32 @@ const mustBe = (ctx: Doing, id: string, stages: readonly string[], why: string) 
 
 const draft = z.object({
   label: text, plain: z.string(), done: z.array(text).min(1), plan: z.array(text), part: nodeRef(["part"]).optional(),
+  fix: z.boolean().optional(), assumed: text.optional(),
 });
+const answered = z.object({ question: text.optional(), answer: text });
+
+/** The longest name a request takes from what was typed, as the server has it. */
+const NAME = 120;
 
 const save = defineMutation("save", {
   title: "Save a request",
   description: "Keep what you asked for as a request, and start building it if you say so.",
   creates: ["request"],
   connects: ["about"],
-  input: z.object({ said: text, answer: text.optional(), draft, build: z.boolean().optional() }),
-  describe: (args) => `${args.build ? "Build" : "Save"} “${args.draft.label}”`,
-  apply(ctx, { said, answer, draft: { part, plan, done, ...drafted }, build }) {
-    const id = ctx.freshId(drafted.label, "request");
+  input: z.object({
+    said: text, before: z.array(answered).optional(), question: text.optional(), answer: text.optional(),
+    draft: draft.optional(), build: z.boolean().optional(),
+  }),
+  describe: (args) => `${args.build ? "Build" : "Save"} “${args.draft?.label ?? args.said}”`,
+  apply(ctx, { said, question, answer, draft: drafted, build }) {
+    const label = drafted?.label ?? said.slice(0, NAME), id = ctx.freshId(label, "request");
     ctx.addNode({
-      id, kind: "request", ...drafted, done: linesOf(done), said, plan, size: plan.length, stage: build ? "building" : "ready",
-      order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : {}),
+      id, kind: "request", label, said, stage: build ? "building" : drafted ? "ready" : "idea",
+      order: nextOrder(ctx.graph, "request"), ...(answer ? { answer } : question ? { question } : {}),
+      ...(drafted ? { plain: drafted.plain, done: linesOf(drafted.done), plan: drafted.plan, size: drafted.plan.length } : {}),
     });
-    if (part) ctx.addEdge({ kind: "about", from: id, to: part });
+    // What a fix repairs is for a person to say, so it waits to be sorted whatever part the draft named.
+    if (drafted?.part && !drafted.fix) ctx.addEdge({ kind: "about", from: id, to: drafted.part });
   },
 });
 
@@ -82,7 +92,8 @@ const agree = defineMutation("agree", {
   description: "Answer the open question about a request, or say how anybody will know it is finished.",
   subject: onRequest,
   writes: ["done", "answer", "question", "stage"],
-  input: oneRequest.extend({ done: z.array(text).min(1).optional(), answer: text.optional() }),
+  // Whether the question is still the open one is asked before this (tests/fake/asking.ts).
+  input: oneRequest.extend({ done: z.array(text).min(1).optional(), question: text.optional(), answer: text.optional() }),
   describe: (args, graph) => `Agree what ${quoted(graph, args.id)} is`,
   apply(ctx, { id, done, answer }) {
     const was = nodeOf(ctx, id), known = done ? linesOf(done) : was?.["done"];
@@ -100,7 +111,7 @@ const sortInto = defineMutation("sort-into", {
   subject: onRequest,
   connects: ["about"],
   fromTheOtherEnd: "Put a request under this part",
-  input: oneRequest.extend({ part: nodeRef(["part"]) }),
+  input: oneRequest.extend({ part: nodeRef(["part"]), fix: z.boolean().optional(), fixes: nodeRef(["ability", "rule"]).optional() }),
   describe: (args, graph) => `Put ${quoted(graph, args.id)} under ${nameOf(graph, args.part)}`,
   apply(ctx, args) {
     for (const part of graphOf(ctx.graph).out(args.id, "about")) ctx.removeEdge({ kind: "about", from: args.id, to: part.id });

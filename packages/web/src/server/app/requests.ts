@@ -29,7 +29,7 @@ import { stageOf, type RequestStage } from "./request-stage.js";
 export const CLOSED_REQUESTS_SENT = 200;
 
 /** Rex's priorities, first to last. A change without one is selected as medium. */
-const PRIORITIES = ["critical", "high", "medium", "low"] as const;
+export const PRIORITIES = ["critical", "high", "medium", "low"] as const;
 const PRIORITY_WORD = { critical: "High", high: "High", medium: "Medium", low: "Low" } as const;
 
 /** Why an open request would not be started now. The first that applies is said. */
@@ -87,13 +87,13 @@ export interface ComposedRequests extends Composed {
 export function readRequests(plan: Plan, me: string | null): PlanRequests {
   const changes = plan.index.entries.map((e) => e.node).filter((n) => n.type === "change");
   // Several steps of one request can be started; its turn is that of the first.
-  const startable = [...new Set<RuleNode>(findActionableWork(plan.tree).map((unit) => unit.change))];
+  const startable = startableIn(plan);
   const turns = new Map(startable.map((change, i) => [change, i + 1]));
-  const pending = inQueueOrder(plan, startable, changes.filter((c) => !isClosed(c)));
+  const pending = pendingInOrder(plan, startable);
   const closed = changes.filter(isClosed).sort((a, b) => closedTime(b) - closedTime(a));
   const owners = new Map<string, Owner>();
   const requests = [...pending, ...closed].map((change): PlanRequest => {
-    const steps = (change.children ?? []).filter(isStep);
+    const steps = inBuildOrder(plan, (change.children ?? []).filter(isStep));
     const done = finishLine(change);
     const applied = isAppliedChange(change);
     const completed = change.status === "completed";
@@ -209,8 +209,36 @@ function stepsOf({ node, steps, completed }: PlanRequest, builds: RequestBuilds 
  * Nothing is left to build: applied, completed or called off. Rex's
  * `isOpenChange` still counts a completed change that is not applied yet.
  */
-function isClosed(change: RuleNode): boolean {
+export function isClosed(change: RuleNode): boolean {
   return !isOpenChange(change) || change.status === "completed";
+}
+
+/** The requests still open, in the order they would be built. */
+export function pendingInOrder(plan: Plan, startable: readonly RuleNode[] = startableIn(plan)): RuleNode[] {
+  return inQueueOrder(plan, startable, plan.index.entries.map((e) => e.node).filter((n) => n.type === "change" && !isClosed(n)));
+}
+
+/** The requests rex would start, the next one first. */
+function startableIn(plan: Plan): RuleNode[] {
+  return [...new Set<RuleNode>(findActionableWork(plan.tree).map((unit) => unit.change))];
+}
+
+/** Steps as they are built: one that waits on another comes after it. The plan's files list them by name. */
+function inBuildOrder(plan: Plan, steps: RuleNode[]): RuleNode[] {
+  const seen = new Set<RuleNode>();
+  const out: RuleNode[] = [];
+  const add = (step: RuleNode): void => {
+    // Also ends the walk when steps wait on each other in a circle.
+    if (seen.has(step)) return;
+    seen.add(step);
+    for (const ref of step.blockedBy ?? []) {
+      const before = plan.index.resolve(ref);
+      if (before && steps.includes(before)) add(before);
+    }
+    out.push(step);
+  };
+  steps.forEach(add);
+  return out;
 }
 
 /** When it closed. A migrated change was applied long after it was completed, so that comes last. */
@@ -250,7 +278,9 @@ function withEnclosing(plan: Plan, change: RuleNode): RuleNode[] {
  */
 function holdsOf(plan: Plan, change: RuleNode, steps: readonly RuleNode[]): Hold[] {
   if (steps.length === 0 && changeWorkShape(change) === "container") return [];
-  const holds = withEnclosing(plan, change).flatMap((node) => holdsOn(plan, node));
+  const holds = withEnclosing(plan, change).flatMap((node) => holdsOn(plan, node))
+    // What it still needs says why, so its own hold is not said beside that.
+    .filter(({ why, id }) => why !== "blocked" || id !== change.id || !isHeldAsIdea(change));
   return holds.length > 0 ? holds : steps.filter((s) => s.status !== "completed").flatMap((step) => holdsOn(plan, step));
 }
 
@@ -269,10 +299,26 @@ function holdsOn({ index }: Plan, node: RuleNode): Hold[] {
  * How anybody will know it is finished: its own criteria. Splitting a change
  * moves them to its tasks, so one without any has what its tasks say.
  */
-function finishLine(node: RuleNode): string[] {
+export function finishLine(node: RuleNode): string[] {
   const own = Array.isArray(node.acceptanceCriteria) ? node.acceptanceCriteria.flatMap((line) => textOf(line) ?? []) : [];
   if (own.length > 0) return own;
   return (node.children ?? []).filter((c) => (c.type === "change" && !isCalledOff(c)) || isStep(c)).flatMap(finishLine);
+}
+
+/** Somebody said how anybody will know it is finished, and no question about it is open. */
+export function isAgreed(change: RuleNode): boolean {
+  return finishLine(change).length > 0 && textOf(change.question) === undefined;
+}
+
+/** The source of a request that was saved here. */
+export const APP_SOURCE = "app";
+
+/**
+ * This app keeps it from being built until somebody agrees on it. Rex knows no
+ * idea, so its status says "blocked"; one somebody else blocked is not this.
+ */
+export function isHeldAsIdea(change: RuleNode): boolean {
+  return change.status === "blocked" && (change as ChangeNode).source === APP_SOURCE && !isAgreed(change);
 }
 
 /** Who asked for it is not recorded, so `source` is left out. */
@@ -300,14 +346,19 @@ function holderOf(change: RuleNode, me: string | null): string | undefined {
   return parseIdentity(assignee).name ?? assignee;
 }
 
-function requestEdges(plan: Plan, node: RuleNode): AppEdge[] {
-  const { amends = [], touches = [], blockedBy = [] } = node as ChangeNode;
-  const edges: AppEdge[] = [];
-
-  // A request is about one part: the first it edits, else the first it works on.
-  const about = [...amends.map((a) => (a.delta === "added" ? (a.under ?? a.target) : a.target)), ...touches]
+/** A request is about one part: the first it edits, else the first it works on. */
+export function partOfRequest(plan: Plan, request: RuleNode): RuleNode | undefined {
+  const { amends = [], touches = [] } = request as ChangeNode;
+  return [...amends.map((a) => (a.delta === "added" ? (a.under ?? a.target) : a.target)), ...touches]
     .map((ref) => areaOf(plan, plan.index.resolve(ref)))
     .find((area) => area !== undefined);
+}
+
+function requestEdges(plan: Plan, node: RuleNode): AppEdge[] {
+  const { blockedBy = [] } = node as ChangeNode;
+  const edges: AppEdge[] = [];
+
+  const about = partOfRequest(plan, node);
   if (about) edges.push({ kind: "about", from: node.id, to: about.id });
 
   const after = new Set(blockedBy.flatMap((ref) => requestOf(plan, plan.index.resolve(ref))?.id ?? []));
@@ -330,7 +381,7 @@ function isCalledOff(node: RuleNode): boolean {
 }
 
 /** A task that is done or still to do; one that was called off is not a step. */
-function isStep(node: RuleNode): boolean {
+export function isStep(node: RuleNode): boolean {
   return node.type === "task" && !isCalledOff(node);
 }
 

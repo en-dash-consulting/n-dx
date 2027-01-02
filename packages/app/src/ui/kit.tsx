@@ -1,5 +1,5 @@
 import { Link } from "@graview/pages";
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import type { ComponentPropsWithRef, KeyboardEvent, ReactNode } from "react";
 import { Icon } from "./icon.js";
 import { session, useSession } from "./session.js";
 import { figure } from "./words.js";
@@ -8,6 +8,11 @@ import { figure } from "./words.js";
 
 export type Tone = "" | "go" | "ask" | "stop";
 export type Look = "" | "primary" | "quiet";
+
+/** Whether a key belongs to the composing of a letter. Safari ends that before the key that ended it, which then only has this code. */
+export const isComposing = ({ nativeEvent: { isComposing: composing, keyCode } }: KeyboardEvent) => composing || keyCode === 229;
+/** Escape closes a field, unless it is what ends the composing of a letter. */
+export const onEscape = (close: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape" && !isComposing(e)) close(); };
 
 export const Chip = ({ tone = "", children }: { tone?: Tone; children: ReactNode }) =>
   <span className={`nx-chip ${tone}`}>{children}</span>;

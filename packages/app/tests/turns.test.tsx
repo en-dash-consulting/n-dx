@@ -40,6 +40,12 @@ const NOT_AT_ALL: [string | undefined, string][] = [
   ["no part", "It isn't in a part of the project yet, so it can't be built yet."],
   [undefined, "It has no place in line."],
 ];
+/** One that is in no part can be put in one right there, so those two pages say that instead. */
+const PUT_IT_THERE: Record<string, string> = {
+  "/pending": "It can be built once it is in a part of the project.",
+  "/requests/export": "It still has to be put in a part of the project.",
+};
+const saidOn = (path: string, why: string | undefined, said: string) => (why === "no part" && PUT_IT_THERE[path]) || said;
 
 describe("the numbers on pending work", () => {
   it("are the turns of the answer, also when others have the ones between", async () => {
@@ -94,9 +100,9 @@ describe("a request without a number", () => {
   it.each([...ON_A_PRESS, ...NOT_AT_ALL])("that is held by %j says why everywhere it is shown", async (why, said) => {
     await open(held(why));
     expect(number("export")).toBe("");
-    expect(row("export").textContent).toContain(said);
+    expect(row("export").textContent).toContain(saidOn("/pending", why, said));
     await open(held(why), "/requests/export");
-    expect(main().textContent).toContain(said);
+    expect(main().textContent).toContain(saidOn("/requests/export", why, said));
     expect(main().textContent).not.toContain("Place in line");
     const { text } = reply("Print a year of walks", await shopOf(held(why)));
     expect(text).toContain(said);
@@ -165,7 +171,7 @@ describe("a request whose build failed", () => {
     for (const [why, said] of NOT_AT_ALL.filter(([why]) => why)) {
       for (const path of ["/pending", "/requests/export", "/building/export"]) {
         await open(held(why, { stuck: true, trouble: "The tests failed." }), path);
-        expect(main().textContent, `${why} on ${path}`).toContain(said);
+        expect(main().textContent, `${why} on ${path}`).toContain(saidOn(path, why, said));
       }
     }
   });

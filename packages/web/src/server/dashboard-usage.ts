@@ -45,6 +45,9 @@ import { resolveWebPaths } from "./paths.js";
 /** `command` value for a SourceVision Ask call. */
 export const ASK_COMMAND = "ask";
 
+/** `command` value for reading what somebody typed in the desktop app. */
+export const APP_READ_COMMAND = "app-read";
+
 /** `command` value for a finished Sidecar turn. */
 export const SIDECAR_COMMAND = "sidecar";
 
