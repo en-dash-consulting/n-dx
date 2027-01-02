@@ -1,6 +1,15 @@
 schema: "rex/v2"
 items:
   "1d788def-4c6d-476e-88c1-f86fc17da908":
+    status: "completed"
+    startedAt: "2027-01-02T02:30:05.257Z"
+    completedAt: "2027-01-02T02:32:13.012Z"
+    endedAt: "2027-01-02T02:32:13.012Z"
+    activeIntervals: [{"end":"2027-01-02T02:32:13.012Z","start":"2027-01-02T02:30:05.257Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Both daily-cap cases hold Date at local noon; afterEach restores the real clock."
+    appliedAt: "2027-01-02T02:32:13.012Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
     createdAt: "2027-01-02T02:29:53.648Z"
-    lastModified: "2027-01-02T02:29:56.297Z"
+    lastModified: "2027-01-02T02:32:13.012Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
