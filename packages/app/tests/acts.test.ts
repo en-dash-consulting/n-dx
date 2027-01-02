@@ -26,7 +26,11 @@ const draft = {
 /** One use of every act, typed by the contract, and what has to be done first for it to make sense. */
 const USES: { [K in LocalAct]: { args: AppActs[K]; first?: [LocalAct, AppActs[LocalAct]][] } } = {
   save: { args: { said: "let me star a walk", draft, build: true } },
-  agree: { args: { id: "sharing", answer: "After a month", done: ["A link opens the route"] } },
+  agree: {
+    args: {
+      id: "sharing", question: "Should a link stop working after a while?", answer: "After a month", done: ["A link opens the route"],
+    },
+  },
   "sort-into": { args: { id: "sharing", part: "logbook" } },
   "build-sooner": { args: { id: "export" } },
   "build-now": { args: { id: "search", without: ["no-tests"] } },

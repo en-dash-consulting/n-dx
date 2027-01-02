@@ -125,6 +125,32 @@ describe("WorkspaceRegistry", () => {
     expect(registry.anchor).toBeDefined();
   });
 
+  it.each<[string, () => Promise<GitWorktree[]>]>([
+    ["answers nothing", async () => []],
+    ["fails", async () => { throw new Error("git exploded"); }],
+  ])("keeps every worktree and releases nothing when git %s, and looks again the next time", async (_, look) => {
+    const { registry, teardown, listWorktrees, setWorktrees } = harness([wt(ANCHOR, "trunk"), wt("/wt/feature", "feature")]);
+    await registry.refresh();
+    const live = registry.get("feature"), before = registry.list();
+
+    listWorktrees.mockImplementationOnce(look);
+    expect(await registry.refresh()).toEqual({ added: [], removed: [] });
+    expect(registry.list()).toEqual(before);
+    expect(registry.get("feature")).toBe(live);
+    expect(teardown).not.toHaveBeenCalled();
+
+    setWorktrees([wt(ANCHOR, "trunk")]);
+    expect((await registry.refresh()).removed).toEqual(["feature"]);
+    expect(teardown).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a list without the anchor's own folder for a good one: a project can be in a subfolder", async () => {
+    const { registry, setWorktrees } = harness([wt("/repos"), wt("/wt/feature", "feature")]);
+    await registry.refresh();
+    setWorktrees([wt("/repos")]);
+    expect((await registry.refresh()).removed).toEqual(["feature"]);
+  });
+
   it("rebuilds a workspace whose key now points at a different path", async () => {
     const { registry, teardown, setup, setWorktrees } = harness([wt(ANCHOR), wt("/a/feature", "f")]);
     await registry.refresh();

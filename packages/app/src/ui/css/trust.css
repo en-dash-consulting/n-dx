@@ -1,0 +1,27 @@
+/* What a project may do: a line for each way it is wider than normal. */
+.nx-wider li { display: flex; gap: .8rem; padding: .7rem 0; border-top: 1px solid var(--edge); }
+.nx-wider > li:first-child { border-top: 0; padding-top: 0; }
+.nx-wider > li > .nx-dot { margin-top: .4rem; }
+.nx-wider > li > div { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: .15rem; }
+
+/* What the project wrote. Its spaces show, and it wraps wherever it has to: no part of it is ever cut. */
+.nx-written {
+  padding: .05rem .3rem;
+  border-radius: 5px;
+  background: var(--lift);
+  font: 400 .8125rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.nx-wider .nx-raw {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: .4rem;
+  margin-top: .3rem;
+  color: var(--dim);
+}
+.nx-raw > ul { display: grid; gap: .3rem; }
+.nx-wider .nx-raw li { display: block; padding: 0; border: 0; }

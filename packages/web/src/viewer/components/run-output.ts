@@ -142,9 +142,10 @@ function renderLine(line: AnsiLine, key: number) {
   );
 }
 
-export function RunOutput({ output }: { output: string }) {
+/** `whole` starts it unfolded, for somebody who came to read it. */
+export function RunOutput({ output, whole = false }: { output: string; whole?: boolean }) {
   const lines = useMemo(() => parseAnsiLines(output), [output]);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(whole);
   // Set when the collapsed lines wrap past the box's three-line cap: a single
   // logical line can be most of the log (a minified stack trace, or frames a
   // tool redrew with cursor moves that `parseAnsiLines` drops).

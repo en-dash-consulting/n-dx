@@ -11,7 +11,7 @@ import { openAll, run } from "../scripts/browser/run.js";
 import { answerFrom, MOUNT } from "../scripts/browser/site.js";
 import { schema } from "../src/domain/schema.js";
 import { fixture } from "../src/source/fixture.js";
-import { LATER, pages } from "../src/ui/pages.js";
+import { pages } from "../src/ui/pages.js";
 import { draw } from "./draw.js";
 import { fakeServer } from "./fake/server.js";
 
@@ -25,7 +25,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe("the pages it opens", () => {
   it("are the ones that are drawn, no more and no fewer", () => {
     const registry = pages();
-    const own = registry.routes().map((r) => r.path).filter((path) => !(path in LATER));
+    const own = registry.routes().map((r) => r.path);
     const ofKinds = registry.all().map(({ kind, page }) => `/${pluralSlug(schema, kind)}${page === "record" ? "/:id" : ""}`);
     expect(registry.lookupSurface("home")).toBeDefined();
     expect([...new Set(PAGES.map((p) => p.route))].sort()).toEqual(["/", ...own, ...ofKinds].sort());

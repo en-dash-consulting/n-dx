@@ -3,12 +3,15 @@ import type { RefObject } from "react";
 import { ActButton, type Hold } from "./act-button.js";
 import { useDrops } from "./held.js";
 import { useTab } from "./kept.js";
+import { againLine, stoppedLine } from "./build.js";
 import { Button, Chip, Go } from "./kit.js";
-import { canBuild, isBarred, pathOf, type Req, type Shop } from "./model.js";
+import { canBuild, isBarred, isLeft, pathOf, type Req, type Shop } from "./model.js";
 import { useSending } from "./on-its-way.js";
 import { lackOf } from "./settle.js";
+import { useToldOf } from "./stopped.js";
+import { PutBack } from "./undo.js";
 import { settled, settling, useUnsent } from "./unsaved.js";
-import { brief, figure, sentence, STANDING, whyNotInLine } from "./words.js";
+import { brief, figure, sentence, standingOf, whyNotInLine } from "./words.js";
 
 /*
  * ONE REQUEST THAT ISN'T BUILT YET: its name, one line about it, and why it
@@ -26,7 +29,8 @@ export interface RowProps {
 }
 
 export function PendingRow({ shop, r, hold, dismissible, dropped }: RowProps) {
-  const row = useDrops(dropped), said = brief(r.question ?? r.trouble ?? r.done[0] ?? "");
+  const row = useDrops(dropped), told = useToldOf(r).left;
+  const said = isLeft(r) ? (told ? "" : stoppedLine(r)) : brief(r.question ?? r.trouble ?? r.done[0] ?? "");
   return (
     <article className="nx-pending" ref={row} data-request={r.id}>
       <Number r={r} />
@@ -53,7 +57,7 @@ export const Number = ({ r }: { r: Req }) => (
 
 /** Where it stands. A ready one with a button beside it needs no chip to say so. */
 export function StandingChip({ r, offered = false }: { r: Req; offered?: boolean }) {
-  const { said, tone } = STANDING[r.standing];
+  const { said, tone } = standingOf(r);
   if (r.trouble && r.standing !== "out") return <Chip tone="stop">build failed</Chip>;
   if (r.standing === "held") return <Chip>{`${r.holder} has this`}</Chip>;
   return r.standing === "ready" && offered ? null : <Chip tone={tone}>{said}</Chip>;
@@ -68,6 +72,8 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
   }
   if (r.standing === "shape") return <p>Nobody has said yet how to tell when it's finished.</p>;
   if (r.standing === "held" && r.trouble) return <p>{sentence(`${r.holder} has this`)}</p>;
+  const again = againLine(shop, r);
+  if (r.standing === "out") return again ? <p>{again}</p> : null;
   const first = r.standing === "waiting" && shop.requests.find((x) => x.id === r.after?.id), more = r.waitsFor.length - 1;
   const why = whyNotInLine(r);
   if (!first) return why ? <p>{why}</p> : null;
@@ -81,13 +87,7 @@ function Why({ shop, r }: { shop: Shop; r: Req }) {
 function Act({ shop, r, onHold }: { shop: Shop; r: Req; onHold: (why: Hold | undefined) => void }) {
   if (r.standing === "question") return <Go small to={pathOf(r)}>Answer</Go>;
   if (r.standing === "sort") return <SortInto shop={shop} r={r} onHold={onHold} />;
-  if (r.standing === "out") {
-    return (
-      <ActButton small act="bring-back" args={{ id: r.id }} name={`Put it back: ${r.label}`} busy="Putting it back…" onHold={onHold}>
-        Put it back
-      </ActButton>
-    );
-  }
+  if (r.standing === "out") return <PutBack small named shop={shop} r={r} onHold={onHold} />;
   if (r.standing === "shape") {
     const way = lackOf(shop, r)?.way;
     return way ? <Go small to={way.to}>{way.action}</Go> : null;

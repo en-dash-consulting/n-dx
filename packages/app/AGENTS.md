@@ -21,7 +21,12 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   site's root: a name, a state and what waits in its queue. Say no more of them.
 - **An act is an `ActButton`** (`src/ui/act-button.tsx`). It sends the act, says
   it is on its way, and says a refusal with its ways on. What the act did
-  arrives with the next answer; never change the page ahead of it.
+  arrives with the next answer; never change the page ahead of it. A way on is sent
+  with its own `args`, which can be about another request, and its `note` stands
+  beside its button.
+- **A refusal of `save` or `ask-tweak` with an `id` was saved**, and only its build
+  didn't start. `useAct` takes it as done (`unbuilt`): the words are let go of, and why
+  is said on `/requests/<id>` (`waitsOn`). Without an `id` nothing was saved.
 - **What somebody typed is kept until it is saved or they discard it**
   (`src/ui/unsaved.ts`, stored by `kept.ts`), with what was read from it: a
   reading is a model call. A save writes down the pieces it sent, and only those
@@ -33,12 +38,23 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
 - **What is on its way belongs to the entry** (`src/ui/on-its-way.ts`): give an
   `ActButton` its `entry` and `slot`, and make its fields read-only meanwhile. One
   that saves has its `words` too: the same words are saved one time at once.
+- **Undo and Put it back are in `src/ui/undo.tsx`**, with the question before a kept
+  change comes out. `useAct` says in the corner what an act set aside (`tookOut`), with
+  the way back until it is answered.
+- **A stopped build can leave its work in the folder** (`isLeft`): `stoppedLine` in
+  `build.ts` says so everywhere, "Set it aside" is in `stopped.tsx`, and nothing calls
+  it set aside.
 - **What a request still lacks is in `src/ui/settle.ts`** and settled on `/ask/<id>`.
 - **`tests/fake/server.ts` answers `pnpm dev` and the tests**, with
   `src/domain/acts.ts` and the invented project of `src/source/fixture.ts`.
   `main.tsx` loads it in a branch Vite drops from a build;
   `tests/built-site.test.ts` reads the built files to be sure.
-- **A drawn page is opened in a browser**: when it leaves `LATER` in
+- **`/trust` allows only what it showed** (`src/source/trust.ts`): the digest or
+  the token that was on the page goes along, and nothing but a press of its button
+  sends it. What a finding means is in `src/ui/trust-lines.ts`; a code that isn't
+  there is still said. What the project wrote goes through `asText`. Never show the
+  `error` or `hint` of those routes.
+- **A page is opened in a browser**: when it gets its route in
   `src/ui/pages.tsx`, add it to `scripts/browser/pages.ts`
   (`tests/browser-check.test.ts`). `pnpm --filter @n-dx/app browser`, run by
   ci.yml's `app-browser` job, opens them all.

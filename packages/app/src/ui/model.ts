@@ -1,5 +1,5 @@
 import { useStoreTick, type PageContext } from "@graview/pages";
-import type { AppActName, WhereItIs } from "../contract.js";
+import type { AgreedLine, AppActName, WhereItIs } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import type { AppSchema, StageName } from "../domain/schema.js";
 import { splitOf, weekOf, type Rec, type Records } from "../domain/usage.js";
@@ -50,10 +50,14 @@ export interface Req {
   id: string; label: string; stage: string; standing: Standing;
   done: string[]; question?: string; answer?: string; trouble?: string; troubleWhy?: string; stuck?: boolean; elsewhere?: boolean;
   size?: number; keptOn?: string; holder?: string;
+  /** What was agreed once it is built, with who can say each line is so. */
+  lines?: AgreedLine[];
   /** The words it was asked for in. */
   said?: string;
   /** What it was when it was set aside. */
   outWas?: "building" | "trying" | "kept";
+  /** What its stopped build had done can still be set aside. */
+  stillInFolder?: boolean;
   /** What will be different, in a sentence or two. */
   plain?: string;
   /** The steps it would be built in, before it has any of its own. */
@@ -113,6 +117,9 @@ export interface Program {
 
 /** Something went wrong with it. A build on another computer has a sentence about that, and nothing wrong with it. */
 export const isWrong = (r: Pick<Req, "trouble" | "elsewhere">) => !!r.trouble && !r.elsewhere;
+
+/** Its build was stopped, and what that had done could not be set aside. Its `trouble` says so. */
+export const isLeft = (r: Pick<Req, "standing" | "outWas" | "trouble">) => r.standing === "out" && r.outWas === "building" && !!r.trouble;
 
 /** Where a request opens, wherever its name is pressed: where it is settled, or its own page when there is nothing to settle. */
 export function pathOf({ id, standing, trouble }: Pick<Req, "id" | "standing" | "trouble">): string {

@@ -13,6 +13,7 @@ export interface Following {
   dashboard: string;
   look: Live["look"];
   send: Live["send"];
+  call: Live["call"];
 }
 export const LiveContext = createContext<Following | undefined>(undefined);
 

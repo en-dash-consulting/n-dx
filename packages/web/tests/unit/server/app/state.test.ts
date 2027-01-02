@@ -21,7 +21,7 @@ const state = (
 ): AppState => {
   const plan = composePlan(read, null);
   const building = { runs, today: "2026-12-31", stuckAfter: 3, whereIs: () => "unknown" as const };
-  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns, unreadLogs, unreadName });
+  const work = composeWork({ project: { name: "shop" }, plan, building, unreadRuns, unreadLogs, unreadName, trying: { can: [] } });
   return JSON.parse(answerOf([groupOf(work), groupOf(plan.product)], now)) as AppState;
 };
 

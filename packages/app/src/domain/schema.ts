@@ -34,6 +34,10 @@ export const project = defineNode("project", {
     open: z.boolean().optional(),
     /** The day its first result was kept, counting the older ones an answer leaves out. */
     firstKept: isoDate.optional(),
+    /** Its own app, when it has a command that starts it: the contract's TryIt. */
+    tryIt: z.object({
+      state: z.enum(["stopped", "starting", "running", "failed"]), url: z.string().optional(), said: z.string().optional(),
+    }).optional(),
   }),
   edges: {
     "builds-with": {
@@ -41,7 +45,7 @@ export const project = defineNode("project", {
     },
   },
   plural: "Projects",
-  display: { glance: ["summary", "users", "runsOn"] },
+  display: { glance: ["summary", "users", "runsOn"], hide: ["tryIt"] },
   label: (n) => n.label,
 });
 
@@ -120,6 +124,11 @@ export const request = defineNode("request", {
     /** What went wrong when it was last built. A request whose build failed is pending work again, with this on it. */
     trouble: z.string().optional(),
     troubleWhy: z.string().optional(),
+    /**
+     * Its build was stopped, and trying once more to set aside what that had done can work. Not there when it can't:
+     * its `trouble` alone says then that the work is still in the folder.
+     */
+    stillInFolder: z.boolean().optional(),
     /** It went wrong so many times in a row that it won't be started again on its own. */
     stuck: z.boolean().optional(),
     /** Its trouble is only that another computer builds it, so nothing went wrong and nobody can do anything about it here. */

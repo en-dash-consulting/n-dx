@@ -1,6 +1,6 @@
 import { dayHere } from "../domain/day.js";
 import type { Week } from "../domain/usage.js";
-import { isBarred, isWrong, type Req, type Shop, type Standing } from "./model.js";
+import { isBarred, isLeft, isWrong, type Req, type Shop, type Standing } from "./model.js";
 
 /* The sentences more than one page says, so they are said the same way. */
 
@@ -193,3 +193,5 @@ export const STANDING: Record<Standing, { said: string; tone: "" | "go" | "ask" 
   kept: { said: "kept", tone: "go" },
   out: { said: "set aside", tone: "" },
 };
+/** The same for one request. One whose work is still in the folder is stopped, and not set aside. */
+export const standingOf = (r: Req) => (isLeft(r) ? { said: "stopped", tone: "" as const } : STANDING[r.standing]);

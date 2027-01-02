@@ -160,19 +160,22 @@ const stopBuild = defineMutation("stop-build", {
   title: "Stop building",
   description: "Stop a build and set what was built so far aside, so it can carry on.",
   subject: onRequest,
-  writes: ["stage", "outWas"],
+  writes: ["stage", "outWas", "trouble", "troubleWhy", "stillInFolder"],
   input: oneRequest,
   describe: (args, graph) => `Stop ${quoted(graph, args.id)}`,
   apply(ctx, { id }) {
-    mustBe(ctx, id, ["building"], "It is not being built.");
-    ctx.patchNode(id, { stage: "out", outWas: "building" });
+    const stage = mustBe(ctx, id, ["building", "out"], "It is not being built."), was = nodeOf(ctx, id);
+    if (stage === "out" && was?.["outWas"] !== "building") throw new ActRefusal("It is not being built.");
+    // One that is stopped already only has what is still in the folder set aside.
+    if (stage === "out" && !was?.["stillInFolder"]) return;
+    ctx.patchNode(id, { stage: "out", outWas: "building", trouble: undefined, troubleWhy: undefined, stillInFolder: undefined });
     abilities(ctx, id, "planned");
   },
 });
 
 const carryOn = defineMutation("carry-on", {
   title: "Carry on",
-  description: "Carry on with a build that stopped, from where it was.",
+  description: "Carry on with a build that stopped. The finished steps stay, and the unfinished one starts again.",
   subject: onRequest,
   writes: ["stage", "outWas", "trouble", "troubleWhy"],
   sets: { stage: "building" },

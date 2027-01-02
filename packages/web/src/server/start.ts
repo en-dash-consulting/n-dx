@@ -37,7 +37,8 @@ import { handleAppStateRoute } from "./app/routes-app-state.js";
 import { handleGitRoute } from "./routes-git.js";
 import { handleBranchHealthRoute } from "./routes-branch-health.js";
 import { handleChangesetsRoute } from "./routes-changesets.js";
-import { handleRunCommandsRoute, shutdownRunCommands } from "./routes-run-commands.js";
+import { handleRunCommandsRoute } from "./routes-run-commands.js";
+import { dropRun, shutdownRunCommands } from "./run-slot.js";
 import { handleWorktreesRoute, invalidateWorktreesAnswer } from "./routes-worktrees.js";
 import { handleLiveRoute, startLiveMonitor, type LiveSources } from "./routes-live.js";
 import { handleLiveTaskRoute } from "./routes-live-task.js";
@@ -715,7 +716,10 @@ export function createWorkspaceHooks(
     setup(ctx: ServerContext): WorkspaceResources {
       const watcher = createDataWatcher(ctx);
       const handles = registerWatchers(ctx, watcher, ws, "");
-      handles.release = () => dropAppGroups(ctx);
+      handles.release = () => {
+        dropAppGroups(ctx);
+        dropRun(ctx);
+      };
       // The anchor writes its cache before listening; a worktree's is written
       // on the request that creates it, which the dispatcher holds on `ready`.
       const ready = isInScope(ctx.scope, "rex") && existsSync(ctx.rexDir)

@@ -317,3 +317,52 @@ describe.each([
     }
   });
 });
+
+it("an ignore file at the top of a project with nothing else in it yet is the step's", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "set-aside-again-"));
+  cleanup.push(dir);
+  execFileSync("git", ["init", "-q", dir]);
+  const { id } = await save(dir);
+  writeFileSync(join(dir, ".gitignore"), "*\n");
+  expect((await setAside(dir, id))!.left.map(({ path }) => path)).toEqual([".gitignore"]);
+  expect(existsSync(join(dir, ".gitignore"))).toBe(false);
+});
+
+describe("a folder with an ignore file of its own, as pytest and other tools make for their cache", () => {
+  it("stays like all ignored files, and does not stop the step from going aside", async () => {
+    leaveUnsavedWork(r);
+    const before = r.snapshot();
+    const { id } = await save();
+    doStep(r);
+    r.put(".pytest_cache/.gitignore", "# Created by pytest automatically.\n*\n");
+    r.put(".pytest_cache/v/cache/lastfailed", "{}\n");
+    r.put(".pytest_cache/README.md", "a cache\n");
+    const stopped = r.snapshot();
+    const isCache = (path: string): boolean => path.startsWith(".pytest_cache/");
+    const without = ({ files }: { files: Record<string, string> }): object =>
+      Object.fromEntries(Object.entries(files).filter(([path]) => !isCache(path)));
+
+    const aside = (await setAside(r.dir, id))!;
+
+    expect(aside.left.map(({ path }) => path).filter(isCache)).toEqual([]);
+    expect(r.read(".pytest_cache/v/cache/lastfailed")).toBe("{}\n");
+    expect(r.snapshot()).toMatchObject({ index: before.index, status: before.status });
+    expect(without(r.snapshot())).toEqual(without(before));
+    await bringBack(r.dir, aside.id);
+    expect(asSeen(r.snapshot())).toEqual(asSeen(stopped));
+  });
+
+  it.each([
+    ["with a file git tracks", () => { r.put("src/a.txt", "a\n"); r.commit("src"); }],
+    ["with an unsaved file of the person's", () => { r.put("src/mine.txt", "mine\n"); }],
+    ["that was the person's and empty", () => { mkdirSync(r.at("src/later"), { recursive: true }); }],
+  ])("but in a folder %s it is the step's, and what it hides is named", async (_, prepare) => {
+    prepare();
+    const { id } = await save();
+    r.put("src/.gitignore", "*\n");
+    r.put("src/hidden.txt", "the step's\n");
+    const stopped = r.snapshot();
+    expect(await refusalOf(setAside(r.dir, id))).toMatchObject({ code: "in-the-way", files: ["src/hidden.txt"] });
+    expect(asSeen(r.snapshot())).toEqual(asSeen(stopped));
+  });
+});

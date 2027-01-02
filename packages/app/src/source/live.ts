@@ -1,5 +1,5 @@
 import { APP_ACT_PATH, APP_CONTRACT, APP_STATE_PATH } from "../contract.js";
-import type { ActReply, AppActName, AppActs, AppState, WayOn } from "../contract.js";
+import type { ActReply, AppActName, AppActs, AppState, TryIt, WayOn } from "../contract.js";
 import type { AppStore } from "../domain/app.js";
 import { dayHere } from "../domain/day.js";
 import type { Records, Said } from "./store.js";
@@ -43,6 +43,9 @@ export interface Door {
 export type Refusal = Extract<ActReply, { ok: false }> & { unanswered?: true };
 export type Outcome = Extract<ActReply, { ok: true }> | Refusal;
 
+/** What an address that is not in the contract answered. `body` is undefined when it is not JSON. */
+export interface Reply { status: number; body: unknown }
+
 export interface Live {
   store: AppStore;
   get: () => Seen;
@@ -50,8 +53,10 @@ export interface Live {
   heard: (tell: () => void) => () => void;
   /** Reads the answer now, unless nobody can see the page. */
   look: () => Promise<void>;
-  /** Sends one act. A refusal is an answer, so this never throws. Done acts answer once the page shows them. */
+  /** Sends one act. A refusal is an answer, so this never throws. One that changed the records answers once the page shows it. */
   send: <Name extends AppActName>(name: Name, args: AppActs[Name]) => Promise<Outcome>;
+  /** Reads an address of the project's server that is not in the contract, or posts to it. Undefined when no answer came. */
+  call: (path: string, body?: object) => Promise<Reply | undefined>;
   start: () => void;
   stop: () => void;
 }
@@ -78,7 +83,7 @@ function unansweredTo(again: Extract<WayOn, { act: AppActName }>): Refusal {
 
 export function follow({ store, take }: Records, door: Door): Live {
   let seen: Seen = { link: "opening" };
-  let tag: string | undefined, building = false, going = false;
+  let tag: string | undefined, moving = false, going = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The read on its way, and the one asked for since it left. */
   let reading: Promise<void> | undefined, next: Promise<void> | undefined;
@@ -107,7 +112,9 @@ export function follow({ store, take }: Records, door: Door): Live {
     if (answer.contract !== APP_CONTRACT) return door.reloadFor(answer.contract) ? stop() : show("outdated");
     take(answer);
     tag = etag ?? undefined;
-    building = answer.nodes.some((n) => n.kind === "request" && n["stage"] === "building");
+    // Something somebody waits for: a build, or the project's own app on its way up.
+    moving = answer.nodes.some((n) => (n.kind === "request" && n["stage"] === "building")
+      || (n.kind === "project" && (n["tryIt"] as TryIt | undefined)?.state === "starting"));
     show("following", { now: answer.now, gaps: answer.gaps, can: answer.can, more: answer.more, heardAt: Date.now() });
   };
 
@@ -131,7 +138,7 @@ export function follow({ store, take }: Records, door: Door): Live {
 
   const wait = () => {
     clearTimeout(timer);
-    if (going && !hidden()) timer = setTimeout(() => void look(), building ? SOON : LATER);
+    if (going && !hidden()) timer = setTimeout(() => void look(), moving ? SOON : LATER);
   };
 
   /** One read at a time. Asked for during one, it reads again after it, because that one may have left too early to know. */
@@ -166,10 +173,26 @@ export function follow({ store, take }: Records, door: Door): Live {
     }
     // The button stays on its way until the page shows what it did, so it never offers the same thing again.
     // A read that fails shows nothing, so it waits for one that is answered. Reading what was typed changes no record.
-    const shown = reply.ok && going && name !== "read" ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
+    // A refusal with an `id` saved what was sent, so the page has to know that request before it can say why it isn't built.
+    const wrote = reply.ok ? name !== "read" : reply.id !== undefined;
+    const shown = wrote && going ? new Promise<void>((resolve) => void owed.add(resolve)) : undefined;
     void look();
     await shown;
     return reply;
+  };
+
+  const call = async (path: string, body?: object): Promise<Reply | undefined> => {
+    try {
+      const res = await door.fetch(`${door.project}${path}`, {
+        cache: "no-store", signal: AbortSignal.timeout(body ? ACT_PATIENCE : PATIENCE),
+        ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+      });
+      if (res.status === 401 && door.signedOut()) stop();
+      return { status: res.status, body: await res.json().catch(() => undefined) };
+    } catch (why) {
+      console.warn(`${path} got no answer:`, why);
+      return undefined;
+    }
   };
 
   const seenAgain = () => (hidden() ? clearTimeout(timer) : void look());
@@ -181,7 +204,7 @@ export function follow({ store, take }: Records, door: Door): Live {
   };
 
   return {
-    store, look, stop,
+    store, look, stop, call,
     get: () => seen,
     heard(tell) {
       listeners.add(tell);

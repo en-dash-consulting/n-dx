@@ -12,6 +12,8 @@ import { fakeServer, type FakeServer } from "./fake/server.js";
 
 /** The fixture with nothing being built. */
 const quiet = changed("photos", { stage: "ready" });
+const withApp = (state: string): AppState =>
+  ({ ...quiet, nodes: quiet.nodes.map((n) => (n.kind === "project" ? { ...n, tryIt: { state } } : n)) });
 
 let shown: DocumentVisibilityState = "visible";
 Object.defineProperty(document, "visibilityState", { configurable: true, get: () => shown });
@@ -54,6 +56,8 @@ describe("when it reads the project", () => {
 
   it.each([
     ["2 seconds while something is being built", fixture, 2_000],
+    ["2 seconds while the project's app is starting", withApp("starting"), 2_000],
+    ["15 seconds once that app runs", withApp("running"), 15_000],
     ["15 seconds while nothing is", quiet, 15_000],
   ])("waits %s", async (_, state, wait) => {
     const server = fakeServer(state);
@@ -219,7 +223,7 @@ describe("a button that asks for an act", () => {
   });
 
   it("says why not beside itself, with the ways on as buttons", async () => {
-    const { server, press } = drawn = await draw(fixture);
+    const { server, press } = drawn = await draw({ ...fixture, can: fixture.can.filter((name) => name !== "bring-back") });
     server.replies["build-now"] = {
       ok: false, said: "Some work here isn't saved yet.", needs: "unsaved-work",
       ways: [

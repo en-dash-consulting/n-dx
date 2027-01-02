@@ -124,7 +124,13 @@ function fromPackageJson(projectDir: string): DetectedCommand[] {
 }
 
 /** Conventional Python entry points, in the order they are preferred. */
-const PYTHON_ENTRIES = ["manage.py", "main.py", "app.py", "run.py"];
+const PYTHON_ENTRIES: ReadonlyArray<readonly [string, ...string[]]> = [
+  // Alone it only prints its help.
+  ["manage.py", "runserver"],
+  ["main.py"],
+  ["app.py"],
+  ["run.py"],
+];
 
 function fromPython(projectDir: string): DetectedCommand[] {
   const isPythonProject =
@@ -136,14 +142,14 @@ function fromPython(projectDir: string): DetectedCommand[] {
   // `python3` is not on PATH on Windows, where the launcher is `python`.
   const bin = process.platform === "win32" ? "python" : "python3";
 
-  for (const entry of PYTHON_ENTRIES) {
+  for (const [entry, ...rest] of PYTHON_ENTRIES) {
     if (!existsSync(join(projectDir, entry))) continue;
     return [{
       id: `python:${entry}`,
-      label: `${bin} ${entry}`,
+      label: [bin, entry, ...rest].join(" "),
       kind: "run",
       bin,
-      args: [entry],
+      args: [entry, ...rest],
       source: entry,
     }];
   }
@@ -233,25 +239,58 @@ export function stripAnsi(text: string): string {
 }
 
 /**
+ * Every address in a text, each with what follows it up to a space or a quote.
+ * One that stands inside another (`https://example.com/?back=http://localhost:80`)
+ * belongs to that one. One right after a separator is its own.
+ */
+const ADDRESSES = /[a-z][a-z0-9+.-]{0,30}:\/\/(?:(?![,;|)>\]][a-z][a-z0-9+.-]{0,30}:\/\/)[^\s"'`])+/gi;
+const LOCAL = /^(https?):\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):(\d{2,5})(?!\d)([/?#].*)?/i;
+/** What a sentence puts after an address. */
+const AFTER = [")", ">", "]", ",", ";", "."];
+/** Closing bracket → the one that opens it. */
+const OPENS = new Map([[")", "("], [">", "<"], ["]", "["]]);
+const MAX_ADDRESS = 2_000;
+
+/** Where an address ends, without what the sentence around it put there. A bracket the address opened itself is its own. */
+function endOfAddress(text: string): number {
+  const open = new Map<string, number>(), own = new Set<number>();
+  for (let i = 0; i < text.length; i++) {
+    const char = text.charAt(i), opener = OPENS.get(char);
+    if (opener === undefined) open.set(char, (open.get(char) ?? 0) + 1);
+    else if (open.get(opener)) {
+      open.set(opener, open.get(opener)! - 1);
+      own.add(i);
+    }
+  }
+  let end = text.length;
+  while (AFTER.includes(text.charAt(end - 1)) && !own.has(end - 1)) end--;
+  return end;
+}
+
+/**
  * The first localhost URL a process advertises in its output.
  *
  * Dev servers pick a port at runtime and shift it when one is busy, so the
  * port is read from what the process actually said rather than assumed.
  * A wildcard bind is reported as localhost, which is what a browser on this
- * machine can actually open.
+ * machine can actually open. The query and the part after `#` stay: Jupyter's
+ * token is in there.
+ *
+ * Which of several local addresses is the app's can't be told: an app that says
+ * "Connecting to API http://localhost:4798" first is given that address.
  *
  * Colour codes are stripped first: Vite bolds the port
  * (`localhost:\x1b[1m5173\x1b[22m/`), which would otherwise break the match,
  * and a reset after the URL would otherwise be read as part of its path.
  */
 export function findLocalUrl(output: string): string | null {
-  const match = stripAnsi(output).match(
-    /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::\]|\[::1\]):(\d{2,5})(\/[^\s"'`]*)?/i,
-  );
-  if (!match) return null;
-  const port = Number(match[1]);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  const path = match[2] ?? "";
-  const scheme = match[0].toLowerCase().startsWith("https") ? "https" : "http";
-  return `${scheme}://localhost:${port}${path}`;
+  for (const [address] of stripAnsi(output).matchAll(ADDRESSES)) {
+    const local = LOCAL.exec(address.slice(0, endOfAddress(address)));
+    if (!local) continue;
+    const [, scheme = "", digits, rest = ""] = local, port = Number(digits);
+    if (port < 1 || port > 65535) continue;
+    const url = `${scheme.toLowerCase()}://localhost:${port}${rest}`;
+    if (url.length <= MAX_ADDRESS) return url;
+  }
+  return null;
 }

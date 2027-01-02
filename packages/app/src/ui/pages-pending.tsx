@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { useHeld, usePlace } from "./held.js";
 import { Button, Disclosure, Dot, Go, More, Page, Panel, useFew } from "./kit.js";
 import { Lanes } from "./lanes.js";
-import { pathOf, useShop, type Ctx, type Part, type Req, type Shop, type Standing } from "./model.js";
+import { isLeft, pathOf, useShop, type Ctx, type Part, type Req, type Shop, type Standing } from "./model.js";
 import { PendingRow, type RowProps } from "./pending-row.js";
 import { lackOf } from "./settle.js";
 import { Unread } from "./unread.js";
@@ -63,7 +63,9 @@ export function Pending({ context }: { context: Ctx }) {
     const rows = [...now.filter((r) => !moved.some((was) => was.id === r.id)), ...moved.filter(here)];
     return { moved, rows: rows.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) };
   };
-  const { moved, rows } = still(pending, (r) => r.standing !== "out"), aside = still(out, (r) => r.standing === "out").rows;
+  const { moved, rows } = still(pending, (r) => r.standing !== "out"), gone = still(out, (r) => r.standing === "out").rows;
+  /** One whose work is still in the folder is not set aside, and is in view until it is. */
+  const left = gone.filter(isLeft), aside = gone.filter((r) => !isLeft(r));
   const row = (r: Req): RowProps => (
     { shop, r, dropped, hold, dismissible: moved.includes(r) && held.get(r.id)?.why === "refused" }
   );
@@ -77,6 +79,7 @@ export function Pending({ context }: { context: Ctx }) {
       <Unread shop={shop} about={["plan"]} />
       <JustSaved shop={shop} />
       {shop.inFlight.length ? <More to="/building">{count(shop.inFlight.length, "more is", "more are")} being built</More> : null}
+      {left.length ? <Panel title="Stopped"><div>{left.map((r) => <PendingRow key={r.id} {...row(r)} />)}</div></Panel> : null}
       {aside.length ? <SetAside shop={shop} rows={aside} row={row} /> : null}
       {rows.length ? <Waiting shop={shop} rows={rows} row={row} place={place} /> : (
         <p className="nx-empty" ref={place} tabIndex={-1}>
@@ -111,7 +114,9 @@ function JustSaved({ shop }: { shop: Shop }) {
 
 /** Closed, because a real one can be months old and what is waiting comes first. The records don't say who set one aside. */
 function SetAside({ shop, rows, row }: { shop: Shop; rows: Req[]; row: (r: Req) => RowProps }) {
-  const { few, more } = useFew("set-aside-all", rows, 5), back = shop.can("bring-back") ? " Putting one back builds nothing again." : "";
+  const { few, more } = useFew("set-aside-all", rows, 5);
+  // A build that was stopped is carried on with, which does build. Its own line says so.
+  const back = shop.can("bring-back") && rows.some((r) => r.outWas !== "building") ? " Putting one back builds nothing again." : "";
   return (
     <Disclosure id="set-aside" title={`Set aside · ${rows.length}`} sub={`Undone, stopped or called off.${back}`}>
       <h2 className="sr">Set aside</h2>

@@ -1,5 +1,6 @@
 import type { AppGap } from "../contract.js";
-import { isWrong, pathOf, type Part, type Req, type Shop } from "./model.js";
+import { stoppedLine } from "./build.js";
+import { isLeft, isWrong, pathOf, type Part, type Req, type Shop } from "./model.js";
 import { needs } from "./needs.js";
 import {
   ago, count, countText, healthLine, list, machineLine, noAiLine, planLine, sentence, whereItIs, whereOf, whyNotInLine,
@@ -77,7 +78,7 @@ function aboutRequest(r: Req, shop: Shop): Reply {
       return say(`${name} is being built: ${whereOf(r)}.`, sentence(r.now));
     case "trying": return say(`${name} is built and waiting for you to try it.`, sentence(r.trouble ?? ""));
     case "kept": return say(`${name} was kept${r.keptOn ? ` ${ago(r.keptOn, shop.now)}` : ""}.`, whereItIs(r));
-    case "out": return say(`${name} is set aside, as it was.`);
+    case "out": return say(isLeft(r) ? `${name}: ${stoppedLine(r)}` : `${name} is set aside, as it was.`);
   }
 }
 
@@ -126,9 +127,11 @@ function planUsed(shop: Shop): Reply {
 }
 
 function whatStopped(shop: Shop): Reply {
-  const stuck = [...shop.inFlight.filter((r) => r.standing === "paused" || isWrong(r)), ...shop.pending.filter(isWrong)];
+  const waits = [...shop.inFlight.filter((r) => r.standing === "paused" || isWrong(r)), ...shop.pending.filter(isWrong)];
+  const stuck = [...waits, ...shop.out.filter(isLeft)];
   if (!stuck.length) return unread(shop, "runs") ?? { text: "No build is stopped." };
-  const why = (r: Req) => `${quoted(r)}: ${[r.trouble ?? r.now, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ")}`;
+  const said = (r: Req) => [r.trouble ?? r.now, r.troubleWhy].filter(Boolean).map((x) => sentence(x!)).join(" ");
+  const why = (r: Req) => `${quoted(r)}: ${isLeft(r) ? stoppedLine(r) : said(r)}`;
   return { text: stuck.map(why).join("\n\n"), ways: stuck.slice(0, 3).map((r) => ({ label: r.label, to: pathOf(r) })) };
 }
 

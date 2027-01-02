@@ -12,6 +12,7 @@ import type { GroupRecords } from "./group.js";
 import { planOf, type Composed } from "./plan.js";
 import { composeProduct, composeProject, type ProjectFacts } from "./product.js";
 import { composeRequests, readRequests, type Building, type PlanRequests } from "./requests.js";
+import type { TryingNow } from "./try-acts.js";
 
 /** What reading the plan came to. `unread` counts the records in it that could not be read. */
 export type PlanRead =
@@ -59,13 +60,18 @@ export interface WorkFacts {
   unreadLogs: number;
   /** The file the project's name is in could not be read, or its name is not text. */
   unreadName: boolean;
+  /** The project's own app, and what can be done with it. */
+  trying: TryingNow;
 }
 
 /** The project, and every request with what was built for it. */
-export function composeWork({ project, plan, building, unreadRuns, unreadLogs, unreadName }: WorkFacts): GroupRecords {
+export function composeWork(
+  { project, plan, building, unreadRuns, unreadLogs, unreadName, trying: { tryIt, can } }: WorkFacts,
+): GroupRecords {
   const astray = building.runs.filter((run) => runsHere(run) && !plan.requests.owners.has(run.taskId)).length;
   const { nodes, edges, leftOut, firstKept } = composeRequests(plan.requests, building);
-  const all = [{ ...composeProject({ ...project, title: plan.title }), ...(firstKept ? { firstKept } : {}) }, ...nodes];
+  const own = { ...composeProject({ ...project, title: plan.title }), ...(firstKept ? { firstKept } : {}), ...(tryIt ? { tryIt } : {}) };
+  const all = [own, ...nodes];
   const sent = new Set([...plan.product.nodes, ...all].map((n) => n.id));
   return {
     nodes: all,
@@ -80,6 +86,7 @@ export function composeWork({ project, plan, building, unreadRuns, unreadLogs, u
         : []),
     ],
     more: leftOut > 0 ? { request: leftOut } : {},
+    can,
   };
 }
 

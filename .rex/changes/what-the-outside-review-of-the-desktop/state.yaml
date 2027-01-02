@@ -118,7 +118,14 @@ items:
     lastModified: "2027-01-02T09:54:56.813Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bf33b23-6143-4029-a9ae-f2465f2bc864":
-    lastModified: "2026-12-31T20:39:30.830Z"
+    status: "completed"
+    startedAt: "2027-01-01T02:34:57.516Z"
+    completedAt: "2027-01-01T02:46:56.483Z"
+    endedAt: "2027-01-01T02:46:56.483Z"
+    activeIntervals: [{"end":"2027-01-01T02:46:56.483Z","start":"2027-01-01T02:34:57.516Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Trust is recorded only for the digest that was shown; a failed look at the worktrees releases nothing; a running app has a Stop button on every result page and on Builds; a start that fails gives its slot back with the reason; addresses keep their own brackets; the keeper tests wait for the app's address."
+    lastModified: "2027-01-01T02:46:56.483Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8ee2c8a4-9446-46f4-8357-004e115891b4":
     status: "completed"
@@ -131,7 +138,14 @@ items:
     lastModified: "2026-12-31T20:59:19.263Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b59cfc14-2dc0-472d-b289-c680b2647ff5":
-    lastModified: "2027-01-01T21:56:51.187Z"
+    status: "completed"
+    startedAt: "2027-01-02T06:38:12.558Z"
+    completedAt: "2027-01-02T06:45:44.506Z"
+    endedAt: "2027-01-02T06:45:44.506Z"
+    activeIntervals: [{"end":"2027-01-02T06:45:44.506Z","start":"2027-01-02T06:38:12.558Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The dashboard's trust strip sends the digest of what it shows; on 409 it shows the new settings with the details open and says nothing was accepted. A root policy test holds every caller to the digest."
+    lastModified: "2027-01-02T06:45:44.506Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ca74e92c-281f-4269-aaa6-403a34a666dc":
     status: "completed"

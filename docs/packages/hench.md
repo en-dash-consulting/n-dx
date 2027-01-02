@@ -442,7 +442,8 @@ file of the step's the line ends git writes there.
 - What was staged of a file of yours before the step does not come back once the
   file was committed.
 - Files the step wrote and made git ignore, such as `node_modules/`, are named,
-  not copied, and nothing is changed: move or delete them first.
+  not copied, and nothing is changed: move or delete them first. A new folder
+  that ignores itself, as pytest makes for its cache, stays where it is.
 - A file the step stopped tracking and made git ignore (`git rm --cached`) goes
   back to being tracked, with the edit you had in it. One you had stopped
   tracking yourself before the step stays out of git. Either way the file is not

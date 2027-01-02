@@ -52,9 +52,19 @@ export function Title({ children, ref }: { children: ReactNode; ref?: Ref<HTMLSp
   return <span className="nx-heading" ref={both} tabIndex={-1}>{children}</span>;
 }
 
+/** Says how tall the decision is to the notices in the corner, which stay above it (css/result.css). */
+function sayHeight(bar: HTMLElement) {
+  const root = document.documentElement.style, watch = new ResizeObserver(() => root.setProperty("--nx-decide", `${bar.offsetHeight}px`));
+  watch.observe(bar);
+  return () => {
+    watch.disconnect();
+    root.removeProperty("--nx-decide");
+  };
+}
+
 /** The last line of a page, with what can be done about it. Nothing can while the words are `changing`: the new ones would stay behind. */
 export const Decide = ({ said, changing, children }: { said?: string; changing?: boolean; children: ReactNode }) => (
-  <footer className="nx-decide">
+  <footer className="nx-decide" ref={sayHeight}>
     {changing ? <p className="nx-dim" role="status">You're still changing your words. Use the new ones or cancel before you go on.</p> : (
       <>{said ? <p className="nx-dim">{said}</p> : null}{children}</>
     )}

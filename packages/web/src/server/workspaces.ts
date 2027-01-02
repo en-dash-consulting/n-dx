@@ -263,6 +263,7 @@ export class WorkspaceRegistry {
   /**
    * Re-read the worktree list. Worktrees that vanished have their resources
    * released; new ones become addressable (and are created on first use).
+   * A look that failed changes nothing, and the next one tries again.
    * Concurrent calls share one in-flight refresh.
    */
   refresh(): Promise<{ added: string[]; removed: string[] }> {
@@ -275,14 +276,16 @@ export class WorkspaceRegistry {
 
   private async doRefresh(): Promise<{ added: string[]; removed: string[] }> {
     const anchorPath = this.anchor.path;
-    let worktrees: GitWorktree[];
+    let worktrees: GitWorktree[] = [];
     try {
-      worktrees = (await this.listWorktrees(anchorPath)).filter((wt) => !wt.bare);
+      worktrees = await this.listWorktrees(anchorPath);
     } catch (err) {
       this.log(`[workspaces] worktree list failed: ${(err as Error).message}`);
-      worktrees = [];
     }
-    const next = assignWorkspaceKeys(worktrees, anchorPath, this.anchorKey);
+    // Every repository has a worktree, so an empty list is a git that failed or was slow. It removes nothing:
+    // releasing a worktree ends what runs there. In a folder that is no repository the anchor is all there ever was.
+    if (worktrees.length === 0) return { added: [], removed: [] };
+    const next = assignWorkspaceKeys(worktrees.filter((wt) => !wt.bare), anchorPath, this.anchorKey);
 
     const added = Array.from(next.keys()).filter((k) => !this.known.has(k));
     const removed = Array.from(this.known.keys()).filter((k) => k !== this.anchorKey && !next.has(k));

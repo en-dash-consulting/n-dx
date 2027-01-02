@@ -56,6 +56,9 @@ export const ROOT_POLICY_TEST_FILES = [
   // Checks tests/unit-tier-register.md's rows against the unit test files;
   // deleting or renaming a registered unit test breaks it. 0.1 s.
   "tests/e2e/unit-tier-register-policy.test.js",
+  // Scans every caller of POST /api/trust/accept for the digest of what it
+  // showed; a new caller in any package breaks it. 0.1 s.
+  "tests/e2e/trust-accept-digest-policy.test.js",
 ];
 
 /**

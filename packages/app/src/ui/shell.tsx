@@ -2,6 +2,7 @@ import { Link, PageFind, useLocation, usePlaceHere } from "@graview/pages";
 import { useEffect, useRef, type ReactNode } from "react";
 import { onUncover, sayCovered } from "../frame.js";
 import { FirstChange, isFirst } from "./first-change.js";
+import { Found } from "./found.js";
 import { closeGuide, GuideButton, GuidePanel } from "./guide.js";
 import { Icon } from "./icon.js";
 import { Dot } from "./kit.js";
@@ -65,7 +66,7 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
         <main className="nx-main" ref={page} tabIndex={-1} hidden={covered}>
           <AtRisk />
           {isFirst(shop) && !s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
-          {children}
+          {pathname === "/search" ? <Found shop={shop}>{children}</Found> : children}
         </main>
         {s.guide ? <GuidePanel shop={shop} /> : null}
       </div>
