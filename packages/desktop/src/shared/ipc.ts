@@ -22,6 +22,10 @@ export const IPC = {
   state: "ndx-desktop:state",
   /** dashboard → main (send): the dashboard's resolved theme, "light" or "dark". */
   dashboardTheme: "ndx-desktop:dashboard-theme",
+  /** dashboard → main (send): whether something in the page lies over what its address names, true or false. */
+  pageCovered: "ndx-desktop:page-covered",
+  /** main → dashboard: show the page itself again. */
+  uncoverPage: "ndx-desktop:uncover-page",
 } as const;
 
 export type Theme = "light" | "dark";

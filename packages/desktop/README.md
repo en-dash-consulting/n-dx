@@ -37,8 +37,10 @@ While it is on, the app also calls you back:
   and when an AI is signed out. Pressing it opens that request's page, or, while
   its project is away, as soon as that is back. None
   comes for the page you are looking at, for what was already waiting when the
-  app opened, or for a build on another computer. **View > Notifications**
-  turns them off.
+  app opened, or for a build on another computer. In a narrow window the Guide
+  covers the page: then one comes, and pressing it closes the Guide.
+  **View > Notifications** turns them off. Turned on again, they leave out every
+  build that ended before that.
 - The Dock icon shows how many things are listed under "Needs you", over all
   projects. Windows has no such number.
 - On a Mac, closing the window keeps the app in the Dock, so it can still call
