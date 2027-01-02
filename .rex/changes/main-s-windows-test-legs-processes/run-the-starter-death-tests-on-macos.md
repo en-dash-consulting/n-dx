@@ -1,0 +1,15 @@
+---
+id: "a286c572-7a59-4655-8662-18a32c460cfa"
+type: "task"
+title: "Run the starter-death tests on macOS and state the opt-in they need"
+slug: "run-the-starter-death-tests-on-macos"
+shortTitle: "macOS job and launcher opt-in wording"
+description: "Two should-fix review comments on PR #1314 (review of ad432c7ba), both confirmed. No product code changes: one test-list entry and changeset text.\n\n1. `packages/web/tests/integration/serve-parent-watch.test.ts` is missing from the macOS CI job. `node scripts/run-all-tests.mjs macos --list` prints `server-teardown-children.test.ts` but not this file, though both original failures reproduced on macOS. Add `serve-parent-watch` beside `server-teardown-children` in the web integration list in `scripts/lib/macos-tests.mjs` (TESTING.md, \"The macOS CI job\"). Do not change the selection guard.\n\n2. Changesets promise more than an unmarked starter gets. Reproduced: a starter that gives `web serve` an IPC channel and sets only `NDX_PARENT_PID`, exits at once and is reaped late leaves the server running; with `NDX_PARENT_CHANNEL` also set to the same pid it stops. The unmarked behaviour is intentional, because a live pid that is not the parent may be inherited. Correct:\n- `.changeset/web-serve-parent-watch.md`: say that a launcher of your own that wants the server to stop even if the launcher dies during startup must give it an IPC channel and set both `NDX_PARENT_PID` and `NDX_PARENT_CHANNEL` to its own pid, or start a Node child through `spawnManaged` with `parentWatch: true`. `NDX_PARENT_PID` alone works reliably only once the server has started watching its real parent.\n- `.changeset/stale-parent-pid-live-starter.md`: its last sentence (\"A process whose starter died while it was still loading still stops itself and its children\") is unconditional; limit it to what the code does.\n- `.changeset/watched-child-owned-channel.md`: make clear the guarantee needs the mark, which n-dx's own Node launchers set.\nKeep each short, follow .claude/skills/ndx-release-notes/SKILL.md, keep the packages and patch bumps, and check every claim against `watchParentProcess` in packages/llm-client/src/parent-watch.ts and `spawnManaged` in packages/llm-client/src/exec.ts.\n\nVerify with single files only: tests/integration/macos-tests.test.js, tests/integration/run-all-tests-selection.test.js, tests/e2e/changeset-body-policy.test.js, and `node scripts/run-all-tests.mjs macos --list`. Run no suites."
+acceptanceCriteria:
+  - "node scripts/run-all-tests.mjs macos --list prints packages/web/tests/integration/serve-parent-watch.test.ts"
+  - "web-serve-parent-watch.md tells custom launchers to give an IPC channel and set both variables to their own pid, or to use spawnManaged with parentWatch: true for a Node child"
+  - "No changeset promises that a process stops when its starter dies during startup without naming the condition it needs"
+  - "No product code or test body changes"
+  - "macos-tests, run-all-tests-selection and changeset-body-policy tests pass"
+priority: "high"
+---

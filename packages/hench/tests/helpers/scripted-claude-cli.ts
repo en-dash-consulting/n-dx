@@ -42,8 +42,16 @@ export interface CliInvocation {
  * `hang: true` leaves the session running after its lines are emitted, the
  * way a live CLI does mid-task: it closes only when killed, reporting the
  * signal. That is what interrupt and limit tests need to observe.
+ *
+ * `beforeClose` runs once the lines are emitted and before the session closes,
+ * for what a test needs to see while the session is still in flight.
  */
-export type ScriptedTurn = (call: CliInvocation) => { lines: object[]; code?: number; hang?: boolean };
+export type ScriptedTurn = (call: CliInvocation) => {
+  lines: object[];
+  code?: number;
+  hang?: boolean;
+  beforeClose?: () => Promise<void>;
+};
 
 function commandBase(command: string): string {
   return command.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
@@ -114,15 +122,19 @@ export function createScriptedClaudeCli(actualSpawn: typeof nodeSpawn): Scripted
           proc.emit("close", 1, null);
           return;
         }
-        const { lines, code = 0, hang = false } = turn(call);
+        const { lines, code = 0, hang = false, beforeClose } = turn(call);
         const text = lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
         stdout.emit("data", Buffer.from(text));
         if (hang) {
           hanging = true;
           return;
         }
-        proc.exitCode = code;
-        proc.emit("close", code, null);
+        const close = (): void => {
+          proc.exitCode = code;
+          proc.emit("close", code, null);
+        };
+        if (beforeClose) void beforeClose().then(close);
+        else close();
       });
     };
     let hanging = false;

@@ -24,11 +24,14 @@ import { describe, it, expect } from "vitest";
 import {
   treeKillCommand as treeKillCommandLlm,
   treeKillSpawnOptions as spawnOptionsLlm,
+  taskkillExitFailure as taskkillExitFailureLlm,
 } from "../../packages/llm-client/src/process-tree.ts";
-import { PARENT_PID_ENV as parentPidEnvLlm } from "../../packages/llm-client/src/parent-watch.ts";
+import { PARENT_CHANNEL_ENV as parentChannelEnvLlm, PARENT_PID_ENV as parentPidEnvLlm } from "../../packages/llm-client/src/parent-watch.ts";
 import {
   treeKillCommand as treeKillCommandCore,
   treeKillSpawnOptions as spawnOptionsCore,
+  taskkillExitFailure as taskkillExitFailureCore,
+  PARENT_CHANNEL_ENV as parentChannelEnvCore,
   PARENT_PID_ENV as parentPidEnvCore,
 } from "../../packages/core/child-lifecycle.js";
 
@@ -69,7 +72,25 @@ describe("tree-kill parity across the orchestration/foundation twins", () => {
     }
   });
 
-  it("names the parent-watch env var the same way, so the web server's ndx children watch it", () => {
+  it("agrees on when a taskkill exit code leaves the tree kill incomplete", () => {
+    for (const exitCode of [0, 1, 128, null]) {
+      for (const outlived of [true, false]) {
+        expect(taskkillExitFailureCore(exitCode, outlived)).toBe(taskkillExitFailureLlm(exitCode, outlived));
+      }
+    }
+  });
+
+  it("fails a taskkill only when it exited non-zero and the target outlived it", () => {
+    for (const twin of [taskkillExitFailureLlm, taskkillExitFailureCore]) {
+      expect(twin(1, true)).toBe("exit 1");
+      expect(twin(null, true)).toBe("no exit code");
+      expect(twin(0, true)).toBeNull();
+      expect(twin(128, false)).toBeNull();
+    }
+  });
+
+  it("names the parent-watch env vars the same way, so the web server's ndx children watch it", () => {
     expect(parentPidEnvCore).toBe(parentPidEnvLlm);
+    expect(parentChannelEnvCore).toBe(parentChannelEnvLlm);
   });
 });

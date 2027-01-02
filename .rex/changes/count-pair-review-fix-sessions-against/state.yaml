@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "722ccef7-644a-4efe-8ee1-d2366807a113":
+    status: "completed"
+    startedAt: "2027-01-01T00:59:21.558Z"
+    completedAt: "2027-01-01T22:11:31.953Z"
+    endedAt: "2027-01-01T22:11:31.953Z"
+    activeIntervals: [{"end":"2027-01-01T01:04:45.784Z","start":"2027-01-01T00:59:21.558Z"},{"end":"2027-01-01T22:11:31.953Z","start":"2027-01-01T22:08:08.096Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "checkSpendCaps decides both caps through hasReachedCap, which counts spend within a billionth of the cap as having reached it. The first part (fix sessions in the spend gate) was committed earlier in 4492a7139."
+    appliedAt: "2027-01-01T01:04:45.784Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2027-01-01T00:56:03.468Z"
+    lastModified: "2027-01-02T01:41:30.207Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -1,0 +1,33 @@
+schema: "rex/v2"
+items:
+  "1af4dd68-c7b2-4963-acb0-af0008a6c6b5":
+    status: "completed"
+    startedAt: "2026-12-31T22:05:40.451Z"
+    completedAt: "2026-12-31T22:05:40.451Z"
+    endedAt: "2026-12-31T22:05:40.451Z"
+    activeIntervals: [{"end":"2026-12-31T22:05:40.451Z","start":"2026-12-31T22:05:40.451Z"}]
+    appliedAt: "2026-12-31T22:05:40.451Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2026-12-31T21:46:33.374Z"
+    lastModified: "2026-12-31T22:05:40.451Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "80467eae-a7ff-4184-8c61-31bdec3c362b":
+    status: "completed"
+    startedAt: "2026-12-31T22:01:15.438Z"
+    completedAt: "2026-12-31T22:05:40.451Z"
+    endedAt: "2026-12-31T22:05:40.451Z"
+    activeIntervals: [{"end":"2026-12-31T22:05:40.451Z","start":"2026-12-31T22:01:15.438Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "isDirectory and readIfExists in prd-model-reader.ts take the read slot themselves, so the layout check and header reads count toward PRD_READ_CONCURRENCY for every caller."
+    lastModified: "2026-12-31T22:05:40.451Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ac621715-1e9f-4e4e-a743-2584b724c870":
+    status: "completed"
+    startedAt: "2026-12-31T21:55:26.845Z"
+    completedAt: "2026-12-31T22:00:46.650Z"
+    endedAt: "2026-12-31T22:00:46.650Z"
+    activeIntervals: [{"end":"2026-12-31T22:00:46.650Z","start":"2026-12-31T21:55:26.845Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "bundle-clis checks the real path of each package, dist and dist/cli before building; rollback attempts every package and reports cleanup errors with the original."
+    lastModified: "2026-12-31T22:00:46.650Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

@@ -343,14 +343,22 @@ A server killed outright runs none of that, and on Windows every external kill
 is that. So `ndx work`, a full or targeted `sv analyze`, self-heal, the
 `ndx ci`, `ndx refresh` and `ndx init` jobs, a Sidecar `ndx` command, and the
 rex epic-by-epic engine's `hench run --loop` are spawned with `parentWatch`: the child is told the server's pid
-(`NDX_PARENT_PID`) and given an IPC channel, and when the channel closes, or the
+(`NDX_PARENT_PID`) and given an IPC channel, marked as the server's own by
+`NDX_PARENT_CHANNEL` (the same pid), and when the channel closes, or the
 pid stops answering, the child stops its own tree and exits
 (`watchParentProcess` in llm-client, and its twin in
 `packages/core/child-lifecycle.js`). The channel is what counts on Windows,
 where `process.ppid` never changes and a freed pid is soon reused: a long-lived
 process that takes the server's pid would keep the poll reading it as alive,
 but the server's end of the channel closes when it dies whatever its pid
-becomes. Both ends are unref'd, so the channel keeps neither process alive. On Windows those children are spawned
+becomes. The mark makes that close count even when the server died while the
+child was still loading and its pid still answers, as an unreaped zombie or a
+reused pid; without it, a live pid that is not the child's parent is an
+inherited value and is ignored. Both ends are unref'd, so the channel keeps neither process alive. A watching child also ignores
+EPIPE on its stdout and stderr, whose reader died with the server, so its
+shutdown does not crash on the first line it logs. That covers only the watching
+process: one it starts with inherited output, such as hench under `ndx work`, is
+not covered. On Windows those children are spawned
 outside libuv's job object, or they would die with the server before they could
 look, and leave what they started through a shell with nothing alive above it.
 `tests/integration/server-teardown-children.test.ts` kills a real server both

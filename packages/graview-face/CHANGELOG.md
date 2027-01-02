@@ -1,5 +1,31 @@
 # @n-dx/graview-face
 
+## 1.0.4
+
+### Patch Changes
+
+- [#1261](https://github.com/en-dash-consulting/n-dx/pull/1261) [`2cf2d13`](https://github.com/en-dash-consulting/n-dx/commit/2cf2d13fcf35003e5c6dd5e419f222ff02fdeda4) Thanks [@dependabot](https://github.com/apps/dependabot)! - Internal: development-only dependency updates with no behavior change.
+  
+  `typescript` ^7.0.2 → ^7.1.2 (every package listed here), `playwright` / `@playwright/test` ^1.65.2 → ^1.66.1 (graview-face, web), and `@types/react` ^19.3.3 → ^19.3.4 (graview-face).
+
+- [#1273](https://github.com/en-dash-consulting/n-dx/pull/1273) [`e03f6c6`](https://github.com/en-dash-consulting/n-dx/commit/e03f6c6363e419822810398294e57c110e3b934b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx graview` and the product face now run on Graview 0.4.14, and the emitted `document.json` is in Graview's document format 2.
+  
+  Action needed: a `graview` binary older than 0.3.0 (named by `graview.bin` or `NDX_GRAVIEW_BIN`, or found on `PATH`) refuses format 2; install `graview@0.4.14`. The product face now needs Node.js 22.22.0 or later.
+  
+  `n-dx.graview.json` was rewritten by `graview migrate`: the titled views that were `lenses` are now `views.items`. The `npx` fallback (`graview.allowNpx`) pins `graview@0.4.14`. The face takes its router from `@graview/pages`, which mounts its own React Router since Graview 0.1.70, and no longer depends on `react-router-dom`.
+
+- [#1273](https://github.com/en-dash-consulting/n-dx/pull/1273) [`e03f6c6`](https://github.com/en-dash-consulting/n-dx/commit/e03f6c6363e419822810398294e57c110e3b934b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - The product face no longer lists an empty Messages page in its rail, and `/pages/messages` answers with the not-found page.
+  
+  Graview 0.2.18 adds a `message` kind to every app for its chat rooms. n-dx keeps no rooms, so the face leaves Graview's own kinds out of its rail and its list and record pages.
+
+- [#1273](https://github.com/en-dash-consulting/n-dx/pull/1273) [`e03f6c6`](https://github.com/en-dash-consulting/n-dx/commit/e03f6c6363e419822810398294e57c110e3b934b) Thanks [@ryrykeith](https://github.com/ryrykeith)! - The product face's Page / Nearby / Map control stands beside the rail on a desktop, and along the foot on a phone, so it covers none of the rail's links.
+  
+  The rail tells Graview its width through `--graview-nav-side`, and sets it to 0 at phone width, where the rail is a bar along the top.
+
+- [#1265](https://github.com/en-dash-consulting/n-dx/pull/1265) [`0204551`](https://github.com/en-dash-consulting/n-dx/commit/0204551e947343fbf8ef048449acbc8d259ea5cc) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Test-only: tests that start processes retry their temp-directory removal, so a Windows `EBUSY` at teardown no longer fails a passing test.
+  
+  One helper, `tests/temp-dir.mjs`, retries 10 times 100 ms apart, then warns on Windows for a lock error (`EBUSY`, `EPERM`, `ENOTEMPTY`) and throws for anything else; the package helpers delegate to it. The branch-health integration tests wait for the git commands they started before removing anything. `tests/e2e/temp-dir-removal-policy.test.js` fails a test file that starts a process, directly or through one of the repository's process wrappers, and removes a directory recursively without retrying.
+
 ## 1.0.3
 
 ### Patch Changes

@@ -1,0 +1,15 @@
+schema: "rex/v2"
+items:
+  "85d5cc6b-5e7c-453f-a89e-6b6b53d34661":
+    status: "completed"
+    startedAt: "2027-01-01T19:40:12.219Z"
+    completedAt: "2027-01-01T19:53:39.809Z"
+    endedAt: "2027-01-01T19:53:39.809Z"
+    activeIntervals: [{"end":"2027-01-01T19:53:39.809Z","start":"2027-01-01T19:40:12.219Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "listenOnAvailablePort retries a lost port up to 10 times; everything that names the port is set after the bind."
+    appliedAt: "2027-01-01T19:53:39.809Z"
+    appliedAmendsHash: "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    createdAt: "2027-01-01T19:39:44.934Z"
+    lastModified: "2027-01-01T19:53:39.809Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
