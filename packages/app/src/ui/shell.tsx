@@ -33,12 +33,18 @@ function useNarrow() {
   }, []);
 }
 
-/** Tells n-dx Desktop whether the Guide covers the page, and closes it when the window asks for the page. */
+/** What can lie over the page gives way: the sidebar and the Guide. */
+const uncover = () => {
+  session.set({ open: false });
+  if (session.get().guide) closeGuide();
+};
+
+/** Tells n-dx Desktop whether something lies over the page, and takes it away when the window asks for the page. */
 function useCovered(covered: boolean) {
   useEffect(() => {
     if (!covered) return;
     sayCovered(true);
-    const deaf = onUncover(closeGuide);
+    const deaf = onUncover(uncover);
     return () => {
       deaf();
       sayCovered(false);
@@ -48,10 +54,10 @@ function useCovered(covered: boolean) {
 
 export function Shell({ context, children }: { context: Ctx; children: ReactNode }) {
   const shop = useShop(context), s = useSession(), { pathname } = useLocation(), { section } = usePlaceHere();
-  const page = useRef<HTMLElement>(null), covered = s.guide && s.narrow;
+  const page = useRef<HTMLElement>(null);
   useNarrow();
   useKeyboardStays(page);
-  useCovered(covered);
+  useCovered(s.narrow && (s.guide || s.open));
   useEffect(() => {
     // A new page starts at its top, and the sidebar or the Guide laid over a narrow window has done its job.
     if (page.current) page.current.scrollTop = 0;
@@ -65,7 +71,7 @@ export function Shell({ context, children }: { context: Ctx; children: ReactNode
       <div className="nx-body">
         <Sidebar shop={shop} waiting={waiting} here={pathOfSection(section) ?? pathname} />
         {/* Hidden and not gone while the Guide covers it, so what was typed on it is still there after. */}
-        <main className="nx-main" ref={page} tabIndex={-1} hidden={covered}>
+        <main className="nx-main" ref={page} tabIndex={-1} hidden={s.guide && s.narrow}>
           <AtRisk />
           {isFirst(shop) && !s.alone ? <FirstChange shop={shop} path={pathname} /> : null}
           {pathname === "/search" ? <Found shop={shop}>{children}</Found> : children}

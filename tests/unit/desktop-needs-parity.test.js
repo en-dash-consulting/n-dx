@@ -5,7 +5,7 @@
  * packages/desktop/src/shared/waiting.ts for the number and where a
  * notification leads. This gives both the same answers.
  *
- * The page also tells the window when the Guide covers it, and the window can
+ * The page also tells the window when something covers it, and the window can
  * ask for it to be uncovered. The names they use are written twice too.
  */
 import { readFileSync } from "node:fs";

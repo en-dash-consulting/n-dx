@@ -68,8 +68,9 @@ through the hub at `/p/<id>/app/`, and for another copy of a project at
   from the address. Router pieces come from `@graview/pages`; never add
   `react-router`.
 - **In n-dx Desktop the top bar is the window's title bar** (`src/frame.ts`):
-  whatever can be pressed on it must be `no-drag` in `frame.css`. Whatever hides
-  the page says so with `sayCovered`, or its notifications are held back.
+  whatever can be pressed on it must be `no-drag` in `frame.css`. Whatever lies
+  over the page counts in the shell's `useCovered` and gives way in `uncover`,
+  or the page's notifications are held back.
 - **`src/ui/drop-in/` is Jeremy's file as he wrote it.** A newer one replaces it
   whole, with the one line marked "n-dx".
 
