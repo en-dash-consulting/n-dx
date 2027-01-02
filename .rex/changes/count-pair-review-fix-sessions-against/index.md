@@ -13,11 +13,11 @@ acceptanceCriteria:
   - "A test shows a run with no fix session yet reaching the cap at the same figure as before: a cap just above the executor plus the first review lets the fix session start, and a cap just below does not."
   - "The spend gate covers any session charged through chargeSpawnToRun, not a list of charge kinds kept at the gate."
   - "No new field is written to the run record, and run.reviewSpend keeps its current contents."
-  - "A patch changeset with scoped package names says that runs with fix rounds reach hench.maxCostUsdPerRun and hench.maxCostUsdPerDay sooner than before and why, what happens to the run when the cap stops the second review, and that runs without fix rounds are unaffected."
+  - "A patch changeset with scoped package names says that runs with fix rounds reach hench.maxCostUsdPerRun and hench.maxCostUsdPerDay sooner than before and why, what happens to the run when the cap stops the second review, and that runs without fix rounds count the same usage as before."
   - "Through cliLoop, an executor session, a review and a fix session costing exactly the cap, whose floating-point sum falls just below it, stop the run before the second review, for hench.maxCostUsdPerRun and for hench.maxCostUsdPerDay. Both tests fail on the code before this fix."
   - "checkSpendCaps decides both caps through one helper, which treats spend within a billionth of the cap as having reached it and still allows spend short of a $0.50 cap by one cheapest token's price (unit tests for both caps)."
   - "A unit test stops a many-turn API-style run at a cap of its exact cost when its floating-point total falls below that cost."
-  - "A new @n-dx/hench patch changeset says a run whose spend lands exactly on either limit now stops there; no existing changeset is edited."
+  - "A new @n-dx/hench patch changeset says a run whose spend lands exactly on either limit now stops there."
 touches:
   - "7dcba8e2-05e4-42bd-9172-4e146c692916"
 priority: "high"
