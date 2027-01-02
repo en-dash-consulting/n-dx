@@ -261,7 +261,7 @@ describe("what a hook stages", () => {
     const run = await p.run({ keepUnsaved: true });
 
     expect([run.status, p.head()]).toEqual(["failed", from]);
-    expect(run.error).toMatch(new RegExp(`nowhere else now:\\n {2}${path.replace(".", "\\.")}`));
+    expect(run.error).toMatch(new RegExp(`no file holds this version any more:\\n {2}${path.replace(".", "\\.")}[^]*still staged[^\\n]*:\\n {2}${path.replace(".", "\\.")}$`, "m"));
     expect(p.git("show", `:${path}`)).toBe(content);
     expect(p.read("app.txt")).toBe("the run's change\n");
   });
@@ -278,7 +278,8 @@ describe("what a hook stages", () => {
 
     expect(run.status).toBe("failed");
     expect(p.git("show", ":keep.txt")).toBe("the person's first edit\n");
-    expect(p.output()).toContain(`  keep.txt: ${second}`);
+    expect(p.output()).toContain(`  keep.txt: git cat-file -p ${second}`);
+    expect(run.error).toContain(`  keep.txt: git cat-file -p ${second}`);
     expect(p.git("cat-file", "blob", second)).toBe("the person's second edit\n");
   });
 });

@@ -23,10 +23,12 @@ import { objectOfText, objectsOfFile, readableFiles } from "./ignored-contents.j
 import { heldByIndexOnly } from "./index-only.js";
 import { realIndexPath, withScratchIndex } from "./scratch-index.js";
 import { readTreeFacts } from "./tree-files.js";
-import { LIST_BUFFER, readCommitEntries, readIndexEntries, recordedPaths } from "./unsaved-files.js";
+import {
+  INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, readCommitEntries, readIndexEntries, recordedPaths,
+} from "./unsaved-files.js";
 import { objectsByPath, readObjectFormat } from "./unsaved-history.js";
 import { readIgnoredNow, wasIgnored, type IgnoredContents } from "./unsaved-ignored.js";
-import { formatNotHanded, formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
+import { formatHookVersions, formatNotHanded, formatNotLookedAt, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
 import { draftOriginals, ignoredOriginals, sayUnchecked } from "./unsaved-originals.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
 
@@ -79,8 +81,10 @@ async function setEntries(projectDir: string, entries: ReadonlyMap<string, strin
 
 /** One for each commit. */
 export class CommitLook {
-  /** What hooks staged that is in no file: no commit takes it, and it stays staged. */
-  private readonly kept = new Map<string, string>();
+  /** What hooks staged that is in no file, and how each is named: no commit takes it. */
+  private readonly kept = new Map<string, { entry: string; name: string }>();
+  /** The refusal for {@link kept}, once it is known what stays staged. */
+  private refused: CommitRefusedError | undefined;
   /** What ignored files held right before the hooks ran. For this commit alone: the build writes there as well. */
   private beforeHooks: IgnoredContents | undefined;
 
@@ -124,8 +128,12 @@ export class CommitLook {
     return refusal;
   }
 
-  /** What to throw for a commit that failed with `err`: a refusal as well when the look never ran or got no answer. */
+  /**
+   * What to throw for a commit that failed with `err`, after {@link keepStaged}:
+   * a refusal as well when the look never ran or got no answer.
+   */
   failureOf(err: unknown): unknown {
+    if (err instanceof CommitRefusedError) return this.refused ?? err;
     return err instanceof CommitNotLookedAtError ? this.refusal(err) : err;
   }
 
@@ -214,12 +222,14 @@ export class CommitLook {
     const unstaged = entries.filter(({ path, index }) => only.has(path) && !staged.has(objectIn(index)));
     const originals = await this.originals(unstaged.map(({ index }) => objectIn(index)));
     const held = await this.stillHeld(root, originals);
-    for (const { path, index } of unstaged) if (!held.has(objectIn(index))) this.kept.set(path, index);
-    if (this.kept.size === 0) return;
-    throw new CommitRefusedError(formatOnlyStaged([...this.kept].map(([path, index]) => {
+    for (const { path, index } of unstaged) {
       const original = originals.get(objectIn(index));
-      return original === undefined || original === path ? path : sameAs(path, original);
-    })));
+      const name = original === undefined || original === path ? path : sameAs(path, original);
+      if (!held.has(objectIn(index))) this.kept.set(path, { entry: index, name });
+    }
+    if (this.kept.size === 0) return;
+    // What stays staged is only known once git has ended: until then it has the index.
+    throw new CommitRefusedError(formatOnlyStaged([...this.kept.values()].map(({ name }) => name)));
   }
 
   /** Those of the objects that the person's file, or the one it leads to, still holds, in any form git has for it. */
@@ -243,29 +253,25 @@ export class CommitLook {
   }
 
   /**
-   * After the commit was refused: stage what is nowhere else, when git had an
-   * index of its own for the commit. Not over a version somebody staged that is
-   * nowhere else either; git's own name for the hook's is said then.
+   * After the commit was refused: stage what is in no file, when git had an
+   * index of its own for the commit. Only where nothing else is staged: what
+   * the person staged stays, and git's own name for the hook's is said then.
    */
   async keepStaged(): Promise<void> {
     if (this.kept.size === 0) return;
+    const left = new Set<string>();
     try {
-      const { root } = await readTreeFacts(this.projectDir);
-      const staged = await entriesIn(root, process.env);
-      const others = [...this.kept].flatMap(([path, entry]) => {
-        const index = staged.get(path);
-        return index && index !== entry ? [{ path, staged: true, unstaged: true, index }] : [];
-      });
-      const taken = await heldByIndexOnly(root, others);
-      await setEntries(this.projectDir, new Map([...this.kept].filter(([path]) => !taken.has(path))));
-      this.sayNotStaged([...taken]);
+      const staged = new Map((await listDirtyEntries(this.projectDir))
+        .filter((entry) => entry.staged || entry.index === INTENT_TO_ADD).map(({ path, index }) => [path, index]));
+      const free = [...this.kept].filter(([path]) => !staged.has(path));
+      for (const [path, { entry }] of this.kept) if (staged.get(path) === entry) left.add(path);
+      await setEntries(this.projectDir, new Map(free.map(([path, { entry }]) => [path, entry])));
+      for (const [path] of free) left.add(path);
     } catch (err) {
       info(`⚠ Git's index could not be written: ${(err as Error).message}`);
-      this.sayNotStaged([...this.kept.keys()]);
     }
-  }
-
-  private sayNotStaged(paths: readonly string[]): void {
-    if (paths.length > 0) info(formatNotStaged(paths.map((path) => `${path}: ${objectIn(this.kept.get(path)!)}`)));
+    const named = (isLeft: boolean) => [...this.kept].filter(([path]) => left.has(path) === isLeft)
+      .map(([path, { entry, name }]) => ({ path, name, object: objectIn(entry) }));
+    this.refused = this.refusal(new CommitRefusedError(formatHookVersions(named(true), named(false))));
   }
 }

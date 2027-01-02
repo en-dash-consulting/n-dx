@@ -2,7 +2,8 @@
  * What a `--keep-unsaved` run says about the person's files. The words blame
  * nobody: n-dx cannot know who changed them. They go onto the run record and
  * into the dashboard, so none holds a command or the path of the copy; a
- * terminal gets the command on a line of its own.
+ * terminal gets the command on a line of its own. The one exception is a
+ * version only git's object store holds: nothing but a command shows it.
  *
  * @module hench/process/unsaved-messages
  */
@@ -67,9 +68,30 @@ export function formatTakenOut(
 
 /** What a commit hook staged that was the person's alone and is in no file any more: n-dx makes no commit. */
 export function formatOnlyStaged(names: readonly string[]): string {
-  return "⚠ A commit hook staged these and took them out of the folder, so they are nowhere else now:\n" +
+  return "⚠ A commit hook staged these, and no file holds this version any more:\n" +
     `${list(names)}\nThey were unsaved before the build, or git ignored them, or they hold the same as such a file. ` +
-    "n-dx did not commit, and left them staged. Save them somewhere before you unstage them.";
+    "n-dx did not commit.";
+}
+
+interface HookVersion { path: string; name: string; object: string }
+
+/**
+ * {@link formatOnlyStaged}, and where each version is now: `left` is staged,
+ * and git has the others under the name of their object.
+ */
+export function formatHookVersions(left: readonly HookVersion[], others: readonly HookVersion[]): string {
+  const parts = [formatOnlyStaged([...left, ...others].map(({ name }) => name).sort())];
+  if (left.length > 0) {
+    parts.push("These are still staged. Save them somewhere before you unstage them:", list(left.map(({ path }) => path).sort()));
+  }
+  if (others.length > 0) {
+    parts.push(
+      "The hook's version of these is not staged, because something else is staged of them or git could not write its index. " +
+        "Git still has it for a while, and this command shows it:",
+      list(others.map(({ path, object }) => `${path}: git cat-file -p ${object}`).sort()),
+    );
+  }
+  return parts.join("\n");
 }
 
 /** The build's own work holds what was the person's alone, so n-dx does not hand it to git. */
@@ -81,12 +103,6 @@ export const formatNotHanded = (names: readonly string[]): string =>
 /** n-dx could not say what its commit would hold. */
 export function formatNotLookedAt(reason: string): string {
   return `⚠ n-dx could not check what its commit would hold, so it did not commit. The work is still in the folder. The reason: ${reason}`;
-}
-
-/** What a hook staged that could not stay staged, each with the name git keeps it under. */
-export function formatNotStaged(names: readonly string[]): string {
-  return "⚠ n-dx could not leave these staged as the commit hook had them, because another version is staged or git refused. " +
-    `Git still has the hook's version for a while, under this name:\n${list(names)}`;
 }
 
 export interface UnsavedFilesNote {

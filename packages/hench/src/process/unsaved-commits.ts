@@ -174,6 +174,8 @@ export async function commitAndSettle(
       }
       await settle(false);
     });
+    // The build's work is in git now, so an earlier refusal is no reason to fail.
+    delete start?.refusedCommit;
   } finally {
     delete start?.settling;
   }
@@ -207,6 +209,7 @@ async function amendOwnCommit(projectDir: string, made: string | undefined, env:
  *   The commit was made from a temporary index, so a hook that formats and
  *   stages changed only that one. No recorded file's entry is touched, and no
  *   version somebody staged meanwhile that is nowhere else: that one is named.
+ *   An entry that is still the one of `before` is nobody's.
  *
  * @param before What HEAD was before the commit; undefined when there was none.
  * @param opts.own Planning files n-dx meant to commit. They were unsaved as well, so
@@ -247,7 +250,13 @@ async function settleOwnCommit(
     const behind = [...(await readStaged(projectDir)).values()].filter(({ path }) => settled.has(path));
     if (behind.length === 0 || await busyIndex(projectDir, recorded)) return;
     const { root } = await readTreeFacts(projectDir);
-    const only = await heldByIndexOnly(root, behind.filter(({ path, index }) => opts.staged.get(path)?.index !== index));
+    const earlier = await readCommitEntries(root, before);
+    // What the commit before held is nobody's work: a hook changed the file in n-dx's commit alone.
+    const isEarlier = ({ path, index }: DirtyEntry): boolean =>
+      earlier.has(path) ? index === earlier.get(path) : /^0+ 0+$/.test(index);
+    const only = await heldByIndexOnly(
+      root, behind.filter((entry) => opts.staged.get(entry.path)?.index !== entry.index && !isEarlier(entry)),
+    );
     sayLeftStaged(projectDir, only);
     try {
       await resetEntries(projectDir, behind.map(({ path }) => path).filter((path) => !only.has(path)), scratch);
