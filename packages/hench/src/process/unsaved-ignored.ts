@@ -9,14 +9,14 @@
  */
 
 import { existsSync } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
 import {
-  isSameStamp, listFolders, objectsOf, objectsOfLarge, readContent, readFiles, READING_LIMITS, stampFiles,
-  type ReadingLimits, type Stamp, type Unchecked,
+  areSameStamps, listFolders, objectOfText, objectsOf, objectsOfLarge, readContent, readFiles, READING_LIMITS, stampFiles,
+  type ReadingLimits, type ReadObjects, type Stamps, type Unchecked,
 } from "./ignored-contents.js";
 import { readTreeFacts } from "./tree-files.js";
 import { readCommitEntries, readIndexEntries, readList } from "./unsaved-files.js";
@@ -35,7 +35,7 @@ export class IgnoredContents {
    */
   readonly inFolders = new Map<string, readonly string[]>();
   /** Files too large to be read, as they were. They are read when something has a size they can be committed with. */
-  readonly past = new Map<string, { stamp: Stamp; isInFolder: boolean }>();
+  readonly past = new Map<string, { stamps: Stamps; isInFolder: boolean }>();
 
   /** @param isOpen Whether an object is no secret, as one the project has committed. */
   constructor(private readonly isOpen: (object: string) => boolean) {}
@@ -61,8 +61,8 @@ export class IgnoredAtStart extends IgnoredContents {
   readonly folders: string[] = [];
   /** Those of {@link folders} already told as gone. */
   readonly gone = new Set<string>();
-  /** Each ignored file as it was last read, with its objects; without them for one past the limits. */
-  readonly seen = new Map<string, { stamp: Stamp; objects?: readonly string[] }>();
+  /** Each ignored file as it was last read. */
+  readonly seen = new Map<string, ReadObjects & { stamps: Stamps }>();
   /** What could not be read or compared. The build goes on. */
   readonly unchecked: Unchecked = new Map();
   /** Those of {@link unchecked} that were said. */
@@ -89,7 +89,7 @@ async function print(absPath: string, format: ObjectFormat): Promise<string> {
 /** The paths git ignores now, n-dx's own left out; a folder is one path, with a trailing slash. */
 async function listIgnored(
   projectDir: string, root: string, isOwn: (path: string) => boolean,
-): Promise<{ files: string[]; folders: string[]; inRoot: ReadonlySet<string> }> {
+): Promise<{ files: string[]; folders: string[]; inRoot: ReadonlySet<string>; isIgnored: (path: string) => boolean }> {
   // `matching`: a folder a pattern names is one line, a file a pattern names is its own.
   const { stdout } = await execCheckedGit(
     projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames"],
@@ -98,7 +98,11 @@ async function listIgnored(
   const inRoot = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
   const paths = [...inRoot, ...await listIgnoredInSubmodules(root)].filter((path) => !isOwn(path));
   const isFolder = (path: string): boolean => path.endsWith("/");
-  return { files: paths.filter((path) => !isFolder(path)), folders: paths.filter(isFolder), inRoot: new Set(inRoot) };
+  const files = paths.filter((path) => !isFolder(path));
+  const folders = paths.filter(isFolder);
+  const single = new Set(files);
+  const isIgnored = (path: string): boolean => single.has(path) || (!isOwn(path) && folders.some((folder) => path.startsWith(folder)));
+  return { files, folders, inRoot: new Set(inRoot), isIgnored };
 }
 
 /** Read what git ignores now, n-dx's own files (`isPlanFile` among them) left out. */
@@ -117,23 +121,22 @@ export async function readIgnored(
 
   const known: string[] = [];
   const large: string[] = [];
-  const stamped = new Map((await stampFiles(root, listed.files, ignored.unchecked)).map((file) => [file.path, file]));
+  const stamped = new Map((await stampFiles(root, listed.files, listed.isIgnored, ignored.unchecked)).map((file) => [file.path, file]));
   for (const path of listed.files) {
     const absPath = join(root, path);
-    const content = await readContent(absPath);
+    const own = await readContent(absPath);
+    ignored.files.set(path, typeof own === "string" ? own : objectId(own, format));
+    const found = stamped.get(path);
+    if (!found) continue;
+    const { file, link } = found;
+    const text = link && await objectOfText(absPath, format);
+    if (text) ignored.add(path, [text], false);
+    // One outside the ignored folders is read whatever its size, and a link by what it leads to.
+    const content = !file ? Buffer.alloc(0) : link ? await readContent(absPath, stat) : own;
     const isLarge = typeof content === "string";
-    ignored.files.set(path, isLarge ? content : objectId(content, format));
-    const file = stamped.get(path);
-    if (!file) continue;
-    if (file.isLink) {
-      await readChanged(root, [path], ignored, limits);
-      addSeen(ignored, ignored, [path], false);
-      continue;
-    }
-    // One outside the ignored folders is read whatever its size.
     const objects = isLarge ? await objectsOfLarge(absPath, format) : isTelling(content) ? objectsOf(content, format) : [];
     if (!objects) ignored.unchecked.set(path, "unreadable");
-    ignored.seen.set(path, { stamp: file.stamp, objects: objects ?? [] });
+    ignored.seen.set(path, { stamps: { file, link }, text, objects: objects ?? [] });
     if (ignored.add(path, objects ?? [], false) && listed.inRoot.has(path)) (isLarge ? large : known).push(path);
   }
   // Under a name of the same kind a filter can change what a commit holds of it.
@@ -145,31 +148,31 @@ export async function readIgnored(
   for (const [object, path] of filtered) ignored.add(path, [object], false);
 
   const inFolders = await listFolders(root, listed.folders, isOwn, limits.files, ignored.unchecked);
-  await readChanged(root, inFolders, ignored, limits);
+  await readChanged(root, inFolders, listed.isIgnored, ignored, limits);
   addSeen(ignored, ignored, inFolders, true);
   return ignored;
 }
 
 /** Read those of `paths` that are not as they were when they were last read, and remember them. */
-async function readChanged(root: string, paths: readonly string[], ignored: IgnoredAtStart, limits: ReadingLimits): Promise<void> {
-  const isSeen = (path: string, stamp: Stamp): boolean => {
-    const before = ignored.seen.get(path);
-    return before !== undefined && isSameStamp(before.stamp, stamp);
-  };
-  const changed = (await stampFiles(root, paths, ignored.unchecked)).filter(({ path, stamp }) => !isSeen(path, stamp));
+async function readChanged(
+  root: string, paths: readonly string[], isIgnored: (path: string) => boolean, ignored: IgnoredAtStart, limits: ReadingLimits,
+): Promise<void> {
+  const changed = (await stampFiles(root, paths, isIgnored, ignored.unchecked)).filter((found) => {
+    const before = ignored.seen.get(found.path);
+    return !before || !areSameStamps(before.stamps, found);
+  });
   const read = await readFiles(root, changed, ignored.format, limits, ignored.unchecked);
-  for (const { path, stamp } of changed) {
-    const objects = read.get(path);
-    ignored.seen.set(path, { stamp, ...(objects ? { objects } : {}) });
-  }
+  for (const { path, file, link } of changed) ignored.seen.set(path, { stamps: { file, link }, ...read.get(path) });
 }
 
 /** Put what is remembered of `paths` into `contents`. */
 function addSeen(contents: IgnoredContents, { seen }: IgnoredAtStart, paths: readonly string[], isInFolder: boolean): void {
   for (const path of paths) {
     const file = seen.get(path);
+    // By itself: the project can have a link's text and not what it leads to, or the other way round.
+    if (file?.text) contents.add(path, [file.text], isInFolder);
     if (file?.objects) contents.add(path, file.objects, isInFolder);
-    else if (file) contents.past.set(path, { stamp: file.stamp, isInFolder });
+    else if (file) contents.past.set(path, { stamps: file.stamps, isInFolder });
   }
 }
 
@@ -184,9 +187,9 @@ export async function readIgnoredNow(
   const now = new IgnoredContents((object) => handed.has(object) || ignored.committed.has(object));
   const { root, inRepository } = await readTreeFacts(projectDir);
   if (!inRepository) return now;
-  const { files, folders } = await listIgnored(projectDir, root, ignored.isOwn);
+  const { files, folders, isIgnored } = await listIgnored(projectDir, root, ignored.isOwn);
   const inFolders = await listFolders(root, folders, ignored.isOwn, limits.files, ignored.unchecked);
-  await readChanged(root, [...files, ...inFolders], ignored, limits);
+  await readChanged(root, [...files, ...inFolders], isIgnored, ignored, limits);
   addSeen(now, ignored, files, false);
   addSeen(now, ignored, inFolders, true);
   return now;
@@ -213,12 +216,14 @@ export async function readPast(
     for (const line of listed.split("\n").filter(Boolean)) wanted.add(Number(line));
   }
   const allWanted = [...wanted];
-  for (const [path, { stamp, isInFolder }] of [...contents.past]) {
-    if (!allWanted.some((size) => size <= stamp.size && size >= stamp.size / 2)) continue;
+  for (const [path, { stamps, isInFolder }] of [...contents.past]) {
+    const whole = stamps.file!.size;
+    if (!allWanted.some((size) => size <= whole && size >= whole / 2)) continue;
     contents.past.delete(path);
     const isAsBefore = async (): Promise<boolean> => {
-      const [file] = await stampFiles(root, [path], new Map());
-      return file !== undefined && isSameStamp(file.stamp, stamp);
+      // What a link leads to counted when it was read.
+      const [found] = await stampFiles(root, [path], () => true, new Map());
+      return found !== undefined && areSameStamps(found, stamps);
     };
     const read = await isAsBefore() ? await objectsOfLarge(join(root, path), ignored.format) : [];
     if (!read) ignored.unchecked.set(path, "unreadable");

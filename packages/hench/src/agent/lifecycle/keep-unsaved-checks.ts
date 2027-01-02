@@ -13,7 +13,7 @@ import { busyIndex } from "../../process/busy-index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../../process/unsaved-files.js";
 import {
-  committedUnsavedFiles, objectsCommittedElsewhere, objectsCommittedSince,
+  committedUnsavedFiles, objectsByPath, objectsCommittedElsewhere, objectsCommittedSince,
 } from "../../process/unsaved-history.js";
 import { objectOf } from "../../process/ignored-contents.js";
 import { takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
@@ -200,6 +200,7 @@ export class KeepUnsavedChecks {
     const copies: DraftCopy[] = [];
     const others: Array<{ path: string; objects: string[] }> = [];
     const sizes: number[] = [];
+    const files: string[] = [];
     for (const { path, staged, index } of entries ?? []) {
       if (isTheirs(path)) continue;
       if (wasIgnored(ignored, path)) {
@@ -210,7 +211,11 @@ export class KeepUnsavedChecks {
       others.push({ path, objects: staged ? [inFolder, index.split(" ")[1]!] : [inFolder] });
       const entry = await lstat(join(root, path)).catch(() => undefined);
       if (entry) sizes.push(entry.size);
+      if (entry?.isFile()) files.push(path);
     }
+    // What git would make of them. When it can't say, their own bytes still count, and what it gets is looked at again.
+    const asCommitted = await objectsByPath(root, files, ignored.format).catch(() => new Map<string, string[]>());
+    for (const { path, objects } of others) objects.push(...asCommitted.get(path) ?? []);
     const originals = await this.read(() => ignoredOriginals(projectDir, others.flatMap(({ objects }) => objects), { sizes }));
     for (const { path, objects } of others) {
       const original = objects.map((object) => originals?.get(object)).find((name) => name !== undefined);

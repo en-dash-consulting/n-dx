@@ -12,17 +12,18 @@
  */
 
 import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { CommitNotLookedAtError, hasPreCommitHook } from "../guard/git-hooks.js";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation, type CheckedGitOptions } from "./git-mutation.js";
-import { heldByIndexOnly, objectsInFile } from "./index-only.js";
+import { objectOfText, objectsOfFile } from "./ignored-contents.js";
+import { heldByIndexOnly } from "./index-only.js";
 import { realIndexPath, withScratchIndex } from "./scratch-index.js";
 import { readTreeFacts } from "./tree-files.js";
 import { LIST_BUFFER, readCommitEntries, readIndexEntries, recordedPaths } from "./unsaved-files.js";
-import { readObjectFormat } from "./unsaved-history.js";
+import { objectsWhenCommitted, readObjectFormat } from "./unsaved-history.js";
 import { readIgnoredNow, wasIgnored, type IgnoredContents } from "./unsaved-ignored.js";
 import { formatNotHanded, formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
 import { ignoredOriginals, sayUnchecked } from "./unsaved-originals.js";
@@ -217,14 +218,18 @@ export class CommitLook {
     })));
   }
 
-  /** Whether the person's file `original` still holds `object`, for an ignored one in any form git has for it. */
+  /** Whether the person's file `original`, or the one it leads to, still holds `object`, in any form git has for it. */
   private async isStillIn(root: string, original: string | undefined, object: string): Promise<boolean> {
     if (original === undefined) return false;
-    const inFile = await objectsInFile(root, original, await readObjectFormat(root)) ?? [];
+    const format = await readObjectFormat(root);
+    const absPath = join(root, original);
+    if (await objectOfText(absPath, format) === object) return true;
+    const asCommitted = await objectsWhenCommitted(root, [original], format).then((found) => [...found.keys()], () => []);
+    const inFile = [...await objectsOfFile(absPath, format) ?? [], ...asCommitted];
     const read = [keepUnsavedStart(this.projectDir)?.ignored, this.beforeHooks];
     const isForm = (one: string): boolean =>
       read.some((contents) => contents?.held.get(object) === original && contents.held.get(one) === original);
-    return [...inFile].some((one) => one === object || isForm(one));
+    return inFile.some((one) => one === object || isForm(one));
   }
 
   /**

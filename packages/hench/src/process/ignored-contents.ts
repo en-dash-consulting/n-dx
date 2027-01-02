@@ -7,9 +7,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, readdir, readFile, readlink } from "node:fs/promises";
-import { join } from "node:path";
+import { createReadStream, type Stats } from "node:fs";
+import { lstat, readdir, readFile, readlink, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
 import type { IgnoredUnchecked } from "../schema/index.js";
 import { ABSENT } from "./tree-files.js";
 import { isTelling, objectId, type ObjectFormat } from "./unsaved-history.js";
@@ -42,18 +42,35 @@ export interface Stamp {
   mtimeMs: number;
   ctimeMs: number;
 }
-export const isSameStamp = (a: Stamp, b: Stamp): boolean =>
-  a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+const isSameStamp = (a: Stamp | undefined, b: Stamp | undefined): boolean =>
+  a?.size === b?.size && a?.mtimeMs === b?.mtimeMs && a?.ctimeMs === b?.ctimeMs;
+const stampOf = ({ size, mtimeMs, ctimeMs }: Stamp): Stamp => ({ size, mtimeMs, ctimeMs });
+
+/** When a path was last written, and for a link the file it leads to. */
+export interface Stamps {
+  /** Of the file itself, or of the one a link leads to; undefined for a link to none that counts. */
+  file?: Stamp;
+  /** Of the link itself; undefined for a file. */
+  link?: Stamp;
+}
+export const areSameStamps = (a: Stamps, b: Stamps): boolean => isSameStamp(a.file, b.file) && isSameStamp(a.link, b.link);
 
 /** What could not be read or compared, by path, a folder with a trailing slash. */
 export type Unchecked = Map<string, IgnoredUnchecked["why"]>;
 
-const isGone = (err: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "");
+/** The last is a link that leads to itself. */
+const isGone = (err: unknown): boolean =>
+  ["ENOENT", "ENOTDIR", "ELOOP"].includes((err as NodeJS.ErrnoException).code ?? "");
 
-/** What a file holds, as the bytes of a small one, or words that are the same for as long as it does not change. */
-export async function readContent(absPath: string): Promise<Buffer | string> {
+/**
+ * What a file holds, as the bytes of a small one, or words that are the same
+ * for as long as it does not change.
+ *
+ * @param look With `stat` it is the file a link leads to.
+ */
+export async function readContent(absPath: string, look: (path: string) => Promise<Stats> = lstat): Promise<Buffer | string> {
   try {
-    const entry = await lstat(absPath);
+    const entry = await look(absPath);
     return entry.isFile() && entry.size <= HASH_LIMIT ? await readFile(absPath) : `${entry.size}:${entry.mtimeMs}`;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? ABSENT : "unread";
@@ -75,6 +92,12 @@ export function objectsOf(content: Buffer, format: ObjectFormat): string[] {
   return [object, objectId(Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1"), format)];
 }
 
+/** {@link objectsOf} for a file of any size, read through a link; empty for what is no file, undefined for one that cannot be read. */
+export async function objectsOfFile(absPath: string, format: ObjectFormat): Promise<string[] | undefined> {
+  const content = await readContent(absPath, stat);
+  return typeof content === "string" ? objectsOfLarge(absPath, format) : objectsOf(content, format);
+}
+
 /** A file piece by piece. Large pieces: a very large file is read before the build starts. */
 const readPieces = (absPath: string): AsyncIterable<Buffer> => createReadStream(absPath, { highWaterMark: PIECE });
 
@@ -90,10 +113,10 @@ async function* readPlain(absPath: string): AsyncGenerator<Buffer> {
   yield Buffer.from(rest, "latin1");
 }
 
-/** {@link objectsOf} for a file too large to hold in memory; empty for what is no file, undefined for one that cannot be read. */
+/** {@link objectsOfFile} for one too large to hold in memory. */
 export async function objectsOfLarge(absPath: string, format: ObjectFormat): Promise<string[] | undefined> {
   try {
-    const entry = await lstat(absPath);
+    const entry = await stat(absPath);
     if (!entry.isFile()) return [];
     const hash = createHash(format).update(`blob ${entry.size}\0`);
     let lineEnds = 0;
@@ -159,63 +182,104 @@ export async function listFolders(
   return files;
 }
 
-export interface StampedFile {
+export interface StampedFile extends Stamps {
   path: string;
-  stamp: Stamp;
-  isLink: boolean;
 }
 
-/** Size and times of each of `paths` that is a file or a link. */
-export async function stampFiles(root: string, paths: readonly string[], unchecked: Unchecked): Promise<StampedFile[]> {
+/**
+ * The stamp of the file a link leads to. Undefined for anything that is no
+ * regular file, and for a file of the project git does not ignore: that one has
+ * its own rules, also when a link leads to it.
+ */
+async function stampThrough(absPath: string, realRoot: string, isIgnored: (path: string) => boolean): Promise<Stamp | undefined> {
+  try {
+    const entry = await stat(absPath);
+    if (!entry.isFile()) return undefined;
+    const path = relative(realRoot, await realpath(absPath));
+    const names = path.split(sep);
+    // Git's own files are none of the project's. On Windows, one on another drive has an absolute path here.
+    const isOfProject = names[0] !== ".." && !isAbsolute(path) && !names.includes(".git");
+    return isOfProject && !isIgnored(names.join("/")) ? undefined : stampOf(entry);
+  } catch (err) {
+    if (isGone(err)) return undefined;
+    throw err;
+  }
+}
+
+/**
+ * Size and times of each of `paths` that is a file or a link.
+ *
+ * @param isIgnored Whether git ignores a path of the project, for what links lead to.
+ */
+export async function stampFiles(
+  root: string, paths: readonly string[], isIgnored: (path: string) => boolean, unchecked: Unchecked,
+): Promise<StampedFile[]> {
   const files: StampedFile[] = [];
+  const realRoot = await realpath(root);
+  const stampOne = async (path: string): Promise<StampedFile | undefined> => {
+    const absPath = join(root, path);
+    const entry = await lstat(absPath);
+    if (entry.isFile()) return { path, file: stampOf(entry) };
+    if (!entry.isSymbolicLink()) return undefined;
+    const file = await stampThrough(absPath, realRoot, isIgnored).catch(() => {
+      // Its own text still counts.
+      unchecked.set(path, "unreadable");
+      return undefined;
+    });
+    return { path, file, link: stampOf(entry) };
+  };
   for (let at = 0; at < paths.length; at += AT_ONCE) {
-    const found = await Promise.all(paths.slice(at, at + AT_ONCE).map(async (path): Promise<StampedFile | undefined> => {
-      try {
-        const entry = await lstat(join(root, path));
-        if (!entry.isFile() && !entry.isSymbolicLink()) return undefined;
-        const { size, mtimeMs, ctimeMs } = entry;
-        return { path, stamp: { size, mtimeMs, ctimeMs }, isLink: entry.isSymbolicLink() };
-      } catch (err) {
-        // A name that is no UTF-8 cannot be asked for; any other that is gone was deleted this moment.
-        if (!isGone(err) || path.includes("�")) unchecked.set(path, "unreadable");
-        return undefined;
-      }
-    }));
+    const found = await Promise.all(paths.slice(at, at + AT_ONCE).map((path) => stampOne(path).catch((err: unknown) => {
+      // A name that is no UTF-8 cannot be asked for; any other that is gone was deleted this moment.
+      if (!isGone(err) || path.includes("�")) unchecked.set(path, "unreadable");
+      return undefined;
+    })));
     for (const file of found) if (file) files.push(file);
   }
   return files;
 }
 
-/**
- * The objects each file holds, the smallest files first. Undefined for one past
- * `limits`; empty for content that says nothing, and for a file nobody can read.
- */
+/** The objects a path is known by. */
+export interface ReadObjects {
+  /** Of a link's own text. */
+  text?: string;
+  /** Of the file, or of the one a link leads to. Undefined for one past the limits; empty when there is nothing to know it by. */
+  objects?: readonly string[];
+}
+
+/** The object of a link's own text; undefined when it says nothing or cannot be read. */
+export async function objectOfText(absPath: string, format: ObjectFormat): Promise<string | undefined> {
+  const text = await readlink(absPath, { encoding: "buffer" }).catch(() => undefined);
+  return text && isTelling(text) ? objectId(text, format) : undefined;
+}
+
+/** What each of `files` is known by, the smallest read first. */
 export async function readFiles(
   root: string, files: readonly StampedFile[], format: ObjectFormat, limits: ReadingLimits, unchecked: Unchecked,
-): Promise<Map<string, string[] | undefined>> {
-  const objects = new Map<string, string[] | undefined>();
+): Promise<Map<string, ReadObjects>> {
+  const found = new Map<string, ReadObjects>();
   const within: StampedFile[] = [];
   let bytes = 0;
-  for (const file of [...files].sort((a, b) => a.stamp.size - b.stamp.size)) {
-    const { size } = file.stamp;
-    if (size > limits.fileBytes || bytes + size > limits.bytes) {
-      objects.set(file.path, undefined);
-      continue;
-    }
+  const sizeOf = ({ file }: StampedFile): number => file?.size ?? 0;
+  for (const file of [...files].sort((a, b) => sizeOf(a) - sizeOf(b))) {
+    const size = sizeOf(file);
+    found.set(file.path, file.link ? { text: await objectOfText(join(root, file.path), format) } : {});
+    if (size > limits.fileBytes || bytes + size > limits.bytes) continue;
     bytes += size;
     within.push(file);
   }
-  const read = async ({ path, isLink }: StampedFile): Promise<void> => {
+  const read = async ({ path, file }: StampedFile): Promise<void> => {
+    let objects: string[] = [];
     try {
-      const content = isLink ? await readlink(join(root, path), { encoding: "buffer" }) : await readFile(join(root, path));
-      objects.set(path, !isTelling(content) ? [] : isLink ? [objectId(content, format)] : objectsOf(content, format));
+      const content = file && await readFile(join(root, path));
+      if (content && isTelling(content)) objects = objectsOf(content, format);
     } catch (err) {
       if (!isGone(err)) unchecked.set(path, "unreadable");
-      objects.set(path, []);
     }
+    found.get(path)!.objects = objects;
   };
   // Several at a time: a disk takes far longer to find many small files than to read them.
   const waiting = within.values();
   await Promise.all(Array.from({ length: READERS }, async () => { for (const file of waiting) await read(file); }));
-  return objects;
+  return found;
 }

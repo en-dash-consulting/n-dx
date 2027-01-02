@@ -287,7 +287,8 @@ passwords.
   the folder. Save the original in git first; then commit the build's work as
   well, or set it aside and build again. When the agent committed such a copy
   itself, the run fails and names the commit. Content git had before the run
-  does not count. The run record has `unsavedRefusal` then, with the code
+  does not count. A copy is known whatever git does to the line ends of either
+  name. The run record has `unsavedRefusal` then, with the code
   `unsaved-draft-copied` and each copy's `path`, `copyOf` and, when it is in a
   commit, `commit`.
 - n-dx looks at what its commit would hold after the `pre-commit` hooks and
@@ -307,10 +308,14 @@ passwords.
   held does not count, but content only an older one held does. Content of under
   four characters, or `true`, `false` or `null`, does not count.
 - The files in a folder git ignores as a whole count too, those of submodules
-  included, and a link by its own text. For them content an older commit held
-  does not count either: an output folder is often from an older version. Not
-  read are `node_modules`, `site-packages` and folders that are git repositories
-  of their own.
+  included. For them content an older commit held does not count either: an
+  output folder is often from an older version. Not read are `node_modules`,
+  `site-packages` and folders that are git repositories of their own.
+- A link git ignores, by itself or in such a folder, counts by its own text and
+  by what the file it leads to holds, as that file would in its place, also when
+  the file is outside the project. Not read is a link to a folder or to anything
+  else that is no regular file. Not counted is a link to a file of the project
+  that git does not ignore: that file has its own rules.
 - n-dx lists up to 200,000 files in those folders and reads the smallest first,
   up to 16 MB each and 256 MB in all. A larger one is compared when something the
   project would commit has its size, as long as it is as it was. A folder or file
