@@ -4,7 +4,11 @@
  * packages/app/src/ui/needs.ts (with model.ts) for the pages and
  * packages/desktop/src/shared/waiting.ts for the number and where a
  * notification leads. This gives both the same answers.
+ *
+ * The page also tells the window when the Guide covers it, and the window can
+ * ask for it to be uncovered. The names they use are written twice too.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fixture } from "../../packages/app/src/source/fixture.ts";
 import { storeOf } from "../../packages/app/src/source/store.ts";
@@ -49,6 +53,15 @@ const CASES = [
     { claude: { used: 1 }, photos: { stage: "kept" }, search: { holder: "Bo" }, export: { stage: "kept" } }, "try-distance", "limit",
   ],
 ];
+
+it("names a covered page alike in the pages and in the window's preload", () => {
+  const read = (path) => readFileSync(new URL(`../../packages/${path}`, import.meta.url), "utf-8");
+  const pages = read("app/src/frame.ts"), preload = read("desktop/src/preload/dashboard.cts");
+  for (const name of ["data-page-covered", "ndx-uncover-page"]) {
+    expect(pages).toContain(`"${name}"`);
+    expect(preload).toContain(`"${name}"`);
+  }
+});
 
 describe("what waits for the person", () => {
   it.each(CASES)("is the same on the Dock and the pages: %s", async (_name, fields, has, hasNot) => {

@@ -1,5 +1,5 @@
 import { AppMark } from "@graview/primitives";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { brand } from "../domain/brand.js";
 import { Icon } from "./icon.js";
 import { Button, Go } from "./kit.js";
@@ -26,7 +26,7 @@ export function GuideButton() {
   );
 }
 
-const close = () => {
+export const closeGuide = () => {
   session.set({ guide: false });
   document.getElementById(OPENER)?.focus();
 };
@@ -39,7 +39,7 @@ const Ways = ({ ways }: { ways: Way[] }) => (
 );
 
 export function GuidePanel({ shop }: { shop: Shop }) {
-  const { log, narrow } = useSession(), [text, setText] = useState("");
+  const { log, narrow, typed: text } = useSession(), setText = (typed: string) => session.set({ typed });
   const said = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null);
   useEffect(() => field.current?.focus(), []);
   useEffect(() => { if (said.current) said.current.scrollTop = said.current.scrollHeight; }, [log.length]);
@@ -61,7 +61,7 @@ export function GuidePanel({ shop }: { shop: Shop }) {
     <Tag className="nx-guide" aria-label="Guide">
       <header>
         <Icon name="guide" /><Name>Guide</Name>
-        <button type="button" className="icon" aria-label="Close the Guide" onClick={close}><Icon name="close" /></button>
+        <button type="button" className="icon" aria-label="Close the Guide" onClick={closeGuide}><Icon name="close" /></button>
       </header>
       <div className="log" ref={said} role="log" aria-label="What was said" tabIndex={0}>
         {log.length ? null : (

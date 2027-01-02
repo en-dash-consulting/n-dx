@@ -24,7 +24,14 @@ items:
     lastModified: "2026-12-31T20:39:37.985Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1d2f997f-7ef1-486d-b38f-a7827f4b5ce0":
-    lastModified: "2027-01-01T21:56:08.901Z"
+    status: "completed"
+    startedAt: "2027-01-02T06:14:50.913Z"
+    completedAt: "2027-01-02T06:22:56.579Z"
+    endedAt: "2027-01-02T06:22:56.579Z"
+    activeIntervals: [{"end":"2027-01-02T06:22:56.579Z","start":"2027-01-02T06:14:50.913Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The page tells the window through its preload when the Guide covers it, and a pressed notification closes the Guide. Builds that ended before notifications were turned on stay quiet, by the end their records give."
+    lastModified: "2027-01-02T06:22:56.579Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "247130f9-8d07-4e3b-83f1-bfac1eb6b1e9":
     lastModified: "2026-12-31T20:38:43.208Z"
