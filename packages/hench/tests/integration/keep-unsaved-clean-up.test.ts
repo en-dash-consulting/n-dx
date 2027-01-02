@@ -30,6 +30,14 @@ function makeCleanUpDue(): void {
   execFileSync("git", ["hash-object", "-w", "--stdin-paths"], { cwd: p.projectDir, input: paths.join("\n"), stdio: "pipe" });
 }
 
+/** The version of `keep.txt` the person staged three weeks ago is nowhere but in git by now. */
+async function ageStaged(): Promise<void> {
+  const object = p.git("rev-parse", ":keep.txt").trim();
+  p.put("keep.txt", "edited further\n");
+  const old = new Date(Date.now() - THREE_WEEKS_MS);
+  await utimes(join(p.projectDir, ".git/objects", object.slice(0, 2), object.slice(2)), old, old);
+}
+
 /** The build's work is staged beside the person's files; gives back what was unsaved before. */
 async function stageWork() {
   p.leaveUnsavedFiles();
@@ -91,10 +99,7 @@ describe("git's automatic clean-up", () => {
 
   it("leaves a version that is only staged, also an old one", async () => {
     p.leaveUnsavedFiles();
-    const object = p.git("rev-parse", ":keep.txt").trim();
-    p.put("keep.txt", "edited further\n");
-    const old = new Date(Date.now() - THREE_WEEKS_MS);
-    await utimes(join(p.projectDir, ".git/objects", object.slice(0, 2), object.slice(2)), old, old);
+    await ageStaged();
     makeCleanUpDue();
     p.cli.script(p.agent());
 
@@ -104,6 +109,21 @@ describe("git's automatic clean-up", () => {
     expect(p.git("show", ":keep.txt")).toBe("the person's staged edit\n");
     p.git("commit", "-qm", "my own work");
     expect(p.git("show", "HEAD:keep.txt")).toBe("the person's staged edit\n");
+  });
+
+  it.each([
+    ["pre-commit", "git gc -q"], ["post-commit", "git gc -q"],
+    ["pre-commit", "git maintenance run"], ["post-commit", "git maintenance run"],
+  ])("leaves such a version too when a %s hook asks for it with `%s`", async (hook, command) => {
+    const unsavedBefore = await stageWork();
+    await ageStaged();
+    p.hook(hook, `${command} && echo cleaned >> .git/cleaned`);
+
+    await commitStagedWork(unsavedBefore);
+
+    expect(p.read(".git/cleaned")).toBe("cleaned\n");
+    expect(p.git("show", ":keep.txt")).toBe("the person's staged edit\n");
+    await p.end();
   });
 
   it("is turned off beside what the caller set for git, which counts for git and its hooks", async () => {
