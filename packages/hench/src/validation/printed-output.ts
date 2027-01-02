@@ -27,7 +27,7 @@ const KEY_MASK = "[redacted:private-key]";
 
 /**
  * Most characters redacted to check lines, for all outputs together. Bounds the
- * work, which is otherwise up to 7,200 characters for each terminal code.
+ * work, which otherwise grows by thousands of characters for each terminal code.
  */
 const MAX_CHECKED_CHARS = 10_000_000;
 /** What a repeated reading costs, as a share of redacting it: it is only looked up. */
@@ -35,6 +35,8 @@ const REPEAT_COST = 0.1;
 
 /** How much of the line around a space the one-space and two-space readings take. */
 const CHARS_AROUND = 400;
+/** The same for one space on a line with at most {@link ALL_PAIRS_MAX} positions: a URL password can be long. */
+const CHARS_AROUND_ONE = 2_000;
 /** How many positions apart two spaces may be, on a line with more than {@link ALL_PAIRS_MAX}. */
 const PAIR_REACH = 8;
 const ALL_PAIRS_MAX = 40;
@@ -74,6 +76,10 @@ const SPELLED_CODES = /(?<!\\)\\+(?:u001b|u\{1b\}|x1b|0?33|e)\[[0-?]*[ -/]*[@-~]
 const KEY_EDGE = /-----(BEGIN|END)[A-Z ]*PRIVATE ?KEY ?(?:BLOCK)?-----/g;
 const KEY_BODY = /^[A-Za-z0-9+/=]*$/;
 const KEY_HEADER = /^[A-Za-z][A-Za-z0-9-]*: /;
+/** A base64 word this long beside a key's first or last line is key text, whatever stands before it. */
+const KEY_WORD_MIN = 40;
+/** What may differ between the prefixes of two lines: digits, spaces, and diff and code frame marks. */
+const PREFIX_CHANGES = /[\d\s>+-]/g;
 
 /** `line` without what `pattern` matches, which must have no capturing group. */
 function removeCodes(line: PrintedLine, pattern: RegExp): PrintedLine {
@@ -123,11 +129,13 @@ function* readings({ text }: PrintedLine, joins: number[]): Generator<string> {
     yield spaced.slice(from, from + PIECE_CHARS);
   }
 
-  const before = (at: number): string => text.slice(Math.max(0, at - CHARS_AROUND), at);
-  const after = (at: number): string => text.slice(at, at + CHARS_AROUND);
-  for (const at of joins) yield `${before(at)} ${after(at)}`;
+  const before = (at: number, chars = CHARS_AROUND): string => text.slice(Math.max(0, at - chars), at);
+  const after = (at: number, chars = CHARS_AROUND): string => text.slice(at, at + chars);
+  const fewJoins = joins.length <= ALL_PAIRS_MAX;
+  const around = fewJoins ? CHARS_AROUND_ONE : CHARS_AROUND;
+  for (const at of joins) yield `${before(at, around)} ${after(at, around)}`;
 
-  const reach = joins.length <= ALL_PAIRS_MAX ? joins.length : PAIR_REACH;
+  const reach = fewJoins ? joins.length : PAIR_REACH;
   for (let i = 0; i < joins.length; i++) {
     for (let j = i + 1; j < joins.length && j <= i + reach; j++) {
       yield `${before(joins[i])} ${text.slice(joins[i], joins[j])} ${after(joins[j])}`;
@@ -190,6 +198,45 @@ function checkLines(outputs: PrintedLine[][], context: string): CheckedLines[] {
   return checked;
 }
 
+/** `text` without the quotes, commas, spaces and printed line breaks around it. */
+function unquoted(text: string): string {
+  let end = text.length;
+  // Not a pattern that ends in `$`: on a long run of quotes that is quadratic.
+  for (;;) {
+    if (/["'`,\s]/.test(text.charAt(end - 1))) end--;
+    else if (/^\\[nr]$/.test(text.slice(Math.max(0, end - 2), end))) end -= 2;
+    else break;
+  }
+  return text.slice(0, end).replace(/^["'`\s]+/, "");
+}
+
+/**
+ * What a line may hold of a key: all of it, and what follows a prefix like the
+ * one before the dashes of the key's first or last line.
+ */
+function keyTexts(line: string, prefix: string): string[] {
+  const texts = [unquoted(line)];
+  // Padded, as an empty line may have lost the space that ends its prefix.
+  const own = line.padEnd(prefix.length).slice(0, prefix.length);
+  if (own.replace(PREFIX_CHANGES, "") === prefix.replace(PREFIX_CHANGES, "")) {
+    texts.push(unquoted(line.slice(prefix.length)));
+  }
+  // A line number can have more or fewer digits than the one beside it.
+  const numbered = /^(\D*)\d+(\D*)$/.exec(prefix);
+  const head = numbered?.[1].trimEnd() ?? "";
+  if (numbered && line.startsWith(head)) {
+    const rest = line.slice(head.length).replace(/^\s*\d+/, "");
+    if (rest.startsWith(numbered[2])) texts.push(unquoted(rest.slice(numbered[2].length)));
+  }
+  return texts;
+}
+
+/** Whether the last word of a line is long enough to be key text by itself. */
+function endsInKeyText(line: string): boolean {
+  const word = unquoted(unquoted(line).split(/\s/).at(-1) ?? "");
+  return word.length >= KEY_WORD_MIN && KEY_BODY.test(word);
+}
+
 /**
  * Lines with each private key replaced by one mask, whole lines at a time. A
  * key that lost its first or last line, because the command was killed or the
@@ -197,12 +244,19 @@ function checkLines(outputs: PrintedLine[][], context: string): CheckedLines[] {
  */
 function maskKeys(lines: PrintedLine[]): PrintedLine[] {
   const edges = lines.flatMap(({ text }, line) =>
-    [...text.matchAll(KEY_EDGE)].map((match) => ({ line, begins: match[1] === "BEGIN" })));
+    [...text.matchAll(KEY_EDGE)].map((match) => ({
+      line,
+      begins: match[1] === "BEGIN",
+      prefix: text.slice(0, match.index).replace(SPELLED_CODES, ""),
+    })));
   if (edges.length === 0) return lines;
 
-  const plain = (i: number): string => lines[i].text.replace(SPELLED_CODES, "").trim();
-  const isBody = (i: number): boolean => KEY_BODY.test(plain(i));
-  const isHeader = (i: number): boolean => KEY_HEADER.test(plain(i));
+  const plain = (i: number): string => lines[i].text.replace(SPELLED_CODES, "");
+  const isBlank = (i: number, prefix: string): boolean => keyTexts(plain(i), prefix).includes("");
+  const isHeader = (i: number, prefix: string): boolean =>
+    keyTexts(plain(i), prefix).some((text) => KEY_HEADER.test(text));
+  const isBody = (i: number, prefix: string): boolean =>
+    keyTexts(plain(i), prefix).some((text) => KEY_BODY.test(text)) || endsInKeyText(plain(i));
 
   const out: PrintedLine[] = [];
   /** The first line not yet written or masked. */
@@ -218,7 +272,7 @@ function maskKeys(lines: PrintedLine[]): PrintedLine[] {
   };
 
   for (let e = 0; e < edges.length; e++) {
-    const { line, begins } = edges[e];
+    const { line, begins, prefix } = edges[e];
     const following = edges[e + 1];
     if (begins && following && !following.begins) {
       mask(line, following.line);
@@ -228,14 +282,14 @@ function maskKeys(lines: PrintedLine[]): PrintedLine[] {
       let to = line + 1;
       // A blank line ends the headers; without one they are other output.
       let blank = to;
-      while (blank < end && isHeader(blank)) blank++;
-      if (blank < end && plain(blank) === "") to = blank;
-      while (to < end && isBody(to)) to++;
+      while (blank < end && isHeader(blank, prefix)) blank++;
+      if (blank < end && isBlank(blank, prefix)) to = blank;
+      while (to < end && isBody(to, prefix)) to++;
       mask(line, to - 1);
     } else {
       let from = line;
-      while (from > next && isBody(from - 1)) from--;
-      if (from < line && plain(from) === "") while (from > next && isHeader(from - 1)) from--;
+      while (from > next && isBody(from - 1, prefix)) from--;
+      if (from < line && isBlank(from, prefix)) while (from > next && isHeader(from - 1, prefix)) from--;
       mask(from, line);
     }
   }

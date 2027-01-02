@@ -393,7 +393,7 @@ describe("terminal codes in the output of a failed test command", () => {
       .join("\n");
     const joined = `Uploading 100\x1b[0m--token ${BODY}`;
     const reason = await reasonFor({ stdout: `${joined}\n${key}\n${joined}\nafter` });
-        expect(reason.split("\nstdout:\n")[1].split("\n").map((line) => line.trim())).toEqual([
+    expect(reason.split("\nstdout:\n")[1].split("\n").map((line) => line.trim())).toEqual([
       LEFT_OUT,
       "[redacted:private-key]",
       LEFT_OUT,
@@ -498,6 +498,14 @@ describe("terminal codes in the output of a failed test command", () => {
     }
   });
 
+  it.each([200, 400, 1_500])("do not hide a URL password of %i characters joined to text and split once", (length) => {
+    const body = "Qz7".repeat(length).slice(0, length);
+    for (const at of [1, Math.floor(length / 3), Math.floor((2 * length) / 3), length - 1]) {
+      const line = `step_1\x1b[33mhttps://user:${body.slice(0, at)}\x1b[1m${body.slice(at)}@host.test/`;
+      expect(cleanOutputs([`before\n${line}\nafter`])[0].text, `split at ${at}`).toBe(`before\n${LEFT_OUT}\nafter`);
+    }
+  });
+
   it.each([
     ["before it", `step_1\x1b[33m${AWS_SECRET}`],
     ["after it", `${AWS_SECRET}\x1b[2K\x1b[1GDone`],
@@ -576,8 +584,12 @@ describe("terminal codes in the output of a failed test command", () => {
 
       // Longer than the text taken around one or two spaces.
       for (let n = 0; n < 50; n++) {
-        const line = `step_1${code()}https://user:${chars(500 + upTo(1_000))}@host.test/`;
-        expect(cleanOutputs([line])[0].text, JSON.stringify(line)).toBe(LEFT_OUT);
+        const password = chars(500 + upTo(1_000));
+        const early = 1 + upTo(100);
+        for (const body of [password, `${password.slice(0, early)}${code()}${password.slice(early)}`]) {
+          const line = `step_1${code()}https://user:${body}@host.test/`;
+          expect(cleanOutputs([line])[0].text, JSON.stringify(line)).toBe(LEFT_OUT);
+        }
       }
     });
   });
@@ -657,6 +669,37 @@ describe("a private key in the output of a failed test command", () => {
       expect(await savedError(reason)).toBe(reason);
     }
   });
+
+  it.each<[string, (line: string, i: number) => string]>([
+    ["pytest's diff", (line) => `E   + ${line}`],
+    ["a diff", (line) => `- ${line}`],
+    ["padded line numbers", (line, i) => `${String(i + 8).padStart(4)} | ${line}`],
+    ["line numbers", (line, i) => `${i + 8} | ${line}`],
+    ["line numbers without spaces", (line, i) => `${i + 8}|${line}`],
+    ["a code frame", (line, i) => `${i === 0 ? ">" : " "} ${i + 10} | ${line}`],
+    ["a stream name", (line) => `[stdout] ${line}`],
+    ["a quote", (line) => `"${line}`],
+    ["quotes", (line) => `'${line}\\n',`],
+    ["spaces lost at the end", (line) => `E   + ${line}`.trimEnd()],
+  ])("shows none of its text when it is cut short and its lines have a prefix: %s", async (_name, print) => {
+    for (const key of [[BEGIN, ...BODY], [BEGIN, ...HEADERS, ...BODY], [...BODY, END], [...HEADERS, ...BODY, END]]) {
+      for (const beside of ["Error: no key", print("c d", 20)]) {
+        const reason = await reasonFor({ stdout: ["a b", ...key.map(print), beside].join("\n") });
+        expect(reason.split("\nstdout:\n")[1]).toBe(`a b\n${MASK}\n${beside}`);
+        expect(await savedError(reason)).toBe(reason);
+      }
+    }
+  });
+
+  it("shows none of its long lines when their prefix is not like that of the first", async () => {
+    const reason = await reasonFor({ stdout: `E   Failed: ${BEGIN}\nE     ${BODY[0]}\nE     at a b` });
+    expect(reason).toContain(`\nstdout:\n${MASK}\nE     at a b`);
+  });
+
+  it("leaves a line beside it that is as short as the prefix", async () => {
+    const reason = await reasonFor({ stdout: `E   + ${BEGIN}\nE   + ${BODY[0]}\nafter:\nDone: x` });
+    expect(reason).toContain(`\nstdout:\n${MASK}\nafter:\nDone: x`);
+  });
 });
 
 describe("the command repeated in the output of a failed test command", () => {
@@ -699,6 +742,69 @@ describe("the command repeated in the output of a failed test command", () => {
     "> a quote of one line, with \"text\"",
   ])("leaves other lines whole: %j", async (stdout) => {
     expect(await shownOf(stdout)).toBe(stdout);
+  });
+
+  it.each(["dummysecret99", '"dummysecret99"', "'dummysecret99'"])("does not show an echoed value: %s", async (value) => {
+    const command = `npm test -- ${value}`;
+    for (const printed of ["dummysecret99", '"dummysecret99"', "x dummysecret99 && y"]) {
+      const shown = printed.startsWith("x") ? "node fixture.js x …" : "node fixture.js …";
+      for (const banner of ["> app@1.0.0 test", "> @scope/app@1.0.0 test /some where/app", "> test"]) {
+        expect(await shownOf(`${banner}\n> node fixture.js ${printed}`, command)).toBe(`${banner}\n> ${shown}`);
+      }
+      // yarn and bun
+      expect(await shownOf(`$ node fixture.js ${printed}`, command)).toBe(`$ ${shown}`);
+    }
+  });
+
+  it.each([
+    ["a word", "npm test -- hunter", "$ node fixture.js hunter", "$ node fixture.js …"],
+    ["after a code for a space", "npm test -- hunter", "$ node fixture.js\x1b[1Chunter", "$ node fixture.js …"],
+    ["a part of another word", "npm test -- fix", "$ node fixture.js prefix", "$ node fixture.js prefix"],
+  ])("cuts an echoed command at a value, whatever it looks like: %s", async (_name, command, stdout, shown) => {
+    expect(await shownOf(stdout, command)).toBe(shown);
+  });
+
+  it.each([
+    [
+      "npm test -- --auth-key 'dummy_token_1234'",
+      "[\n  '--auth-key',\n  'dummy_token_1234'\n]",
+      "[\n  ' …\n  ' …\n]",
+    ],
+    ["npm test -- dummysecret99", "Unknown argument: dummysecret99", "Unknown argument: …"],
+    ["npm test -- --key=dummysecret99", "Unknown argument: dummysecret99", "Unknown argument: …"],
+    ["npm test -- -pdummysecret99", "Unknown argument: dummysecret99", "Unknown argument: …"],
+    ["make KEY=dummysecret99", "got dummysecret99", "got …"],
+    ["npm test -- dummysecret99==", "got dummysecret99==", "got …"],
+    [String.raw`npm test -- dummy\$secret99`, "got dummy$secret99", "got …"],
+    ["API_KEY=dummysecret99 npm test", "got dummysecret99", "got …"],
+    ["sh -c 'node x.js dummysecret99'", "got dummysecret99", "got …"],
+    ['npm test -- -H "X-Key: dummysecret99"', "got 'X-Key: dummysecret99'", "got 'X-Key: …"],
+  ])("does not show a value that looks like a secret, in %s", async (command, stdout, shown) => {
+    expect(await shownOf(stdout, command)).toBe(shown);
+  });
+
+  it.each([
+    ["with the value after it", "npm test -- -p hunter", "ran x -p hunter", "ran x …"],
+    ["with the value attached", "npm test -- -phunter", "ran x -phunter", "ran x …"],
+    ["of a nested command", "sh -c 'x -p hunter'", "+ y -p hunter", "+ y …"],
+    ["that the shell fills in", "npm test -- -p $DUMMY", "ran x -p hunter", "ran x …"],
+    ["that the shell fills in, quoted", 'npm test -- -p "a$DUMMY"', "ran x -p hunter", "ran x …"],
+    ["that the shell fills in, attached", "npm test -- -p$DUMMY", "ran x -phunter", "ran x …"],
+  ])("cuts at a short flag %s", async (_name, command, stdout, shown) => {
+    expect(await shownOf(stdout, command)).toBe(shown);
+  });
+
+  it.each([
+    ['npx vitest run -t "adds numbers"', "✓ src/a.test.ts > adds numbers\nFAIL > accepts -t as a short flag"],
+    ['npx vitest run -t "adds 2 numbers"', "✓ src/a.test.ts > adds 2 numbers"],
+    ["npx vitest run -t login", "FAIL src/login.test.ts > accepts -t as a short flag\nmissing -t"],
+    ["npx vitest run --root . tests/unit/login2fa.test.ts", "FAIL tests/unit/login2fa.test.ts:12"],
+    ["npx vitest run --reporter verbose", "a verbose line"],
+    ["CI=1 npm test -- x", "$ node fixture.js 1"],
+    ["npm test -- -t '$DUMMY'", "accepts -t x"],
+    [COMMAND, '1,2c1,2\n> first line\n> expected(5) but got(6)\n> and "more"\n---'],
+  ])("leaves lines whole that repeat no secret of %s", async (command, stdout) => {
+    expect(await shownOf(stdout, command)).toBe(stdout);
   });
 
   it("leaves a line whole when the command has no hidden flag", async () => {

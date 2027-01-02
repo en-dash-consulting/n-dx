@@ -77,11 +77,11 @@ const PLAIN_WORD = /(?!-|[\w@%+,./-]*:[\w@%+:,./-]+@)[\w@%+:,./-]+(?=\s|;|&&|\||
 const OPERATOR = /&&|\|\||;|\|/y;
 
 /**
- * The plain words that open a command, and the rest of it. An allowlist, because
- * a credential can sit behind any flag, inside quotes or in an assignment, where
- * no redaction rule can find them all.
+ * The plain words that open a command, the assignments skipped between them, and
+ * the rest of it. An allowlist, because a credential can sit behind any flag,
+ * inside quotes or in an assignment, where no redaction rule can find them all.
  */
-function openingWords(command: string): { words: string; rest: string } {
+function openingWords(command: string): { words: string; assignments: string; rest: string } {
   const text = command.trim();
   let at = 0;
   const take = (pattern: RegExp): string | undefined => {
@@ -92,11 +92,17 @@ function openingWords(command: string): { words: string; rest: string } {
   };
 
   let words = "";
+  let assignments = "";
   let operator = "";
   // True until the command being read has its first word: assignments may still come.
   let opening = true;
   while (at < text.length) {
-    if (take(/\s+/y) || (opening && take(ASSIGNMENT))) continue;
+    if (take(/\s+/y)) continue;
+    const assignment = opening && take(ASSIGNMENT);
+    if (assignment) {
+      assignments += `${assignment} `;
+      continue;
+    }
     const word = take(PLAIN_WORD);
     if (word) {
       words += operator + (words ? " " : "") + word;
@@ -109,7 +115,7 @@ function openingWords(command: string): { words: string; rest: string } {
     operator = next === ";" ? next : ` ${next}`;
     opening = true;
   }
-  return { words, rest: text.slice(at) };
+  return { words, assignments, rest: text.slice(at) };
 }
 
 /** The failed command as the reason names it, with "…" for what is left out. */
@@ -120,42 +126,142 @@ function nameCommand(command: string): string {
   return `\`${redactSecrets(words)}${rest && " …"}\``;
 }
 
-/** A line of a code frame, `> 12 | expect(x)`, which is not an echoed command. */
-const CODE_FRAME = /^> +\d+ +\|/;
+/** One word of a shell command, with its quoted parts. */
+const SHELL_WORD = /(?:"(?:[^"\\]|\\[^])*"|'[^']*'|\\[^]|[^\s\\;&|<>()])+/g;
+/** A part of such a word: in double quotes, in single quotes, escaped, or one bare character. */
+const WORD_PART = /"((?:[^"\\]|\\[^])*)"|'([^']*)'|\\([^])|[^]/g;
+
+/** A shell word as the command receives it, and whether the shell fills in part of it. */
+function readWord(word: string): { text: string; filled: boolean } {
+  let filled = false;
+  const text = word.replace(WORD_PART, (part: string, double?: string, single?: string, escaped?: string) => {
+    const literal = single ?? escaped;
+    if (literal !== undefined) return literal;
+    if (/[$`]/.test((double ?? part).replace(/\\[^]/g, ""))) filled = true;
+    return double?.replace(/\\(["\\$`])/g, "$1") ?? part;
+  });
+  return { text, filled };
+}
+
+/** What the hidden part of a command holds that its output may repeat. */
+interface HiddenParts {
+  /** Literal values: words that are not flags, and what a flag or a name holds. */
+  values: Set<string>;
+  /** Flags with one dash, as written and by their first letter alone. */
+  shortFlags: Set<string>;
+  /** Flags with one dash whose value the shell fills in, and whether it is attached to the flag. */
+  filledFlags: Map<string, boolean>;
+}
+
+/** Long, with a letter and a digit, and not a path, a file name or the words of a test name. */
+function looksSecret(value: string): boolean {
+  return value.length >= 8 && /[A-Za-z]/.test(value) && /\d/.test(value) && !/[/.\s]/.test(value);
+}
+
+function hiddenParts(command: string): HiddenParts {
+  const values = new Set<string>();
+  const shortFlags = new Set<string>();
+  const filledFlags = new Map<string, boolean>();
+  const addValue = (value: string): void => {
+    if (/[A-Za-z0-9]/.test(value)) values.add(value);
+  };
+
+  /** The word before this one, when it was a flag with one dash and no value. */
+  let flagBefore: string | undefined;
+  for (const [word] of command.matchAll(SHELL_WORD)) {
+    const { text, filled } = readWord(word);
+    const flag = /^-[A-Za-z][\w-]*/.exec(text)?.[0];
+    if (flag) shortFlags.add(flag).add(flag.slice(0, 2));
+    if (filled) {
+      if (flag) filledFlags.set(flag, text.charAt(flag.length) !== "=");
+      else if (flagBefore) filledFlags.set(flagBefore, false);
+    } else {
+      // `NAME=value` or `--flag=value`, but not the `=` that ends base64.
+      const assigned = /^[\w.-]+=(?=[^=])([^]*)$/.exec(text)?.[1];
+      if (assigned !== undefined) addValue(assigned);
+      else if (flag) addValue(text.slice(2));
+      else if (!text.startsWith("--")) addValue(text);
+    }
+    if (/\s/.test(text)) {
+      // Quoted text can be a command, as for `sh -c`, or hold a secret among other words.
+      const isCommand = /(?:^|\s)--?[A-Za-z]/.test(text);
+      const inner = hiddenParts(text);
+      for (const value of inner.values) if (isCommand || looksSecret(value)) values.add(value);
+      for (const name of inner.shortFlags) shortFlags.add(name);
+      for (const [name, attached] of inner.filledFlags) filledFlags.set(name, attached);
+    }
+    flagBefore = flag === text ? flag : undefined;
+  }
+  return { values, shortFlags, filledFlags };
+}
+
+/**
+ * The line npm and pnpm print before the command: `> name@version script`, with
+ * the directory after it from pnpm, or `> script` for a package without a name.
+ */
+const PACKAGE_BANNER = /^> (?:\S{1,214}@(?:\d\S{0,255})? \S+(?: (?:\/|[A-Za-z]:[\\/]).*)?|\S+)$/;
 
 /**
  * Shortens printed lines that repeat the command, whose name leaves out what
- * may be a credential: the commands a runner echoes, and any line from the
- * first flag that the name leaves out.
+ * may be a credential. A command that a runner echoes is cut where its own name
+ * would be, and at the first value the name leaves out. Any other line is cut at
+ * a long flag the name leaves out, at a short one with a value after it, and at
+ * a value that looks like a secret.
  */
 function commandShortener(command: string): (line: PrintedLine, previous: string) => PrintedLine {
-  const flags = [...new Set(openingWords(command).rest.match(/(?<![\w-])--?[A-Za-z][\w-]*/g))];
-  // Longest first, as one may open another.
-  const anyFlag = flags.length > 0 && new RegExp(flags.sort((a, b) => b.length - a.length).join("|"), "g");
+  const { assignments, rest: hidden } = openingWords(command);
+  const { values, shortFlags, filledFlags } = hiddenParts(hidden);
+  // No runner echoes assignments, so the `1` of `CI=1` is nothing to look for.
+  const secrets = [...values, ...hiddenParts(assignments).values].filter(looksSecret);
+  const longFlags = new Set(hidden.match(/(?<![\w-])--[A-Za-z][\w-]*/g));
 
   return (line, previous) => {
     const { text, positions } = line;
-    // npm and pnpm print the package on one "> " line and the command on the next.
-    if (text.startsWith("$ ") || (text.startsWith("> ") && previous.startsWith("> ") && !CODE_FRAME.test(text))) {
-      const { words, rest } = openingWords(text.slice(2));
-      return { ...line, shown: text.slice(0, 2) + words + (rest && (words ? " …" : "…")) };
-    }
-    if (!anyFlag) return line;
-
     let codes: Set<number> | undefined;
     /** A word starts or ends here: at other text, or where a terminal code may have stood for a space. */
     const isEdge = (at: number): boolean =>
       !/[\w-]/.test(text.charAt(at)) || !/[\w-]/.test(text.charAt(at - 1)) || (codes ??= new Set(positions)).has(at);
-    for (const { 0: flag, index } of text.matchAll(anyFlag)) {
-      const end = index + flag.length;
-      if (!isEdge(index) || !isEdge(end)) continue;
-      // A short flag can hold its value: `-pSECRET`.
-      const holdsValue = /^-[^-]./.test(flag);
-      if (!holdsValue && text.slice(end).trim() === "") continue;
-      const kept = text.slice(0, index).trimEnd();
-      return { text: kept, positions: positions.filter((at) => at < index), shown: kept ? `${kept} …` : "…" };
+    const isWord = (at: number, end: number): boolean => isEdge(at) && isEdge(end);
+
+    let cut = text.length;
+    /** Moves the cut to the first `part` that `counts`, given where it starts and ends. */
+    const cutAt = (part: string, counts: (at: number, end: number) => boolean, from = 0): void => {
+      for (let at = text.indexOf(part, from); at !== -1 && at < cut; at = text.indexOf(part, at + 1)) {
+        if (counts(at, at + part.length)) cut = at;
+      }
+    };
+    for (const secret of secrets) cutAt(secret, () => true);
+
+    if (text.startsWith("$ ") || (text.startsWith("> ") && PACKAGE_BANNER.test(previous.trimEnd()))) {
+      for (const value of values) cutAt(value, isWord, 2);
+      const { words, rest } = openingWords(text.slice(2, cut));
+      const leftOut = rest !== "" || cut < text.length;
+      return { ...line, shown: text.slice(0, 2) + words + (leftOut ? (words ? " …" : "…") : "") };
     }
-    return line;
+
+    const hasMore = (end: number): boolean => text.slice(end).trim() !== "";
+    for (const flag of longFlags) cutAt(flag, (at, end) => isWord(at, end) && hasMore(end));
+    for (const [flag, attached] of filledFlags) {
+      cutAt(flag, (at, end) => isEdge(at) && (attached || isEdge(end)) && hasMore(end));
+    }
+    if (shortFlags.size > 0) {
+      /** Where the last value on this line starts. */
+      let lastValue = -1;
+      for (const value of values) {
+        let at = text.lastIndexOf(value);
+        while (at > lastValue && !isWord(at, at + value.length)) at = at === 0 ? -1 : text.lastIndexOf(value, at - 1);
+        lastValue = Math.max(lastValue, at);
+      }
+      const holdsValue = (end: number): boolean =>
+        [...values].some((value) => text.startsWith(value, end) && isEdge(end + value.length));
+      for (const flag of shortFlags) {
+        cutAt(flag, (at, end) => isEdge(at) && ((isEdge(end) && lastValue >= end) || holdsValue(end)));
+      }
+    }
+
+    if (cut === text.length) return line;
+    const kept = text.slice(0, cut).trimEnd();
+    return { text: kept, positions: positions.filter((at) => at < cut), shown: kept ? `${kept} …` : "…" };
   };
 }
 
