@@ -1,5 +1,13 @@
 # @n-dx/graview-face
 
+## 1.0.5
+
+### Patch Changes
+
+- [#1315](https://github.com/en-dash-consulting/n-dx/pull/1315) [`986d303`](https://github.com/en-dash-consulting/n-dx/commit/986d303cf029a56715ec02c368ca201d0c287630) Thanks [@ryrykeith](https://github.com/ryrykeith)! - Dependency updates with no intended behavior change.
+  
+  `@anthropic-ai/sdk` ^1.24.0 → ^1.25.0 (llm-client, hench) and `vite` ^8.4.5 → ^8.4.6 (graview-face).
+
 ## 1.0.4
 
 ### Patch Changes

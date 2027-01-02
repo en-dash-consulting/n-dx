@@ -1,5 +1,15 @@
 # @n-dx/graview
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies [[`6f07567`](https://github.com/en-dash-consulting/n-dx/commit/6f075678b3a98b9462bf2005f9edf8d06b51e3ca), [`4492a71`](https://github.com/en-dash-consulting/n-dx/commit/4492a713991d2e7d33396470c8ee90fa6ea9c9a9), [`36ff7fd`](https://github.com/en-dash-consulting/n-dx/commit/36ff7fdedf526a9ddbcf190d7bc79c5e921ee90c), [`986d303`](https://github.com/en-dash-consulting/n-dx/commit/986d303cf029a56715ec02c368ca201d0c287630), [`e9b0880`](https://github.com/en-dash-consulting/n-dx/commit/e9b08808de420e68f2b8a153e0f9d4ee0d75b5a5), [`0cbde5f`](https://github.com/en-dash-consulting/n-dx/commit/0cbde5f4db3434802c03be6a77449566a419b238), [`457c887`](https://github.com/en-dash-consulting/n-dx/commit/457c887ef49bd9c1950a3862e972e77fe5f7ec31), [`ab27c3a`](https://github.com/en-dash-consulting/n-dx/commit/ab27c3aa6d2c23ab16949b104e051bdec0bf9cf3), [`cd1b12e`](https://github.com/en-dash-consulting/n-dx/commit/cd1b12ed2b1437a31493aa3e2e6df188931c8db0), [`c6fb2ec`](https://github.com/en-dash-consulting/n-dx/commit/c6fb2ec3585a239426f5d3132d97f85240f95a5d), [`d714813`](https://github.com/en-dash-consulting/n-dx/commit/d714813b6218d8991d608d23237cff96ec0597ad)]:
+  - @n-dx/hench@1.0.5
+  - @n-dx/llm-client@1.0.5
+  - @n-dx/rex@1.0.5
+  - @n-dx/sourcevision@1.0.5
+
 ## 1.0.4
 
 ### Patch Changes

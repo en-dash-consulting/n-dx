@@ -1,5 +1,48 @@
 # @n-dx/core
 
+## 1.0.5
+
+### Patch Changes
+
+- [#1314](https://github.com/en-dash-consulting/n-dx/pull/1314) [`ab27c3a`](https://github.com/en-dash-consulting/n-dx/commit/ab27c3aa6d2c23ab16949b104e051bdec0bf9cf3) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx` commands and the dashboard server no longer stop at startup when they inherit an `NDX_PARENT_PID` naming a finished process while the program that started them is still running.
+  
+  This happened only to a process started with a Node IPC channel, such as through `fork()`. An open channel now proves the real starter may be alive, so the stale pid is ignored and only the channel closing stops the process. A process with such a channel whose starter died while it was still loading still stops itself and its children if the starter's pid no longer answers. If the pid still answers, it stops only when the starter also marked the channel as its own in `NDX_PARENT_CHANNEL`.
+
+- [#1311](https://github.com/en-dash-consulting/n-dx/pull/1311) [`9dc5a9d`](https://github.com/en-dash-consulting/n-dx/commit/9dc5a9d9a8674d0e7917866d11a8f0c2ca4990f6) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx start --here --background` names the port the new dashboard really uses when it moves past another project's dashboard.
+  
+  Before, it could name a port that another process took before the server started, while the URL below it named the right one. The line is now printed once the server is listening. If the server fails to start, the output still says why it moved. The warning about a taken port no longer calls a port `ndx` picked itself the requested one.
+
+- [#1311](https://github.com/en-dash-consulting/n-dx/pull/1311) [`5585a57`](https://github.com/en-dash-consulting/n-dx/commit/5585a573c319a3be63ed6168b889a5491d954b77) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx start --here --background` says which port and PID the dashboard runs on when it cannot write its PID file.
+  
+  The command still fails with the write error. Before, that error was all it printed, although the server was already running and `ndx start stop` could not find it.
+
+- [#1311](https://github.com/en-dash-consulting/n-dx/pull/1311) [`5585a57`](https://github.com/en-dash-consulting/n-dx/commit/5585a573c319a3be63ed6168b889a5491d954b77) Thanks [@ryrykeith](https://github.com/ryrykeith)! - `ndx start --here` no longer moves the dashboard to a port that browsers refuse to open, such as 6000.
+  
+  With port 5999 taken, it moved to 6000, and the link it printed failed in every browser. It now takes the next free port that browsers open, here 6001. A port you choose with `--port` or `web.port` is still used as given.
+
+- [#1314](https://github.com/en-dash-consulting/n-dx/pull/1314) [`cd1b12e`](https://github.com/en-dash-consulting/n-dx/commit/cd1b12ed2b1437a31493aa3e2e6df188931c8db0) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On Windows, `ndx` now warns that the process tree may still be running when `taskkill` fails to stop a command.
+  
+  A `taskkill /T /F` that exits non-zero while the command is still running means the tree walk failed, and the fallback targets only the direct child. `@n-dx/llm-client`'s `terminateProcessTree` now reports that kill as incomplete, naming taskkill and its exit code, and `ndx`'s own shutdown prints the same warning. A non-zero exit after the command had already exited is taskkill's usual "process not found" race and still counts as a complete kill.
+
+- [#1314](https://github.com/en-dash-consulting/n-dx/pull/1314) [`c6fb2ec`](https://github.com/en-dash-consulting/n-dx/commit/c6fb2ec3585a239426f5d3132d97f85240f95a5d) Thanks [@ryrykeith](https://github.com/ryrykeith)! - On macOS and Linux, a dashboard server or its `sv analyze` run now shuts down cleanly when its starter is killed, instead of crashing the next time it prints.
+  
+  The starter held the reading ends of the process's stdout and stderr, so after it died a write failed with `EPIPE` and the process exited with code 1. A process that watches its starter now ignores `EPIPE` on its own two streams. The server finishes its graceful shutdown. A running analysis stops its child processes, records that it was stopped and exits with code 143. On Windows the server and the analysis are force-stopped along with their child processes, so neither shutdown runs there.
+  
+  The agent process (`hench`) under `ndx work` is not covered. `ndx` itself watches the dashboard and ignores `EPIPE`, but `hench` writes to the same broken pipes through inherited output and can still crash before it records the run as cancelled.
+  
+  Any other output error still surfaces as before, and a process that watches nothing is unchanged.
+
+- [#1314](https://github.com/en-dash-consulting/n-dx/pull/1314) [`d714813`](https://github.com/en-dash-consulting/n-dx/commit/d714813b6218d8991d608d23237cff96ec0597ad) Thanks [@ryrykeith](https://github.com/ryrykeith)! - An `ndx work` or `sv analyze` run started by the dashboard now stops if the dashboard dies while the run is still loading, instead of sometimes running forever.
+  
+  A dead starter's process id can still answer: on macOS and Linux until its own parent collects it, and on Windows once another process reuses the id. The child took that as a sign the id was inherited from elsewhere and stopped watching. n-dx's own Node launchers, which give the child an IPC channel, now also mark it as theirs by setting `NDX_PARENT_CHANNEL` to the same pid as `NDX_PARENT_PID`. A marked child, a dashboard server included, treats that channel's close as the starter's death whatever the id says. Without the mark, a child whose starter died during loading keeps running if the id still answers. Servers started by hand, by `ndx start` or by the hub are unaffected.
+- Updated dependencies [[`6f07567`](https://github.com/en-dash-consulting/n-dx/commit/6f075678b3a98b9462bf2005f9edf8d06b51e3ca), [`4492a71`](https://github.com/en-dash-consulting/n-dx/commit/4492a713991d2e7d33396470c8ee90fa6ea9c9a9), [`36ff7fd`](https://github.com/en-dash-consulting/n-dx/commit/36ff7fdedf526a9ddbcf190d7bc79c5e921ee90c), [`986d303`](https://github.com/en-dash-consulting/n-dx/commit/986d303cf029a56715ec02c368ca201d0c287630), [`e9b0880`](https://github.com/en-dash-consulting/n-dx/commit/e9b08808de420e68f2b8a153e0f9d4ee0d75b5a5), [`0cbde5f`](https://github.com/en-dash-consulting/n-dx/commit/0cbde5f4db3434802c03be6a77449566a419b238), [`4a28837`](https://github.com/en-dash-consulting/n-dx/commit/4a28837bb776902ebeb4d7405bc68894e66bd13f), [`9dc5a9d`](https://github.com/en-dash-consulting/n-dx/commit/9dc5a9d9a8674d0e7917866d11a8f0c2ca4990f6), [`457c887`](https://github.com/en-dash-consulting/n-dx/commit/457c887ef49bd9c1950a3862e972e77fe5f7ec31), [`ab27c3a`](https://github.com/en-dash-consulting/n-dx/commit/ab27c3aa6d2c23ab16949b104e051bdec0bf9cf3), [`cd1b12e`](https://github.com/en-dash-consulting/n-dx/commit/cd1b12ed2b1437a31493aa3e2e6df188931c8db0), [`c6fb2ec`](https://github.com/en-dash-consulting/n-dx/commit/c6fb2ec3585a239426f5d3132d97f85240f95a5d), [`d714813`](https://github.com/en-dash-consulting/n-dx/commit/d714813b6218d8991d608d23237cff96ec0597ad), [`d2ed0cd`](https://github.com/en-dash-consulting/n-dx/commit/d2ed0cd89390d71616edd1164e0bfda78a850d43), [`394bb14`](https://github.com/en-dash-consulting/n-dx/commit/394bb14f7faed419165b7628e2fcf5459dc8a7c9)]:
+  - @n-dx/hench@1.0.5
+  - @n-dx/llm-client@1.0.5
+  - @n-dx/rex@1.0.5
+  - @n-dx/web@1.0.5
+  - @n-dx/graview@1.0.5
+  - @n-dx/sourcevision@1.0.5
+
 ## 1.0.4
 
 ### Patch Changes

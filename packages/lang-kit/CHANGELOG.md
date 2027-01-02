@@ -1,5 +1,9 @@
 # @n-dx/lang-kit
 
+## 1.0.5
+
+No changes in this release.
+
 ## 1.0.4
 
 ### Patch Changes
