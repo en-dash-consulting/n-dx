@@ -121,7 +121,7 @@ describe("before a build", () => {
     const { files } = no(await p.act("build-now", { id })).canSave!;
     expect(files.map(({ path }) => path).sort()).toEqual(["keep.txt", "logo.png"]);
     const reply = no(await save(id, files));
-    expect(reply.said).toMatch(/^keep\.txt is marked in git to be taken out of the project, so nothing was saved yet\./);
+    expect(reply.said).toMatch(/^keep\.txt is marked in git to be taken out of the project\. That is often done with files that hold passwords\. So nothing was saved yet\./);
     expect(reply.ways.map(({ label }) => label)).toEqual(["Save logo.png", "Put it back in the project"]);
     expect(p.repo.head()).toBe(head);
     expect(await press(reply.ways[0])).toEqual({ ok: true, id });

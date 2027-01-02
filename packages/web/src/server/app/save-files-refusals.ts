@@ -89,8 +89,8 @@ export function notSaved(asked: AppActs["save-files"], { code, files, versions }
     case "taken-out":
       return refuse(
         `${changed.length > 0 ? changedThen : ""}${isAll ? one(about, "it", "they") : names} ${one(about, "is", "are")} marked in git to be `
-          + `taken out of the project${changed.length > 0 ? ". Nothing was saved yet" : ", so nothing was saved yet"}. `
-          + `That is often done with files that hold passwords. Saving ${one(about, "it puts it", "them puts them")} back in.`,
+          + "taken out of the project. That is often done with files that hold passwords. So nothing was saved yet. "
+          + `Saving ${one(about, "it puts it", "them puts them")} back in.`,
         [
           ...(others.length > 0 ? [withoutThese] : []),
           save(

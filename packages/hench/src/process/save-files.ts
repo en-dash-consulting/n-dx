@@ -274,6 +274,8 @@ async function commit(
     for (const version of now) if (changed.includes(version.path)) version.mine = mine.get(version.path)!;
     throw refuse("hook-changed", "The project's own check changed these files, so nothing was saved.", changed, cause);
   };
+  const refuseMeanwhile = (about: readonly string[], cause?: unknown): FilesNotSaved =>
+    refuse("changed-meanwhile", "Something else was saved or staged in this project meanwhile.", about, cause, "Try again.");
   let hasLooked = false;
   const beforeCommit = async (indexFile: string): Promise<void> => {
     hasLooked = true;
@@ -283,9 +285,7 @@ async function commit(
     await refuseLocked();
     const staged = await entriesIn(root);
     const meanwhile = now.map(({ path }) => path).filter((path) => staged.get(path) !== index.get(path));
-    if (getCurrentHead(projectDir) !== head || meanwhile.length > 0) {
-      throw refuse("changed-meanwhile", "Something else was saved or staged in this project meanwhile.", meanwhile, undefined, "Try again.");
-    }
+    if (getCurrentHead(projectDir) !== head || meanwhile.length > 0) throw refuseMeanwhile(meanwhile);
   };
   // Kept once it was seen: HEAD can lead elsewhere by the time git ends.
   let seen: string | undefined;
@@ -305,6 +305,8 @@ async function commit(
     if (there) return there;
     if (err instanceof SavePointRefused) throw err;
     await refuseChanged(err);
+    // Somebody else's commit came first, and git makes none on top of what it did not start from.
+    if (getCurrentHead(projectDir) !== head) throw refuseMeanwhile([], err);
     const hook = await refusingHook(projectDir, err, hasLooked);
     if (hook) {
       const check = hook === "hook-words" ? "check of a commit's words" : "own check";

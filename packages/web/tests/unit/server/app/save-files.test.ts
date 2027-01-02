@@ -75,7 +75,7 @@ describe("why files were not saved", () => {
     const out = { ...logo, staged: "deleted" }, alone = one("taken-out", [out]);
     const putBack = (label: string, note: string, files: unknown[]) => ({ ...saves(label, files).sample, note });
     expect(alone.said).toBe(
-      "logo.png is marked in git to be taken out of the project, so nothing was saved yet. That is often done with files that hold passwords. "
+      "logo.png is marked in git to be taken out of the project. That is often done with files that hold passwords. So nothing was saved yet. "
         + "Saving it puts it back in.",
     );
     const NOTE = "It becomes part of the project's history, with what is in it now.";
@@ -89,7 +89,7 @@ describe("why files were not saved", () => {
       putBack("Put them back in the project", "They become part of the project's history, with what is in them now.", both),
     ]);
     expect(one("taken-out", [{ ...out, fingerprint: "other" }]).said)
-      .toMatch(/^logo\.png changed since this page showed it, and it is marked in git to be taken out of the project\. Nothing was saved yet\. That is/);
+      .toMatch(/^logo\.png changed since this page showed it, and it is marked in git to be taken out of the project\. That is often done/);
   });
 
   it("the project's own check changed it: the changed version can be saved, or theirs put back", () => {

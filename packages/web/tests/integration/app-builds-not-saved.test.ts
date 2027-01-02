@@ -87,7 +87,8 @@ describe("a step that was finished and not saved when n-dx ended", () => {
       p.repo.git("hash-object", "-w", ".git/loose");
       found++;
     }
-    for (const [name, value] of [["maintenance.auto", "true"], ["maintenance.strategy", "gc"],["gc.auto", "1"], ["gc.autoDetach", "false"], ["maintenance.autoDetach", "false"]] as const) p.repo.git("config", name, value);
+    const atOnce = { "maintenance.auto": "true", "maintenance.strategy": "gc", "gc.auto": "1", "gc.autoDetach": "false", "maintenance.autoDetach": "false" };
+    for (const [name, value] of Object.entries(atOnce)) p.repo.git("config", name, value);
     await andTheServerToo(id);
     await is(id, undefined);
     expect(filesOfLast()).toEqual(["gift.txt"]);

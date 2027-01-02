@@ -29,8 +29,8 @@ export const OWN_WALKS: Walk[] = [
     name: "Saving a file that was taken out of the project, which asks first", from: "/requests/search",
     async go({ page, server }) {
       const files = [{ path: "config.env", fingerprint: "one" }], args = { id: "search", files: [{ ...files[0]!, staged: "deleted" }] };
-      const main = page.locator("main"), said = "config.env is marked in git to be taken out of the project, so nothing was saved yet. "
-        + "That is often done with files that hold passwords. Saving it puts it back in.";
+      const main = page.locator("main"), said = "config.env is marked in git to be taken out of the project. "
+        + "That is often done with files that hold passwords. So nothing was saved yet. Saving it puts it back in.";
       server.change({ can: [...fixture.can, "save-files"] });
       server.replies["build-now"] = { ...UNSAVED("search"), canSave: { files } };
       server.replies["save-files"] = {

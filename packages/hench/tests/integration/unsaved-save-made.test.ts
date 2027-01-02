@@ -104,6 +104,16 @@ describe("once the commit is there", () => {
   });
 });
 
+it("says that something else was saved when the person commits while the words are checked", async () => {
+  r.put("logo.png", "the picture\n");
+  hook("commit-msg", "[ -e again ] && exit 0", "touch again", person("echo theirs > app.txt; git commit -q --no-verify -m theirs app.txt"));
+  const files = await shown("logo.png");
+  await expect(saveFiles(r.dir, files)).rejects.toMatchObject({ code: "changed-meanwhile" });
+  expect([message(), r.git("ls-files", "--", "logo.png")]).toEqual(["theirs", ""]);
+  await saveFiles(r.dir, files);
+  expect([committed("logo.png"), committed("app.txt")]).toEqual(["the picture\n", "theirs\n"]);
+});
+
 describe("a file the newest commit has, which the index is behind", () => {
   /** As it stands when n-dx ended between the two. */
   const behind = (path: string, text: string): void => {
