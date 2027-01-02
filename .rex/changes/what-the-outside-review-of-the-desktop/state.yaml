@@ -105,7 +105,14 @@ items:
     lastModified: "2026-12-31T20:59:19.263Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b59cfc14-2dc0-472d-b289-c680b2647ff5":
-    lastModified: "2027-01-01T21:56:51.187Z"
+    status: "completed"
+    startedAt: "2027-01-02T06:38:12.558Z"
+    completedAt: "2027-01-02T06:45:44.506Z"
+    endedAt: "2027-01-02T06:45:44.506Z"
+    activeIntervals: [{"end":"2027-01-02T06:45:44.506Z","start":"2027-01-02T06:38:12.558Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The dashboard's trust strip sends the digest of what it shows; on 409 it shows the new settings with the details open and says nothing was accepted. A root policy test holds every caller to the digest."
+    lastModified: "2027-01-02T06:45:44.506Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fd0f966e-b909-42e1-817c-093f3af52371":
     lastModified: "2027-01-01T22:12:54.128Z"

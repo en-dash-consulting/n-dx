@@ -505,6 +505,7 @@ describe("root subset test files", () => {
       "tests/e2e/windows-hide-policy.test.js",
       "tests/e2e/credential-isolation-setup-policy.test.js",
       "tests/e2e/unit-tier-register-policy.test.js",
+      "tests/e2e/trust-accept-digest-policy.test.js",
     ]);
   });
 });
