@@ -1989,6 +1989,18 @@ export interface UnsavedFile {
   mode?: number | null;
 }
 
+/** A file or folder git ignores that a `--keep-unsaved` run could not read or compare. */
+export interface IgnoredUnchecked {
+  /** Repository-relative; a folder has a trailing slash. */
+  path: string;
+  /**
+   * `unreadable`: it could not be read or listed. `too-many`: the folder holds
+   * more files than are listed. `changed`: too large to be read at once, it was
+   * not as it was any more when something of its size was to be compared.
+   */
+  why: "unreadable" | "too-many" | "changed";
+}
+
 /** A file of the build that holds what a person's unsaved file held when the run started. */
 export interface DraftCopy {
   /** Repository-relative, as {@link copyOf} is. */
@@ -2453,6 +2465,14 @@ export interface RunRecord {
    * v1 additive field — old records without this field load normally.
    */
   unsavedCopy?: { files: string[]; run?: string };
+  /**
+   * What git ignores and a `--keep-unsaved` run could not read or compare, so it
+   * cannot say that no commit holds the same. The run goes on. The tasks of one
+   * loop share the list. Absent when there is none.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  ignoredUnchecked?: IgnoredUnchecked[];
   /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by

@@ -23,8 +23,9 @@ import { realIndexPath, withScratchIndex } from "./scratch-index.js";
 import { readTreeFacts } from "./tree-files.js";
 import { LIST_BUFFER, readCommitEntries, readIndexEntries, recordedPaths } from "./unsaved-files.js";
 import { readObjectFormat } from "./unsaved-history.js";
-import { wasIgnored } from "./unsaved-ignored.js";
+import { readIgnoredNow, wasIgnored, type IgnoredContents } from "./unsaved-ignored.js";
 import { formatNotHanded, formatNotLookedAt, formatNotStaged, formatOnlyStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
+import { ignoredOriginals, sayUnchecked } from "./unsaved-originals.js";
 import { draftOf, keepUnsavedStart } from "./unsaved-start.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -78,6 +79,8 @@ async function setEntries(projectDir: string, entries: ReadonlyMap<string, strin
 export class CommitLook {
   /** What hooks staged that is in no file: no commit takes it, and it stays staged. */
   private readonly kept = new Map<string, string>();
+  /** What ignored files held right before the hooks ran. For this commit alone: the build writes there as well. */
+  private beforeHooks: IgnoredContents | undefined;
 
   /**
    * @param own Planning files n-dx means to commit. They were unsaved as well, so
@@ -98,6 +101,7 @@ export class CommitLook {
     // A failed commit like any other: whether the build fails for it is for its own check of the folder to say.
     if (theirs.length > 0) throw new Error(formatNotHanded(theirs));
     if (!await hasPreCommitHook(this.projectDir)) return {};
+    await this.orRefuse(() => this.readBeforeHooks(handed));
     return { beforeCommit: (indexFile) => this.orRefuse(() => this.look(root, handed, resolve(root, indexFile))) };
   };
 
@@ -123,9 +127,18 @@ export class CommitLook {
     return err instanceof CommitNotLookedAtError ? this.refusal(err) : err;
   }
 
-  /** The person's file whose content an object holds. */
-  private async originalOf(object: string): Promise<string | undefined> {
-    return keepUnsavedStart(this.projectDir)?.ignored.held.get(object) ?? await draftOf(this.projectDir, object);
+  private async readBeforeHooks(handed: Entries): Promise<void> {
+    const ignored = keepUnsavedStart(this.projectDir)?.ignored;
+    if (!ignored) return;
+    this.beforeHooks = await readIgnoredNow(this.projectDir, ignored, new Set([...handed.values()].map(objectIn)));
+    sayUnchecked(this.projectDir);
+  }
+
+  /** The ignored file each object holds the content of, as it was at the start or right before the hooks. */
+  private async ignoredOriginals(objects: readonly string[]): Promise<Map<string, string>> {
+    const contents = this.beforeHooks;
+    const later = contents ? await ignoredOriginals(this.projectDir, objects, { contents }) : [];
+    return new Map([...later, ...await ignoredOriginals(this.projectDir, objects)]);
   }
 
   /** Whether a path itself was unsaved or ignored when the build started. */
@@ -137,14 +150,14 @@ export class CommitLook {
 
   /** What a commit made from `handed` would add that was the person's alone. */
   private async theirsAmong(root: string, handed: Entries): Promise<string[]> {
-    const start = keepUnsavedStart(this.projectDir);
     const isNamed = this.namedPaths();
     const committed = await readCommitEntries(root, getCurrentHead(root));
     const names: string[] = [];
-    for (const [path, entry] of handed) {
-      if (entry === committed.get(path)) continue;
+    const changed = [...handed].filter(([path, entry]) => entry !== committed.get(path));
+    const fromIgnored = await this.ignoredOriginals(changed.map(([, entry]) => objectIn(entry)));
+    for (const [path, entry] of changed) {
       const object = objectIn(entry);
-      const original = this.own.includes(path) ? start?.ignored.held.get(object) : await this.originalOf(object);
+      const original = fromIgnored.get(object) ?? (this.own.includes(path) ? undefined : await draftOf(this.projectDir, object));
       if (isNamed(path)) names.push(path);
       else if (original !== undefined) names.push(sameAs(path, original));
     }
@@ -158,10 +171,12 @@ export class CommitLook {
     const isNamed = this.namedPaths();
     /** Paths to put back, each with the person's file whose content it has. */
     const swept = new Map<string, string | undefined>();
-    for (const path of new Set([...now.keys(), ...handed.keys()])) {
+    const changed = [...new Set([...now.keys(), ...handed.keys()])].filter((path) => now.get(path) !== handed.get(path));
+    const fromIgnored = await this.ignoredOriginals(changed.flatMap((path) => now.has(path) ? [objectIn(now.get(path)!)] : []));
+    for (const path of changed) {
       const entry = now.get(path);
-      if (entry === handed.get(path)) continue;
-      const original = entry === undefined ? undefined : await this.originalOf(objectIn(entry));
+      const original = entry === undefined
+        ? undefined : fromIgnored.get(objectIn(entry)) ?? await draftOf(this.projectDir, objectIn(entry));
       if (isNamed(path) || original !== undefined) swept.set(path, original);
     }
     if (swept.size === 0) return;
@@ -206,8 +221,9 @@ export class CommitLook {
   private async isStillIn(root: string, original: string | undefined, object: string): Promise<boolean> {
     if (original === undefined) return false;
     const inFile = await objectsInFile(root, original, await readObjectFormat(root)) ?? [];
-    const held = keepUnsavedStart(this.projectDir)?.ignored.held;
-    const isForm = (one: string): boolean => held?.get(object) === original && held.get(one) === original;
+    const read = [keepUnsavedStart(this.projectDir)?.ignored, this.beforeHooks];
+    const isForm = (one: string): boolean =>
+      read.some((contents) => contents?.held.get(object) === original && contents.held.get(one) === original);
     return [...inFile].some((one) => one === object || isForm(one));
   }
 

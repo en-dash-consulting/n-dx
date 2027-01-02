@@ -1,54 +1,79 @@
 /**
- * What git ignored when a `--keep-unsaved` run started. Such a file can hold a
- * password: it is never committed, and it is never copied. One the build
- * changed is only named, since builds write ignored files all the time, and so
- * is an ignored folder that is gone. What is inside one is not looked at: it can
- * be all of `node_modules`, or folders others write to.
+ * What git ignored when a `--keep-unsaved` run started, in folders it ignores
+ * as a whole too. Such a file can hold a password: it is never committed, and
+ * it is never copied. A single one the build changed is only named, since
+ * builds write ignored files all the time, and so is an ignored folder that is
+ * gone. Changes inside a folder are not named.
  *
  * @module hench/process/unsaved-ignored
  */
 
-import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
-import { lstat, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { isHenchRuntimeArtifact, repoRelativePrefix } from "../store/artifacts.js";
 import { getCurrentHead } from "./exec.js";
 import { execCheckedGit } from "./git-mutation.js";
-import { ABSENT, readTreeFacts } from "./tree-files.js";
-import { readCommitEntries, readIndexEntries } from "./unsaved-files.js";
+import {
+  isSameStamp, listFolders, objectsOf, objectsOfLarge, readContent, readFiles, READING_LIMITS, stampFiles,
+  type ReadingLimits, type Stamp, type Unchecked,
+} from "./ignored-contents.js";
+import { readTreeFacts } from "./tree-files.js";
+import { readCommitEntries, readIndexEntries, readList } from "./unsaved-files.js";
 import { isTelling, objectId, objectsOfConverted, objectsWhenCommitted, readObjectFormat, type ObjectFormat } from "./unsaved-history.js";
 
 const GIT_TIMEOUT = 60_000;
 const LIST_BUFFER = 64 * 1024 * 1024;
-/** Files up to this size are told apart by their bytes, larger ones by size and time. */
-const HASH_LIMIT = 1024 * 1024;
-const PIECE = 4 * 1024 * 1024;
 
-export interface IgnoredAtStart {
-  /** Ignored files outside ignored folders, each with a print of what it held. */
-  files: Map<string, string>;
-  /**
-   * The ignored file a git object holds the content of, to know one by that was
-   * moved, copied or committed. Never brought up to date. What the project had
-   * committed already is left out: `.env` may be the same as `.env.example`.
-   */
-  held: ReadonlyMap<string, string>;
-  /** How git names objects here. */
-  format: ObjectFormat;
-  /** Ignored folders, with a trailing slash. What is in them is not listed. */
-  folders: string[];
-  /** Those of {@link folders} already told as gone. */
-  gone: Set<string>;
+/** What ignored files hold at one moment, to know it by under another name. */
+export class IgnoredContents {
+  /** The ignored file a git object holds the content of. What is not private is left out. */
+  readonly held = new Map<string, string>();
+  /** Objects of {@link held} that only files in ignored folders hold: an older commit can have them already. */
+  readonly inFolders = new Set<string>();
+  /** Files too large to be read, as they were. They are read when something has their size. */
+  readonly past = new Map<string, { stamp: Stamp; isInFolder: boolean }>();
+
+  /** @param isOpen Whether an object is no secret, as one the project has committed. */
+  constructor(private readonly isOpen: (object: string) => boolean) {}
+
+  /** Add what one file holds. Gives back whether that is private. */
+  add(path: string, objects: readonly string[], isInFolder: boolean): boolean {
+    if (objects.length === 0 || objects.some(this.isOpen)) return false;
+    for (const object of objects) {
+      // The rule for a single file is the stricter one, so those come first.
+      if (this.held.has(object)) continue;
+      this.held.set(object, path);
+      if (isInFolder) this.inFolders.add(object);
+    }
+    return true;
+  }
 }
 
-/** What a file holds, as the bytes of a small one, or words that are the same for as long as it does not change. */
-async function readContent(absPath: string): Promise<Buffer | string> {
-  try {
-    const entry = await lstat(absPath);
-    return entry.isFile() && entry.size <= HASH_LIMIT ? await readFile(absPath) : `${entry.size}:${entry.mtimeMs}`;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "ENOENT" ? ABSENT : "unread";
+/** What they held at the start; never brought up to date. */
+export class IgnoredAtStart extends IgnoredContents {
+  /** Ignored files outside ignored folders, each with a print of what it held. */
+  readonly files = new Map<string, string>();
+  /** Ignored folders, with a trailing slash. */
+  readonly folders: string[] = [];
+  /** Those of {@link folders} already told as gone. */
+  readonly gone = new Set<string>();
+  /** Each ignored file as it was last read, with its objects; without them for one past the limits. */
+  readonly seen = new Map<string, { stamp: Stamp; objects?: readonly string[] }>();
+  /** What could not be read or compared. The build goes on. */
+  readonly unchecked: Unchecked = new Map();
+  /** Those of {@link unchecked} that were said. */
+  readonly saidUnchecked = new Set<string>();
+
+  /**
+   * @param format How git names objects here.
+   * @param isOwn n-dx's own files, which are never read.
+   * @param committed What the last commit before the build held: `.env` may be the same as `.env.example`.
+   */
+  constructor(
+    readonly format: ObjectFormat, readonly isOwn: (path: string) => boolean, readonly committed: ReadonlySet<string>,
+  ) {
+    super((object) => committed.has(object));
   }
 }
 
@@ -58,107 +83,144 @@ async function print(absPath: string, format: ObjectFormat): Promise<string> {
   return typeof content === "string" ? content : objectId(content, format);
 }
 
-/** The object id of a file of any size; for what is no file or cannot be read, words that are no object's id. */
-export async function objectOf(absPath: string, format: ObjectFormat): Promise<string> {
-  const content = await readContent(absPath);
-  return typeof content === "string" ? (await objectsOfLarge(absPath, format))[0] ?? content : objectId(content, format);
-}
-
-/** The objects a commit of `content` can become: git may change its line ends. */
-function objectsOf(content: Buffer, format: ObjectFormat): string[] {
-  const plain = Buffer.from(content.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
-  return [...new Set([objectId(content, format), objectId(plain, format)])];
-}
-
-/** A file piece by piece. Large pieces: a very large file is read before the build starts. */
-const readPieces = (absPath: string): AsyncIterable<Buffer> => createReadStream(absPath, { highWaterMark: PIECE });
-
-/** The same with plain line ends. */
-async function* readPlain(absPath: string): AsyncGenerator<Buffer> {
-  let rest = "";
-  for await (const piece of readPieces(absPath)) {
-    const text = rest + piece.toString("latin1");
-    // The line feed that belongs to it can be the first byte of the next piece.
-    rest = text.endsWith("\r") ? "\r" : "";
-    yield Buffer.from(text.slice(0, text.length - rest.length).replaceAll("\r\n", "\n"), "latin1");
-  }
-  yield Buffer.from(rest, "latin1");
-}
-
-/** {@link objectsOf} for a file too large to hold in memory; empty for what is no file or cannot be read. */
-async function objectsOfLarge(absPath: string, format: ObjectFormat): Promise<string[]> {
-  try {
-    const entry = await lstat(absPath);
-    if (!entry.isFile()) return [];
-    const hash = createHash(format).update(`blob ${entry.size}\0`);
-    let lineEnds = 0;
-    let isText: boolean | undefined;
-    let last: number | undefined;
-    for await (const piece of readPieces(absPath)) {
-      hash.update(piece);
-      // Git leaves the line ends of a file with a zero byte near its start alone.
-      isText ??= !piece.subarray(0, 8000).includes(0);
-      if (!isText) continue;
-      if (last === 0x0d && piece[0] === 0x0a) lineEnds++;
-      for (let at = piece.indexOf("\r\n"); at !== -1; at = piece.indexOf("\r\n", at + 2)) lineEnds++;
-      last = piece.at(-1);
-    }
-    const objects = [hash.digest("hex")];
-    if (lineEnds > 0) {
-      const plain = createHash(format).update(`blob ${entry.size - lineEnds}\0`);
-      for await (const piece of readPlain(absPath)) plain.update(piece);
-      objects.push(plain.digest("hex"));
-    }
-    return objects;
-  } catch {
-    return [];
-  }
-}
-
-/** Read what git ignores now, n-dx's own files (`isOwn` among them) left out. */
-export async function readIgnored(projectDir: string, isOwn: (path: string) => boolean): Promise<IgnoredAtStart> {
-  const files = new Map<string, string>();
-  const held = new Map<string, string>();
-  const ignored: IgnoredAtStart = { files, held, format: "sha1", folders: [], gone: new Set() };
-  const { root, inRepository } = await readTreeFacts(projectDir);
-  if (!inRepository) return ignored;
+/** The paths git ignores now, n-dx's own left out; a folder is one path, with a trailing slash. */
+async function listIgnored(
+  projectDir: string, root: string, isOwn: (path: string) => boolean,
+): Promise<{ files: string[]; folders: string[]; inRoot: ReadonlySet<string> }> {
   // `matching`: a folder a pattern names is one line, a file a pattern names is its own.
   const { stdout } = await execCheckedGit(
     projectDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--no-renames"],
     GIT_TIMEOUT, undefined, { maxBuffer: LIST_BUFFER },
   );
+  const inRoot = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
+  const paths = [...inRoot, ...await listIgnoredInSubmodules(root)].filter((path) => !isOwn(path));
+  const isFolder = (path: string): boolean => path.endsWith("/");
+  return { files: paths.filter((path) => !isFolder(path)), folders: paths.filter(isFolder), inRoot: new Set(inRoot) };
+}
+
+/** Read what git ignores now, n-dx's own files (`isPlanFile` among them) left out. */
+export async function readIgnored(
+  projectDir: string, isPlanFile: (path: string) => boolean, limits: ReadingLimits = READING_LIMITS,
+): Promise<IgnoredAtStart> {
+  const { root, inRepository } = await readTreeFacts(projectDir);
+  if (!inRepository) return new IgnoredAtStart("sha1", isPlanFile, new Set());
   const prefix = await repoRelativePrefix(projectDir);
-  ignored.format = await readObjectFormat(root);
-  const paths = stdout.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3));
-  const committed = new Set([...(await readCommitEntries(root, getCurrentHead(root))).values()].map((entry) => entry.split(" ")[1]!));
-  const inRoot = new Set(paths);
+  const isOwn = (path: string): boolean => isHenchRuntimeArtifact(path, prefix) || isPlanFile(path);
+  const committed = [...(await readCommitEntries(root, getCurrentHead(root))).values()].map((entry) => entry.split(" ")[1]!);
+  const format = await readObjectFormat(root);
+  const ignored = new IgnoredAtStart(format, isOwn, new Set(committed));
+  const listed = await listIgnored(projectDir, root, isOwn);
+  ignored.folders.push(...listed.folders);
+
   const known: string[] = [];
   const large: string[] = [];
-  for (const path of [...paths, ...await listIgnoredInSubmodules(root)]) {
-    if (isHenchRuntimeArtifact(path, prefix) || isOwn(path)) continue;
-    if (path.endsWith("/")) ignored.folders.push(path);
-    else {
-      const content = await readContent(join(root, path));
-      files.set(path, typeof content === "string" ? content : objectId(content, ignored.format));
-      if (typeof content !== "string" && !isTelling(content)) continue;
-      const objects = typeof content === "string"
-        ? await objectsOfLarge(join(root, path), ignored.format)
-        : objectsOf(content, ignored.format);
-      if (objects.length === 0 || objects.some((object) => committed.has(object))) continue;
-      for (const object of objects) if (!held.has(object)) held.set(object, path);
-      if (inRoot.has(path)) (typeof content === "string" ? large : known).push(path);
+  const stamped = new Map((await stampFiles(root, listed.files, ignored.unchecked)).map((file) => [file.path, file]));
+  for (const path of listed.files) {
+    const absPath = join(root, path);
+    const content = await readContent(absPath);
+    const isLarge = typeof content === "string";
+    ignored.files.set(path, isLarge ? content : objectId(content, format));
+    const file = stamped.get(path);
+    if (!file) continue;
+    if (file.isLink) {
+      await readChanged(root, [path], ignored, limits);
+      addSeen(ignored, ignored, [path], false);
+      continue;
     }
+    // One outside the ignored folders is read whatever its size.
+    const objects = isLarge ? await objectsOfLarge(absPath, format) : isTelling(content) ? objectsOf(content, format) : [];
+    if (!objects) ignored.unchecked.set(path, "unreadable");
+    ignored.seen.set(path, { stamp: file.stamp, objects: objects ?? [] });
+    if (ignored.add(path, objects ?? [], false) && listed.inRoot.has(path)) (isLarge ? large : known).push(path);
   }
   // Under a name of the same kind a filter can change what a commit holds of it.
   const filtered = [
-    ...await objectsWhenCommitted(root, known, ignored.format),
+    ...await objectsWhenCommitted(root, known, format),
     // Git can run out of time on very large ones, and that is no reason not to start.
-    ...await objectsOfConverted(root, large, ignored.format).catch(() => new Map<string, string>()),
+    ...await objectsOfConverted(root, large, format).catch(() => new Map<string, string>()),
   ];
-  for (const [object, path] of filtered) {
-    if (!held.has(object) && !committed.has(object)) held.set(object, path);
-  }
+  for (const [object, path] of filtered) ignored.add(path, [object], false);
+
+  const inFolders = await listFolders(root, listed.folders, isOwn, limits.files, ignored.unchecked);
+  await readChanged(root, inFolders, ignored, limits);
+  addSeen(ignored, ignored, inFolders, true);
   return ignored;
+}
+
+/** Read those of `paths` that are not as they were when they were last read, and remember them. */
+async function readChanged(root: string, paths: readonly string[], ignored: IgnoredAtStart, limits: ReadingLimits): Promise<void> {
+  const isSeen = (path: string, stamp: Stamp): boolean => {
+    const before = ignored.seen.get(path);
+    return before !== undefined && isSameStamp(before.stamp, stamp);
+  };
+  const changed = (await stampFiles(root, paths, ignored.unchecked)).filter(({ path, stamp }) => !isSeen(path, stamp));
+  const read = await readFiles(root, changed, ignored.format, limits, ignored.unchecked);
+  for (const { path, stamp } of changed) {
+    const objects = read.get(path);
+    ignored.seen.set(path, { stamp, ...(objects ? { objects } : {}) });
+  }
+}
+
+/** Put what is remembered of `paths` into `contents`. */
+function addSeen(contents: IgnoredContents, { seen }: IgnoredAtStart, paths: readonly string[], isInFolder: boolean): void {
+  for (const path of paths) {
+    const file = seen.get(path);
+    if (file?.objects) contents.add(path, file.objects, isInFolder);
+    else if (file) contents.past.set(path, { stamp: file.stamp, isInFolder });
+  }
+}
+
+/**
+ * What ignored files hold right now, for the look at one commit. Only files
+ * that changed since the last time are read. The build writes into ignored
+ * folders as well, so what the commit would hold anyway (`handed`) is left out.
+ */
+export async function readIgnoredNow(
+  projectDir: string, ignored: IgnoredAtStart, handed: ReadonlySet<string>, limits: ReadingLimits = READING_LIMITS,
+): Promise<IgnoredContents> {
+  const now = new IgnoredContents((object) => handed.has(object) || ignored.committed.has(object));
+  const { root, inRepository } = await readTreeFacts(projectDir);
+  if (!inRepository) return now;
+  const { files, folders } = await listIgnored(projectDir, root, ignored.isOwn);
+  const inFolders = await listFolders(root, folders, ignored.isOwn, limits.files, ignored.unchecked);
+  await readChanged(root, [...files, ...inFolders], ignored, limits);
+  addSeen(now, ignored, files, false);
+  addSeen(now, ignored, inFolders, true);
+  return now;
+}
+
+/**
+ * Read the files past the limits that are as large as something a commit would
+ * hold: `objects` of git's, or files of these `sizes`. One that is no longer as
+ * it was cannot be compared.
+ */
+export async function readPast(
+  projectDir: string, ignored: IgnoredAtStart, contents: IgnoredContents, objects: readonly string[], sizes: readonly number[] = [],
+): Promise<void> {
+  if (contents.past.size === 0) return;
+  const { root } = await readTreeFacts(projectDir);
+  const wanted = new Set(sizes);
+  // A file that could not be read has words in place of an id.
+  const ids = objects.filter((object) => /^[0-9a-f]{40,}$/.test(object));
+  if (ids.length > 0) {
+    const [listed = ""] = await readList(
+      root, ["cat-file", "--batch-check=%(objectsize)"], undefined, ids.map((id) => `${id}\n`).join(""),
+    );
+    // For one git does not have, the line is no number.
+    for (const line of listed.split("\n").filter(Boolean)) wanted.add(Number(line));
+  }
+  for (const [path, { stamp, isInFolder }] of [...contents.past]) {
+    if (!wanted.has(stamp.size)) continue;
+    contents.past.delete(path);
+    const isAsBefore = async (): Promise<boolean> => {
+      const [file] = await stampFiles(root, [path], new Map());
+      return file !== undefined && isSameStamp(file.stamp, stamp);
+    };
+    const read = await isAsBefore() ? await objectsOfLarge(join(root, path), ignored.format) : [];
+    if (!read) ignored.unchecked.set(path, "unreadable");
+    else if (read.length === 0 || !await isAsBefore()) ignored.unchecked.set(path, "changed");
+    else contents.add(path, read, isInFolder);
+  }
 }
 
 /**

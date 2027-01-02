@@ -7,7 +7,7 @@
  * @module hench/process/unsaved-messages
  */
 
-import type { DraftCopy } from "../schema/index.js";
+import type { DraftCopy, IgnoredUnchecked } from "../schema/index.js";
 import { getCurrentHead } from "./exec.js";
 import { lostFromCopy } from "./unsaved-copy.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
@@ -39,8 +39,9 @@ export function withPutBackHint(projectDir: string, text: string, isTTY = Boolea
   return text.replace(COPY_KEPT, `${COPY_KEPT}\nTo get them back: ndx hench unsaved put-back ${start.runId}`);
 }
 
+const SAME_AS = "(it holds the same as ";
 /** A path and the person's file whose content it holds. */
-export const sameAs = (path: string, original: string): string => `${path} (it holds the same as ${original})`;
+export const sameAs = (path: string, original: string): string => `${path} ${SAME_AS}${original})`;
 
 /**
  * What n-dx took out of its own commit after a hook put it there.
@@ -73,7 +74,9 @@ export function formatOnlyStaged(names: readonly string[]): string {
 
 /** The build's own work holds what was the person's alone, so n-dx does not hand it to git. */
 export const formatNotHanded = (names: readonly string[]): string =>
-  `the commit would hold what was unsaved or ignored before the build: ${names.join(", ")}`;
+  `the commit would hold what was unsaved or ignored before the build: ${names.join(", ")}. ` +
+  "Save an unsaved one in git first, or take its content out of the build's file. One that git ignores and that is only left over " +
+  "from an earlier build can be deleted";
 
 /** n-dx could not say what its commit would hold. */
 export function formatNotLookedAt(reason: string): string {
@@ -123,6 +126,10 @@ export async function formatUnsavedFilesTouched(projectDir: string, note: Unsave
   return parts.join("\n");
 }
 
+/** The way on for a file that holds the same as one git ignores. */
+const COPY_WAY_ON = "Where two files hold the same: if the one git ignores is only left over from an earlier build, delete it there. " +
+  "If it is private, take its content out of the other one. Then commit the build's work, or set it aside and build again.";
+
 /** Files git ignored at the start, or that hold what one of them held, that would go into a commit or did. */
 export function formatIgnoredFilesRefusal(uncommitted: readonly string[], committed: readonly string[]): string {
   const parts: string[] = [];
@@ -136,7 +143,8 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
   if (uncommitted.length > 0) {
     parts.push(
       "⚠ Git ignored these before the build, and a commit would take them now:\n" +
-        `${list(uncommitted)}\nn-dx did not commit them, because such a file can hold a password. The build's work is still in the folder.`,
+        `${list(uncommitted)}\nn-dx did not commit them, because such a file can hold a password. The build's work is still in the folder.` +
+        (uncommitted.some((name) => name.includes(SAME_AS)) ? `\n${COPY_WAY_ON}` : ""),
     );
   }
   return parts.join("\n");
@@ -212,10 +220,28 @@ export function formatCommittedElsewhere(names: readonly string[]): string {
 
 const MAX_IGNORED_NAMED = 10;
 
+/** The first of `paths` in one line, and how many more there are. */
+function firstOf(paths: readonly string[]): string {
+  const rest = paths.length - MAX_IGNORED_NAMED;
+  return `${paths.slice(0, MAX_IGNORED_NAMED).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
+
 /** One line for ignored files the build wrote and ignored folders that are gone; the run goes on. */
 export function formatIgnoredFilesChanged(paths: readonly string[]): string {
-  const rest = paths.length - MAX_IGNORED_NAMED;
-  const named = paths.slice(0, MAX_IGNORED_NAMED).join(", ");
-  return `Git ignores these, and they changed or are gone since the build started: ${named}` +
-    `${rest > 0 ? ` and ${rest} more` : ""}. n-dx kept no copy of them.`;
+  return `Git ignores these, and they changed or are gone since the build started: ${firstOf(paths)}. n-dx kept no copy of them.`;
+}
+
+const WHY_UNCHECKED: Record<IgnoredUnchecked["why"], (names: string) => string> = {
+  unreadable: (names) => `n-dx could not read these, which git ignores: ${names}.`,
+  "too-many": (names) => `n-dx could not look at every file in these folders, which git ignores, because there are too many: ${names}.`,
+  changed: (names) => `n-dx could not compare these large files, which git ignores, because they changed or are gone: ${names}.`,
+};
+
+/** What git ignores and n-dx could not read or compare; the run goes on. */
+export function formatUnchecked(unchecked: readonly IgnoredUnchecked[]): string {
+  const lines = (Object.keys(WHY_UNCHECKED) as IgnoredUnchecked["why"][]).flatMap((why) => {
+    const paths = unchecked.filter((one) => one.why === why).map(({ path }) => path);
+    return paths.length > 0 ? [`⚠ ${WHY_UNCHECKED[why](firstOf(paths))}`] : [];
+  });
+  return [...lines, "The build goes on, but n-dx can't tell when a commit holds the same as one of them."].join("\n");
 }

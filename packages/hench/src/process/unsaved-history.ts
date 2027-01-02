@@ -127,7 +127,7 @@ export async function objectsCommittedSince(
 
 /**
  * What the commits of every other branch, tag and ref since `start` hold of
- * `wanted`. Such a commit may be somebody else's, made in another folder of
+ * what `pick` wants. Such a commit may be somebody else's, made in another folder of
  * this repository, so what matters is what it holds and not its paths:
  *
  * - Outside the branches here only commits made since count. A fetch brings
@@ -136,7 +136,7 @@ export async function objectsCommittedSince(
  *   rebased gets new commits for old content.
  */
 export async function objectsCommittedElsewhere(
-  projectDir: string, start: HistoryAt, isWanted: (object: string) => boolean,
+  projectDir: string, start: HistoryAt, pick: (committed: CommittedObject[]) => Promise<CommittedObject[]>,
 ): Promise<CommittedObject[]> {
   const head = getCurrentHead(projectDir);
   const before = [...start.tips, ...head ? [head] : []];
@@ -146,7 +146,7 @@ export async function objectsCommittedElsewhere(
     [...new Set(refs.filter(([name]) => name.startsWith("refs/heads/") === branches).map(([, commit]) => commit))];
   const here = await commitsBetween(projectDir, before, at(true));
   const others = await commitsBetween(projectDir, [...before, ...here.keys()], at(false), `--max-age=${since}`);
-  const found = (await readChanges(projectDir, new Map([...here, ...others]), since)).filter(({ object }) => isWanted(object));
+  const found = await pick(await readChanges(projectDir, new Map([...here, ...others]), since));
 
   const now = new Map(refs);
   const moved = [...new Set([...start.refs].filter(([name, commit]) => now.get(name) !== commit).map(([, commit]) => commit))];

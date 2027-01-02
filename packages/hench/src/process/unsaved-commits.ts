@@ -24,6 +24,7 @@ import {
 } from "./unsaved-files.js";
 import { wasIgnored } from "./unsaved-ignored.js";
 import { formatLeftStaged, formatTakenOut, sameAs } from "./unsaved-messages.js";
+import { ignoredOriginals } from "./unsaved-originals.js";
 import { commitTimeout, draftOf, keepUnsavedStart } from "./unsaved-start.js";
 
 const GIT_TIMEOUT = 30_000;
@@ -49,13 +50,16 @@ export async function stashedSinceStart(projectDir: string): Promise<boolean> {
 async function copiesAmong(projectDir: string, paths: readonly string[], own: ReadonlySet<string>): Promise<Map<string, string>> {
   const copies = new Map<string, string>();
   const start = keepUnsavedStart(projectDir);
-  if (!start || paths.length === 0 || start.ignored.held.size + start.theirs.size === 0) return copies;
+  if (!start || paths.length === 0) return copies;
   const { root } = await readTreeFacts(projectDir);
   const entries = await readCommitEntries(root, getCurrentHead(root));
-  for (const path of paths) {
+  const held = paths.flatMap((path) => {
     const object = entries.get(path)?.split(" ")[1];
-    if (object === undefined) continue;
-    const original = start.ignored.held.get(object) ?? (own.has(path) ? undefined : await draftOf(projectDir, object));
+    return object === undefined ? [] : [{ path, object }];
+  });
+  const fromIgnored = await ignoredOriginals(projectDir, held.map(({ object }) => object));
+  for (const { path, object } of held) {
+    const original = fromIgnored.get(object) ?? (own.has(path) ? undefined : await draftOf(projectDir, object));
     if (original !== undefined) copies.set(path, original);
   }
   return copies;

@@ -306,10 +306,25 @@ passwords.
   when a later commit took it out again. Content the last commit before the run
   held does not count, but content only an older one held does. Content of under
   four characters, or `true`, `false` or `null`, does not count.
-- That goes by what each of those files held at the start. Not recognized under
-  another name: what an ignored file got while the build ran, what lies in a
-  folder git ignores as a whole, and a copy that was changed. Otherwise a build
-  that copies files from `public` to `dist` could never end. A new file is
+- The files in a folder git ignores as a whole count too, those of submodules
+  included, and a link by its own text. For them content an older commit held
+  does not count either: an output folder is often from an older version. Not
+  read are `node_modules`, `site-packages` and folders that are git repositories
+  of their own.
+- n-dx lists up to 200,000 files in those folders and reads the smallest first,
+  up to 16 MB each and 256 MB in all. A larger one is compared when something the
+  project would commit has its size, as long as it is as it was. A folder or file
+  that could not be read, listed to the end or compared is named, also as
+  `ignoredUnchecked` on the run record, each with its `path` and `why`
+  (`unreadable`, `too-many` or `changed`). The run goes on.
+- That goes by what each of those files held at the start, also when it was
+  moved, changed or deleted since. So a page the build writes and copies to
+  `dist` is no copy of anything. A file that an earlier build left in `dist` can
+  be: delete it there, then commit the build's work or build again.
+- Right before a `pre-commit` hook runs, what ignored files hold by then counts
+  as well, for that commit alone and except for what the commit has anyway.
+- Not recognized under another name: what an ignored file got while the build
+  ran, other than by such a hook, and a copy that was changed. A new file is
   committed when the build adds it although git's ignore rules name it. Look at
   a build's commit before you share it.
 - Commits on other branches, tags and refs made during the run are read too, by
@@ -318,7 +333,8 @@ passwords.
   recognized, nor a commit no branch, tag or ref leads to. What was committed
   before the run does not count, also when it is merged, pulled or rebased.
 - A copy of an ignored file under a name for which `.gitattributes` has another
-  filter is not recognized once it is committed.
+  filter is not recognized once it is committed. Of a file in an ignored folder,
+  and of one that changed since the start, no copy behind a filter is.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.

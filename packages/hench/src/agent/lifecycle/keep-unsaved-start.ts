@@ -30,6 +30,7 @@ import {
 import { readIgnored } from "../../process/unsaved-ignored.js";
 import { formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
+import { sayUnchecked } from "../../process/unsaved-originals.js";
 import { putIndexEntries } from "../../process/unsaved-put-back.js";
 import { committedUnsavedFiles, objectsOfFiles, readHistory, type HistoryAt } from "../../process/unsaved-history.js";
 import { clearKeepUnsavedStart, keepUnsavedStart, setKeepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
@@ -283,6 +284,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     ignored: await readIgnored(projectDir, isPlanFile),
     theirs: objects,
     history,
+    inHistory: new Map(),
     stash: await readStash(projectDir),
     told: new Set(),
     toldElsewhere: new Set(),
@@ -291,6 +293,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     stagedOver: new Map(),
   };
   setKeepUnsavedStart(projectDir, start);
+  sayUnchecked(projectDir);
 
   /**
    * Refuse when one of `files` is not as it was, or a commit holds one. n-dx

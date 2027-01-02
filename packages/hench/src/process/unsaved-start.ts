@@ -28,6 +28,8 @@ export interface KeepUnsavedStart {
   theirs: ReadonlyMap<string, string>;
   /** Where every branch stood. */
   history: HistoryAt;
+  /** Whether a commit from before the start held an object, for those that were asked about. */
+  inHistory: Map<string, boolean>;
   /** Commits of the stash entries, newest first. */
   stash: string[];
   /** Copied files already named as not as they were, and ignored ones in a commit, so the end names only the others. */

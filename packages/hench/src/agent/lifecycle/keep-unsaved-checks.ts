@@ -6,6 +6,7 @@
  * @module hench/agent/lifecycle/keep-unsaved-checks
  */
 
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DraftCopy, RunRecord, UnsavedFile } from "../../schema/index.js";
 import { busyIndex } from "../../process/busy-index.js";
@@ -14,12 +15,14 @@ import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../
 import {
   committedUnsavedFiles, objectsCommittedElsewhere, objectsCommittedSince,
 } from "../../process/unsaved-history.js";
-import { objectOf, takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
+import { objectOf } from "../../process/ignored-contents.js";
+import { takeChangedIgnored, wasIgnored } from "../../process/unsaved-ignored.js";
 import {
   formatCommittedElsewhere, formatDraftCopies, formatIgnoredFilesChanged, formatIgnoredFilesRefusal, formatNotCommittedInto,
   formatUnsavedFilesTouched,
   sameAs, withPutBackHint,
 } from "../../process/unsaved-messages.js";
+import { ignoredOriginals } from "../../process/unsaved-originals.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
 import { readTreeFacts } from "../../process/tree-files.js";
 import { draftOf, keepUnsavedStart } from "../../process/unsaved-start.js";
@@ -43,9 +46,10 @@ export async function committedIgnoredFiles(
   if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
   const isTheirs = recordedPaths(recorded);
   const found = new Set<string>();
-  for (const { commit, path, object, old } of await objectsCommittedSince(projectDir, before)) {
-    if (object === "" || isTheirs(path)) continue;
-    const original = ignored.held.get(object);
+  const committed = (await objectsCommittedSince(projectDir, before)).filter(({ path, object }) => object !== "" && !isTheirs(path));
+  const originals = await ignoredOriginals(projectDir, committed.map(({ object }) => object));
+  for (const { commit, path, object, old } of committed) {
+    const original = originals.get(object);
     if (!old && wasIgnored(ignored, path)) found.add(path);
     else if (original !== undefined) found.add(inCommit(commit, path, original));
   }
@@ -167,11 +171,14 @@ export class KeepUnsavedChecks {
   private async refuseElsewhere(): Promise<void> {
     const { projectDir } = this.opts;
     const start = keepUnsavedStart(projectDir);
-    if (!start || start.theirs.size + start.ignored.held.size === 0) return;
-    const originalOf = (object: string): string | undefined => start.theirs.get(object) ?? start.ignored.held.get(object);
-    const committed = await this.read(() =>
-      objectsCommittedElsewhere(projectDir, start.history, (object) => originalOf(object) !== undefined));
-    const found = new Set((committed ?? []).map(({ commit, path, object }) => inCommit(commit, path, originalOf(object)!)));
+    if (!start || start.theirs.size + start.ignored.held.size + start.ignored.past.size === 0) return;
+    let originals: ReadonlyMap<string, string> = new Map();
+    const committed = await this.read(() => objectsCommittedElsewhere(projectDir, start.history, async (changes) => {
+      const objects = changes.map(({ object }) => object).filter(Boolean);
+      originals = new Map([...await ignoredOriginals(projectDir, objects), ...start.theirs]);
+      return changes.filter(({ object }) => originals.has(object));
+    }));
+    const found = new Set((committed ?? []).map(({ commit, path, object }) => inCommit(commit, path, originals.get(object)!)));
     const untold = [...found].filter((name) => !start.toldElsewhere.has(name));
     for (const name of untold) start.toldElsewhere.add(name);
     if (untold.length > 0) await this.fail(formatCommittedElsewhere(untold));
@@ -191,6 +198,8 @@ export class KeepUnsavedChecks {
     const { root } = await readTreeFacts(projectDir);
     const found: string[] = [];
     const copies: DraftCopy[] = [];
+    const others: Array<{ path: string; objects: string[] }> = [];
+    const sizes: number[] = [];
     for (const { path, staged, index } of entries ?? []) {
       if (isTheirs(path)) continue;
       if (wasIgnored(ignored, path)) {
@@ -198,8 +207,13 @@ export class KeepUnsavedChecks {
         continue;
       }
       const inFolder = await objectOf(join(root, path), ignored.format);
-      const objects = staged ? [inFolder, index.split(" ")[1]!] : [inFolder];
-      const original = objects.map((object) => ignored.held.get(object)).find((name) => name !== undefined);
+      others.push({ path, objects: staged ? [inFolder, index.split(" ")[1]!] : [inFolder] });
+      const entry = await lstat(join(root, path)).catch(() => undefined);
+      if (entry) sizes.push(entry.size);
+    }
+    const originals = await this.read(() => ignoredOriginals(projectDir, others.flatMap(({ objects }) => objects), { sizes }));
+    for (const { path, objects } of others) {
+      const original = objects.map((object) => originals?.get(object)).find((name) => name !== undefined);
       if (original !== undefined) {
         found.push(sameAs(path, original));
         continue;
@@ -280,6 +294,8 @@ export class KeepUnsavedChecks {
     } catch (err) {
       info(`⚠ Git's index could not be put back to what it was before the build: ${(err as Error).message}`);
     }
+    const unchecked = [...start.ignored.unchecked].map(([path, why]) => ({ path, why }));
+    if (unchecked.length > 0) run.ignoredUnchecked = unchecked;
     const written = await takeChangedIgnored(projectDir, start.ignored);
     if (written.length > 0) info(`\n${formatIgnoredFilesChanged(written)}`);
   }
