@@ -15,8 +15,8 @@ async function done<Name extends AppActName>(state: AppState, name: Name, args: 
 }
 const recordOf = (state: AppState, id: string) => state.nodes.find((n) => n.id === id);
 
-/** The acts that change no record: they start something or read something. */
-type Elsewhere = "read" | "try-it" | "stop-trying";
+/** The acts that change no record: they start or read something, or are about files no record names yet. */
+type Elsewhere = "read" | "try-it" | "stop-trying" | "files-back" | "files-fine";
 type LocalAct = Exclude<AppActName, Elsewhere>;
 
 const draft = {

@@ -19,6 +19,7 @@
  * @module hench/cli
  */
 
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { usage } from "./commands/constants.js";
 import { showCommandHelp } from "./help.js";
@@ -98,7 +99,7 @@ async function main(): Promise<void> {
   // `validate-tokens` and `cache` both dispatch below; omitting either here
   // makes the command unreachable, since an unlisted name is rejected as
   // unknown before the switch is ever reached.
-  const HENCH_COMMANDS = ["init", "run", "record", "usage", "status", "show", "config", "template", "review", "cache", "trust", "validate-tokens", "check-runs", "backfill-commits", "runs", "unsaved"];
+  const HENCH_COMMANDS = ["init", "run", "record", "usage", "status", "show", "config", "template", "review", "cache", "trust", "validate-tokens", "check-runs", "backfill-commits", "runs", "unsaved", "save-points"];
 
   // Orchestration commands that belong to ndx, not hench directly
   const NDX_ONLY_COMMANDS: Record<string, string> = {
@@ -158,18 +159,14 @@ async function main(): Promise<void> {
     const configDir = (): string =>
       positional[0] === "accept" ? usageDir() : resolveDir();
 
-    // `unsaved <sub> [run-id] [dir]`: either may be left out, so the command says which is which.
-    const unsavedDir = command === "unsaved"
-      ? (await import("./commands/unsaved.js")).parseUnsavedArgs(positional).dir
-      : process.cwd();
-
-    // Ensure .hench/ exists for all known commands except init and trust
-    if (command !== "init" && command !== "trust") {
+    // Ensure .hench/ exists for all known commands except init and trust, and those
+    // that look for themselves: their refusals are answers, in JSON when asked.
+    const isSetUp = (dir: string): boolean => existsSync(resolveHenchPaths(dir).henchDir);
+    if (!["init", "trust", "save-points", "unsaved"].includes(command)) {
       const dirFor: Record<string, () => string> = {
         usage: usageDir,
         review: reviewDir,
         runs: reviewDir,
-        unsaved: () => unsavedDir,
         cache: cacheDir,
         config: configDir,
       };
@@ -245,7 +242,12 @@ async function main(): Promise<void> {
       }
       case "unsaved": {
         const { cmdUnsaved } = await import("./commands/unsaved.js");
-        await cmdUnsaved(positional, flags);
+        await cmdUnsaved(positional, flags, isSetUp);
+        break;
+      }
+      case "save-points": {
+        const { cmdSavePoints } = await import("./commands/save-points.js");
+        await cmdSavePoints(positional, flags, isSetUp);
         break;
       }
       case "config": {

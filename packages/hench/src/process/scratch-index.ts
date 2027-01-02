@@ -6,7 +6,7 @@
  * @module hench/process/scratch-index
  */
 
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { execStdout } from "./exec.js";
 import { execGitMutation } from "./git-mutation.js";
@@ -37,10 +37,30 @@ export async function realIndexPath(projectDir: string): Promise<string> {
   return resolve(projectDir, indexPath);
 }
 
+/**
+ * Copy an index with its time: git looks into a file again that is as new as
+ * its index, and in a copy that is newer it would take an edit for no change.
+ */
+export async function copyIndex(from: string, to: string): Promise<void> {
+  const { atime, mtime } = await stat(from);
+  await copyFile(from, to);
+  await utimes(to, atime, mtime);
+}
+
+/** Whether two paths are names of one file. */
+async function isOneFile(a: string, b: string): Promise<boolean> {
+  const [one, other] = await Promise.all([a, b].map((path) => lstat(path, { bigint: true }).catch(() => undefined)));
+  return one !== undefined && other !== undefined && one.dev === other.dev && one.ino === other.ino;
+}
+
 async function clearLeftoversIn(gitDir: string): Promise<void> {
   for (const name of await readdir(gitDir)) {
     const pid = name.startsWith(SCRATCH_PREFIX) && /^(\d+)-/.exec(name.slice(SCRATCH_PREFIX.length))?.[1];
-    if (pid && !isPidAlive(Number(pid))) await rm(join(gitDir, name), REMOVAL);
+    if (!pid || isPidAlive(Number(pid))) continue;
+    // Stopped while it swapped the index (folder-walk.ts), whose lock is a link to the scratch index. One of git's never is.
+    const lock = join(gitDir, "index.lock");
+    if (await isOneFile(join(gitDir, name, "index"), lock)) await rm(lock, { force: true });
+    await rm(join(gitDir, name), REMOVAL);
   }
 }
 

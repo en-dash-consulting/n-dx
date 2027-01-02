@@ -24,7 +24,7 @@ import {
 } from "../../process/unsaved-messages.js";
 import { draftOriginals, ignoredOriginals } from "../../process/unsaved-originals.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
-import { readTreeFacts } from "../../process/tree-files.js";
+import { readKnownTree } from "../../process/known-tree.js";
 import { keepUnsavedStart } from "../../process/unsaved-start.js";
 import { detail, info } from "../../types/output.js";
 import { findUncommittedWork } from "./uncommitted-work-gate.js";
@@ -40,11 +40,11 @@ function inCommit(commit: string, path: string, original: string): string {
  * the agent may have changed or deleted the file since.
  */
 export async function committedIgnoredFiles(
-  projectDir: string, before: { tips: readonly string[]; time?: number }, recorded: ReadonlyArray<Pick<UnsavedFile, "path">>,
+  projectDir: string, before: { tips: readonly string[]; time?: number }, recorded: ReadonlyArray<Pick<UnsavedFile, "path" | "ignored">>,
 ): Promise<string[]> {
   const ignored = keepUnsavedStart(projectDir)?.ignored;
   if (!ignored || (ignored.files.size === 0 && ignored.folders.length === 0)) return [];
-  const isTheirs = recordedPaths(recorded);
+  const isTheirs = recordedPaths(recorded.filter((file) => !file.ignored));
   const found = new Set<string>();
   const committed = (await objectsCommittedSince(projectDir, before)).filter(({ path, object }) => object !== "" && !isTheirs(path));
   const originals = await ignoredOriginals(projectDir, committed.map(({ object }) => object));
@@ -155,7 +155,7 @@ export class KeepUnsavedChecks {
 
   /** Give recorded files their old permissions back. The paths where that failed are not as they were. */
   async putModesBack(): Promise<string[]> {
-    return putModesBack(this.opts.projectDir, this.opts.run.unsavedBefore ?? []);
+    return (await this.read(() => putModesBack(this.opts.projectDir, this.opts.run.unsavedBefore ?? []))) ?? [];
   }
 
   /**
@@ -196,14 +196,14 @@ export class KeepUnsavedChecks {
     const ignored = keepUnsavedStart(projectDir)?.ignored;
     if (!ignored || run.status !== "completed") return;
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
-    const entries = await this.read(() => listDirtyEntries(projectDir));
-    const { root } = await readTreeFacts(projectDir);
+    const { entries, root } = (await this.read(async () =>
+      ({ entries: await listDirtyEntries(projectDir), ...await readKnownTree(projectDir) }))) ?? { entries: [], root: projectDir };
     const found: string[] = [];
     const copies: DraftCopy[] = [];
     const others: Array<{ path: string; objects: string[] }> = [];
     const sizes: number[] = [];
     const files: string[] = [];
-    for (const { path, staged, index } of entries ?? []) {
+    for (const { path, staged, index } of entries) {
       if (isTheirs(path)) continue;
       if (wasIgnored(ignored, path)) {
         found.push(path);
@@ -305,7 +305,7 @@ export class KeepUnsavedChecks {
     }
     const unchecked = [...start.ignored.unchecked].map(([path, why]) => ({ path, why }));
     if (unchecked.length > 0) run.ignoredUnchecked = unchecked;
-    const written = await takeChangedIgnored(projectDir, start.ignored);
-    if (written.length > 0) info(`\n${formatIgnoredFilesChanged(written)}`);
+    const written = await this.read(() => takeChangedIgnored(projectDir, start.ignored));
+    if (written?.length) info(`\n${formatIgnoredFilesChanged(written)}`);
   }
 }

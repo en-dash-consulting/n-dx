@@ -435,7 +435,46 @@ const COMMAND_DEFS: Record<string, HelpDefinition> = {
       { command: "hench unsaved put-back abc123 --path=src/app.ts", description: "Put one file back" },
       { command: "hench unsaved done abc123 --yes", description: "Delete a copy" },
     ],
-    related: ["run", "show"],
+    related: ["run", "show", "save-points"],
+  },
+  "save-points": {
+    tool: "hench",
+    command: "save-points",
+    summary: "keep a copy of the folder before a build, and set aside what a stopped step left",
+    usage: "hench save-points save|list|set-aside|bring-back|delete [id] [options] [dir]",
+    description:
+      "A save point is a copy of every unsaved file, as it is in the folder and\n" +
+      "as it is staged, in a folder inside git's own that only you can read. It\n" +
+      "is in no commit and never leaves this computer. Files git ignores are\n" +
+      "not in it, because they can hold passwords, and neither are git\n" +
+      "repositories inside the project.\n" +
+      "\n" +
+      "  save        make one for a request; the newest 20 are kept\n" +
+      "  list        the save points of the project\n" +
+      "  set-aside   take what a step left unsaved since a save point out of the\n" +
+      "              folder, into a save point of its own that is never deleted\n" +
+      "              by itself; commits and your own unsaved files stay\n" +
+      "  bring-back  put what was set aside in the folder again\n" +
+      "  delete      delete a save point\n" +
+      "\n" +
+      "Setting aside and bringing back do all of it or nothing: when a file is in\n" +
+      "the way, or one of your own is not as it was, it is named and everything\n" +
+      "stays or is put back. A file somebody changes meanwhile stays as they\n" +
+      "have it. Both work only in the project folder the save point is of. All\n" +
+      "but list are refused while a build runs in this folder. A refusal exits\n" +
+      "with 1; with --format=json it is an answer with ok, code, said and files.",
+    options: [
+      { flag: "--for=<request-id>", description: "save: the request it is for; list: only those of this request" },
+      { flag: "--run=<run-id>", description: "set-aside: the stopped run, to say which files its record does not name" },
+      { flag: "--yes", description: "delete: needed, since deleting cannot be undone" },
+      { flag: "--format=json", description: "Output as JSON" },
+    ],
+    examples: [
+      { command: "hench save-points save --for=abc123", description: "Keep a copy before a build" },
+      { command: "hench save-points set-aside <id>", description: "Set aside what a stopped step left" },
+      { command: "hench save-points bring-back <id>", description: "Bring it back" },
+    ],
+    related: ["unsaved", "run"],
   },
   runs: {
     tool: "hench",

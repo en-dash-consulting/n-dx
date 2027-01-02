@@ -31,6 +31,7 @@ hench status .                       # show recent runs
 hench show <run-id> .                # detailed run transcript
 hench runs diagnose <run-id> .       # why a run failed, and what to do next
 hench unsaved list .                 # copies kept of files that were unsaved before a run
+hench save-points list .             # copies from before a build, and stopped steps set aside
 ```
 
 Or through the orchestrator:
@@ -352,6 +353,8 @@ passwords.
 - Files git ignores are not copied, because they can hold passwords. One that
   changed or is gone at the end is named, and so is an ignored folder that is
   gone. A change inside an ignored folder that is still there goes unnoticed.
+  The same holds for a file you took out of git and ignored, once it differs
+  from the last commit: only its removal from git is kept.
 - The run does not start when a file cannot be read or copied
   (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
   repository of its own, a submodule included: its branches, stash and ignored
@@ -385,11 +388,85 @@ takes the place of when a file has become a folder or the reverse. When one of
 those cannot be kept, the file is not put back. A file you had not staged is
 not staged afterwards either, and `newer` names the files the project got
 another version of since: a commit of yours would undo that one. `list` and
-`done` say how much is under `replaced/`, which `done` deletes too. Each command
-takes `--format=json`, and none runs while a build starts, runs or cleans up in
-the folder, or in another project of the same checkout that has a copy.
+`done` say how much is under `replaced/`, which `done` deletes too. A file you
+took out of git and ignored is not in the copy, so nobody can tell whether it is
+as it was: `list` and `put-back` say so, and name it under `notKept`. Each
+command takes `--format=json`, where a refusal is an answer too, as for save
+points below. None runs while a build starts, runs or cleans up in the folder,
+or in another project of the same checkout. Nor does a build start there while
+`put-back` or `done` is at work. A copy is used only in the worktree it was made
+in, which may be moved or renamed.
 `put-back` does not run during a merge, a rebase or the like either: the next
 commit would settle a conflict nobody looked at.
+
+### Save points
+
+A save point is a copy of every unsaved file of the project, made before a
+build. What a build then leaves unsaved when it is stopped can be set aside in a
+save point of its own, and brought back:
+
+```sh
+hench save-points save --for=<request-id> .      # keep a copy; prints its id
+hench save-points set-aside <id> --run=<run-id> . # take what the step left out of the folder
+hench save-points bring-back <id> .              # put what was set aside in it again
+hench save-points list --for=<request-id> .
+hench save-points delete <id> --yes .
+```
+
+They are plain files in `<git common dir>/ndx/save-points/` that only you can
+read, in no commit or ref, so no push takes them along. Making one changes
+nothing. Files git ignores are not in it, and git repositories inside the project
+are not either: `notHeld` names those. Every file is read, so one that git calls
+unchanged only because a filter leaves its difference out, as for notebook
+outputs, is in it too. Not so when only the line ends differ, or for Git LFS: git
+can write such a file again. Setting aside and bringing back can then give a
+file of the step's the line ends git writes there.
+
+- Every file that had nothing unsaved at the save point and has now counts as
+  the step's, also when you changed it meanwhile. The answer lists all of them,
+  and under `unnamed` those the run's record does not name.
+- They go back to what the newest commit has. Commits stay, and so do your own
+  unsaved files, ignored files and what the build recorded in the plan.
+- It is all or nothing. When one of your own unsaved files is different now, a
+  repository inside the project changed, another file is in the way, git is in
+  the middle of a merge or the like, or a build runs, nothing is changed.
+- Before it says that it worked, each of your unsaved files is looked at on the
+  disk once more: name, content, kind, permission bits and what is staged. When
+  one is not as it was, it is named and all is put back. Your version is still
+  in the save point. The same when something was edited, staged or committed
+  meanwhile. A file somebody changed after it had moved stays as they have it,
+  and is named; the version that was moved is in the save point the refusal
+  names.
+- When the step only staged your files, as `git add -A` does, what you had staged
+  is staged again. Bringing back stages them as the step did.
+- What was staged of a file of yours before the step does not come back once the
+  file was committed.
+- Files the step wrote and made git ignore, such as `node_modules/`, are named,
+  not copied, and nothing is changed: move or delete them first.
+- A file the step stopped tracking and made git ignore (`git rm --cached`) goes
+  back to being tracked, with the edit you had in it. One you had stopped
+  tracking yourself before the step stays out of git. Either way the file is not
+  written to, and when it no longer holds what it held, nothing is changed and it
+  is named.
+- A save point is of one project folder. In another one of the same repository it
+  is refused with `other-folder`, also in a new worktree that has the name of a
+  removed one. A worktree that was moved or renamed keeps its save points.
+- When git would drop something you staged, because a file takes the place of a
+  folder or the reverse, nothing is changed and the staged files are named.
+- Bringing back needs each file of the step's as setting aside left it. A file of
+  yours that the step only staged, and that you changed or staged since, stays
+  as you have it and is named under `kept`.
+- After a crash halfway, the same command or the opposite one finishes it, and
+  until then no new save point is made (`half-done`). When files changed since
+  the crash, only bringing back works: files that are neither as the step left
+  them nor as before it stay as they are, under `kept`.
+- Asked again when it is done, either gives the same answer. What you changed
+  after a step was set aside is not taken for the step's.
+- The newest 20 save points from before a build are kept. What was set aside is
+  never deleted by itself, and neither is the save point from before it.
+
+With `--format=json` a refusal is an answer too: `ok: false`, a `code`, a
+sentence in `said` and the `files`; the exit code is 1.
 
 ### Run verdict
 

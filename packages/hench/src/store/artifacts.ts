@@ -40,7 +40,7 @@
  * @module hench/store/artifacts
  */
 
-import { relative as relativePath } from "node:path";
+import { isAbsolute, relative as relativePath } from "node:path";
 import { realpath } from "node:fs/promises";
 import { execStdout } from "../process/exec.js";
 import { CLI_LOG_FILENAME } from "../prd/llm-gateway.js";
@@ -224,13 +224,22 @@ export function isHenchRuntimeArtifact(path: string, repoPrefix = ""): boolean {
  *   pre-nesting behaviour is the right thing to fall back to.
  */
 export async function repoRelativePrefix(projectDir: string): Promise<string> {
+  return await knownRepoPrefix(projectDir) ?? "";
+}
+
+/**
+ * {@link repoRelativePrefix} for a caller that must not take a project for the
+ * whole repository: undefined when the place is not known, because the directory
+ * is not in a repository or git gave no answer.
+ */
+export async function knownRepoPrefix(projectDir: string): Promise<string | undefined> {
   const root = (
     await execStdout("git", ["rev-parse", "--show-toplevel"], {
       cwd: projectDir,
       timeout: 15_000,
     })
   ).trim();
-  if (!root) return "";
+  if (!root) return undefined;
 
   // Both sides must be canonical before they can be subtracted. `git rev-parse`
   // resolves symlinks and `projectDir` generally has not: on macOS a path under
@@ -243,10 +252,11 @@ export async function repoRelativePrefix(projectDir: string): Promise<string> {
   const canonicalRoot = await realpath(root).catch(() => root);
 
   const rel = relativePath(canonicalRoot, canonical).replaceAll("\\", "/");
-  // `..` means projectDir is outside the reported root, which should not happen
-  // — treat it as unknown rather than building a nonsense prefix.
-  if (!rel || rel.startsWith("..")) return "";
-  return `${rel}/`;
+  // A `..` part means projectDir is outside the reported root, which should not
+  // happen — treat it as unknown rather than building a nonsense prefix. A folder
+  // may be called `..scratch`. On another drive of Windows the path is absolute.
+  if (rel === ".." || rel.startsWith("../") || isAbsolute(rel)) return undefined;
+  return rel && `${rel}/`;
 }
 
 /**

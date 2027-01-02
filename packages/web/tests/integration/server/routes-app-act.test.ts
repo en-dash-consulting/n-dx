@@ -89,6 +89,16 @@ const idOf = (reply: ActReply): string => {
   return reply.id;
 };
 
+/** Makes `question` the open one of {@link CHANGE}, as somebody else editing the plan would. `seen` once the server noticed. */
+async function ask(question: string, { seen = true } = {}): Promise<void> {
+  await withPrdModelTransaction(rexDir, ({ tree }) => {
+    const next = structuredClone(tree);
+    next.changes.find((c) => c.id === CHANGE)!.question = question;
+    return { tree: next, result: null };
+  });
+  if (seen) await refreshPRDCache(rexDir);
+}
+
 /** Every file of the plan with its text. */
 function planOnDisk(): Record<string, string> {
   const files: Record<string, string> = {};
@@ -309,6 +319,37 @@ describe("agree and build-sooner", () => {
     expect((await request(id)).order).toBe(0);
   });
 
+  it("saves an answer only under the question it was given to", async () => {
+    // Longer than a line anybody types: the plan's own question is taken as it is.
+    const open = `Which cards? ${"Say every one you mean. ".repeat(20)}`.trim();
+    await ask(open);
+    const question = (await request(CHANGE)).question;
+    expect(question).toBe(open);
+
+    await ask("Which shops?");
+    const before = planOnDisk();
+    expect(await act("agree", { id: CHANGE, question, answer: "Ours", done: ["A phone can pay"] })).toEqual({
+      status: 409,
+      reply: {
+        ok: false, needs: "changed-since", said: "The question changed while you were answering, so nothing was saved.",
+        ways: [{ label: "See the question", open: `/ask/${CHANGE}` }],
+      },
+    });
+    expect(planOnDisk()).toEqual(before);
+
+    await ask(open);
+    expect((await act("agree", { id: CHANGE, question, answer: "Ours" })).reply).toEqual({ ok: true, id: CHANGE });
+    expect(await request(CHANGE)).not.toHaveProperty("question");
+  });
+
+  it("shows the question that is open now right after refusing an answer to the one before", async () => {
+    await ask("Which cards?");
+    const { question } = await request(CHANGE);
+    await ask("Which shops?", { seen: false });
+    expect((await act("agree", { id: CHANGE, question, answer: "Ours" })).reply).toMatchObject({ ok: false, needs: "changed-since" });
+    expect(await request(CHANGE)).toMatchObject({ question: "Which shops?" });
+  });
+
   it("keep a question that was left for later through a reload, until it is answered", async () => {
     const id = idOf((await act("save", { said: SAID, question: "Which cards?" })).reply);
     // From the plan's files, as after a restart.
@@ -387,6 +428,12 @@ describe("a refused act", () => {
     expect(await act("agree", { id: "gone", done: ["x"] })).toMatchObject({
       status: 404, reply: { ok: false, said: "This request is not in the plan anymore.", ways: [{ open: "/pending" }] },
     });
+    for (const name of ["files-back", "files-fine"] as const) {
+      expect(await act(name, { id: CHANGE })).toMatchObject({
+        status: 404, reply: { ok: false, said: "This project's server can't do that yet." },
+      });
+      expect((await state()).can).not.toContain(name);
+    }
     for (const name of ["keep", "toString", "__proto__", "save/x", ""]) expect((await act(name, {})).status).toBe(404);
   });
 

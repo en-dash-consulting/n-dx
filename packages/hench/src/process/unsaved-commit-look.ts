@@ -21,8 +21,8 @@ import { getCurrentHead } from "./exec.js";
 import { execCheckedGit, execGitMutation, type CheckedGitOptions } from "./git-mutation.js";
 import { objectOfText, objectsOfFile, readableFiles } from "./ignored-contents.js";
 import { heldByIndexOnly } from "./index-only.js";
+import { readKnownTree } from "./known-tree.js";
 import { realIndexPath, withScratchIndex } from "./scratch-index.js";
-import { readTreeFacts } from "./tree-files.js";
 import {
   INTENT_TO_ADD, LIST_BUFFER, listDirtyEntries, readCommitEntries, readIndexEntries, recordedPaths,
 } from "./unsaved-files.js";
@@ -72,7 +72,7 @@ async function entriesOfPaths(projectDir: string, root: string, paths: readonly 
 /** Set entries of an index; an undefined one goes out of it. */
 async function setEntries(projectDir: string, entries: ReadonlyMap<string, string | undefined>, env?: NodeJS.ProcessEnv): Promise<void> {
   if (entries.size === 0) return;
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const none = "0".repeat(await readObjectFormat(root) === "sha256" ? 64 : 40);
   const input = [...entries].map(([path, entry]) => `${entry ?? `0 ${none}`}\t${path}\0`).join("");
   await withScratchIndex(projectDir, ({ noHooks }) =>
@@ -100,7 +100,7 @@ export class CommitLook {
 
   /** Look at what git gets, remember it, and have the commit looked at again when a hook can change that. */
   readonly handOver: HandOver = async (what) => {
-    const { root } = await this.orRefuse(() => readTreeFacts(this.projectDir));
+    const { root } = await this.orRefuse(() => readKnownTree(this.projectDir));
     const handed = await this.orRefuse(() =>
       "paths" in what ? entriesOfPaths(this.projectDir, root, what.paths) : entriesIn(root, what.env));
     const theirs = await this.orRefuse(() => this.theirsAmong(root, handed));

@@ -1987,6 +1987,12 @@ export interface UnsavedFile {
   flag?: string;
   /** Permission bits. Absent or null for anything but an ordinary file, and in older records. */
   mode?: number | null;
+  /**
+   * The file was taken out of git and git ignored it, with other content than
+   * the last commit has. Only its staged removal is recorded, and it counts as
+   * missing here whatever it holds: no copy is made of what git ignores.
+   */
+  ignored?: true;
 }
 
 /** A file or folder git ignores that a `--keep-unsaved` run could not read or compare. */

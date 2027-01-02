@@ -11,15 +11,15 @@
 
 import { randomUUID } from "node:crypto";
 import type { UnsavedFile } from "../../schema/index.js";
-import { matchesProjectPath, repoRelativePrefix, splitPlanningPaths } from "../../store/artifacts.js";
+import { matchesProjectPath, splitPlanningPaths } from "../../store/artifacts.js";
 import { busyIndex } from "../../process/busy-index.js";
 import { cleaningUp } from "../../process/careful-stop.js";
 import { isPidAlive } from "../../process/run-liveness.js";
 import { clearScratchLeftovers } from "../../process/scratch-index.js";
-import { readTreeFacts } from "../../process/tree-files.js";
+import { readKnownPrefix, readKnownTree } from "../../process/known-tree.js";
 import {
-  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, gitDirOf, readCopies, removeCopy,
-  UnsavedCopyError, worktreeName,
+  changedCopiedFiles, clearUnfinishedCopies, copyRefusal, createCopy, dropFromCopy, isOfWorktree, readCopies, removeCopy,
+  UnsavedCopyError, worktreeOf,
   type CopiedFile, type CopyList,
 } from "../../process/unsaved-copy.js";
 import { getCurrentHead } from "../../process/exec.js";
@@ -27,7 +27,7 @@ import { readStash, stashedSinceStart, unstageOwnWork } from "../../process/unsa
 import {
   asUnsavedFile, recordUnsavedEntries, UnsavedFilesUncheckedError, UnsavedFilesUnreadableError, unsavedRepositories, type RecordedEntry,
 } from "../../process/unsaved-files.js";
-import { readIgnored } from "../../process/unsaved-ignored.js";
+import { leaveOutIgnored, readIgnored } from "../../process/unsaved-ignored.js";
 import { formatIgnoredFilesRefusal, formatUnsavedFilesTouched, withPutBackHint } from "../../process/unsaved-messages.js";
 import { putModesBack } from "../../process/unsaved-modes.js";
 import { sayUnchecked } from "../../process/unsaved-originals.js";
@@ -73,9 +73,10 @@ async function refuseRepositories(projectDir: string, recorded: readonly Unsaved
 
 /** Every unsaved file as it is now. Refuses a folder whose files no copy could keep. */
 async function recordOrRefuse(projectDir: string): Promise<RecordedEntry[]> {
-  const recorded = await recordUnsavedEntries(projectDir);
+  const entries = await recordUnsavedEntries(projectDir);
+  const { root, inRepository } = await readKnownTree(projectDir);
   // Without git nothing says which files are unsaved, and the copy has no place.
-  if (!(await readTreeFacts(projectDir)).inRepository) {
+  if (!inRepository) {
     throw new KeepUnsavedRefusal(
       "The build did not start, because this folder is not in a git repository, " +
         `and without one n-dx cannot keep your files as they are.\n${NOTHING_CHANGED} ` +
@@ -83,6 +84,7 @@ async function recordOrRefuse(projectDir: string): Promise<RecordedEntry[]> {
       { code: "unsaved-no-git" },
     );
   }
+  const recorded = await leaveOutIgnored(root, entries);
   await refuseRepositories(projectDir, recorded);
   return recorded;
 }
@@ -133,15 +135,18 @@ export async function keepUnsavedRefusal(projectDir: string): Promise<KeepUnsave
 
 /** Say which older copies of this folder are still there. They are never touched here. */
 async function tellOlderCopies(projectDir: string): Promise<void> {
-  const here = worktreeName(projectDir, await gitDirOf(projectDir));
+  const here = await worktreeOf(projectDir);
   // One whose process lives belongs to a build that is running beside this one.
   const older = (await readCopies(projectDir))
-    .filter((copy) => copy.worktree === here && (copy.pid === process.pid || !isPidAlive(copy.pid)));
+    .filter((copy) => isOfWorktree(copy, here) && (copy.pid === process.pid || !isPidAlive(copy.pid)));
   if (older.length === 0) return;
   const count = older.reduce((sum, copy) => sum + copy.files.length, 0);
   info(`n-dx still has a copy of ${count} file(s) as they were before an earlier build, on this computer.`);
   if (process.stdout.isTTY) info("To see what is in it: ndx hench unsaved list");
 }
+
+/** The files a copy holds: of one git ignored it only knows that it was taken out of git. */
+const pathsHeldBy = (copy: CopyList): string[] => copy.files.filter((file) => !file.ignored).map((file) => file.path);
 
 interface Touched {
   changed: string[];
@@ -200,7 +205,9 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
   let copy: CopyList | undefined;
   let drafts: Drafts;
   let history: HistoryAt;
+  let prefix: string;
   try {
+    prefix = await readKnownPrefix(projectDir);
     const entries = await recordOrRefuse(projectDir);
     await clearScratchLeftovers(projectDir);
     await clearUnfinishedCopies(projectDir);
@@ -276,12 +283,11 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
     }
   } });
 
-  const prefix = await repoRelativePrefix(projectDir);
   const isPlanFile = (path: string): boolean => matchesProjectPath(path, PRD_COMMIT_PATHS, prefix);
   const start: KeepUnsavedStart = {
     runId,
     runIdTaken: false,
-    copied: copy?.files.map((file) => file.path) ?? [],
+    copied: copy ? pathsHeldBy(copy) : [],
     ignored: await readIgnored(projectDir, isPlanFile),
     theirs: drafts.held,
     theirForms: drafts.forms,
@@ -317,7 +323,7 @@ export async function beginKeepUnsaved(projectDir: string): Promise<KeepUnsavedI
       // The commit holds the plan's files now, as the person's hooks left them.
       if (planCommitted && copy && plan.size > 0) {
         copy = await dropFromCopy(projectDir, copy, plan);
-        start.copied = copy.files.map((file) => file.path);
+        start.copied = pathsHeldBy(copy);
       }
       // What n-dx staged for a commit that was rejected is no change of theirs.
       if (!planCommitted) await putPlanEntriesBack();

@@ -26,11 +26,21 @@ items:
     resolutionDetail: "Added --keep-unsaved (keepUnsaved): unsaved files are recorded by hash before the run, left out of its commits, and named if the run touched one. --resolve warns no-test-command."
     lastModified: "2026-12-31T11:40:34.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "5f5dfbe5-1022-46ba-a897-44b39cb72459":
+    lastModified: "2026-12-31T17:23:05.110Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "629baa69-f8e3-450a-b4c4-14ab0de3d256":
-    lastModified: "2026-12-31T07:36:18.439Z"
+    lastModified: "2026-12-31T17:23:08.623Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "65076cdd-b796-4f7f-8f3b-ce3dc1707d77":
-    lastModified: "2026-12-31T07:32:24.903Z"
+    status: "completed"
+    startedAt: "2026-12-31T13:49:50.891Z"
+    completedAt: "2026-12-31T14:24:00.399Z"
+    endedAt: "2026-12-31T14:24:00.399Z"
+    activeIntervals: [{"end":"2026-12-31T14:24:00.399Z","start":"2026-12-31T13:49:50.891Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "hench save-points: save, list, set-aside, bring-back and delete, with the caller in the web package. Every numbered case has a test in a real repository."
+    lastModified: "2026-12-31T14:24:00.399Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "7ad79129-f3a6-48c7-8e4b-d8fe812862f9":
     status: "completed"
@@ -45,6 +55,16 @@ items:
   "a339c38e-824c-47ad-a703-c901feee6c83":
     lastModified: "2026-12-31T05:54:29.190Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "af30d030-b6f8-4c09-ac3c-157b290fe804":
+    status: "completed"
+    startedAt: "2026-12-31T15:18:26.153Z"
+    completedAt: "2026-12-31T15:31:56.312Z"
+    endedAt: "2026-12-31T15:31:56.312Z"
+    activeIntervals: [{"end":"2026-12-31T15:31:56.312Z","start":"2026-12-31T15:18:26.153Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Contract words added in both copies; agree saves an answer only under the question it was given to."
+    lastModified: "2026-12-31T15:31:56.312Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b07358ce-35d1-4627-8215-29cb4e9bff91":
     status: "completed"
     startedAt: "2026-12-31T12:00:41.347Z"
@@ -55,6 +75,16 @@ items:
     resolutionDetail: "--keep-unsaved commits plan files first, takes a person's files out of its own commits after a hook, refuses while git is mid-operation, and Ctrl-C reverts nothing."
     lastModified: "2026-12-31T12:33:30.319Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "bb64df4c-3325-4905-923e-e0eb5ad5496b":
+    status: "completed"
+    startedAt: "2026-12-31T15:37:49.561Z"
+    completedAt: "2026-12-31T16:06:15.678Z"
+    endedAt: "2026-12-31T16:06:15.678Z"
+    activeIntervals: [{"end":"2026-12-31T16:06:15.678Z","start":"2026-12-31T15:37:49.561Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Every unsaved file of the person's is compared with the save point before the walk and again before it is final; any difference brings everything back and names the file."
+    lastModified: "2026-12-31T16:06:15.678Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ca886ac0-8d00-4218-aeb1-13f5300fabdd":
     status: "completed"
     startedAt: "2026-12-31T12:10:32.704Z"
@@ -64,6 +94,9 @@ items:
     resolutionType: "code-change"
     resolutionDetail: "All eight second-round corrections, each with a test that failed on the old source (tests/ask-along, ask-stays, ask-settle-lost). Pieces that go along count only where they went; an open page keeps what it last had; the same words are saved one time at once."
     lastModified: "2026-12-31T13:26:30.772Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "df58ae18-bcac-4581-9944-09b7c86406b8":
+    lastModified: "2026-12-31T17:15:46.692Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "f6e7d3e0-c489-4a6e-9a66-18637eea67e7":
     lastModified: "2026-12-31T07:32:30.353Z"
@@ -80,5 +113,5 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"
-    lastModified: "2026-12-31T12:34:03.709Z"
+    lastModified: "2026-12-31T17:15:28.190Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

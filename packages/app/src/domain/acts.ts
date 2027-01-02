@@ -9,8 +9,9 @@ import { schema } from "./schema.js";
  *
  * One for each in the contract's AppActs that changes a record, under the same
  * name and with the same arguments. `read`, `try-it` and `stop-trying` change
- * none, so they are not here. An act writes down what the person decided and
- * nothing about what a build then does.
+ * none, so they are not here. Nor are `files-back` and `files-fine`, until a
+ * request's record says which files a build changed. An act writes down what
+ * the person decided and nothing about what a build then does.
  */
 
 const { defineMutation } = bindSchema(schema);

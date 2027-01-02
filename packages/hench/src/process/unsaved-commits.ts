@@ -17,7 +17,7 @@ import { operationName } from "./git-operation.js";
 import { heldByIndexOnly } from "./index-only.js";
 import { RunInterruptedError } from "./run-interrupt.js";
 import { resetEntries, withScratchIndex } from "./scratch-index.js";
-import { readTreeFacts } from "./tree-files.js";
+import { readKnownTree } from "./known-tree.js";
 import { CommitLook, type HandOver } from "./unsaved-commit-look.js";
 import {
   INTENT_TO_ADD, listAllEntries, pathsChangedFrom, readCommitEntries, recordedPaths, stagedPathsExcept, type DirtyEntry,
@@ -51,7 +51,7 @@ async function copiesAmong(projectDir: string, paths: readonly string[], own: Re
   const copies = new Map<string, string>();
   const start = keepUnsavedStart(projectDir);
   if (!start || paths.length === 0) return copies;
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const entries = await readCommitEntries(root, getCurrentHead(root));
   const held = paths.flatMap((path) => {
     const object = entries.get(path)?.split(" ")[1];
@@ -119,7 +119,7 @@ function wasStopped(err: unknown): boolean {
 
 /** What is staged now, by path. */
 async function readStaged(projectDir: string): Promise<Map<string, DirtyEntry>> {
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   return new Map((await listAllEntries(projectDir, root)).entries.filter(isStaged).map((entry) => [entry.path, entry]));
 }
 
@@ -250,7 +250,7 @@ async function settleOwnCommit(
     const settled = new Set(holds.filter((path) => !isTheirs(path)));
     const behind = [...(await readStaged(projectDir)).values()].filter(({ path }) => settled.has(path));
     if (behind.length === 0 || await busyIndex(projectDir, recorded)) return;
-    const { root } = await readTreeFacts(projectDir);
+    const { root } = await readKnownTree(projectDir);
     const earlier = await readCommitEntries(root, before);
     // What the commit before held is nobody's work: a hook changed the file in n-dx's commit alone.
     const isEarlier = ({ path, index }: DirtyEntry): boolean =>
@@ -316,7 +316,7 @@ const isStaged = (entry: DirtyEntry): boolean => entry.staged || entry.index ===
 export async function rememberStaged(projectDir: string): Promise<void> {
   const start = keepUnsavedStart(projectDir);
   if (!start) return;
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const staged = [...(await readStaged(projectDir)).values()].filter((entry) => !start.isPlanFile(entry.path));
   const only = await heldByIndexOnly(root, staged);
   for (const { path, index } of staged) if (only.has(path)) start.stagedOver.set(path, index);
@@ -356,7 +356,7 @@ async function putStagedBack(root: string, staged: readonly DirtyEntry[], over: 
  */
 export async function unstageOwnWork(projectDir: string, recorded: readonly UnsavedFile[]): Promise<void> {
   const isTheirs = recordedPaths(recorded);
-  const { root } = await readTreeFacts(projectDir);
+  const { root } = await readKnownTree(projectDir);
   const start = keepUnsavedStart(projectDir);
   const all = [...(await readStaged(projectDir)).values()];
   const why = await busyIndex(projectDir, recorded, all);

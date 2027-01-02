@@ -87,6 +87,8 @@ import { formatQueueStatus } from "../../queue/format.js";
 import { resolveSchedulingPriority } from "../../queue/priority-scheduler.js";
 import type { TaskPriority } from "../../queue/execution-queue.js";
 import { ProcessLimiter } from "../../process/limiter.js";
+import { noteProject } from "../../process/checkout-builds.js";
+import { savePointWorkRefusal } from "../../process/save-points.js";
 import { MemoryThrottle } from "../../process/memory-throttle.js";
 import { checkQuotaRemaining, formatQuotaLog } from "../../quota/index.js";
 import { formatTokenReport } from "../token-logging.js";
@@ -2386,7 +2388,26 @@ async function runInvocation(
   // while this run is still starting.
   const limiter = new ProcessLimiter(henchDir, config.guard.maxConcurrentProcesses);
   held.lock = limiter;
-  if (keepUnsaved && !dryRun) await limiter.acquire(flags.task);
+  const takeLock = async (): Promise<void> => {
+    await limiter.acquire(flags.task);
+    // Before the look below: who has that lock reads here in which folders a build can run.
+    try {
+      await noteProject(dir);
+    } catch (err) {
+      const reason = (err as Error).message;
+      if (keepUnsaved) {
+        throw new CLIError(
+          "The build did not start, because n-dx could not make sure that nothing else of its own changes your unsaved files "
+            + `meanwhile: ${reason}\nNothing was changed.`,
+        );
+      }
+      detail(`Could not note in git's folder that a build runs here: ${reason}`);
+    }
+    // Setting a step aside or putting files back changes files. It looks for the lock just taken once it has its own.
+    const inUse = await savePointWorkRefusal(dir);
+    if (inUse) throw new CLIError(inUse);
+  };
+  if (keepUnsaved && !dryRun) await takeLock();
   const unsaved = keepUnsaved && !dryRun ? await beginKeepUnsaved(dir) : undefined;
   if (flags["reset-deferred"] === "true") {
     const store = await resolveStore(rexDir);
@@ -2563,7 +2584,7 @@ async function runInvocation(
   // Enforce cross-process concurrency limit.
   // Prevents multiple `hench run` invocations from exhausting memory.
   // A --keep-unsaved run has held its lock since before its copy was made.
-  if (!limiter.acquired) await limiter.acquire(flags.task);
+  if (!limiter.acquired) await takeLock();
 
   try {
     // Create execution queue for in-process concurrency control.

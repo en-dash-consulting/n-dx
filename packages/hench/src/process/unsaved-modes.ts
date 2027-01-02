@@ -10,7 +10,7 @@ import { chmod, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { UnsavedFile } from "../schema/index.js";
 import { info } from "../types/output.js";
-import { readTreeFacts } from "./tree-files.js";
+import { readKnownTree } from "./known-tree.js";
 import { hashFile } from "./unsaved-files.js";
 
 type WithMode = Pick<UnsavedFile, "path" | "mode">;
@@ -38,7 +38,7 @@ export async function otherModes(root: string, files: readonly WithMode[]): Prom
  */
 export async function putModesBack(projectDir: string, files: readonly UnsavedFile[]): Promise<string[]> {
   if (files.length === 0) return [];
-  const { root, trackMode } = await readTreeFacts(projectDir);
+  const { root, trackMode } = await readKnownTree(projectDir);
   const now = await readOtherModes(root, files);
   const back: string[] = [];
   const failed: string[] = [];
