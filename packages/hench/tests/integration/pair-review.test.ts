@@ -518,6 +518,11 @@ describe("cliLoop — pair review", () => {
       return { lines };
     };
 
+    // Before the outer teardown, and after a failed test too.
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     interface FirstSessions { work: Counts; review: Parameters<typeof codexSession>; fix: Counts }
 
     /** Executor, review, fix, second review: as many of them as the caps let start. */
@@ -591,6 +596,9 @@ describe("cliLoop — pair review", () => {
     it.each([["below", -MARGIN, 3], ["above", MARGIN, 4]])(
       "counts the fix against the daily cap (cap just %s the day's spend)",
       async (_side, margin, expected) => {
+        // Held at noon: past a real midnight, the earlier run would leave the day's spend.
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date().setHours(12, 0, 0, 0));
         const earlier: RunRecord = {
           id: "earlier-run",
           taskId: "other",
