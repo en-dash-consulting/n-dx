@@ -2097,7 +2097,8 @@ export interface QuickFixSessionContext {
   budgetReached?: () => string | undefined;
   /**
    * True when the tree held changes outside the PRD before the run
-   * (`--allow-dirty`). No fix session starts then: the fix would meet the
+   * (`--allow-dirty`), or files are recorded as unsaved (`--keep-unsaved`).
+   * No fix session starts then: the fix would meet the
    * operator's changes, and nothing could tell the two apart.
    */
   preRunWork: boolean;
@@ -2844,6 +2845,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
     testMaxWorkers: ctx.testMaxWorkers,
     validationSlot: ctx.validationSlot,
     baselineUntracked: ctx.baselineUntracked,
+    unsavedBefore: run.unsavedBefore,
     finalizeReadyParent,
   });
 
@@ -2874,6 +2876,7 @@ async function processSuccessfulResult(ctx: SuccessContext): Promise<SuccessActi
         testMaxWorkers: ctx.testMaxWorkers,
         validationSlot: ctx.validationSlot,
         baselineUntracked: ctx.baselineUntracked,
+        unsavedBefore: run.unsavedBefore,
         finalizeReadyParent,
       });
 
@@ -3248,6 +3251,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
     permissionMode: opts.permissionMode,
     ...(opts.loop ? { loop: opts.loop } : {}),
     ...(opts.escalation ? { escalation: opts.escalation } : {}),
+    unsavedBefore: opts.unsavedBefore,
   });
 
   if (policyLimitations) {
@@ -3420,7 +3424,10 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   const standingQuickFix: { fix?: StandingQuickFix } = {};
   // Taken before the executor runs: changes already in the tree keep the fix
   // session from starting (see QuickFixSessionContext.preRunWork).
-  const preRunWork = quickReviewOpts && !dryRun ? await hasPreRunWorkOutsidePrd(projectDir) : false;
+  // `git status` does not list a file git was told not to look at; the record does.
+  const preRunWork = quickReviewOpts && !dryRun
+    ? Boolean(opts.unsavedBefore?.length) || await hasPreRunWorkOutsidePrd(projectDir)
+    : false;
   const quickReview = quickReviewOpts
     ? (() => {
         const model = resolveReviewModel(vendor, llmConfig, undefined);
@@ -3482,7 +3489,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
   // The previous run failed only at the test gate with its work committed:
   // re-run the gate instead of an agent session (#539). No heartbeat, warm
   // parent or spawn — there is nothing for an agent to do.
-  const gateOnly = await planGateOnlyRetry({ projectDir, taskId, runHistory: opts.runHistory, claims: opts.claims });
+  const gateOnly = await planGateOnlyRetry({ projectDir, taskId, runHistory: opts.runHistory, claims: opts.claims, unsavedBefore: run.unsavedBefore });
   if (gateOnly) {
     await executeGateOnlyRetry({
       plan: gateOnly,
@@ -3500,6 +3507,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
                   testMaxWorkers: config.testGate?.maxWorkers,
                   validationSlot: validationSlotFromConfig(config, projectDir, { signal: opts.abortSignal, print: info }),
                   baselineUntracked,
+                  unsavedBefore: run.unsavedBefore,
                 }),
             });
           }
@@ -4080,7 +4088,7 @@ export async function cliLoop(opts: CliLoopOptions): Promise<CliLoopResult> {
         // truncated stream. Only uncommitted work needs a continuation.
         if (
           result.backgroundWait && !result.error && !result.planModeIntercept &&
-          (await hasUnfinishedWork({ projectDir, autoCommit: config.autoCommit === true }))
+          (await hasUnfinishedWork({ projectDir, autoCommit: config.autoCommit === true, unsavedBefore: run.unsavedBefore }))
         ) {
           const signal = result.backgroundWait;
           const resumeId = adapter.resumesUnfinishedSessions && (vendor !== "codex" ||

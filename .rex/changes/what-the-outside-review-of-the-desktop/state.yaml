@@ -1,7 +1,24 @@
 schema: "rex/v2"
 items:
   "05292a83-b8bc-42a4-9b3c-2e3b21ea7374":
-    lastModified: "2027-01-01T22:12:30.044Z"
+    status: "completed"
+    startedAt: "2027-01-02T04:53:44.382Z"
+    completedAt: "2027-01-02T05:42:51.938Z"
+    endedAt: "2027-01-02T05:42:51.938Z"
+    activeIntervals: [{"end":"2027-01-02T05:42:51.938Z","start":"2027-01-02T04:53:44.382Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The pre-commit wrapper looks at the index before git commits; staged copies and copied drafts stop the build; the brief forbids copying and moving unsaved files."
+    lastModified: "2027-01-02T05:42:51.938Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "0a55f9b7-8ade-4c40-97d8-b7c80e4a045f":
+    status: "completed"
+    startedAt: "2027-01-02T06:50:30.997Z"
+    completedAt: "2027-01-02T07:28:45.815Z"
+    endedAt: "2027-01-02T07:28:45.815Z"
+    activeIntervals: [{"end":"2027-01-02T07:28:45.815Z","start":"2027-01-02T06:50:30.997Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All seven points, each with tests, in commits 42d32b98a, 4adf68aa5 and 3b8bb6fba"
+    lastModified: "2027-01-02T07:28:45.815Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1136c2c2-9a6d-4bae-b0ec-5e06cd225850":
     status: "completed"
@@ -49,8 +66,35 @@ items:
     resolutionDetail: "A pressed notification's page waits until it has come or the person chose something else. A window opened again stays open, old sign-outs and another computer's failures hide nothing new, and the Dock follows the pages' rule for what is in line."
     lastModified: "2026-12-31T21:50:27.148Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "452ef692-4c66-4e2c-8767-fb3eba32bcf0":
+    status: "completed"
+    startedAt: "2027-01-02T06:05:09.371Z"
+    completedAt: "2027-01-02T06:36:23.494Z"
+    endedAt: "2027-01-02T06:36:23.494Z"
+    activeIntervals: [{"end":"2027-01-02T06:36:23.494Z","start":"2027-01-02T06:05:09.371Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Files in ignored folders are read at the start of a --keep-unsaved build and compared everywhere single ignored files are; what ignored files hold right before a pre-commit hook counts for that commit."
+    lastModified: "2027-01-02T06:36:23.494Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "4f32a91b-2819-47b7-8d12-86fbfd8666f3":
+    status: "completed"
+    startedAt: "2027-01-02T09:55:30.958Z"
+    completedAt: "2027-01-02T10:05:24.182Z"
+    endedAt: "2027-01-02T10:05:24.182Z"
+    activeIntervals: [{"end":"2027-01-02T10:05:24.182Z","start":"2027-01-02T09:55:30.958Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Clean-up settings go through GIT_CONFIG_PARAMETERS for calls with their own index; wasStopped knows the output limit and outside signals."
+    lastModified: "2027-01-02T10:05:24.182Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "66d60e9f-3d1b-4317-8d6d-dfd2f012f2c0":
-    lastModified: "2026-12-31T20:38:33.258Z"
+    status: "completed"
+    startedAt: "2026-12-31T21:17:13.740Z"
+    completedAt: "2026-12-31T21:41:51.081Z"
+    endedAt: "2026-12-31T21:41:51.081Z"
+    activeIntervals: [{"end":"2026-12-31T21:41:51.081Z","start":"2026-12-31T21:17:13.740Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Commits and checks compare by content, put-back keeps displaced staged versions, permissions are set back, and quick review defers fixes for hidden unsaved files."
+    lastModified: "2026-12-31T22:23:29.071Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "870a0d13-78a0-4bba-a8dc-03c7799917d2":
     status: "completed"
@@ -64,16 +108,33 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bd1df2b-44d4-4ebc-b1c2-349a7f0b73ca":
     createdAt: "2026-12-31T20:38:13.155Z"
-    lastModified: "2027-01-01T22:12:54.128Z"
+    lastModified: "2027-01-02T09:54:56.813Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8bf33b23-6143-4029-a9ae-f2465f2bc864":
     lastModified: "2026-12-31T20:39:30.830Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "8ee2c8a4-9446-46f4-8357-004e115891b4":
-    lastModified: "2026-12-31T20:38:24.116Z"
+    status: "completed"
+    startedAt: "2026-12-31T20:43:04.632Z"
+    completedAt: "2026-12-31T20:59:19.263Z"
+    endedAt: "2026-12-31T20:59:19.263Z"
+    activeIntervals: [{"end":"2026-12-31T20:59:19.263Z","start":"2026-12-31T20:43:04.632Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The process lock is held from before the copy is made until after it is settled, on every way out; outside git the option is refused as unsaved-no-git."
+    lastModified: "2026-12-31T20:59:19.263Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "b59cfc14-2dc0-472d-b289-c680b2647ff5":
     lastModified: "2027-01-01T21:56:51.187Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "ca74e92c-281f-4269-aaa6-403a34a666dc":
+    status: "completed"
+    startedAt: "2027-01-02T07:55:46.991Z"
+    completedAt: "2027-01-02T08:09:30.016Z"
+    endedAt: "2027-01-02T08:09:30.016Z"
+    activeIntervals: [{"end":"2027-01-02T08:09:30.016Z","start":"2027-01-02T07:55:46.991Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "All six points done, with tests that failed before the fixes for 1, 2, 3, 5 and 6."
+    lastModified: "2027-01-02T08:09:30.016Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fd0f966e-b909-42e1-817c-093f3af52371":
     lastModified: "2027-01-01T22:12:54.128Z"

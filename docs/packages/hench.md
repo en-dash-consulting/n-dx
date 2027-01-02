@@ -30,6 +30,7 @@ hench template apply <name> .        # apply a saved template
 hench status .                       # show recent runs
 hench show <run-id> .                # detailed run transcript
 hench runs diagnose <run-id> .       # why a run failed, and what to do next
+hench unsaved list .                 # copies kept of files that were unsaved before a run
 ```
 
 Or through the orchestrator:
@@ -250,6 +251,145 @@ Two fields on `run.json` say which model ran and why:
   `vendor-default`), in the same vocabulary `ndx work --resolve` reports. It
   answers "why did this run use that model" without re-deriving the chain
   against config that may since have changed.
+
+### Runs over unsaved files
+
+`--keep-unsaved` starts over uncommitted files and commits none of them. Before
+anything else it copies each one, as it is in the folder and as it is staged, to
+`<git common dir>/ndx/unsaved/<run-id>/`. Only you can read that folder, and it
+is in no commit or ref. Files git ignores are not copied, because they can hold
+passwords.
+
+- The run fails and names the file when one of them is not as it was, also when
+  a commit hook changed it during a commit that went through. A loop ends there.
+- A file whose permissions alone changed gets its old ones back. The run says so
+  and stays completed.
+- A run that ends without its commit unstages its own work; its files stay. A
+  version or a permission that was staged while it ran, also by a commit hook,
+  and is neither in the last commit nor in the file stays staged: the run names
+  the file, and a loop ends there. A file that a commit hook changed in n-dx's
+  commit is brought up to date instead. A `git rm --cached` made while it ran is
+  undone without a word: the file is there, so nothing is lost.
+- While somebody is in the middle of a merge, a rebase, a cherry-pick or the
+  like, or the index got conflicts since the start, n-dx commits nothing, the run
+  fails, and git's index stays as it is: the next commit takes what is in it. The
+  run says to look at what is staged first, and names files that were unsaved or
+  ignored before and are staged now. `git merge --squash` and a clean
+  `git cherry-pick --no-commit` leave nothing open, so what they staged is
+  unstaged like the run's own work; the files stay.
+- When somebody makes a new commit while a hook of n-dx's commit runs, or amends
+  n-dx's or makes it again, every commit stays as it is, and the run fails when
+  one holds a file that was unsaved or ignored before. A hook that amends n-dx's
+  commit counts as somebody. One that stashes, or resets to where it is, does
+  not. Git's reflog says so; without one, only a commit that follows n-dx's is
+  recognized.
+- A file of the build that holds the same as one that was unsaved stops the run
+  before its commit. The run fails and names both files, and its work stays in
+  the folder. Save the original in git first; then commit the build's work as
+  well, or set it aside and build again. When the agent committed such a copy
+  itself, the run fails and names the commit. Content git had before the run
+  does not count. A copy is known whatever git does to the line ends of either
+  name. The run record has `unsavedRefusal` then, with the code
+  `unsaved-draft-copied` and each copy's `path`, `copyOf` and, when it is in a
+  commit, `commit`.
+- n-dx looks at what its commit would hold after the `pre-commit` hooks and
+  before git makes it. What a hook added of a file that was unsaved or ignored,
+  also under another name, is taken out, and the run says so. A tracked file that
+  got such content is committed as n-dx had it before the hook. A copy the build
+  itself made is in none of n-dx's commits, also not in the one of a review's
+  repairs or in the one `hench.commitMsgTimeoutMs` makes: git gets no such commit.
+- When a hook staged such a version and no file holds it any more, n-dx does not
+  commit: the run fails and names it. It stays staged where nothing else was
+  staged of that file, or above or below its path. Otherwise what you staged
+  stays, and the message has the command that shows the hook's version,
+  `git cat-file -p <object>`; git keeps it for a while. The run record lists each
+  version that did not stay staged in `hookVersions`, with its `path` and
+  `object`, also when a later commit went through and the run is completed. The
+  run also fails without a commit when n-dx cannot finish that look, unless a
+  later commit of its work goes through.
+- A file git ignored before the run is never committed, and what it held at the
+  start is not committed under another name either: the run fails and names it,
+  also when it is only staged and no longer in the folder.
+  When the agent committed one itself, the run fails and names the commit, also
+  when a later commit took it out again. Content the last commit before the run
+  held does not count, but content only an older one held does. Content of under
+  four characters, or `true`, `false` or `null`, does not count.
+- The files in a folder git ignores as a whole count too, those of submodules
+  included. For them content an older commit held does not count either: an
+  output folder is often from an older version. Not read are `node_modules`,
+  `site-packages` and folders that are git repositories of their own.
+- A link git ignores, by itself or in such a folder, counts by its own text and
+  by what the file it leads to holds, as that file would in its place, also when
+  the file is outside the project. Not read is a link to a folder or to anything
+  else that is no regular file. Not counted is a link to a file of the project
+  that git does not ignore: that file has its own rules.
+- n-dx lists up to 200,000 files in those folders and reads the smallest first,
+  up to 16 MB each and 256 MB in all. A larger one is compared when something the
+  project would commit has its size, as long as it is as it was. A folder or file
+  that could not be read, listed to the end or compared is named, also as
+  `ignoredUnchecked` on the run record, each with its `path` and `why`
+  (`unreadable`, `too-many` or `changed`). The run goes on.
+- That goes by what each of those files held at the start, also when it was
+  moved, changed or deleted since. So a page the build writes and copies to
+  `dist` is no copy of anything. A file that an earlier build left in `dist` can
+  be: delete it there, then commit the build's work or build again.
+- Right before a `pre-commit` hook runs, what ignored files hold by then counts
+  as well, for that commit alone and except for what the commit has anyway.
+- Not recognized under another name: what an ignored file got while the build
+  ran, other than by such a hook, and a copy that was changed. Nor is what an
+  unsaved file gets while a commit hook runs, when that hook then copies it: the
+  copy is committed, and the run fails and names the unsaved file, but not the
+  copy. A new file is committed when the build adds it although git's ignore rules name it. Look at
+  a build's commit before you share it.
+- Commits on other branches, tags and refs made during the run are read too, by
+  what they hold: one that holds what a file held that was unsaved or ignored
+  fails the run, which names it. A deletion or a changed mode there is not
+  recognized, nor a commit no branch, tag or ref leads to. What was committed
+  before the run does not count, also when it is merged, pulled or rebased.
+- A copy of an ignored file under a name for which `.gitattributes` has another
+  filter is not recognized once it is committed. Of a file in an ignored folder,
+  and of one that changed since the start, no copy behind a filter is.
+- Files git ignores are not copied, because they can hold passwords. One that
+  changed or is gone at the end is named, and so is an ignored folder that is
+  gone. A change inside an ignored folder that is still there goes unnoticed.
+- The run does not start when a file cannot be read or copied
+  (`unsaved-unreadable` in `--resolve`), or when an unsaved folder is a git
+  repository of its own, a submodule included: its branches, stash and ignored
+  files could not all be kept (`unsaved-repository`). Nor does it start in a
+  folder that is not in a git repository (`unsaved-no-git`).
+- The run counts toward `guard.maxConcurrentProcesses` from before the copy is
+  made, also while it waits for free memory.
+
+Ctrl-C ends such a run without a question, and nothing is reverted. The first
+one stops the AI and git, waits for both, and then unstages the run's work and
+checks the files. The second one ends the AI at once, and a second later what a
+commit hook left running, and leaves that clean-up five seconds. The third one
+ends n-dx immediately. `SIGTERM` and a terminal that closes count as the first
+one, and the second follows by itself after 30 seconds. When it ends without the
+clean-up, it says that what the build staged may still be staged, and that its
+last commit can hold files of yours when it had not taken them out yet.
+`ndx work` says so too when something else killed the run.
+
+The copy goes away when every file is as it was at the end. Otherwise it stays
+until you are done with it, also after later runs:
+
+```sh
+hench unsaved list .                              # which copies there are, and what changed
+hench unsaved put-back <run-id> --path=src/a.ts . # one file; leave --path out for all
+hench unsaved done <run-id> .                     # delete the copy; --yes outside a terminal
+```
+
+`put-back` restores the content, mode and staged version, and first keeps what
+stands there under `replaced/` in the same copy, with every staged version it
+takes the place of when a file has become a folder or the reverse. When one of
+those cannot be kept, the file is not put back. A file you had not staged is
+not staged afterwards either, and `newer` names the files the project got
+another version of since: a commit of yours would undo that one. `list` and
+`done` say how much is under `replaced/`, which `done` deletes too. Each command
+takes `--format=json`, and none runs while a build starts, runs or cleans up in
+the folder, or in another project of the same checkout that has a copy.
+`put-back` does not run during a merge, a rebase or the like either: the next
+commit would settle a conflict nobody looked at.
 
 ### Run verdict
 

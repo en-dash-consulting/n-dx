@@ -20,17 +20,16 @@
  * @module hench/agent/analysis/review-repairs
  */
 
-import { createHash } from "node:crypto";
-import { lstat, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { execStdout } from "../../process/exec.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
+import { hashEntry, readTreeFacts, repairPathspecs } from "../../process/tree-files.js";
+import { commitAndSettle } from "../../process/unsaved-commits.js";
+import { commitTimeout } from "../../process/unsaved-start.js";
+import type { UnsavedFile } from "../../schema/index.js";
 
 const GIT_TIMEOUT = 30_000;
-
-/** Sentinel hash for a path that is listed as dirty but unreadable (deleted). */
-const ABSENT = "<absent>";
 
 /** Dirty working-tree paths (repo-relative) mapped to a content hash. */
 export type DirtySnapshot = Map<string, string>;
@@ -48,15 +47,11 @@ export async function snapshotDirtyState(
   projectDir: string,
   timeout = GIT_TIMEOUT,
 ): Promise<DirtySnapshot> {
-  const [raw, top, fileMode] = await Promise.all([
+  const [raw, { root, trackMode }] = await Promise.all([
     // Without rename detection a rename is a deletion and a new file, so both of its paths are recorded.
     execStdout("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: projectDir, timeout }),
-    execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout }),
-    // Unset reads as true, git's default; only an explicit false turns it off.
-    execStdout("git", ["config", "--bool", "core.fileMode"], { cwd: projectDir, timeout }).catch(() => ""),
+    readTreeFacts(projectDir, timeout),
   ]);
-  const root = top.trim() || projectDir;
-  const trackMode = fileMode.trim() !== "false";
 
   const paths = raw.split("\0").filter((entry) => entry.length >= 4).map((entry) => entry.slice(3));
 
@@ -76,72 +71,6 @@ export async function committedPaths(
 ): Promise<string[]> {
   const out = await execCheckedGit(projectDir, ["diff", "--name-only", "-z", "--no-renames", from, to], timeout);
   return out.stdout.split("\0").filter(Boolean);
-}
-
-/** A repository-relative path as a pathspec git reads from the root, as itself, from any cwd. */
-export function repoPathspec(path: string): string {
-  return `:(top,literal)${path}`;
-}
-
-/**
- * The pathspecs that can stage and commit repository-relative `paths`.
- *
- * - `add`: paths on disk or in the index. A removed file git still tracks
- *   stays, so its deletion is staged.
- * - `commit`: those, plus paths only in `HEAD` (a deletion already staged).
- *
- * A path in none of them (an untracked file that was created and removed
- * again) has nothing to stage or commit, and git refuses a pathspec that
- * matches nothing, failing the whole command; it is left out of both.
- */
-export async function repairPathspecs(
-  projectDir: string,
-  paths: readonly string[],
-  timeout = GIT_TIMEOUT,
-): Promise<{ add: string[]; commit: string[] }> {
-  if (paths.length === 0) return { add: [], commit: [] };
-  const root = (await execStdout("git", ["rev-parse", "--show-toplevel"], { cwd: projectDir, timeout })).trim() || projectDir;
-  const add: string[] = [];
-  const commit: string[] = [];
-  for (const path of paths) {
-    const spec = repoPathspec(path);
-    if ((await hashEntry(join(root, path), false)) !== ABSENT) {
-      add.push(spec);
-      commit.push(spec);
-      continue;
-    }
-    const indexed = await execStdout("git", ["ls-files", "--", spec], { cwd: projectDir, timeout });
-    if (indexed.trim()) {
-      add.push(spec);
-      commit.push(spec);
-      continue;
-    }
-    const inHead = await execStdout("git", ["ls-tree", "-r", "--name-only", "--full-tree", "HEAD", "--", path], { cwd: projectDir, timeout })
-      .then((out) => out.trim() !== "", () => false);
-    if (inHead) commit.push(spec);
-  }
-  return { add, commit };
-}
-
-
-/**
- * A working-tree entry as git stores it: a symlink by its target text, never
- * followed (so a link whose target does not exist is still there), and a file
- * by its bytes, plus `+x` when `trackMode` is set and the owner's execute bit,
- * the one git records, is on.
- */
-async function hashEntry(absPath: string, trackMode: boolean): Promise<string> {
-  try {
-    const entry = await lstat(absPath);
-    if (entry.isSymbolicLink()) {
-      // The target's bytes, as git stores them: decoded, distinct invalid UTF-8 would collide.
-      return `link:${createHash("sha256").update(await readlink(absPath, { encoding: "buffer" })).digest("hex")}`;
-    }
-    const hash = createHash("sha256").update(await readFile(absPath)).digest("hex");
-    return trackMode && (entry.mode & 0o100) !== 0 ? `${hash}+x` : hash;
-  } catch {
-    return ABSENT;
-  }
 }
 
 /**
@@ -180,6 +109,8 @@ export interface CommitReviewRepairsOptions {
    * nothing to enforce (non-git project, or a run record predating the field).
    */
   origin?: RunGitOrigin;
+  /** Files that were unsaved before the run: one a commit hook adds is taken out again. */
+  unsavedBefore?: readonly UnsavedFile[];
   timeout?: number;
 }
 
@@ -223,7 +154,7 @@ export async function commitReviewRepairs(
   );
   if (!stagedPaths.stdout.trim()) return undefined;
 
-  await execGitMutation(
+  await commitAndSettle(projectDir, async (handOver) => execGitMutation(
     projectDir,
     [
       "commit",
@@ -234,8 +165,10 @@ export async function commitReviewRepairs(
       "--",
       ...specs.commit,
     ],
-    timeout,
-  );
+    opts.timeout ?? commitTimeout(projectDir),
+    undefined,
+    await handOver({ paths: specs.commit }),
+  ), opts.unsavedBefore ?? []);
 
   const newHead = (
     await execStdout("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout })

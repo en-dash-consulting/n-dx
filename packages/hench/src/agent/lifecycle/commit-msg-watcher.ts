@@ -23,7 +23,8 @@
 import { watch as fsWatch, type FSWatcher } from "node:fs";
 import { readFileSync, existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execGitMutation } from "../../process/git-mutation.js";
+import type { UnsavedFile } from "../../schema/index.js";
+import { commitStagedWork } from "../../process/unsaved-commits.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { detail, info } from "../../types/output.js";
 import { appendTrailerBlock } from "./commit-trailers.js";
@@ -69,6 +70,8 @@ export interface CommitMsgWatcherOptions {
    * message is committed as written.
    */
   trailers?: readonly string[];
+  /** Files that were unsaved before the run (`RunRecord.unsavedBefore`): the commit leaves them out, staged or not. */
+  unsavedBefore?: readonly UnsavedFile[];
   /** Test seam — defaults to the real git-backed check. */
   checkOrigin?: (dir: string, origin: RunGitOrigin | undefined) => string | undefined;
 }
@@ -176,13 +179,14 @@ export function startCommitMsgWatcher(opts: CommitMsgWatcherOptions): CommitMsgW
       if (trailers && trailers.length > 0) {
         writeFileSync(msgPath, appendTrailerBlock(message, trailers), "utf-8");
       }
-      await execGitMutation(projectDir, ["commit", "-F", PENDING_COMMIT_FILE], 30_000);
+      await commitStagedWork(projectDir, PENDING_COMMIT_FILE, opts.unsavedBefore);
     } catch (err) {
       // Same disposition as the origin-drift refusal above: the staged changes
       // and the agent's proposed message both stay put, so the normal commit
       // path can still land them and the uncommitted-work gate still sees them.
       info(
-        `⚠ Auto-commit failed: ${(err as Error).message}. ` +
+        // The reason can end with a command, so nothing follows on its line.
+        `⚠ Auto-commit failed: ${(err as Error).message}\n` +
           `The staged changes and ${PENDING_COMMIT_FILE} were left in place.`,
       );
       return;

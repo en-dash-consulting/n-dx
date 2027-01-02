@@ -47,14 +47,11 @@ export async function findPriorAttemptWork(opts: {
     if (!(await isAncestorOfHead(opts.projectDir, sha))) continue;
     const shown = await exec(
       "git",
-      ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha, "--", ".", ...BOOKKEEPING_EXCLUDES],
+      ["diff-tree", "--no-commit-id", "--name-only", "-z", "-r", "--root", sha, "--", ".", ...BOOKKEEPING_EXCLUDES],
       { cwd: opts.projectDir, timeout: 10_000 },
     );
     if (shown.exitCode !== 0) return undefined;
-    for (const line of shown.stdout.split("\n")) {
-      const file = line.trim();
-      if (file) files.add(file);
-    }
+    for (const file of shown.stdout.split("\0")) if (file) files.add(file);
   }
   if (files.size === 0) return undefined;
   return { runIds: earlier.map((r) => r.id.slice(0, 8)), files: [...files] };

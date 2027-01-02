@@ -10,13 +10,13 @@ rather than original. The epic started from **22,670 per-call / 13,630 unique** 
 epic's overall reduction should be measured against. Use `--compare` for the delta
 since whatever is recorded here now.
 
-- **Recorded at** — 2026-12-31T04:58:17.465Z
-- **Commit** — `66661b9464f1`
-- **Content hash** — `3d81e75bc80e63f9` (identifies the measurement itself; `tests/e2e/prompt-census.test.js` fails when the repo no longer matches it)
+- **Recorded at** — 2027-01-02T05:39:05.578Z
+- **Commit** — `4c3130eea0a4`
+- **Content hash** — `da6381a26f736e86` (identifies the measurement itself; `tests/e2e/prompt-census.test.js` fails when the repo no longer matches it)
 - **Model for cost/context figures** — `claude-sonnet-5`
 - **Surfaces** — 38
-- **Per-call total** — 24,591 tokens (what every surface costs, summed)
-- **Unique fixed text** — 15,349 tokens (distinct text a rewrite has to edit)
+- **Per-call total** — 24,737 tokens (what every surface costs, summed)
+- **Unique fixed text** — 15,496 tokens (distinct text a rewrite has to edit)
 
 ## How to reproduce
 
@@ -115,13 +115,13 @@ so a jump is never mistaken for a regression or a win.
 | `buildLLMClassifyEnvelope` | `packages/sourcevision/src/analyzers/classify.ts` | Classify file archetypes the heuristic classifier could not. | 27 | 119 | — | 119 |
 | `buildPrimerEnvelope` | `packages/sourcevision/src/analyzers/primer.ts` | Distil CONTEXT.md into the startup primer every agent run inherits. | 21 | 229 | — | 229 |
 
-## hench — 4,922 per-call / 4,921 unique, 9 surfaces
+## hench — 5,068 per-call / 5,068 unique, 9 surfaces
 
 | Builder | File | Purpose | Literals | Own | Shared | Per-call |
 |---|---|---|---:|---:|---:|---:|
 | `buildSystemPrompt` | `packages/hench/src/agent/planning/prompt.ts` | The agent's system prompt — role, rules, workflow, error handling. | 84 | 1,280 | 1 | 1,281 |
 | `buildGoLanguageContext` | `packages/hench/src/agent/planning/prompt.ts` | Go toolchain and convention context, added when the project is Go. | 26 | 278 | — | 278 |
-| `formatTaskBrief` | `packages/hench/src/agent/planning/brief.ts` | Render the task brief section — task, parent chain, requirements. | 40 | 184 | 115 | 299 |
+| `formatTaskBrief` | `packages/hench/src/agent/planning/brief.ts` | Render the task brief section — task, parent chain, requirements. | 41 | 185 | 260 | 445 |
 | `buildReviewSystemPrompt` | `packages/hench/src/agent/analysis/adversarial-review.ts` | System prompt for the adversarial review pass. | 27 | 331 | — | 331 |
 | `buildReviewBrief` | `packages/hench/src/agent/analysis/adversarial-review.ts` | Brief handed to the reviewer — what to attack and where to report. | 121 | 1,645 | 375 | 2,020 |
 | `buildOrientationSystemPrompt` | `packages/hench/src/agent/lifecycle/orientation.ts` | System prompt for the one-off repository orientation pass. | 10 | 147 | — | 147 |
@@ -153,6 +153,7 @@ it. This is the leverage ordering for a rewrite.
 | `ANTI_PATTERNS` | rex | 61 | 6 | 366 |
 | `reportOutputLines` | hench | 353 | 1 | 353 |
 | `RESHAPE_FEW_SHOT` | rex | 326 | 1 | 326 |
+| `notYoursBlock` | hench | 146 | 1 | 146 |
 | `JSON_OBJECT_ONLY` | sourcevision | 16 | 5 | 80 |
 | `commitTrailersBlock` | hench | 55 | 1 | 55 |
 | `formatFileHeaders` | sourcevision | 54 | 1 | 54 |
@@ -179,7 +180,7 @@ reproducible without a model call. Dump any of them with `--dump <package>`.
 |---|---|---|---:|---:|---:|
 | rex | `buildAssessmentEnvelope` | Granularity assessment over one two-task proposal. | 497 | 245 | 742 |
 | sourcevision | `buildPrimerEnvelope` | Primer distillation over a fixed 3-zone CONTEXT.md excerpt. | 229 | 137 | 366 |
-| hench | `buildPromptEnvelope` | Full agent envelope (system + brief) for a CLI-provider run. | 1,580 | n/a — 622 of the fixed text is on another branch | 958 |
+| hench | `buildPromptEnvelope` | Full agent envelope (system + brief) for a CLI-provider run. | 1,726 | n/a — 768 of the fixed text is on another branch | 958 |
 | core | `buildReviewerPrompt` | Pair-programming reviewer prompt over three changed files. | 281 | 16 | 297 |
 
 A `fixed` figure above the assembled length is not an error: the fixed column counts

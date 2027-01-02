@@ -36,6 +36,7 @@ import {
   V2_CHANGES_DIRNAME,
   V2_INBOX_DIRNAME,
   V2_PRODUCT_DIRNAME,
+  REX_MACHINE_LOCAL_PATHS,
   resolveHenchPaths,
   stateDirNameUnder,
 } from "../../store/paths.js";
@@ -48,6 +49,10 @@ import {
   repoRelativePrefix,
   splitPorcelainLines,
 } from "../../store/artifacts.js";
+import type { UnsavedFile } from "../../schema/index.js";
+import { execCheckedGit } from "../../process/git-mutation.js";
+import { readTreeFacts } from "../../process/tree-files.js";
+import { changedUnsavedFiles, LIST_BUFFER, listDirtyEntries, recordedPaths } from "../../process/unsaved-files.js";
 
 /**
  * The folder the review pass lists to check whether a finding is already
@@ -203,6 +208,20 @@ export const PRD_COMMIT_PATHS: readonly string[] = [
   ...prdPathsUnder("ndx", () => true, { trailingSlash: true }),
 ];
 
+/**
+ * What no commit of n-dx takes: the execution log and rex's machine-local
+ * files, its derived cache among them. n-dx's own tools write them while a run
+ * works, so one recorded as unsaved is not held to what it was. Every other
+ * plan file is: the pre-run step commits those before anything is recorded.
+ */
+const NEVER_COMMITTED_PATHS: readonly string[] = [...OPERATOR_PRD_PATHS, ...REX_MACHINE_LOCAL_PATHS];
+
+/** `paths` (repository-relative) less {@link NEVER_COMMITTED_PATHS}. */
+export async function withoutNeverCommitted(projectDir: string, paths: readonly string[]): Promise<string[]> {
+  const repoPrefix = await repoRelativePrefix(projectDir);
+  return paths.filter((path) => !matchesProjectPath(path, NEVER_COMMITTED_PATHS, repoPrefix));
+}
+
 /** How many paths the refusal message lists before it truncates. */
 const MAX_REPORTED_PATHS = 20;
 
@@ -237,6 +256,19 @@ export async function listDirtyPaths(projectDir: string): Promise<string[]> {
   }
 }
 
+/**
+ * {@link listDirtyPaths} for a `--keep-unsaved` run: whole however many files
+ * there are, and thrown when git cannot answer, since a list cut short would
+ * miss some of the person's. Empty outside a repository.
+ */
+export async function listAllDirtyPaths(projectDir: string): Promise<string[]> {
+  if (!(await readTreeFacts(projectDir)).inRepository) return [];
+  const { stdout } = await execCheckedGit(
+    projectDir, ["status", "--porcelain", "--untracked-files=all"], 30_000, undefined, { maxBuffer: LIST_BUFFER },
+  );
+  return splitPorcelainLines(stdout);
+}
+
 export interface UncommittedWorkOptions {
   /** The directory hench is operating on. */
   projectDir: string;
@@ -256,6 +288,13 @@ export interface UncommittedWorkOptions {
    * which is precisely the leak this gate exists to catch.
    */
   stagedCommitFollows?: boolean;
+  /**
+   * Files that were unsaved before the run (`RunRecord.unsavedBefore`). One
+   * still as it was is left out. One that is not counts whatever the other
+   * options say: no later step may commit it. Only the files no commit takes
+   * (the execution log, rex's cache) are always left out.
+   */
+  unsavedBefore?: readonly UnsavedFile[];
   /** Test seam — defaults to the real {@link listDirtyPaths}. */
   deps?: {
     listDirty?: (dir: string) => Promise<string[]>;
@@ -269,6 +308,8 @@ export interface UncommittedWorkResult {
   paths: string[];
   /** Rename endpoints, independent of the single path chosen for display. */
   renames?: RecoveryRename[];
+  /** Those of {@link paths} that were unsaved before the run and are no longer as they were. */
+  unsavedBefore?: string[];
 }
 
 export interface RecoveryRename {
@@ -315,6 +356,7 @@ function isFullyStaged(line: string): boolean {
 export async function findUncommittedWork(
   opts: UncommittedWorkOptions,
 ): Promise<UncommittedWorkResult> {
+  if (opts.unsavedBefore?.length) return findUncommittedBeside(opts, opts.unsavedBefore);
   const { projectDir, discountPaths = [], stagedCommitFollows = false } = opts;
   const listDirty = opts.deps?.listDirty ?? listDirtyPaths;
 
@@ -333,6 +375,31 @@ export async function findUncommittedWork(
   const renames = recoveryRenames(remaining);
 
   return { clean: paths.length === 0, paths, ...(renames.length > 0 ? { renames } : {}) };
+}
+
+/**
+ * {@link findUncommittedWork} for a run that started over unsaved files. Reads
+ * the tree without rename detection: git may pair one of the person's
+ * deletions with a file the run added, and the two are judged apart.
+ */
+async function findUncommittedBeside(
+  opts: UncommittedWorkOptions,
+  recorded: readonly UnsavedFile[],
+): Promise<UncommittedWorkResult> {
+  const { projectDir, discountPaths = [], stagedCommitFollows = false } = opts;
+  const entries = await listDirtyEntries(projectDir);
+  const repoPrefix = await repoRelativePrefix(projectDir);
+  const isTheirs = recordedPaths(recorded);
+
+  const own = entries
+    .filter((entry) => !isTheirs(entry.path))
+    .filter((entry) => !(stagedCommitFollows && entry.staged && !entry.unstaged))
+    .map((entry) => entry.path)
+    .filter((path) => !matchesProjectPath(path, discountPaths, repoPrefix));
+  const touched = await withoutNeverCommitted(projectDir, await changedUnsavedFiles(projectDir, recorded, entries));
+
+  const paths = [...own, ...touched];
+  return { clean: paths.length === 0, paths, ...(touched.length > 0 ? { unsavedBefore: touched } : {}) };
 }
 
 /**

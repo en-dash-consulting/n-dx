@@ -41,7 +41,7 @@ export const MACOS_TESTS = {
       "cli-orphan-cleanup", "cli-start", "cli-start-auth-token", "cli-start-hub", "cli-start-hub-auth-mode",
       "cli-start-stale-hub", "cli-start-two-projects", "cli-web", "hermetic-harness", "mcp-json-tracked",
       "mcp-registration", "mcp-transport", "mcp-transport-hub", "pair-programming-timeout-tree-kill", "run-liveness-parity",
-      "stop-orphan-children", "validation-slot-parity",
+      "stop-orphan-children", "validation-slot-parity", "work-interrupt",
     ]),
     ...js("tests/integration", [
       "claude-config-validation", "exec-interrupt-forwarding", "hermetic-worker-dirs", "late-arrival-child-cleanup",
@@ -76,8 +76,8 @@ export const MACOS_TESTS = {
       "test-gate-tree-kill-warning",
     ]),
     ...ts("tests/integration", [
-      "claude-api-completion-slot-abort", "livelock-cli-spawn", "local-tool-loop", "plan-queue-worktrees",
-      "protected-config-backstop", "session-bounds-spawn", "test-gate", "test-gate-flaky-rerun",
+      "claude-api-completion-slot-abort", "commit-look-hooks", "keep-unsaved-clean-up", "keep-unsaved-stop", "livelock-cli-spawn",
+      "local-tool-loop", "plan-queue-worktrees", "protected-config-backstop", "session-bounds-spawn", "test-gate", "test-gate-flaky-rerun",
       "test-gate-inconclusive", "test-gate-kill-tree", "test-gate-message-diagnostics", "test-gate-template",
       "test-gate-timeout-config", "validation-gate-outcomes", "validation-slot-lookup-timeout",
     ]),

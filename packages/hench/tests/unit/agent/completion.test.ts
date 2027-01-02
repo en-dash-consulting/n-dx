@@ -118,7 +118,11 @@ describe("validateCompletion", () => {
 
     const diffOutput =
       " src/foo.ts | 10 ++++---\n 1 file changed, 7 insertions(+), 3 deletions(-)\n";
-    mockExecFileResult(diffOutput);
+    mockExecFileSequence(
+      { stdout: "src/foo.ts\0", stderr: "", code: 0 },   // diff --name-only -z
+      { stdout: " M src/foo.ts\0", stderr: "", code: 0 }, // status --porcelain -z
+      { stdout: diffOutput, stderr: "", code: 0 },        // diff --stat
+    );
 
     const result = await validateCompletion("/project");
 
@@ -374,7 +378,7 @@ describe("validateCompletion", () => {
     // untracked. Discovery reads it from `git status` instead.
     mockExecFileSequence(
       { stdout: "", stderr: "", code: 0 },                     // diff --name-only
-      { stdout: "?? new-module.ts\n", stderr: "", code: 0 },   // status --porcelain
+      { stdout: "?? new-module.ts\0", stderr: "", code: 0 },   // status --porcelain -z
       { stdout: "", stderr: "", code: 0 },                     // diff --stat (summary)
     );
 

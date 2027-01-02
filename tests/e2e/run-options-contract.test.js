@@ -42,7 +42,7 @@ const { RUN_SETTING_KEYS, validateRunSettings } = await import(join(ROOT, "packa
 const HENCH_ONLY = new Set(["resetDeferred"]);
 const DASHBOARD_ONLY = new Set(["contextNotes"]);
 /** Chosen per launch, never saved in a task's `run` block. */
-const LAUNCH_ONLY = new Set(["fresh", "allowDirty", "requireUnblocked"]);
+const LAUNCH_ONLY = new Set(["fresh", "allowDirty", "keepUnsaved", "requireUnblocked"]);
 /** Launch-time model options and the portable keys a saved block holds instead. */
 const SAVED_MODEL_KEYS = { model: ["tier", "models"], reviewModel: ["reviewTier", "reviewModels"] };
 const savedKeys = (keys) => keys.flatMap((k) => SAVED_MODEL_KEYS[k] ?? [k]);
@@ -163,6 +163,7 @@ describe("run options contract: dashboard allow-list vs ndx work --resolve", () 
       tokenBudget: 1000,
       fresh: true,
       allowDirty: true,
+      keepUnsaved: true,
     };
     const result = runResult(["work", "--task=task-2", "--resolve", ...runOptionArgs(options), repo]);
     expect(result.code, result.stderr).toBe(0);

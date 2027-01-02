@@ -1972,6 +1972,53 @@ export interface RunPlanUsage {
   recordedAt: string;
 }
 
+/** One file a person had not committed when a `--keep-unsaved` run started. */
+export interface UnsavedFile {
+  /** Repository-relative; a rename is recorded as both of its paths. */
+  path: string;
+  /** Hash of the bytes plus the execute bit, a link's hashed target, a nested repository's hashed state, or a marker for a missing file. */
+  file: string;
+  /** Mode and object id git's index held; empty when git did not track it. */
+  index: string;
+  /**
+   * Set when git was told not to look at the file: `git ls-files -v`'s letter,
+   * lower case for assume-unchanged, `S` for skip-worktree, `s` for both.
+   */
+  flag?: string;
+  /** Permission bits. Absent or null for anything but an ordinary file, and in older records. */
+  mode?: number | null;
+}
+
+/** A file or folder git ignores that a `--keep-unsaved` run could not read or compare. */
+export interface IgnoredUnchecked {
+  /** Repository-relative; a folder has a trailing slash. */
+  path: string;
+  /**
+   * `unreadable`: it could not be read or listed. `too-many`: the folder holds
+   * more files than are listed. `changed`: too large to be read at once, it was
+   * not as it was any more when something of its size was to be compared.
+   */
+  why: "unreadable" | "too-many" | "changed";
+}
+
+/** A version of a file a commit hook staged that only git's object store holds. */
+export interface HookVersion {
+  /** Repository-relative. */
+  path: string;
+  /** Git's name for it: `git cat-file -p <object>` shows it. */
+  object: string;
+}
+
+/** A file of the build that holds what a person's unsaved file held when the run started. */
+export interface DraftCopy {
+  /** Repository-relative, as {@link copyOf} is. */
+  path: string;
+  /** The person's unsaved file. */
+  copyOf: string;
+  /** The commit that holds it, when the agent made one. */
+  commit?: string;
+}
+
 export interface RunRecord {
   id: string;
   taskId: string;
@@ -2392,6 +2439,58 @@ export interface RunRecord {
    */
   uncommittedPaths?: string[];
   /**
+   * The files that were unsaved before a `--keep-unsaved` run, as they were:
+   * paths and hashes, never content. The run commits none of them and fails
+   * when one is no longer the same. Absent without the option, and when
+   * nothing was unsaved.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedBefore?: UnsavedFile[];
+  /**
+   * Those of {@link unsavedBefore} that are no longer as they were when the run
+   * ended, paths only. The run is failed, also when a commit hook changed one
+   * during a commit that went through.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedTouched?: string[];
+  /**
+   * Why a `--keep-unsaved` run that did its work made no commit, or left one the
+   * agent made, in a form a program can read: files of the build hold what one
+   * of {@link unsavedBefore} did. The run is failed, and `error` says the same.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedRefusal?: { code: "unsaved-draft-copied"; files: DraftCopy[] };
+  /**
+   * The copy of the unsaved files made before a `--keep-unsaved` run, on the
+   * computer it ran on: the paths in it. It is there until every file is as it
+   * was when the build ends, or the person is done with it; `hench unsaved list`
+   * says. `run` names the run it was made for when that is not this one: the
+   * tasks of one loop share a copy.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  unsavedCopy?: { files: string[]; run?: string };
+  /**
+   * What git ignores and a `--keep-unsaved` run could not read or compare, so it
+   * cannot say that no commit holds the same. The run goes on. The tasks of one
+   * loop share the list. Absent when there is none.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  ignoredUnchecked?: IgnoredUnchecked[];
+  /**
+   * Versions of files a commit hook staged during a `--keep-unsaved` run that no
+   * file holds and that are not staged, each once: only git still has them, for
+   * a while. Also there when a later commit went through and the run is
+   * completed. Absent when there is none.
+   *
+   * v1 additive field — old records without this field load normally.
+   */
+  hookVersions?: HookVersion[];
+  /**
    * Set when another worktree took this run's task over while it was still
    * running — the renewal timer's refresh was refused. The run continues by
    * design (abandoning work in progress would be worse than the overlap), so
@@ -2748,4 +2847,6 @@ export interface TaskBrief {
    * stay task-independent.
    */
   commitTrailers?: string[];
+  /** Files that were unsaved before the run ({@link RunRecord.unsavedBefore}) and are not the agent's. */
+  notYours?: string[];
 }

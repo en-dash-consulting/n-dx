@@ -51,7 +51,8 @@ export interface FileChangeWithStatus {
  *
  * Works correctly for all commits including the initial commit (which has no parent).
  *
- * Format: "STATUS\tPATH" on each line (tab-separated).
+ * Format: STATUS and PATH, each ended by a NUL (`-z`), so a name is read whole
+ * whatever is in it.
  *
  * ## Example
  *
@@ -67,28 +68,23 @@ export async function captureCommitChanges(
 ): Promise<FileChangeWithStatus[]> {
   try {
     const output = await execStdout("git",
-      ["show", "--name-status", "--format=", commitSha],
+      ["show", "--name-status", "-z", "--format=", commitSha],
       {
         cwd: projectDir,
         timeout: 10_000,
       }
     );
 
-    const lines = output.trim().split("\n").filter(Boolean);
+    const fields = output.split("\0");
     const changes: FileChangeWithStatus[] = [];
 
-    for (const line of lines) {
-      // Format: "STATUS\tPATH" (tab-separated)
-      const parts = line.split("\t");
-      if (parts.length >= 2) {
-        const statusStr = parts[0].trim();
-        const path = parts.slice(1).join("\t").trim(); // Path might contain tabs
-
-        // Extract status code (first character)
-        const status = statusStr.charAt(0);
-        if (isValidGitStatus(status)) {
-          changes.push({ status: status as GitStatusCode, path });
-        }
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      // The status letter; a rename's or copy's similarity score follows it.
+      const status = fields[i].trim().charAt(0);
+      // Those two give their source first, and the file they made after it.
+      if (status === "R" || status === "C") i++;
+      if (isValidGitStatus(status)) {
+        changes.push({ status: status as GitStatusCode, path: fields[i + 1] });
       }
     }
 

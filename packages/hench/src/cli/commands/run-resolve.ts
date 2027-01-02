@@ -31,9 +31,14 @@ import { resolveHenchPaths, resolveHenchRexDir } from "../../store/paths.js";
 import { missingPrdFolderError } from "./prd-folder.js";
 import { excludeHenchRuntimeArtifacts, formatPorcelainPath, splitPlanningPaths } from "../../store/artifacts.js";
 import { PLANNING_COMMIT_SUBJECT } from "../../agent/lifecycle/pre-run-commit-gate.js";
-import { listDirtyPaths } from "../../agent/lifecycle/uncommitted-work-gate.js";
+import { listAllDirtyPaths, listDirtyPaths } from "../../agent/lifecycle/uncommitted-work-gate.js";
 import { explicitTaskRefusal, openBlockersRefusal } from "../../agent/planning/brief.js";
 import { changeTasksRefusal, findV2Entry, inboxRefusal, loadV2Tree, namedChangeEntry, notRunnableRefusal, readTreeAsReset } from "../../agent/planning/work-selection.js";
+import { gitOperationRefusal } from "../../process/git-operation.js";
+import { recordUnsavedFiles } from "../../process/unsaved-files.js";
+import { keepUnsavedRefusal } from "../../agent/lifecycle/keep-unsaved-start.js";
+import { getCurrentHead } from "../../process/exec.js";
+import { findTestCommand } from "../../tools/test-command-resolver.js";
 import { captureRunGitOrigin } from "../../process/git-origin.js";
 import { TaskClaims, TaskClaimedElsewhereError } from "../../process/task-claims.js";
 import { CLIError, requireLLMCLI } from "../errors.js";
@@ -71,19 +76,24 @@ export type RunRefusalCode =
   | "vendor-cli-missing"
   | "provider-unsupported"
   | "model-vendor-mismatch"
-  | "dirty-tree";
+  | "dirty-tree"
+  | "git-in-progress"
+  | "unsaved-unreadable"
+  | "unsaved-repository"
+  | "unsaved-no-git";
 
 /**
  * A condition worth showing before the run that does not stop it.
  *
- * `untrusted-repository` is the run's own; the rest come from the task's saved
+ * `untrusted-repository` is the run's own. `no-test-command` says the run would
+ * do its work and then stop at the full test gate. The `saved-*` codes come from the task's saved
  * `run` block — a value that could not be applied as written. They are
  * warnings rather than refusals because none of them stops the run, and they
  * are reported here rather than only on stderr because a run started from the
  * dashboard has no stderr anyone reads.
  */
 export interface RunWarning {
-  code: "untrusted-repository" | "planning-commit" | "policy-unsupported" | SettingWarningCode;
+  code: "untrusted-repository" | "planning-commit" | "policy-unsupported" | "no-test-command" | SettingWarningCode;
   message: string;
 }
 
@@ -94,6 +104,8 @@ export interface RunRefusal {
   hint?: string;
   /** tree-not-conformant only: whether `rex migrate-slugs` fixes it. */
   migratable?: boolean;
+  /** unsaved-unreadable, unsaved-repository: the files or folders it is about, when it is about some. */
+  files?: readonly string[];
 }
 
 /** A per-run option the dashboard may send, and how it reaches the command line. */
@@ -138,6 +150,7 @@ export interface ResolvedSettings {
   tokenBudget: Resolved<number>;
   fresh: Resolved<boolean>;
   allowDirty: Resolved<boolean>;
+  keepUnsaved: Resolved<boolean>;
   requireUnblocked: Resolved<boolean>;
   resetDeferred: Resolved<boolean>;
 }
@@ -160,7 +173,8 @@ export interface RunResolution {
     /**
      * Repository-relative n-dx planning files the run would commit on their
      * own before starting; empty when there are none, when other files are
-     * dirty too (then `dirty-tree` refuses) or under `--allow-dirty`.
+     * dirty too (then `dirty-tree` refuses, except under `--keep-unsaved`,
+     * which commits them all the same) or under `--allow-dirty`.
      */
     planningCommit: string[];
   };
@@ -253,6 +267,7 @@ const RUN_OPTIONS: readonly RunOption[] = [
   { key: "tokenBudget", flag: "token-budget", type: "integer", scope: "task", description: "Token budget for the run; 0 means unlimited." },
   { key: "fresh", flag: "fresh", type: "boolean", scope: "launch", description: "Discard the cached orientation session so the run re-orients." },
   { key: "allowDirty", flag: "allow-dirty", type: "boolean", scope: "launch", description: "Start even though the working tree has uncommitted changes." },
+  { key: "keepUnsaved", flag: "keep-unsaved", type: "boolean", scope: "launch", description: "Start over unsaved files and leave them alone: the run commits none of them, keeps a copy of them on this computer, and fails if one changed." },
   { key: "requireUnblocked", flag: "require-unblocked", type: "boolean", scope: "launch", description: "With --task: refuse to start the task while any of its blockers is not completed." },
   { key: "resetDeferred", flag: "reset-deferred", type: "boolean", scope: "launch", description: "Reset deferred and failing tasks to pending before the run." },
 ];
@@ -467,6 +482,13 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   if (settings.model.mismatch) refuse("model-vendor-mismatch", settings.model.mismatch);
 
   // ── Provider ──────────────────────────────────────────
+  const keepUnsaved = flags["keep-unsaved"] === "true";
+  // Every unsaved file must be readable, and a copy of it possible.
+  const unsavedRefusal = keepUnsaved ? await keepUnsavedRefusal(dir) : undefined;
+  if (unsavedRefusal) {
+    const { code, message, files } = unsavedRefusal;
+    refuse(code, new CLIError(message), files.length > 0 ? { files } : {});
+  }
   const provider = settings.provider;
   const policyLimitations = codexGuardLimitations(vendor, provider.value,
     settings.reviewMode.value, settings.reviewVendor.value ?? undefined);
@@ -475,7 +497,9 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
       vendor === LLM_VENDOR.CODEX && !supportsOpenAiTurns(settings.model.value)) {
     const runs = taskRunsNewestFirst(entry?.item.id ?? taskId, history);
     const gateOnly = runs[0]?.completionHold?.outcome === "not-applied" &&
-      decideGateOnlyRetry(runs, await readGateOnlyGitFacts(dir, gateOnlyProbeCommits(runs))).eligible;
+      decideGateOnlyRetry(runs, await readGateOnlyGitFacts(
+        dir, gateOnlyProbeCommits(runs), keepUnsaved && !unsavedRefusal ? await recordUnsavedFiles(dir) : undefined,
+      )).eligible;
     if (!gateOnly) {
       refuse("provider-unsupported", new CLIError(`OpenAI model "${settings.model.value}" has no verified agent-turn support.`));
     }
@@ -500,11 +524,14 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   const commonDir = getGitCommonDir(dir);
   // The run's pre-run gate, previewed: n-dx's own planning files alone are
   // committed and the run starts; anything else refuses, naming only those.
-  const dirtyLines = await excludeHenchRuntimeArtifacts(await listDirtyPaths(dir), dir);
+  // --keep-unsaved commits the planning files beside the others too.
+  const dirtyLines = await excludeHenchRuntimeArtifacts(await (keepUnsaved && !unsavedRefusal ? listAllDirtyPaths : listDirtyPaths)(dir), dir);
   const dirty = dirtyLines.length > 0;
-  const allowDirty = flags["allow-dirty"] === "true";
+  const allowDirty = flags["allow-dirty"] === "true" || keepUnsaved;
   const split = await splitPlanningPaths(dirtyLines, dir);
-  const planningCommit = !allowDirty && split.other.length === 0 ? split.planning : [];
+  const planningCommit = keepUnsaved || (!allowDirty && split.other.length === 0) ? split.planning : [];
+  const gitRefusal = keepUnsaved ? await gitOperationRefusal(dir) : undefined;
+  if (gitRefusal) refuse("git-in-progress", new CLIError(gitRefusal));
   if (dirty && !allowDirty && split.other.length > 0) {
     const others = split.other.map(formatPorcelainPath);
     refuse(
@@ -519,7 +546,9 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
   // ── Launch-time flags ─────────────────────────────────────
   // Chosen per launch, so they are the report's own rather than the shared
   // resolver's: nothing may save them on a task.
-  const trustEvaluation = applyRepoTrust(config, dir, undefined).evaluation;
+  const { evaluation: trustEvaluation, config: trustedConfig } = applyRepoTrust(config, dir, undefined);
+  const testCommandMissing = !settings.skipTestGate.value &&
+    !(await findTestCommand({ projectDir: dir, henchDir, config: trustedConfig, base: getCurrentHead(dir) }));
   const warnings: RunWarning[] = [
     ...(policyLimitations ? [{ code: "policy-unsupported" as const, message: policyLimitations }] : []),
     ...(trustEvaluation.restricted
@@ -534,6 +563,18 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
           message:
             `The run first commits ${planningCommit.length} n-dx planning file(s) on their own ` +
             `(${PLANNING_COMMIT_SUBJECT}): ${planningCommit.join(", ")}`,
+        }]
+      : []),
+    ...(testCommandMissing
+      ? [{
+          code: "no-test-command" as const,
+          message:
+            "n-dx could not find a command that runs this project's tests, so the build would do its work and then stop " +
+            "before finishing. Set one with `ndx config hench.fullTestCommand \"npm test\"` (use your own command), or " +
+            "start the build without the test step." +
+            (trustedConfig.repositoryTestCommandsWithheld
+              ? " A command set in the repository's own settings is not used until you trust it with `ndx trust accept`."
+              : ""),
         }]
       : []),
     ...settings.warnings,
@@ -561,6 +602,7 @@ export async function resolveRun(dir: string, flags: Record<string, string>): Pr
     tokenBudget: withFallback(settings.tokenBudget, "tokenBudget"),
     fresh: flagged("fresh"),
     allowDirty: flagged("allow-dirty"),
+    keepUnsaved: flagged("keep-unsaved"),
     requireUnblocked: flagged("require-unblocked"),
     resetDeferred: flagged("reset-deferred"),
   };

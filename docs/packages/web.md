@@ -336,7 +336,14 @@ A change can be for this run or for the task, and the two are separate buttons:
 **What Save writes.** The fields that differ from the project default. A field
 equal to the default is omitted rather than frozen, so a later change to
 `llm.*` or `hench.*` still reaches the task. Launch-time options (`fresh`,
-`allowDirty`) are never saved — they describe how one run starts. The two
+`allowDirty`, `keepUnsaved`) are never saved — they describe how one run
+starts. The window does not offer `keepUnsaved` (`--keep-unsaved`), which the
+desktop app sends when someone builds over unsaved files; with it `--resolve`
+can refuse with `git-in-progress`, `unsaved-unreadable` (an unsaved file
+cannot be read or copied), `unsaved-repository` (an unsaved folder is a git
+repository of its own) or `unsaved-no-git` (the folder is not in a git
+repository), and names in `workspace.planningCommit` the
+plan files committed first. The two
 model fields are the exception to "rebuild from what is shown": a saved block
 is vendor-agnostic and may later be run under another vendor, so an untouched
 model keeps its saved `tier` and per-vendor `models` exactly as they were (the

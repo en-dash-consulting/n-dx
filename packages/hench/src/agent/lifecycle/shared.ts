@@ -22,9 +22,10 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { PRDStore, SaveFileReport, SelectionExplanation } from "../../prd/rex-gateway.js";
 import { explainSelection, collectCompletedIds, computeTimestampUpdates, enclosingChangeIds, findItem, findParentResets, indexTree, isAppliedChange, isChangeLayerStore, loadPrdModel, takeSaveFileReport, PRD_TREE_DIRNAME, TREE_META_FILENAME } from "../../prd/rex-gateway.js";
-import type { HenchConfig, RunRecord, RunCommitRecord, RunCommitItemMismatch,RunCompletionHold, RunLoopPosition, RunMemoryStats, RunReviewPlan, RunEscalation, RunSessionRecord, TaskBrief, TurnTokenUsage, TestGateResult } from "../../schema/index.js";
+import type { HenchConfig, RunRecord, RunCommitRecord, RunCommitItemMismatch,RunCompletionHold, RunLoopPosition, RunMemoryStats, RunReviewPlan, RunEscalation, RunSessionRecord, TaskBrief, TurnTokenUsage, TestGateResult, UnsavedFile } from "../../schema/index.js";
 import { FAILED_RUN_STATUSES } from "../../schema/index.js";
 import type { ReviewerVendor, RunReviewMode } from "../../schema/index.js";
+import { hearClosedTerminal } from "../../process/careful-stop.js";
 import { exec, getCurrentHead, execStdout } from "../../process/exec.js";
 import { execGitMutation } from "../../process/git-mutation.js";
 import { captureRunGitOrigin, checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
@@ -58,7 +59,13 @@ import { formatBudgetExceeded, type TokenBudgetResult } from "./token-budget.js"
 import { captureCommitChanges, extractPaths, formatChanges } from "../analysis/git-changed-files.js";
 export { captureBaselineDirectories, type DirectoryBaseline } from "../analysis/review.js";
 import { collectReviewDiff, promptReview, revertChanges, listUntrackedPaths, type DirectoryBaseline } from "../analysis/review.js";
-import { commitReviewRepairs, repairPathspecs } from "../analysis/review-repairs.js";
+import { commitReviewRepairs } from "../analysis/review-repairs.js";
+import { repairPathspecs, repoPathspec } from "../../process/tree-files.js";
+import { commitStagedWork, rememberStaged, commitAndSettle } from "../../process/unsaved-commits.js";
+import { dirtyPathsExcept, listDirtyEntries, recordedPaths, stagedPathsExcept } from "../../process/unsaved-files.js";
+import { formatUnsavedFilesTouched, sayCopyKept, withPutBackHint } from "../../process/unsaved-messages.js";
+import { commitTimeout, keepUnsavedStart, type KeepUnsavedStart } from "../../process/unsaved-start.js";
+import { KeepUnsavedChecks } from "./keep-unsaved-checks.js";
 import {
   formatMissingReviewRefusal,
   formatUnresolvedMustFixRefusal,
@@ -165,6 +172,7 @@ export function commitMsgWatcherOptions(
     // RunRecord carries worktreeRoot/branch/startHead under those exact names.
     origin: run,
     trailers: buildRunTrailers(run, taskId),
+    unsavedBefore: run.unsavedBefore,
   };
 }
 
@@ -182,22 +190,26 @@ export function buildAgentCommitTrailers(
 }
 
 /**
- * The selection-time brief plus the run's commit trailers
- * ({@link buildAgentCommitTrailers}), which need the run id and so cannot be
- * rendered before the run record exists. Loops that send only the brief text
+ * The selection-time brief plus what only the run record knows: the run's
+ * commit trailers ({@link buildAgentCommitTrailers}), which name the run, and
+ * the files that were unsaved before it ({@link RunRecord.unsavedBefore}). Loops that send only the brief text
  * call this and {@link formatTaskBrief}; they skip the envelope.
  */
 export function withCommitTrailers(
   brief: TaskBrief,
-  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics">,
+  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics" | "unsavedBefore">,
 ): TaskBrief {
-  return { ...brief, commitTrailers: buildAgentCommitTrailers(run) };
+  return {
+    ...brief,
+    commitTrailers: buildAgentCommitTrailers(run),
+    ...(run.unsavedBefore ? { notYours: run.unsavedBefore.map((file) => file.path) } : {}),
+  };
 }
 
 /** {@link withCommitTrailers}, rendered both as text and as a prompt envelope. */
 export function briefForRun(
   brief: TaskBrief,
-  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics">,
+  run: Pick<RunRecord, "id" | "taskId" | "vendor" | "model" | "weight" | "diagnostics" | "unsavedBefore">,
   config: HenchConfig,
   extraContext?: string,
 ): { brief: TaskBrief; briefText: string; envelope: PromptEnvelope } {
@@ -245,6 +257,13 @@ export interface SharedLoopOptions {
    * loop checks it after every vendor spawn and tool call and at finalization.
    */
   configBackstop?: ConfigBackstop;
+  /**
+   * `--keep-unsaved`: the files that were unsaved when the invocation started
+   * (`recordUnsavedFiles`), recorded on the run as
+   * {@link RunRecord.unsavedBefore}. Taken by the caller, before the loop's
+   * first PRD write, so that write is not mistaken for a person's.
+   */
+  unsavedBefore?: UnsavedFile[];
   model?: string;
   /**
    * The tier {@link model} belongs to, and the setting that chose it, as the
@@ -630,6 +649,8 @@ export interface InitRunOptions {
    * own.
    */
   loop?: RunLoopPosition;
+  /** See {@link SharedLoopOptions.unsavedBefore}. */
+  unsavedBefore?: UnsavedFile[];
 }
 
 /**
@@ -717,20 +738,23 @@ async function endRunLog(projectDir: string, run: RunRecord): Promise<string | u
   const writer = _activeRunLog;
   _activeRunLog = null;
   setCapturedLineSink(null);
+  // A .gitignore that was unsaved before a --keep-unsaved run is not ours to edit.
+  const gitignore = run.unsavedBefore ? `${await repoRelativePrefix(projectDir)}.gitignore` : undefined;
+  const leaveGitignore = run.unsavedBefore?.some((file) => file.path === gitignore) ?? false;
 
   if (writer) {
     const failure = await writer.close();
     // Only now, with the run over and its gates behind it: .gitignore is a
     // tracked file, and editing it mid-run would read as operator work to
     // this run's own completion gate.
-    await ensureRunLogsIgnored(projectDir);
+    if (!leaveGitignore) await ensureRunLogsIgnored(projectDir);
     if (!failure) return writer.path;
     // The stream died mid-run, so the file on disk is short. Fall through and
     // rewrite it from the capture buffer, which is still complete in memory.
   }
 
   try {
-    return await persistRunLog(projectDir, run.id, run.startedAt, getCapturedLines());
+    return await persistRunLog(projectDir, run.id, run.startedAt, getCapturedLines(), { leaveGitignore });
   } catch {
     // Log persistence is optional; the run result stands.
     return undefined;
@@ -782,6 +806,12 @@ function captureRunTrust(projectDir: string): RunRecord["trust"] {
   }
 }
 
+/** {@link RunRecord.unsavedCopy} for a run, when its invocation made a copy. */
+function unsavedCopyOf(id: string, start: KeepUnsavedStart | undefined): Pick<RunRecord, "unsavedCopy"> {
+  if (!start || start.copied.length === 0) return {};
+  return { unsavedCopy: { files: start.copied, ...(start.runId === id ? {} : { run: start.runId }) } };
+}
+
 /**
  * Create a new RunRecord in "running" status and persist it.
  * Also captures a system memory snapshot for later use in finalization.
@@ -794,8 +824,13 @@ export async function initRunRecord(opts: InitRunOptions): Promise<{ run: RunRec
   // rather than landing its work on the wrong branch.
   const gitOrigin = captureRunGitOrigin(opts.projectDir ?? ".");
 
+  // --keep-unsaved: the first run takes the id its copy was made under.
+  const start = keepUnsavedStart(opts.projectDir ?? ".");
+  const id = start && !start.runIdTaken ? start.runId : randomUUID();
+  if (start) start.runIdTaken = true;
+
   const run: RunRecord = {
-    id: randomUUID(),
+    id,
     taskId: opts.taskId,
     taskTitle: opts.taskTitle,
     startedAt: new Date().toISOString(),
@@ -821,6 +856,8 @@ export async function initRunRecord(opts: InitRunOptions): Promise<{ run: RunRec
     ...gitOrigin,
     trust: captureRunTrust(opts.projectDir ?? "."),
     ...(opts.vendorCliSandbox ? { vendorCliSandbox: opts.vendorCliSandbox } : {}),
+    ...(opts.unsavedBefore?.length ? { unsavedBefore: opts.unsavedBefore } : {}),
+    ...unsavedCopyOf(id, start),
   };
 
   // Emit invocation context to the output stream for CLI and dashboard visibility
@@ -1006,12 +1043,20 @@ export interface StageRunWorkResult {
  *                       Undefined means no baseline was captured, and nothing
  *                       is staged — an unknown baseline cannot distinguish
  *                       the run's work from the operator's.
+ * @param unsavedBefore  The files of a `--keep-unsaved` run, never staged.
  */
 export async function stageRunWork(
   projectDir: string,
   baselineDirty: string[] | undefined,
+  unsavedBefore?: readonly UnsavedFile[],
 ): Promise<StageRunWorkResult> {
   if (baselineDirty === undefined) return { staged: [] };
+  try {
+    await rememberStaged(projectDir);
+  } catch (err) {
+    return { staged: [], error: err as Error };
+  }
+  if (unsavedBefore?.length) return stageRunWorkBeside(projectDir, unsavedBefore);
 
   const dirtyNow = await excludeHenchRuntimeArtifacts(
     await listDirtyPaths(projectDir),
@@ -1043,6 +1088,26 @@ export async function stageRunWork(
   }
 
   return { staged: candidates };
+}
+
+/** {@link stageRunWork} by the exact record of what was unsaved, both sides of a rename included. */
+async function stageRunWorkBeside(
+  projectDir: string,
+  unsavedBefore: readonly UnsavedFile[],
+): Promise<StageRunWorkResult> {
+  const isTheirs = recordedPaths(unsavedBefore);
+  const staged: string[] = [];
+  try {
+    const repoPrefix = await repoRelativePrefix(projectDir);
+    for (const { path, unstaged } of await listDirtyEntries(projectDir)) {
+      if (!unstaged || isTheirs(path) || matchesProjectPath(path, PRD_COMMIT_PATHS, repoPrefix)) continue;
+      await execGitMutation(projectDir, ["add", "--", repoPathspec(path)], 15_000);
+      staged.push(path);
+    }
+  } catch (err) {
+    return { staged: [], error: err as Error };
+  }
+  return { staged };
 }
 
 // ---------------------------------------------------------------------------
@@ -1193,6 +1258,7 @@ export async function promptTestGateFailure(
   try {
     const answer = await new Promise<string>((resolve) => {
       const rl = makeInterface({ input: process.stdin, output: process.stdout });
+      hearClosedTerminal(rl);
 
       // Suspend outer SIGINT handlers while the prompt is open
       const savedListeners = process.listeners("SIGINT") as Array<(...args: unknown[]) => void>;
@@ -1611,6 +1677,7 @@ export async function readLineWithSuspendedSigint(
   }
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
 
   return new Promise<string | null>((resolve) => {
     let settled = false;
@@ -1989,6 +2056,7 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
   if (repairs.length === 0) return;
 
   try {
+    await refuseRepairsToUnsavedFiles(projectDir, run, repairs);
     // Repository-relative paths, read from the root; a removed file git never
     // tracked has nothing to stage and is left out (it would fail the add).
     const { add } = await repairPathspecs(projectDir, repairs);
@@ -1998,6 +2066,17 @@ async function stageReviewRepairs(projectDir: string, run: RunRecord): Promise<E
     const error = err as Error;
     detail(`Warning: could not stage review repairs: ${error.message}`);
     return error;
+  }
+}
+
+/**
+ * Throw when a repair changed a file that was unsaved before the run: staging
+ * or committing the path would take the person's own edits along with it.
+ */
+async function refuseRepairsToUnsavedFiles(projectDir: string, run: RunRecord, repairs: readonly string[]): Promise<void> {
+  const touched = repairs.filter(recordedPaths(run.unsavedBefore ?? []));
+  if (touched.length > 0) {
+    throw new Error(`the review changed ${touched.join(", ")}, which held changes that were unsaved before the run. ${await sayCopyKept(projectDir, touched)}`);
   }
 }
 
@@ -2068,11 +2147,13 @@ export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRe
       : undefined;
 
   try {
+    await refuseRepairsToUnsavedFiles(projectDir, run, paths);
     const sha = await commitReviewRepairs(projectDir, {
       paths,
       runId: run.id,
       taskId: run.taskId,
       trailer: buildCoAuthoredByTrailerLine(),
+      unsavedBefore: run.unsavedBefore,
       ...(source ? { source } : {}),
       // A moved checkout makes commitReviewRepairs throw, which the catch
       // below reports — the repairs stay in the tree, as for any other
@@ -2090,7 +2171,8 @@ export async function commitReviewRepairsIfNeeded(projectDir: string, run: RunRe
   } catch (err) {
     const error = err as Error;
     info(
-      `⚠ Review repairs could not be committed (${error.message}). ` +
+      // The reason can end with a command, so nothing follows on its line.
+      `⚠ Review repairs could not be committed: ${error.message}\n` +
         `They remain in the working tree: ${paths.join(", ")}`,
     );
     throw error;
@@ -2164,6 +2246,7 @@ async function commitOrphanedReviewRepairs(
     projectDir,
     // Discounts are project-relative; repairs are repository-relative.
     discountPaths: [...PRD_COMMIT_PATHS, ...projectRelativePaths(repairs, await repoRelativePrefix(projectDir))],
+    unsavedBefore: run.unsavedBefore,
   });
   if (!remaining.clean) return undefined;
 
@@ -2599,6 +2682,8 @@ async function commitPrdTreeIfStaged(
    * `producer` and `status` are then unused: the message already says it all.
    */
   amendMessage?: string,
+  /** Files of a `--keep-unsaved` run: left out, even one this run's own save wrote to. */
+  unsavedBefore?: readonly UnsavedFile[],
 ): Promise<PrdTreeCommitResult> {
   const rootPaths = await prdPathsToStage(projectDir);
 
@@ -2618,21 +2703,29 @@ async function commitPrdTreeIfStaged(
   const v2Product = `${rexDirName(projectDir)}/${V2_PRODUCT_DIRNAME}`;
   const isV2 = rootPaths.some((p) => p.split(sep).join("/") === v2Product);
   const scope = report ?? (isV2 ? { written: [], deleted: [] } : null);
-  const prdPaths = scope ? await scopePrdPathsToReport(projectDir, rootPaths, scope) : rootPaths;
+  let prdPaths = scope ? await scopePrdPathsToReport(projectDir, rootPaths, scope) : rootPaths;
+  let addPaths = prdPaths;
+  let countPaths = [`${rexDirName(projectDir)}/`];
+  if (unsavedBefore?.length && prdPaths.length > 0) {
+    const own = await dirtyPathsExcept(projectDir, prdPaths, unsavedBefore);
+    prdPaths = own.paths;
+    addPaths = own.add;
+    countPaths = own.commit;
+  }
 
   if (prdPaths.length === 0) {
     return { staged: 0 };
   }
 
   try {
-    for (const prdPath of prdPaths) {
+    for (const prdPath of addPaths) {
       await execGitMutation(projectDir, ["add", prdPath], 10_000);
     }
   } catch (err) {
     return { staged: 0, error: err as Error, paths: prdPaths };
   }
 
-  const staged = await countStagedFiles(projectDir, [`${rexDirName(projectDir)}/`]);
+  const staged = await countStagedFiles(projectDir, countPaths);
   if (staged === 0) {
     return { staged: 0, paths: prdPaths };
   }
@@ -2644,11 +2737,13 @@ async function commitPrdTreeIfStaged(
       const from = await readHead();
       // The same pathspec rule as below: an amend with paths takes HEAD's tree
       // plus exactly these paths, and leaves every other index entry staged.
-      await execGitMutation(
+      await commitAndSettle(projectDir, async (handOver) => execGitMutation(
         projectDir,
         ["commit", "--amend", "-m", amendMessage, "--", ...prdPaths],
-        30_000,
-      );
+        commitTimeout(projectDir),
+        undefined,
+        await handOver({ paths: prdPaths }),
+      ), unsavedBefore ?? [], { amends: true });
       return { staged, paths: prdPaths, amended: { from, to: await readHead() } };
     }
     // The pathspec is load-bearing. `git commit -m` with no pathspec commits
@@ -2671,11 +2766,13 @@ async function commitPrdTreeIfStaged(
       ...(itemId ? [`N-DX-Item: ${itemId}`] : []),
       buildCoAuthoredByTrailerLine(),
     ].join("\n");
-    await execGitMutation(
+    await commitAndSettle(projectDir, async (handOver) => execGitMutation(
       projectDir,
       ["commit", "-m", message, "-m", trailers, "--", ...prdPaths],
-      30_000,
-    );
+      commitTimeout(projectDir),
+      undefined,
+      await handOver({ paths: prdPaths }),
+    ), unsavedBefore ?? []);
     return { staged, paths: prdPaths };
   } catch (err) {
     return { staged, error: err as Error, paths: prdPaths };
@@ -2714,6 +2811,8 @@ async function completionFoldRefusal(
     const items = (await git(["log", "-1", "--format=%(trailers:key=N-DX-Item,valueonly)", head]))
       .split("\n").map((l) => l.trim()).filter(Boolean);
     if (items.length > 0 && !items.includes(taskId)) return `HEAD is the commit for ${items[0]}`;
+    // With --keep-unsaved the person is taken to work in the folder too, and theirs is never rewritten.
+    if (items.length === 0 && keepUnsavedStart(projectDir)) return "the last commit does not name this task";
   } catch (err) {
     return `git could not describe HEAD (${(err as Error).message})`;
   }
@@ -2757,6 +2856,7 @@ async function commitCompletionMetadata(
   report?: SaveFileReport | null,
   status?: { from: string; to: string },
   startHead?: string,
+  unsavedBefore?: readonly UnsavedFile[],
 ): Promise<PrdTreeCommitResult> {
   // #360's guard, kept ahead of the staging helper so a moved checkout leaves
   // the tree exactly as it was. Reported, never thrown — the metadata staying
@@ -2781,7 +2881,7 @@ async function commitCompletionMetadata(
   const refusal = await completionFoldRefusal(projectDir, startHead, taskId);
   const amendMessage = refusal === null ? await completionFoldMessage(projectDir, taskId, status) : undefined;
   const result = await commitPrdTreeIfStaged(
-    projectDir, message, "PRD record (task completion)", report, taskId, status, amendMessage,
+    projectDir, message, "PRD record (task completion)", report, taskId, status, amendMessage, unsavedBefore,
   );
   if (result.error) {
     detail(`Warning: could not commit PRD tree changes: ${result.error.message}`);
@@ -2841,12 +2941,16 @@ export async function commitResetDeferredChanges(
   projectDir: string,
   resetCount: number,
   report?: SaveFileReport | null,
+  /** `--keep-unsaved`: files that were unsaved before the reset wrote anything. */
+  unsavedBefore?: readonly UnsavedFile[],
 ): Promise<PrdTreeCommitResult> {
   if (resetCount <= 0) return { staged: 0 };
   const message = `chore(prd): reset ${resetCount} deferred/failing task(s) to pending (--reset-deferred)`;
   // No `N-DX-Item`: the reset spans every task it touched, so naming one of
   // them would attribute the whole commit to it in rex's realized-by edge.
-  const result = await commitPrdTreeIfStaged(projectDir, message, "PRD record (--reset-deferred)", report);
+  const result = await commitPrdTreeIfStaged(
+    projectDir, message, "PRD record (--reset-deferred)", report, undefined, undefined, undefined, unsavedBefore,
+  );
   if (result.error) {
     detail(`Warning: could not commit --reset-deferred changes: ${result.error.message}`);
   } else if (result.staged > 0) {
@@ -3031,7 +3135,10 @@ export async function performCommitPromptIfNeeded(
     return "no-commit";
   }
 
-  const stagedCount = await countStagedFiles(projectDir);
+  const unsavedBefore = run.unsavedBefore?.length ? run.unsavedBefore : undefined;
+  const stagedCount = unsavedBefore
+    ? (await stagedPathsExcept(projectDir, unsavedBefore)).length
+    : await countStagedFiles(projectDir);
   if (stagedCount === 0) {
     info("\nPending commit message found but no staged changes — skipping commit.");
     try { unlinkSync(msgPath); } catch { /* ignore */ }
@@ -3053,7 +3160,7 @@ export async function performCommitPromptIfNeeded(
   }
 
   if (!confirmed) {
-    info(`Commit declined — ${stagedCount} file(s) left staged.`);
+    info(`Commit declined — ${stagedCount} file(s) left ${keepUnsavedStart(projectDir) ? "in the folder, uncommitted" : "staged"}.`);
     try { unlinkSync(msgPath); } catch { /* ignore */ }
     return "declined";
   }
@@ -3103,7 +3210,10 @@ export async function performCommitPromptIfNeeded(
       // land in the same commit: the folder tree, its sidecar, and the legacy
       // markdown for older projects.
       try {
-        const prdPaths = await prdPathsToStage(projectDir, { includeLegacyMarkdown: true });
+        const planPaths = await prdPathsToStage(projectDir, { includeLegacyMarkdown: true });
+        const prdPaths = unsavedBefore && planPaths.length > 0
+          ? (await dirtyPathsExcept(projectDir, planPaths, unsavedBefore)).add
+          : planPaths;
 
         for (const prdPath of prdPaths) {
           await execGitMutation(projectDir, ["add", prdPath], 10_000);
@@ -3161,7 +3271,7 @@ export async function performCommitPromptIfNeeded(
   }
 
   try {
-    await execGitMutation(projectDir, ["commit", "-F", PENDING_COMMIT_FILE], 30_000);
+    await commitStagedWork(projectDir, PENDING_COMMIT_FILE, unsavedBefore);
     info(`Commit created — ${stagedCount} file(s).`);
 
     // Capture the changed files after a successful commit.
@@ -3354,8 +3464,8 @@ async function keepAppliedCompletion(
   const taskId = run.taskId!;
   // Dirty before the run is the operator's, not the task's: listed apart, so
   // the commit commands cannot sweep it under the task's trailer (WM2048).
-  const preexisting = new Set(baselineDirty);
-  const found = await findUncommittedWork({ projectDir });
+  const preexisting = new Set([...baselineDirty, ...(run.unsavedBefore ?? []).map((file) => file.path)]);
+  const found = await findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore });
   const paths = found.paths.filter((p) => !preexisting.has(p));
   const preRun = found.paths.filter((p) => preexisting.has(p));
   const deleted = deletedAmong(projectDir, paths);
@@ -3955,6 +4065,15 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     }
   }
 
+  // --keep-unsaved: every check of the person's files, and what to do when one fails.
+  const unsaved = new KeepUnsavedChecks({
+    run,
+    projectDir,
+    withdraw: async (reason) => {
+      if (opts.store) await withdrawCompletionClaim(opts.store, run, reason, projectDir, opts.baselineDirty);
+    },
+  });
+
   // Discover changed files for the test gate.
   //
   // Git is the authority here, not the model's own summary of what it did.
@@ -3972,11 +4091,12 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // model-reported list in place rather than overriding it with a guess.
   const refreshChangedFiles = async (): Promise<void> => {
     if (!run.structuredSummary) return;
-    const gitChangedFiles = await discoverChangedFiles({
+    const gitChangedFiles = await unsaved.read(() => discoverChangedFiles({
       projectDir,
       startingHead: opts.startingHead,
       baselineUntracked: opts.baselineUntracked,
-    });
+      unsavedBefore: run.unsavedBefore,
+    }));
     if (gitChangedFiles) {
       run.structuredSummary.filesChanged = gitChangedFiles;
       run.structuredSummary.counts = {
@@ -4377,8 +4497,12 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // Only on the commit-prompt path: with autoCommit the agent has already
   // committed, and staging more here would hand the next commit files the
   // executor deliberately left out.
+  // --keep-unsaved: not what git ignored before the build, which can hold a password.
+  await unsaved.putModesBack();
+  await unsaved.refuseIgnored();
+  await unsaved.refuseOperation();
   if (run.status === "completed" && opts.autoCommit !== true) {
-    const staged = await stageRunWork(projectDir, opts.baselineDirty);
+    const staged = await stageRunWork(projectDir, opts.baselineDirty, run.unsavedBefore);
     if (staged.error) {
       // Not fatal on its own. The gate below is about to look at the same
       // tree and will refuse if this failure actually left work behind, with
@@ -4395,6 +4519,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     }
   }
 
+  const committedUnsaved = await unsaved.committed();
   let uncommittedWorkRefused = false;
   if (run.status === "completed") {
     const autoCommit = opts.autoCommit === true;
@@ -4409,10 +4534,10 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     // did (GitHub #483).
     const repairCommitError =
       !autoCommit && !commitPromptFollows
-        ? await commitOrphanedReviewRepairs(projectDir, run, repairs)
+        ? await unsaved.read(() => commitOrphanedReviewRepairs(projectDir, run, repairs))
         : undefined;
 
-    const leaked = await findUncommittedWork({
+    const leaked = await unsaved.read(async () => findUncommittedWork({
       projectDir,
       stagedCommitFollows: commitPromptFollows,
       // Discounts are project-relative; repairs are repository-relative.
@@ -4420,22 +4545,45 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         ...PRD_COMMIT_PATHS,
         ...projectRelativePaths(pendingRepairs, pendingRepairs.length > 0 ? await repoRelativePrefix(projectDir) : ""),
       ],
-    });
-    if (!leaked.clean) {
+      unsavedBefore: run.unsavedBefore,
+    }));
+    if (leaked && (!leaked.clean || committedUnsaved.length > 0)) {
       uncommittedWorkRefused = true;
       run.status = "failed";
-      const leakedDeleted = deletedAmong(projectDir, leaked.paths);
-      const pathspecs = await prepareRecoveryPathspecs(projectDir, leaked.paths, leakedDeleted, leaked.renames);
-      run.error = repairCommitError
-        ? formatReviewRepairsUncommittedRefusal(
-            leaked.paths,
-            repairCommitError.message,
-            run.taskId,
-            leakedDeleted,
-            pathspecs,
-          )
-        : formatUncommittedWorkRefusal(leaked.paths, leakedDeleted, pathspecs);
-      info(`\n${run.error}`);
+      // The person's files are named apart: the recovery commands below stage,
+      // commit or stash what they list.
+      const touched = new Set(leaked.unsavedBefore);
+      const leakedPaths = leaked.paths.filter((path) => !touched.has(path));
+      const reasons: string[] = [];
+      const personsTouched = touched.size > 0 || committedUnsaved.length > 0;
+      if (personsTouched) {
+        // No commit follows any more, so what is staged is left behind too.
+        const own = repairCommitError ? undefined : await unsaved.read(() => findUncommittedWork({
+          projectDir, discountPaths: PRD_COMMIT_PATHS, unsavedBefore: run.unsavedBefore,
+        }));
+        reasons.push(await formatUnsavedFilesTouched(projectDir, {
+          changed: [...touched].filter((path) => !committedUnsaved.includes(path)),
+          committed: committedUnsaved,
+          own: own?.paths.filter((path) => !touched.has(path) && !committedUnsaved.includes(path)),
+          stashed: await unsaved.stashed(),
+        }));
+        unsaved.record([...touched, ...committedUnsaved]);
+      }
+      if (leakedPaths.length > 0 && (!personsTouched || repairCommitError)) {
+        const leakedDeleted = deletedAmong(projectDir, leakedPaths);
+        const pathspecs = await prepareRecoveryPathspecs(projectDir, leakedPaths, leakedDeleted, leaked.renames);
+        reasons.push(repairCommitError
+          ? formatReviewRepairsUncommittedRefusal(
+              leakedPaths,
+              repairCommitError.message,
+              run.taskId,
+              leakedDeleted,
+              pathspecs,
+            )
+          : formatUncommittedWorkRefusal(leakedPaths, leakedDeleted, pathspecs));
+      }
+      run.error = reasons.join("\n");
+      info(`\n${withPutBackHint(projectDir, run.error)}`);
       if (opts.store) {
         await withdrawCompletionClaim(opts.store, run, run.error, projectDir, opts.baselineDirty);
       }
@@ -4463,6 +4611,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         }
       }
     }
+  } else {
+    // Already failing for another reason, which must not hide this one.
+    await unsaved.afterCommit();
   }
 
   // Update PRD status to "completed" immediately after test gate passes.
@@ -4509,7 +4660,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // staged alongside code changes and included in the same commit.
   // The commitWatcher is checked to detect if the timer-expiry auto-commit
   // already fired and committed changes.
-  const commitPrompt = await performCommitPromptIfNeeded(
+  const commitPrompt = await unsaved.read(() => performCommitPromptIfNeeded(
     run,
     projectDir,
     opts.autoCommit === true,
@@ -4520,7 +4671,10 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     opts.commitWatcher,
     opts.baselineDirty,
     completionTransition?.from,
-  );
+  ));
+  // Before anything else is committed: a hook can change the person's files in
+  // a commit that failed, and in one that went through.
+  await unsaved.afterCommit();
 
   // Review repairs: only the autoCommit path needs them swept here. The
   // executor committed its own work before the review pass ran and the
@@ -4541,7 +4695,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         await withdrawCompletionClaim(opts.store, run, run.error, projectDir, opts.baselineDirty);
       }
     }
-
+    await unsaved.afterCommit();
   }
 
   // The PRD completion write is landed on EVERY path that would otherwise
@@ -4565,7 +4719,7 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     if (run.status === "completed") {
       // Drained here, at the commit point, so the pathspec covers every PRD
       // save this run made since the last commit — not just the last one.
-      const completionMetadata = await commitCompletionMetadata(
+      const completionMetadata = (await unsaved.read(() => commitCompletionMetadata(
         projectDir,
         run.taskId,
         run,
@@ -4575,7 +4729,8 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
         // A gate-only retry starts at HEAD: its work is the earlier attempt's,
         // committed from that attempt's base, and is what the completion joins.
         run.gateOnlyRetry?.base ?? run.startHead,
-      );
+        run.unsavedBefore,
+      ))) ?? { staged: 0 };
       // The fold replaced HEAD; re-point the repair commit this record already
       // holds for it. What records the commits as they stood before — the
       // source run of a gate-only retry, `gateOnlyRetry.commits` — keeps the old
@@ -4614,6 +4769,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
       }
     }
   }
+
+  // --keep-unsaved: the last commit is made or was rejected.
+  await unsaved.afterCommit();
 
   // A proposed commit message this run never used must not be here when the
   // next one starts: its watcher arms on finding the file, not on this run
@@ -4665,6 +4823,9 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
     await resetInProgressTaskIfFailed(opts.store, run);
   }
 
+  // --keep-unsaved: after the last write, so nothing of the run stays staged.
+  await unsaved.atTheEnd();
+
   // Name every commit this run produced, so the run summary can report what
   // actually landed instead of inferring it from `status` alone. Computed
   // from git history rather than tracked per call site: it is the one place
@@ -4693,22 +4854,27 @@ export async function finalizeRun(opts: FinalizeRunOptions): Promise<void> {
   // was never committed, so without this the summary reported
   // "Changes: none" directly beneath a refusal listing seven dirty paths.
   // `findUncommittedWork` (no discounts) is the same view the completion gate
-  // takes, minus hench's own runtime artifacts.
-  run.uncommittedPaths = (await findUncommittedWork({ projectDir })).paths;
+  // takes, minus hench's own runtime artifacts. Files that were unsaved
+  // before a --keep-unsaved run, and still are as they were, are not its own.
+  const leftBehind = await unsaved.read(() => findUncommittedWork({ projectDir, unsavedBefore: run.unsavedBefore }));
+  if (leftBehind) run.uncommittedPaths = leftBehind.paths;
 
   // The commit gate's verdict, emitted from the one place that sees every
   // commit regardless of which path made it. "Passed" means the run left
   // nothing behind: work that is committed is work the next run can build on,
   // and a dirty tree is the failure this gate exists to surface.
+  const uncommitted = run.uncommittedPaths?.length;
   emitRunEvent(
     "gate",
-    run.uncommittedPaths.length === 0
-      ? `Commit gate passed — ${run.commits.length} commit(s)`
-      : `Commit gate: ${run.uncommittedPaths.length} path(s) left uncommitted`,
+    uncommitted === undefined
+      ? "Commit gate: git could not read the folder"
+      : uncommitted === 0
+        ? `Commit gate passed — ${run.commits.length} commit(s)`
+        : `Commit gate: ${uncommitted} path(s) left uncommitted`,
     {
-      ok: run.uncommittedPaths.length === 0,
+      ok: uncommitted === 0,
       detail: run.commits.map((c) => c.sha.slice(0, 8)).join(", ") || undefined,
-      counts: { commits: run.commits.length, uncommitted: run.uncommittedPaths.length },
+      counts: { commits: run.commits.length, ...(uncommitted === undefined ? {} : { uncommitted }) },
     },
   );
 

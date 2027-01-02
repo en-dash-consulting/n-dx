@@ -221,7 +221,7 @@ describe("PUT /api/hench/prep/:taskId", () => {
   describe("refusals", () => {
     it("refuses a launch-time key, naming it", async () => {
       const port = await open(ctx);
-      for (const key of ["fresh", "allowDirty", "resetDeferred"]) {
+      for (const key of ["fresh", "allowDirty", "keepUnsaved", "resetDeferred"]) {
         const res = await save(port, { run: { [key]: true }, version: "none" });
         expect(res.status, key).toBe(400);
         const body = await res.json();

@@ -17,7 +17,14 @@ items:
     lastModified: "2026-12-31T12:10:02.120Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "26ab8a5e-d282-41f1-9e87-50056c452fc8":
-    lastModified: "2026-12-31T07:34:32.722Z"
+    status: "completed"
+    startedAt: "2026-12-31T11:13:25.414Z"
+    completedAt: "2026-12-31T11:40:34.264Z"
+    endedAt: "2026-12-31T11:40:34.264Z"
+    activeIntervals: [{"end":"2026-12-31T11:40:34.264Z","start":"2026-12-31T11:13:25.414Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Added --keep-unsaved (keepUnsaved): unsaved files are recorded by hash before the run, left out of its commits, and named if the run touched one. --resolve warns no-test-command."
+    lastModified: "2026-12-31T11:40:34.264Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "629baa69-f8e3-450a-b4c4-14ab0de3d256":
     lastModified: "2026-12-31T07:36:18.439Z"
@@ -25,8 +32,28 @@ items:
   "65076cdd-b796-4f7f-8f3b-ce3dc1707d77":
     lastModified: "2026-12-31T07:32:24.903Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "7ad79129-f3a6-48c7-8e4b-d8fe812862f9":
+    status: "completed"
+    startedAt: "2026-12-31T12:40:41.912Z"
+    completedAt: "2026-12-31T13:20:31.782Z"
+    endedAt: "2026-12-31T13:20:31.782Z"
+    activeIntervals: [{"end":"2026-12-31T13:20:31.782Z","start":"2026-12-31T12:40:41.912Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Commit 63c6d22fd. The real-terminal Ctrl-C tests are written but were skipped here: the sandbox refuses a pseudo-terminal. Run tests/e2e/work-interrupt.test.js outside it."
+    lastModified: "2026-12-31T13:20:31.782Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "a339c38e-824c-47ad-a703-c901feee6c83":
     lastModified: "2026-12-31T05:54:29.190Z"
+    lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
+  "b07358ce-35d1-4627-8215-29cb4e9bff91":
+    status: "completed"
+    startedAt: "2026-12-31T12:00:41.347Z"
+    completedAt: "2026-12-31T12:33:30.319Z"
+    endedAt: "2026-12-31T12:33:30.319Z"
+    activeIntervals: [{"end":"2026-12-31T12:33:30.319Z","start":"2026-12-31T12:00:41.347Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "--keep-unsaved commits plan files first, takes a person's files out of its own commits after a hook, refuses while git is mid-operation, and Ctrl-C reverts nothing."
+    lastModified: "2026-12-31T12:33:30.319Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "ca886ac0-8d00-4218-aeb1-13f5300fabdd":
     status: "completed"
@@ -53,5 +80,5 @@ items:
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "fe54ed19-3237-427b-8e03-01f7fee5dfc6":
     createdAt: "2026-12-31T05:54:21.653Z"
-    lastModified: "2026-12-31T12:09:49.579Z"
+    lastModified: "2026-12-31T12:34:03.709Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

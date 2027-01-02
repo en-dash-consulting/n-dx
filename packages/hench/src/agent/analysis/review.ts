@@ -1,6 +1,7 @@
 import { readdir, lstat, rmdir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { createInterface } from "node:readline";
+import { hearClosedTerminal } from "../../process/careful-stop.js";
 import { exec, execStdout } from "../../process/exec.js";
 import { matchesProjectPath, repoRelativePrefix } from "../../store/artifacts.js";
 import { PRD_TREE_DIRNAME } from "../../prd/rex-gateway.js";
@@ -80,12 +81,12 @@ export async function collectPairReviewScope(
   const pathspec = ["--", ".", ...exclude];
   const [diff, names, untracked] = await Promise.all([
     execStdout("git", ["diff", ref, ...pathspec], { cwd: projectDir, timeout }),
-    execStdout("git", ["diff", "--name-only", ref, ...pathspec], { cwd: projectDir, timeout }),
+    execStdout("git", ["diff", "--name-only", "-z", ref, ...pathspec], { cwd: projectDir, timeout }),
     listUntrackedPaths(projectDir, timeout),
   ]);
   const isBookkeeping = (path: string): boolean => matchesProjectPath(path, bookkeepingPaths);
   const changedFiles = [
-    ...new Set([...names.split("\n").map((l) => l.trim()).filter(Boolean), ...untracked.filter((p) => !isBookkeeping(p))]),
+    ...new Set([...names.split("\0").filter(Boolean), ...untracked.filter((p) => !isBookkeeping(p))]),
   ].sort();
   return { diff, changedFiles };
 }
@@ -132,6 +133,7 @@ export async function promptReview(
 
 function defaultPrompt(question: string): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  hearClosedTerminal(rl);
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
       rl.close();

@@ -137,6 +137,7 @@ const HENCH_COMMANDS = [
   "show",
   "review",
   "runs",
+  "unsaved",
   "cache",
   "check-runs",
   "backfill-commits",

@@ -15,9 +15,9 @@ import { join } from "node:path";
 import {
   commitReviewRepairs,
   diffDirtyState,
-  repairPathspecs,
   snapshotDirtyState,
 } from "../../src/agent/analysis/review-repairs.js";
+import { repairPathspecs } from "../../src/process/tree-files.js";
 
 describe("review repairs in a nested project", () => {
   let repo: string;

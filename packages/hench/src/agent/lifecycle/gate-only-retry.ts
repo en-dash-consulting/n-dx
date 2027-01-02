@@ -20,10 +20,11 @@
  * fix it.
  */
 
-import type { RunCommitRecord, RunCompletionHold, RunRecord, RunReviewRecord } from "../../schema/index.js";
+import type { RunCommitRecord, RunCompletionHold, RunRecord, RunReviewRecord, UnsavedFile } from "../../schema/index.js";
 import type { TaskClaims } from "../../process/task-claims.js";
 import { getCurrentBranch, getCurrentHead } from "../../process/exec.js";
 import { isAncestorOfHead } from "../../process/git-ancestry.js";
+import { committedUnsavedFiles } from "../../process/unsaved-history.js";
 import { detail, info, subsection } from "../../types/output.js";
 import { findUncommittedWork, PRD_COMMIT_PATHS } from "./uncommitted-work-gate.js";
 import { finalizeRun, recordClaimLoss, type FinalizeRunOptions, type MemoryContext } from "./shared.js";
@@ -39,6 +40,11 @@ export interface GateOnlyGitFacts {
   clean: boolean;
   /** Checked-out branch; undefined when HEAD is detached or git cannot say. */
   branch: string | undefined;
+  /**
+   * `--keep-unsaved`: files unsaved now that commits since an attempt's start
+   * changed. The gate would test the person's version and not the committed one.
+   */
+  unsavedCommitted?: readonly string[];
 }
 
 export type GateOnlyRetryDecision =
@@ -115,6 +121,9 @@ export function decideGateOnlyRetry(
     return refuse(`it ran on ${source.branch}, and this checkout is on ${facts.branch ?? "a detached HEAD"}`);
   }
   if (!facts.clean) return refuse("the working tree has uncommitted changes");
+  if (facts.unsavedCommitted?.length) {
+    return refuse(`its commits changed files that hold unsaved changes now (${facts.unsavedCommitted.join(", ")})`);
+  }
 
   // The oldest start commit still in HEAD covers every attempt's work, not just
   // the last one's: an earlier attempt may have committed part of the task.
@@ -125,16 +134,30 @@ export function decideGateOnlyRetry(
 }
 
 /** Read the git facts {@link decideGateOnlyRetry} needs. */
-export async function readGateOnlyGitFacts(projectDir: string, probe: readonly string[]): Promise<GateOnlyGitFacts> {
+export async function readGateOnlyGitFacts(
+  projectDir: string,
+  probe: readonly string[],
+  unsavedBefore?: readonly UnsavedFile[],
+): Promise<GateOnlyGitFacts> {
   const reachable = new Set<string>();
   for (const sha of probe) {
     if (await isAncestorOfHead(projectDir, sha)) reachable.add(sha);
   }
   // The PRD tree is discounted: claiming the task moved it to in_progress a
   // moment ago, and finalizeRun commits that bookkeeping itself.
-  const { clean } = await findUncommittedWork({ projectDir, discountPaths: PRD_COMMIT_PATHS });
+  const { clean } = await findUncommittedWork({ projectDir, discountPaths: PRD_COMMIT_PATHS, unsavedBefore });
   const branch = getCurrentBranch(projectDir);
-  return { reachable, clean, branch: branch === "HEAD" ? undefined : branch };
+  // From every attempt's start, so whichever one the gate would diff from is covered.
+  const unsavedCommitted = new Set<string>();
+  for (const sha of unsavedBefore?.length ? reachable : []) {
+    for (const path of await committedUnsavedFiles(projectDir, { tips: [sha] }, unsavedBefore!)) unsavedCommitted.add(path);
+  }
+  return {
+    reachable,
+    clean,
+    branch: branch === "HEAD" ? undefined : branch,
+    ...(unsavedCommitted.size > 0 ? { unsavedCommitted: [...unsavedCommitted] } : {}),
+  };
 }
 
 export type GateOnlyRetryPlan = Extract<GateOnlyRetryDecision, { eligible: true }>;
@@ -151,12 +174,14 @@ export async function planGateOnlyRetry(opts: {
   taskId: string;
   runHistory?: readonly RunRecord[];
   claims?: TaskClaims;
+  /** Files that were unsaved before the run: as they were, they do not count against a clean tree. */
+  unsavedBefore?: readonly UnsavedFile[];
 }): Promise<GateOnlyRetryPlan | undefined> {
   const taskRuns = taskRunsNewestFirst(opts.taskId, opts.runHistory ?? []);
   // No git calls unless there is a held completion to retry.
   if (!taskRuns[0] || !heldCompletion(taskRuns[0])) return undefined;
 
-  const facts = await readGateOnlyGitFacts(opts.projectDir, gateOnlyProbeCommits(taskRuns));
+  const facts = await readGateOnlyGitFacts(opts.projectDir, gateOnlyProbeCommits(taskRuns), opts.unsavedBefore);
   const decision = decideGateOnlyRetry(taskRuns, facts);
   const sourceId = short(taskRuns[0].id);
   if (!decision.eligible) {

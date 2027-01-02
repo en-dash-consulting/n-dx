@@ -14,11 +14,15 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CHECKPOINT_THRESHOLD, DEFAULT_GIT_COMMIT_MESSAGE_SOURCE } from "../../schema/index.js";
-import type { GitCommitMessageSource } from "../../schema/index.js";
+import type { GitCommitMessageSource, UnsavedFile } from "../../schema/index.js";
 import { measureChangeMagnitude } from "../analysis/change-magnitude.js";
 import type { ChangeMagnitude } from "../analysis/change-magnitude.js";
 import { collectReviewDiff, type ReviewDiff } from "../analysis/review.js";
-import { execStdout } from "../../process/exec.js";
+import { execStdout, getCurrentHead } from "../../process/exec.js";
+import type { HandOver } from "../../process/unsaved-commit-look.js";
+import { commitAndSettle } from "../../process/unsaved-commits.js";
+import { recordUnsavedFiles } from "../../process/unsaved-files.js";
+import { commitTimeout } from "../../process/unsaved-start.js";
 import { execCheckedGit, execGitMutation } from "../../process/git-mutation.js";
 import { checkRunGitOrigin, type RunGitOrigin } from "../../process/git-origin.js";
 import { beginOwnConfigWrite, defaultRegistry, resolveVendorModel, resolveTaskModel } from "../../prd/llm-gateway.js";
@@ -32,7 +36,7 @@ import { loadLLMConfig, resolveLLMVendor } from "../../store/project-config.js";
 import { section, subsection, detail, info } from "../../types/output.js";
 import { extractCommitSubject } from "./commit-subject.js";
 import { buildPreRunCommitSubject } from "./pre-run-commit-subject.js";
-import { listDirtyPaths } from "./uncommitted-work-gate.js";
+import { listAllDirtyPaths, listDirtyPaths } from "./uncommitted-work-gate.js";
 import {
   askYesNoWithSuspendedSigint,
   buildCoAuthoredByTrailerLine,
@@ -238,8 +242,9 @@ export const PLANNING_COMMIT_SUBJECT = "chore(prd): commit planning changes befo
  *
  * @param itemId The task about to run, for the `N-DX-Item` trailer; omitted
  *   when selection has not picked one yet.
+ * @param handOver With `--keep-unsaved`: has the commit looked at before git makes it.
  */
-async function commitPlanningChanges(projectDir: string, paths: string[], itemId?: string): Promise<void> {
+async function commitPlanningChanges(projectDir: string, paths: string[], itemId?: string, handOver?: HandOver): Promise<void> {
   // No paths would mean a bare `git commit`, which takes the whole index.
   if (paths.length === 0) throw new Error("no planning files to commit");
   const spec = (path: string) => `:(top,literal)${path}`;
@@ -255,8 +260,28 @@ async function commitPlanningChanges(projectDir: string, paths: string[], itemId
   await execGitMutation(
     projectDir,
     ["commit", "-m", PLANNING_COMMIT_SUBJECT, "-m", trailers, "--", ...pathspecs],
-    30_000,
+    commitTimeout(projectDir),
+    undefined,
+    await handOver?.({ paths: pathspecs }),
   );
+}
+
+/**
+ * The planning commit of a `--keep-unsaved` run: none of the person's other
+ * unsaved files, and none git ignores, stays in it, whatever a commit hook
+ * adds. One a hook changes on disk is found right after (`checkBeforeRun`, keep-unsaved-start.ts), and the
+ * run does not start.
+ */
+async function commitPlanningBesideUnsaved(
+  projectDir: string,
+  paths: string[],
+  itemId: string | undefined,
+  commitPlanning: (dir: string, paths: string[], itemId?: string, handOver?: HandOver) => Promise<void>,
+  unsavedBefore: readonly UnsavedFile[] | undefined,
+): Promise<void> {
+  const planning = new Set(paths);
+  const others = unsavedBefore ?? (await recordUnsavedFiles(projectDir)).filter((file) => !planning.has(file.path));
+  await commitAndSettle(projectDir, (handOver) => commitPlanning(projectDir, paths, itemId, handOver), others, { own: paths });
 }
 
 /**
@@ -345,6 +370,14 @@ export interface PreRunCommitGateOptions {
    * of silently folding them into hench's own commits.
    */
   allowDirty?: boolean;
+  /**
+   * Set by `--keep-unsaved`: go on without asking and commit only n-dx's
+   * planning files, also beside others. What the run may then do with the
+   * others is `RunRecord.unsavedBefore`'s business.
+   */
+  keepUnsaved?: boolean;
+  /** With {@link keepUnsaved}: the files already recorded. Read here when not given. */
+  unsavedBefore?: readonly UnsavedFile[];
   dryRun?: boolean;
   /**
    * Lines-changed threshold at/above which an interactive gate escalates
@@ -440,9 +473,9 @@ export interface PreRunCommitGateOptions {
 export async function performPreRunCommitGateIfNeeded(
   opts: PreRunCommitGateOptions,
 ): Promise<PreRunCommitGateResult> {
-  const { projectDir, henchDir, model, yes, autonomous, allowDirty, dryRun } = opts;
+  const { projectDir, henchDir, model, yes, autonomous, allowDirty, keepUnsaved, dryRun } = opts;
   const deps = opts.deps ?? {};
-  const listDirty = deps.listDirty ?? listDirtyPaths;
+  const listDirty = deps.listDirty ?? (keepUnsaved ? listAllDirtyPaths : listDirtyPaths);
   const measureMagnitude = deps.measureMagnitude ?? measureChangeMagnitude;
   const collectDiff = deps.collectDiff ?? ((dir: string) => collectReviewDiff(dir));
   const proposeMessage = deps.proposeMessage ?? proposePreRunCommitMessage;
@@ -464,6 +497,26 @@ export async function performPreRunCommitGateIfNeeded(
 
   const allDirty = await excludeHenchRuntimeArtifacts(await listDirty(projectDir), projectDir);
   if (allDirty.length === 0) return "proceed"; // Clean tree → start immediately, no prompt.
+  // Whoever started the run already answered the question below.
+  if (keepUnsaved) {
+    const split = await (deps.splitPlanning ?? splitPlanningPaths)(allDirty, projectDir);
+    if (split.planning.length > 0) {
+      const commitPlanning = deps.commitPlanning ?? commitPlanningChanges;
+      const result = await commitPlanningBeforeRun(
+        projectDir,
+        split.planning,
+        opts,
+        // Also with nothing else unsaved: a hook can add a file git ignores.
+        (dir, paths, itemId) => commitPlanningBesideUnsaved(dir, paths, itemId, commitPlanning, opts.unsavedBefore),
+        checkOrigin,
+      );
+      if (result === "stop") return "stop";
+    }
+    if (split.other.length > 0) {
+      info(`Proceeding with ${split.other.length} unsaved file(s) in the working tree; this run leaves them as they are.`);
+    }
+    return "proceed";
+  }
 
   // n-dx's own planning files (PRD roots, project config) are not someone
   // else's work: when they are all that is dirty, they get a commit of their
@@ -610,9 +663,8 @@ export async function performPreRunCommitGateIfNeeded(
       );
     }
   } catch (err) {
-    info(
-      `⚠ Pre-run ${choice} failed: ${(err as Error).message} — stopping before work starts.`,
-    );
+    // The reason can end with a command, so nothing follows on its line.
+    info(`⚠ Pre-run ${choice} failed: ${(err as Error).message}\nStopping before work starts.`);
     return "stop";
   } finally {
     try {
@@ -654,7 +706,7 @@ async function commitPlanningBeforeRun(
   try {
     await commitPlanning(projectDir, paths, opts.itemId);
   } catch (err) {
-    info(`⚠ Could not commit n-dx planning files: ${(err as Error).message} — stopping before work starts.`);
+    info(`⚠ Could not commit n-dx planning files: ${(err as Error).message}\nStopping before work starts.`);
     return "stop";
   }
   info(`Committed ${paths.length} n-dx planning file(s) before the run (${PLANNING_COMMIT_SUBJECT}).`);

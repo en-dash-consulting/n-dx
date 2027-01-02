@@ -2,6 +2,9 @@
  * Interrupt handling for `hench run`: SIGINT and SIGTERM stop the vendor CLI
  * that is running, rather than leaving it to finish (or to outlive hench).
  *
+ * An invocation with `--keep-unsaved` stops more carefully (`careful-stop.ts`):
+ * it takes the signals itself, and {@link installRunInterrupt} joins it.
+ *
  * Two pieces:
  *
  * - {@link installRunInterrupt} owns the signal handlers for one invocation.
@@ -108,9 +111,45 @@ export async function forceStopVendorProcesses(timeoutMs = 5_000): Promise<void>
   }
 }
 
+/**
+ * Kill every tracked vendor process tree without asking it to stop first.
+ * Never rejects.
+ */
+export async function killVendorProcesses(): Promise<void> {
+  const procs = [...liveVendorProcesses.keys()];
+  await Promise.all(procs.map((proc) =>
+    terminateProcessTree(proc, { freeze: true, forceKillTimeoutMs: 1_000 }).catch(() => undefined)));
+  for (const proc of procs) if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+}
+
 /** The signals a run treats as "stop". */
 const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
-export type StopSignal = (typeof STOP_SIGNALS)[number];
+/** SIGHUP, a closed terminal, only stops a run whose invocation has an {@link InterruptOwner}. */
+export type StopSignal = (typeof STOP_SIGNALS)[number] | "SIGHUP";
+
+/** Interrupts installed on this process and not disposed of. */
+let installed = 0;
+
+/** Takes every signal of an invocation, and stops the runs in it: `careful-stop.ts`. */
+export interface InterruptOwner {
+  attach(opts: InstallRunInterruptOptions): RunInterrupt;
+}
+
+let owner: InterruptOwner | undefined;
+
+export function setInterruptOwner(next: InterruptOwner | undefined): void {
+  owner = next;
+}
+
+/**
+ * Whether a run in this process stops for `signal` by itself, so nothing else
+ * may end the process for it. Counting the listeners does not say so: while a
+ * command runs, one of them only passes Ctrl-C on to that command.
+ */
+export function runStopsFor(signal: NodeJS.Signals): boolean {
+  if (owner) return true;
+  return installed > 0 && (STOP_SIGNALS as readonly NodeJS.Signals[]).includes(signal);
+}
 
 /** The reason an interrupted run's abort signal carries. */
 export class RunInterruptedError extends Error {
@@ -153,6 +192,7 @@ export interface InstallRunInterruptOptions {
  * signal while that is in progress exits at once.
  */
 export function installRunInterrupt(opts: InstallRunInterruptOptions = {}): RunInterrupt {
+  if (owner && !opts.target) return owner.attach(opts);
   const target = opts.target ?? process;
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   const controller = new AbortController();
@@ -178,6 +218,8 @@ export function installRunInterrupt(opts: InstallRunInterruptOptions = {}): RunI
     target.on(name, listener);
     return { name, listener };
   });
+  let counted = target === process;
+  if (counted) installed++;
 
   return {
     signal: controller.signal,
@@ -186,6 +228,8 @@ export function installRunInterrupt(opts: InstallRunInterruptOptions = {}): RunI
     },
     dispose() {
       for (const { name, listener } of listeners) target.removeListener(name, listener);
+      if (counted) installed--;
+      counted = false;
     },
   };
 }

@@ -81,6 +81,7 @@ async function prepareLogDir(projectDir: string): Promise<void> {
  * @param runId       The run's unique identifier (used in the filename).
  * @param startedAt   ISO 8601 timestamp of run start (used in the filename).
  * @param lines       Plain-text output lines in emission order.
+ * @param opts        `leaveGitignore`: do not touch the project's .gitignore.
  * @returns           Absolute path of the written log file.
  */
 export async function persistRunLog(
@@ -88,9 +89,10 @@ export async function persistRunLog(
   runId: string,
   startedAt: string,
   lines: readonly string[],
+  opts: { leaveGitignore?: boolean } = {},
 ): Promise<string> {
   await prepareLogDir(projectDir);
-  await ensureRunLogsIgnored(projectDir);
+  if (!opts.leaveGitignore) await ensureRunLogsIgnored(projectDir);
 
   const logPath = runLogPath(projectDir, runId, startedAt);
   // Same scrub as the run record, and — through the same redactor — as the

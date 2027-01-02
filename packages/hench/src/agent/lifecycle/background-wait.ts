@@ -31,6 +31,7 @@
 
 import { findUncommittedWork, PRD_COMMIT_PATHS } from "./uncommitted-work-gate.js";
 import { pendingCommitMessageExists } from "./shared.js";
+import type { UnsavedFile } from "../../schema/index.js";
 import type { BackgroundWaitSignal } from "./vendor-adapter.js";
 
 export type { BackgroundWaitSignal };
@@ -80,6 +81,8 @@ export interface UnfinishedWorkOptions {
   projectDir: string;
   /** `hench.autoCommit`: the agent was supposed to commit itself. */
   autoCommit: boolean;
+  /** Files that were unsaved before the run; see {@link findUncommittedWork}. */
+  unsavedBefore?: readonly UnsavedFile[];
   /** Test seam: the porcelain listing, as in {@link findUncommittedWork}. */
   listDirty?: (dir: string) => Promise<string[]>;
 }
@@ -98,6 +101,7 @@ export async function hasUnfinishedWork(opts: UnfinishedWorkOptions): Promise<bo
     projectDir: opts.projectDir,
     stagedCommitFollows: !opts.autoCommit && pendingCommitMessageExists(opts.projectDir),
     discountPaths: PRD_COMMIT_PATHS,
+    unsavedBefore: opts.unsavedBefore,
     deps: opts.listDirty ? { listDirty: opts.listDirty } : undefined,
   });
   return !leaked.clean;

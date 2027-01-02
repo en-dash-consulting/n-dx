@@ -682,6 +682,8 @@ describe("ndx work --resolve reports the task's saved settings", () => {
     );
     // Ignored, as `ndx init` leaves it: a committed one is repository config.
     await writeFile(join(projectDir, ".gitignore"), ".n-dx.local.json\n", "utf-8");
+    // A test command, without which every report warns `no-test-command`.
+    await writeFile(join(projectDir, "package.json"), JSON.stringify({ scripts: { test: "vitest" } }), "utf-8");
     commitGitFixtureBaseline(projectDir);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
