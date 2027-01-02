@@ -14,6 +14,8 @@ class FakeContents extends EventEmitter {
   readonly session = { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} };
   /** Every address the app asked for. */
   readonly asked: string[] = [];
+  /** Every message the app sent it. */
+  readonly sent: unknown[][] = [];
   url = "";
   readonly navigationHistory = {
     canGoBack: () => false,
@@ -32,7 +34,9 @@ class FakeContents extends EventEmitter {
   isDestroyed(): boolean {
     return false;
   }
-  send(): void {}
+  send(...message: unknown[]): void {
+    this.sent.push(message);
+  }
   focus(): void {}
   /** The page arrived: the last one asked for, or one the page itself went to. */
   arrive(status = 200, url = this.asked.at(-1) ?? ""): void {
@@ -46,6 +50,7 @@ export class BrowserWindow extends EventEmitter {
   readonly webContents = new FakeContents();
   readonly contentView = { addChildView() {} };
   visible = true;
+  focused = false;
   fullScreen = false;
 
   constructor() {
@@ -63,7 +68,7 @@ export class BrowserWindow extends EventEmitter {
     return this.visible;
   }
   isFocused(): boolean {
-    return false;
+    return this.focused;
   }
   isMinimized(): boolean {
     return false;
@@ -110,7 +115,14 @@ export class Notification extends EventEmitter {
   close(): void {}
 }
 
-export const app = Object.assign(new EventEmitter(), { quit() {}, setBadgeCount() {} });
+export const app = Object.assign(new EventEmitter(), {
+  /** The number on the Dock icon. */
+  badge: 0,
+  quit() {},
+  setBadgeCount(count: number): void {
+    app.badge = count;
+  },
+});
 export const autoUpdater = new EventEmitter();
 export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
 export const ipcMain = Object.assign(new EventEmitter(), { handle() {} });

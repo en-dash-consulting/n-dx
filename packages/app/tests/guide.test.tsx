@@ -137,4 +137,39 @@ describe("the Guide's panel", () => {
     expect(guide()).toBeNull();
     expect(drawn.page.querySelector("main")!.hidden).toBe(false);
   });
+
+  const covered = () => document.documentElement.hasAttribute("data-page-covered");
+  /** n-dx Desktop asks for the page, because its notification was pressed. */
+  const uncover = () => act(async () => void document.dispatchEvent(new Event("ndx-uncover-page")));
+  const question = () => guide().querySelector<HTMLInputElement>("#guide-ask")!;
+  const type = (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(question(), text);
+    question().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("says to the window that it covers the page, and gives way with nothing typed lost", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => (
+      { media, matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }
+    ));
+    drawn = await draw(fixture);
+    expect(covered()).toBe(false);
+    const main = drawn.page.querySelector("main")!, field = main.appendChild(document.createElement("input"));
+    field.value = "half a sentence";
+    await drawn.press("Guide");
+    expect(covered()).toBe(true);
+    await type("What is a st");
+    await uncover();
+    expect([guide(), covered(), main.hidden]).toEqual([null, false, false]);
+    expect(drawn.page.contains(field) && field.value).toBe("half a sentence");
+    expect(document.activeElement!.id).toBe("guide-opener");
+    await drawn.press("Guide");
+    expect(question().value).toBe("What is a st");
+  });
+
+  it("stays beside the page when there is room for both", async () => {
+    drawn = await draw(fixture);
+    await drawn.press("Guide");
+    await uncover();
+    expect([guide() !== null, covered()]).toEqual([true, false]);
+  });
 });

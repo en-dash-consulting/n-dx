@@ -197,12 +197,16 @@ export class Desktop {
   readonly #look: NewLook;
   /** The view's page is one of the new pages, and was answered: it brings its own top bar. */
   #appShown = false;
+  /** That page says something in it lies over it, as the Guide does in a narrow window. */
+  #covered = false;
   /** Bumped by each load; one that another replaced while it was asking is dropped. */
   #loads = 0;
   /** The look was switched: Back may not lead to a page of the other one. */
   #forgetHistory = false;
   /** "Notifications" in the new look, remembered between launches. */
   #notifications: boolean;
+  /** When they were turned on while the app was open: what ended before that is not announced. */
+  #notifyingSince = 0;
   readonly #notifier = new Notifier();
   readonly #waiting = new WaitingWatch({
     onNotice: (at, notice) => this.#raise(at, notice),
@@ -443,6 +447,11 @@ export class Desktop {
         this.#state.theme = theme;
         this.#publish();
       }
+    });
+    ipcMain.on(IPC.pageCovered, (event: IpcMainEvent, raw: unknown) => {
+      // The preload runs in the view's own page alone. A page that is gone by now has no frame.
+      if (event.sender.id !== this.#view.webContents.id || event.senderFrame?.origin !== this.#origin()) return;
+      if (typeof raw === "boolean") this.#covered = raw;
     });
   }
 
@@ -941,6 +950,7 @@ export class Desktop {
   #setNotifications(on: boolean): void {
     if (on === this.#notifications) return;
     this.#notifications = on;
+    if (on) this.#notifyingSince = Date.now();
     this.#savePrefs();
     this.#installMenu();
   }
@@ -951,8 +961,14 @@ export class Desktop {
   }
 
   #raise(at: Selection, notice: Notice): void {
-    const inFront = { notifications: this.#notifications, focused: this.#window.isFocused(), url: this.#appUrl(), origin: this.#origin() };
-    if (!mayRaise(at, notice.page, inFront)) return;
+    const inFront = {
+      notifications: this.#notifications,
+      since: this.#notifyingSince,
+      focused: this.#window.isFocused(),
+      url: this.#covered ? null : this.#appUrl(),
+      origin: this.#origin(),
+    };
+    if (!mayRaise(at, notice, inFront)) return;
     this.#notifier.show(JSON.stringify([at.projectId, at.worktreeKey, notice.about]), notice, () => this.#openNotice(at, notice.page));
   }
 
@@ -964,8 +980,11 @@ export class Desktop {
     // A copy that is gone leads to the project's own folder.
     const selection = reconcileSelection(at, this.#projects, this.#workspaces) ?? at;
     const url = this.#appUrl();
-    // Loading the page again would lose what is typed in it.
-    if (url !== null && showsAppPage(url, this.#origin(), selection, page)) return;
+    // Loading the page again would lose what is typed in it. One that is covered uncovers itself.
+    if (url !== null && showsAppPage(url, this.#origin(), selection, page)) {
+      if (this.#covered) this.#view.webContents.send(IPC.uncoverPage);
+      return;
+    }
     if (!sameSelection(selection, this.#state.selection)) {
       this.#state.selection = selection;
       this.#savePrefs();
@@ -1041,6 +1060,8 @@ export class Desktop {
       this.#update();
     };
     wc.on("did-navigate", (_event, url, status) => {
+      // Another document: it says so itself once it is covered.
+      this.#covered = false;
       if (this.#pending) {
         // The page that is being left went somewhere: the one that is waited for is still to come.
         if (this.#loaded === null || !this.#pending.asked) return;
