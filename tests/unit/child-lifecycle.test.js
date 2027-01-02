@@ -6,6 +6,7 @@ import {
   installTrackedChildProcessHandlers,
   isLifecycleDebugEnabled,
   terminateTree,
+  terminateTreeByPid,
   treeKillSpawnOptions,
 } from "../../packages/core/child-lifecycle.js";
 
@@ -58,15 +59,19 @@ class FakeProcess extends EventEmitter {
 /**
  * A fake taskkill child: an EventEmitter that records how it was invoked and
  * lets the test decide the exit code (0 = killed, 128 = "process not found").
+ * `beforeClose` runs just before the exit is reported, in the same callback.
  */
-function makeFakeSpawn({ exitCode = 0, emit = true } = {}) {
+function makeFakeSpawn({ exitCode = 0, emit = true, beforeClose } = {}) {
   const calls = [];
   const spawnImpl = (binary, args, options) => {
     const proc = new EventEmitter();
     calls.push({ binary, args, options });
     if (emit) {
       // Defer so the caller can attach listeners first.
-      setTimeout(() => proc.emit("close", exitCode), 0);
+      setTimeout(() => {
+        beforeClose?.();
+        proc.emit("close", exitCode);
+      }, 0);
     }
     return proc;
   };
@@ -257,6 +262,85 @@ describe("terminateTree — Windows taskkill strategy", () => {
     ).resolves.toBeUndefined();
   });
 
+  /** What the warning must say, whether or not the fallback then works. */
+  const INCOMPLETE_KILL_WARNING =
+    "[child-lifecycle] The process tree kill `taskkill /PID 9876 /T /F` failed (exit 1); " +
+    "the fallback targets only the direct child, and the process tree may still be running.\n";
+
+  async function captureStderr(run) {
+    const writes = [];
+    const originalWrite = process.stderr.write;
+    process.stderr.write = (chunk) => { writes.push(String(chunk)); return true; };
+    try {
+      await run();
+    } finally {
+      process.stderr.write = originalWrite;
+    }
+    return writes.join("");
+  }
+
+  it.each([
+    { fallback: "has no effect", onKill: undefined, signals: ["SIGTERM", "SIGKILL"] },
+    { fallback: "is refused", onKill: () => { throw new Error("EPERM"); }, signals: ["SIGTERM"] },
+    { fallback: "stops the child", onKill: (signal, child) => child.close(null, signal), signals: ["SIGTERM"] },
+  ])("warns that the kill was incomplete when taskkill exits non-zero and the fallback $fallback", async ({ onKill, signals }) => {
+    const child = new FakeChildProcess(onKill);
+    child.pid = 9876;
+
+    const stderr = await captureStderr(() => terminateTree(child, {
+      forceKillTimeoutMs: 5,
+      platform: "win32",
+      spawnCliImpl: makeFakeSpawn({ exitCode: 1 }),
+      env: {},
+    }));
+
+    expect(child.killSignals).toEqual(signals);
+    expect(stderr).toBe(INCOMPLETE_KILL_WARNING);
+  });
+
+  it.each([
+    { fallback: "is refused", stops: false },
+    { fallback: "stops the process", stops: true },
+  ])("gives the same warning for a bare pid when the fallback $fallback", async ({ stops }) => {
+    let alive = true;
+    const signals = [];
+    const killImpl = (pid, signal) => {
+      if (!alive) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      if (signal === 0) return;
+      signals.push(signal);
+      if (!stops) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      alive = false;
+    };
+
+    const stderr = await captureStderr(() => terminateTreeByPid(9876, {
+      forceKillTimeoutMs: 5,
+      pollIntervalMs: 1,
+      platform: "win32",
+      spawnCliImpl: makeFakeSpawn({ exitCode: 1 }),
+      killImpl,
+      env: {},
+    }));
+
+    expect(signals[0]).toBe("SIGTERM");
+    expect(alive).toBe(!stops);
+    expect(stderr).toBe(INCOMPLETE_KILL_WARNING);
+  });
+
+  it("stays silent when taskkill exits non-zero after the child had already exited", async () => {
+    const child = new FakeChildProcess();
+    child.pid = 9876;
+
+    const stderr = await captureStderr(() => terminateTree(child, {
+      forceKillTimeoutMs: 200,
+      platform: "win32",
+      spawnCliImpl: makeFakeSpawn({ exitCode: 128, beforeClose: () => child.close(1, null) }),
+      env: {},
+    }));
+
+    expect(child.killSignals).toEqual([]);
+    expect(stderr).toBe("");
+  });
+
   it("does not throw when taskkill itself cannot be spawned", async () => {
     const child = new FakeChildProcess();
     child.pid = 9876;
@@ -390,6 +474,7 @@ describe("terminateTree — strategy tracing", () => {
         forceKillTimeoutMs: 5,
         platform: "linux",
         killGroup: () => {},
+        env: {},
       });
     } finally {
       cap.restore();
@@ -670,13 +755,16 @@ describe("watchParentProcess", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const { watchParentProcess, PARENT_PID_ENV } = childLifecycle;
+  const { watchParentProcess, PARENT_CHANNEL_ENV, PARENT_PID_ENV } = childLifecycle;
+
+  /** The watch with outputs of its own, so no case adds listeners to the worker's real streams. */
+  const watch = (opts) => watchParentProcess({ outputs: [new EventEmitter(), new EventEmitter()], ...opts });
 
   it("runs onParentGone once its parent stops answering, and hides the variable from its own children", async () => {
     let alive = true;
     const onParentGone = vi.fn();
     const env = { [PARENT_PID_ENV]: "42" };
-    watchParentProcess({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100, channel: null });
+    watch({ env, onParentGone, ppid: () => 42, isAlive: () => alive, intervalMs: 100, channel: null });
     expect(env[PARENT_PID_ENV]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(500);
     expect(onParentGone).not.toHaveBeenCalled();
@@ -688,7 +776,7 @@ describe("watchParentProcess", () => {
   it("takes its IPC channel closing as the parent gone, while a reused pid still answers (Windows)", async () => {
     const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
     const onParentGone = vi.fn();
-    watchParentProcess({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
+    watch({ env: { [PARENT_PID_ENV]: "42" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
     expect(channel.unref).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(onParentGone).not.toHaveBeenCalled();
@@ -701,26 +789,151 @@ describe("watchParentProcess", () => {
 
   it("ignores a pid that is not its parent's when it has no IPC channel", async () => {
     const onParentGone = vi.fn();
-    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100, channel: null, channelClosed: () => false });
+    watch({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100, channel: null, channelClosed: () => false });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(onParentGone).not.toHaveBeenCalled();
   });
 
-  it("takes a parent that died before the watch started as gone, given the channel it spawned", async () => {
+  it("takes a parent that died before the watch started as gone, given the channel it closed", async () => {
     // POSIX: already reparented, so the pid no longer names this process's parent.
-    for (const evidence of [{ channel: Object.assign(new EventEmitter(), { unref: vi.fn() }) }, { channel: null, channelClosed: () => true }]) {
-      const onParentGone = vi.fn();
-      watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, intervalMs: 100, ...evidence });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(onParentGone).toHaveBeenCalledTimes(1);
-    }
+    const onParentGone = vi.fn();
+    watch({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 1, isAlive: () => false, intervalMs: 100, channel: null, channelClosed: () => true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps running on a dead pid that is not its parent's while its channel is open, until that closes", async () => {
+    // Open: a launcher that is alive passed on a stale value. Closing: that
+    // launcher is gone, or it died before the watch and the close was unread.
+    const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const onParentGone = vi.fn();
+    watch({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => false, intervalMs: 100, channel, channelClosed: () => false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(onParentGone).not.toHaveBeenCalled();
+    expect(channel.unref).toHaveBeenCalledTimes(1);
+    channel.emit("disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onParentGone).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a live pid that is not its parent's alone, even with a channel", async () => {
     const onParentGone = vi.fn();
     const channel = Object.assign(new EventEmitter(), { unref: vi.fn() });
-    watchParentProcess({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
+    watch({ env: { [PARENT_PID_ENV]: "41" }, onParentGone, ppid: () => 42, isAlive: () => true, intervalMs: 100, channel });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(onParentGone).not.toHaveBeenCalled();
+  });
+
+  describe("a channel its spawner marked as its own", () => {
+    const openChannel = () => Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const marked = (mark = "41") => ({ [PARENT_PID_ENV]: "41", [PARENT_CHANNEL_ENV]: mark });
+    // The pid answers and is not the parent's: an unreaped zombie, or a reused pid.
+    const answering = { ppid: () => 42, isAlive: () => true, channel: null, channelClosed: () => false };
+
+    it.each([
+      { when: "is not its parent's", ppid: () => 42 },
+      { when: "is its parent's (Windows, reused)", ppid: () => 41 },
+    ])("takes the channel already closed as the parent gone, while the pid still answers and $when", async ({ ppid }) => {
+      const onParentGone = vi.fn();
+      watch({ ...answering, ppid, env: marked(), onParentGone, channelClosed: () => true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onParentGone).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onParentGone).toHaveBeenCalledTimes(1);
+    });
+
+    it("watches the open channel while the pid answers and is not its parent's", async () => {
+      const channel = openChannel();
+      const onParentGone = vi.fn();
+      watch({ ...answering, env: marked(), onParentGone, channel });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onParentGone).not.toHaveBeenCalled();
+      expect(channel.unref).toHaveBeenCalledTimes(1);
+      channel.emit("disconnect");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onParentGone).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the poll as a backup when the pid is its parent's", async () => {
+      let alive = true;
+      const onParentGone = vi.fn();
+      watch({ ...answering, ppid: () => 41, isAlive: () => alive, env: marked(), onParentGone, channel: openChannel() });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onParentGone).not.toHaveBeenCalled();
+      alive = false;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(onParentGone).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a mark that does not equal the pid", async () => {
+      const channel = openChannel();
+      const onParentGone = vi.fn();
+      watch({ ...answering, env: marked("40"), onParentGone, channelClosed: () => true });
+      watch({ ...answering, env: marked("40"), onParentGone, channel });
+      channel.emit("disconnect");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onParentGone).not.toHaveBeenCalled();
+    });
+
+    it("ignores a mark without a channel", async () => {
+      const onParentGone = vi.fn();
+      watch({ ...answering, env: marked(), onParentGone });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onParentGone).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { when: "watching", env: marked() },
+      { when: "the mark does not match", env: marked("40") },
+      { when: "the pid is missing", env: { [PARENT_CHANNEL_ENV]: "41" } },
+    ])("removes both variables when $when", ({ env }) => {
+      watch({ ...answering, env, onParentGone: vi.fn(), channel: openChannel() });
+      expect(env).toEqual({});
+    });
+  });
+
+  describe("broken output pipes", () => {
+    const brokenPipe = () => Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+    const diskFull = () => Object.assign(new Error("write ENOSPC"), { code: "ENOSPC" });
+    const openChannel = () => Object.assign(new EventEmitter(), { unref: vi.fn() });
+    const base = { onParentGone: () => {}, channel: null, channelClosed: () => false };
+
+    it.each([
+      { when: "its parent is alive", pid: "42", opts: { ppid: () => 42, isAlive: () => true } },
+      { when: "its parent died before the watch started", pid: "41", opts: { ppid: () => 1, isAlive: () => false, channelClosed: () => true } },
+      { when: "only the channel behind a stale pid is watched", pid: "41", opts: { ppid: () => 42, isAlive: () => false, channel: openChannel() } },
+    ])("ignores EPIPE and rethrows any other error on stdout and stderr when $when", ({ pid, opts }) => {
+      const outputs = [new EventEmitter(), new EventEmitter()];
+      const stop = watch({ ...base, ...opts, env: { [PARENT_PID_ENV]: pid }, outputs });
+      for (const stream of outputs) {
+        // Every write to a dead reader fails, not only the first.
+        stream.emit("error", brokenPipe());
+        stream.emit("error", brokenPipe());
+        expect(() => stream.emit("error", diskFull())).toThrow("write ENOSPC");
+      }
+      stop();
+      expect(outputs.map((stream) => stream.listenerCount("error"))).toEqual([0, 0]);
+    });
+
+    it("keeps ignoring EPIPE once the parent is gone, while the shutdown logs", async () => {
+      const outputs = [new EventEmitter(), new EventEmitter()];
+      const onParentGone = vi.fn(() => { for (const stream of outputs) stream.emit("error", brokenPipe()); });
+      const channel = openChannel();
+      watch({ ...base, env: { [PARENT_PID_ENV]: "42" }, ppid: () => 42, isAlive: () => true, channel, onParentGone, outputs });
+      channel.emit("disconnect");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onParentGone).toHaveReturnedTimes(1);
+    });
+
+    it.each([
+      { when: "the variable is missing", env: {}, opts: {} },
+      { when: "the variable is not a pid", env: { [PARENT_PID_ENV]: "abc" }, opts: {} },
+      { when: "the pid is alive but not its parent's", env: { [PARENT_PID_ENV]: "41" }, opts: { isAlive: () => true, channel: openChannel() } },
+      { when: "the pid is dead, not its parent's, and there is no channel", env: { [PARENT_PID_ENV]: "41" }, opts: {} },
+    ])("adds no listener when $when", ({ env, opts }) => {
+      const outputs = [new EventEmitter(), new EventEmitter()];
+      watch({ ...base, ppid: () => 42, isAlive: () => false, ...opts, env, outputs });
+      expect(outputs.map((stream) => stream.listenerCount("error"))).toEqual([0, 0]);
+    });
   });
 });
