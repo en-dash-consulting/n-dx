@@ -1,0 +1,177 @@
+/*
+ * About, a part and What changed. Names wrap as text and are never cut: what
+ * is too long to show whole was shortened between two words before it got here.
+ */
+
+/* the product map: cells of one width, in as many rows as they need */
+.nx-map {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 1rem;
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  background: radial-gradient(60% 70% at 50% 42%, color-mix(in oklab, var(--works) 16%, var(--panel)), var(--panel) 78%);
+}
+.nx-map .plots { display: grid; grid-template-columns: repeat(auto-fit, 9rem); justify-content: center; gap: 1rem .5rem; }
+.nx-map .plots.some { grid-template-columns: repeat(auto-fit, 11.5rem); }
+.nx-map .plots.few { grid-template-columns: repeat(var(--plots), minmax(0, 14rem)); }
+.nx .nx-map .few b { font-size: .9375rem; }
+.nx-map .plot { display: block; min-width: 0; border-radius: 12px; text-align: center; }
+.nx-map a.plot:hover { background: color-mix(in oklab, var(--works) 14%, transparent); }
+.nx-map .plot.dim { opacity: .4; }
+.nx-map svg { display: block; width: 100%; height: auto; }
+.nx-map .plot b {
+  display: block;
+  padding-inline: .25rem;
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+.nx .nx-map .plot small { padding: .1rem .25rem .3rem; font-size: .75rem; }
+.nx-map.small { border: 0; background: none; padding: 0; }
+.nx-map.small .plots { grid-template-columns: repeat(auto-fit, minmax(3.6rem, 1fr)); gap: .4rem; }
+.nx-map.small .plot:only-child { width: min(100%, 18rem); margin-inline: auto; }
+
+.hue-ground { --c: color-mix(in oklab, var(--works) 22%, var(--panel)); }
+.nx-map .hue-ground .roof { fill: var(--c); }
+.nx-map .lit .hue-ground .roof { fill: color-mix(in oklab, var(--press) 32%, var(--panel)); }
+.nx-map .lattice polyline { fill: none; stroke: color-mix(in oklab, var(--works) 34%, var(--panel)); stroke-width: .6; }
+.nx-map .pane { fill: #fff6d8; opacity: .34; }
+.nx-map .check circle { fill: var(--new); stroke: var(--ground); stroke-width: 1.5; }
+.nx-map .check path { fill: none; stroke: #080a14; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.nx-map .marked polygon { stroke: var(--ink); stroke-width: 1.6; }
+
+.nx-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem 1.2rem; font-size: .75rem; color: var(--dim); }
+.nx-legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.nx-legend i, .nx-does i { flex: none; width: .7rem; height: .7rem; border-radius: 3px; background: var(--works); }
+.nx-legend .building, .nx-does .building { background: var(--rising); }
+.nx-legend .trying, .nx-does .trying { background: var(--new); }
+.nx-legend .planned, .nx-does .planned { background: none; border: 1.5px dashed var(--works); }
+
+/* the same parts, as a list */
+.nx-parts { display: grid; gap: .7rem; justify-items: start; }
+.nx-parts ul { display: grid; width: 100%; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: .7rem; }
+.nx-parts li { display: grid; min-width: 0; }
+.nx-parts li a {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+  padding: .85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.nx-parts li a:hover { border-color: var(--press); }
+.nx-parts b { font-weight: 600; font-size: .9375rem; }
+.nx-parts span { color: var(--dim); font-size: .8125rem; }
+
+.nx-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: .8rem; align-items: start; }
+.nx-two .nx-more { justify-self: start; }
+.nx-doors { display: grid; }
+.nx-doors li { display: flex; align-items: flex-start; gap: .8rem; padding: .55rem 0; border-top: 1px solid var(--edge); }
+.nx-doors li:first-child { border-top: 0; }
+.nx-doors li > span:not(.nx-dot) { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.nx-doors .nx-dot { margin-top: .45rem; }
+.nx-doors b, .nx-doors span > a { font-weight: 600; }
+.nx-doors span > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* a part */
+.nx-part { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+.nx-part > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.nx-part > :only-child { grid-column: 1 / -1; }
+.nx-does { display: grid; }
+.nx-does li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .3rem .7rem;
+  padding: .5rem 0;
+  border-top: 1px solid var(--edge);
+}
+.nx-does li:first-child { border-top: 0; }
+.nx-does li > span:not(.nx-chip) { flex: 1 1 12rem; min-width: 0; overflow-wrap: break-word; }
+.nx-panel > .nx-more { justify-self: start; }
+
+/* what changed */
+.nx-changes { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.6rem; align-items: start; }
+.nx-changes .list, .nx-changes section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+.nx-changes .day { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; justify-items: start; }
+.nx-changes .day ul { width: 100%; display: grid; gap: .2rem; }
+.nx-page .nx-changes h3 { font-size: .8125rem; color: var(--dim); }
+.nx .nx-changes li button {
+  display: grid;
+  gap: .15rem;
+  width: 100%;
+  padding: .55rem .7rem;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  overflow-wrap: break-word;
+}
+.nx .nx-changes li button:hover { background: var(--lift); }
+.nx .nx-changes li button[aria-pressed="true"] {
+  border-color: var(--press);
+  background: color-mix(in oklab, var(--press) 9%, var(--panel));
+}
+.nx-changes li b { font-weight: 600; }
+.nx-changes li span { color: var(--dim); font-size: .8125rem; }
+.nx .nx-changes li small { font-size: .75rem; }
+.nx-changes aside { position: sticky; top: 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.nx-changes article {
+  display: grid;
+  gap: .3rem;
+  justify-items: start;
+  padding: .9rem 1.1rem;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  overflow-wrap: break-word;
+}
+.nx-changes article p { color: var(--dim); font-size: .8125rem; }
+
+/* correcting */
+.nx .nx-field {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: .4rem .7rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--dim) 60%, var(--edge));
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+}
+.nx-field::placeholder { color: var(--dim); opacity: 1; }
+textarea.nx-field { resize: vertical; }
+.nx-correct { display: grid; }
+.nx-correct .row {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr) auto;
+  gap: .4rem 1rem;
+  align-items: start;
+  padding: .7rem 0;
+  border-top: 1px solid var(--edge);
+}
+.nx-correct .row:first-child { border-top: 0; }
+.nx-correct .row > b, .nx-correct .row > label { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
+.nx-correct .row > p { color: var(--dim); overflow-wrap: break-word; }
+.nx-correct .gone > b { text-decoration: line-through; color: var(--dim); }
+.nx-correct .row.part { grid-template-columns: 14rem minmax(0, 1fr) auto; align-items: end; }
+.nx-correct .part label { display: block; margin-bottom: .25rem; color: var(--dim); font-size: .8125rem; }
+.nx-correct .nx-refused { flex-basis: 18rem; }
+
+@container main (max-width: 58rem) {
+  .nx-part { grid-template-columns: minmax(0, 1fr); }
+  /*
+   * The one that was picked stays in sight over the list. The map beside it would cover the list, so it goes.
+   * A column and not a grid: what sticks in a grid stays inside its own row.
+   */
+  .nx-changes { display: flex; flex-direction: column; align-items: stretch; }
+  .nx-changes li button { scroll-margin-top: 12rem; }
+  .nx-changes aside { order: -1; top: 0; z-index: 1; padding-block: .5rem; background: var(--ground); }
+  .nx-changes .nx-map { display: none; }
+  .nx-correct .row, .nx-correct .row.part { grid-template-columns: minmax(0, 1fr); }
+}

@@ -312,7 +312,8 @@ describe("a build that went wrong", () => {
 
   it("says it won't start again once it failed as often as the settings allow", () => {
     const three = [failed("r1", 28), failed("r2", 29), failed("r3", 30)];
-    expect(compose(three, open).request.troubleWhy).toContain("3 times in a row");
+    expect(compose(three, open).request).toMatchObject({ stuck: true, troubleWhy: expect.stringContaining("3 times in a row") });
+    expect(compose(three.slice(1), open).request).not.toHaveProperty("stuck");
     expect(compose([three[0]!, run("ok", { startedAt: "2026-12-29T10:00:00.000Z" }), three[2]!], open).request.troubleWhy).not.toContain("in a row");
   });
 

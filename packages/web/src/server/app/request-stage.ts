@@ -51,6 +51,8 @@ function isTrying({ last, workLeft }: RequestFacts, today: string): boolean {
 export interface Trouble {
   trouble: string;
   troubleWhy: string;
+  /** It went wrong so many times in a row that it won't be started again on its own. */
+  stuck?: true;
   /** It is about another computer, so nobody can do anything about it here. */
   elsewhere?: true;
 }
@@ -71,11 +73,11 @@ type Failed = Pick<RunFacts, "status" | "diagnosis" | "planLimit">;
  */
 export function troubleOf(run: Failed, stuckAfter: number | null): Trouble {
   const { trouble, troubleWhy } = explain(run);
+  if (stuckAfter === null) return { trouble, troubleWhy };
   return {
     trouble,
-    troubleWhy: stuckAfter === null
-      ? troubleWhy
-      : `${troubleWhy} It has gone wrong ${stuckAfter} times in a row, so it won't be started again on its own.`,
+    troubleWhy: `${troubleWhy} It has gone wrong ${stuckAfter} times in a row, so it won't be started again on its own.`,
+    stuck: true,
   };
 }
 

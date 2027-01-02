@@ -1,6 +1,6 @@
 # Packages
 
-n-dx is a set of `@n-dx/*` packages in a strict dependency hierarchy. All of them are published together at one version; the member list is the `fixed` group in [`.changeset/config.json`](https://github.com/en-dash-consulting/n-dx/blob/main/.changeset/config.json).
+n-dx is a set of `@n-dx/*` packages in a strict dependency hierarchy. All but the private ones are published together at one version; the member list is the `fixed` group in [`.changeset/config.json`](https://github.com/en-dash-consulting/n-dx/blob/main/.changeset/config.json).
 
 ```
   @n-dx/core                    CLI orchestrator (spawns the tool CLIs)
@@ -14,11 +14,12 @@ n-dx is a set of `@n-dx/*` packages in a strict dependency hierarchy. All of the
   @n-dx/lang-kit                language facts, pack contract
 ```
 
-Three packages sit beside the hierarchy:
+Four packages sit beside the hierarchy:
 
 - `@n-dx/web` is a coordination layer, importing from both domain packages through gateway modules.
 - `@n-dx/graview` projects the PRD, the analysis and the runs into a Graview document for `ndx graview`.
 - `@n-dx/graview-face` is the Vite + React app that `ndx graview serve` runs; no other package depends on it.
+- `@n-dx/app` holds the simplified desktop pages (Vite, React and Graview). It is private: `@n-dx/web` copies its built files and serves them at `/app/`, so an install pulls neither React nor Graview.
 
 ## Package Summary
 

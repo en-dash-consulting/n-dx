@@ -1,7 +1,8 @@
 /**
  * The desktop window: shell renderer in the window's own web contents, the
  * hub-served dashboard in a WebContentsView laid over the area right of the
- * sidebar and below the title strip.
+ * sidebar and below the title strip. In the new look that view shows the
+ * project's new pages instead, over the whole window.
  *
  * Main holds every credential. The token stays inside `HubClient`; a landing
  * nonce is minted per top-level dashboard load and handed straight to
@@ -34,7 +35,7 @@ import {
   type Session,
 } from "electron";
 
-import { dashboardUrl, runView, sameSelection, selectionFromUrl, type RunTarget, type Selection } from "../shared/addresses.js";
+import { dashboardUrl, isAppPage, LANDING_VIEW, runView, sameSelection, selectionFromUrl, type RunTarget, type Selection } from "../shared/addresses.js";
 import {
   IPC,
   parseShellCommand,
@@ -56,8 +57,8 @@ import {
   unresponsiveNotice,
   type SetupNotice,
 } from "../shared/setup-model.js";
-import { dashboardBounds } from "../shared/layout.js";
-import { titleBarOverlay, windowChrome, windowChromeOptions, type WindowChrome } from "../shared/window-chrome.js";
+import { dashboardBounds, wholeWindowBounds } from "../shared/layout.js";
+import { titleBarOverlay, trafficLights, windowChrome, windowChromeOptions, type WindowChrome } from "../shared/window-chrome.js";
 import { classifyNavigation, permissionGranted } from "../shared/nav-guard.js";
 import {
   buildSidebar,
@@ -77,6 +78,7 @@ import { DesktopUpdateHub, resumeStoppedHub } from "./update-hub.js";
 import { anyLocationAllowed, appBundlePath, appLocationProblem, codesignVerifyArgs, isSealedMacApp, sealedNdxEnv } from "./sealed-app.js";
 import type { LaunchOptions } from "./launch-options.js";
 import { Monitor } from "./monitor.js";
+import { mayBeOlder, NewLook, OLDER_PROJECT } from "./new-look.js";
 import { defaultLocateDeps, locateNdx, type LocatedNdx } from "./ndx-locate.js";
 import { localDataDir, prepareBundledNdx } from "./bundled-ndx.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
@@ -84,6 +86,7 @@ import { deriveProjectId, locateCheckout, projectName } from "./project-id.js";
 import { QuitGate } from "./quit-gate.js";
 import { Updater, fetchFeedText, type UpdatePrompts } from "./updater.js";
 import { updateMenuItems } from "./update-menu.js";
+import { viewMenuItems, type ViewMenuFacts } from "./view-menu.js";
 
 /** Repository list refresh while connected. */
 const POLL_MS = 5_000;
@@ -178,8 +181,19 @@ export class Desktop {
   readonly #sealed: boolean;
   /** The sealed app's check of its own signature, once per launch: null when it passed. A timeout is not kept, so Retry checks again. */
   #integrity: Promise<SetupNotice | null> | null = null;
-  /** The theme Windows' caption buttons were last drawn in. */
-  #overlayTheme: Theme | null = null;
+  /** The theme Windows' caption buttons were last drawn in, and over which bar. */
+  #overlayDrawn: string | null = null;
+  /** "New look (preview)", remembered between launches. */
+  #newLook: boolean;
+  readonly #look: NewLook;
+  /** The view's page is one of the new pages, and was answered: it brings its own top bar. */
+  #appShown = false;
+  /** Bumped by each load; one that another replaced while it was asking is dropped. */
+  #loads = 0;
+  /** The look was switched: Back may not lead to a page of the other one. */
+  #forgetHistory = false;
+  /** The facts the View menu was last built from. */
+  #menuBuiltFor = "";
 
   constructor(opts: DesktopOptions) {
     this.#opts = opts;
@@ -189,6 +203,7 @@ export class Desktop {
     this.#ndxChoice = prefs.ndxBin;
     this.#updateChecks = prefs.updateChecks;
     this.#installMode = prefs.installUpdates;
+    this.#newLook = prefs.newLook;
     this.#resumeHub = prefs.resumeHub ? { port: prefs.resumeHubPort } : null;
     this.#state = {
       connection: { kind: "connecting" },
@@ -197,6 +212,7 @@ export class Desktop {
       repositories: [],
       selection: prefs.selection,
       dashboardVisible: false,
+      pageFills: false,
       theme: nativeTheme.shouldUseDarkColors ? "dark" : "light",
       canGoBack: false,
       canGoForward: false,
@@ -212,6 +228,9 @@ export class Desktop {
     });
 
     this.#chrome = windowChrome(process.platform, this.#state.theme);
+    this.#look = new NewLook(this.#chrome.kind, () => {
+      void dialog.showMessageBox(this.#window, { type: "info", ...OLDER_PROJECT, buttons: ["OK"] });
+    });
     this.#window = new BrowserWindow({
       width: 1440,
       height: 920,
@@ -376,9 +395,7 @@ export class Desktop {
       case "select-worktree":
         return this.#select({ projectId: command.projectId, worktreeKey: command.worktreeKey });
       case "select-section":
-        this.#returnTo = null;
-        this.#state.view = { kind: "section", section: command.section };
-        this.#update();
+        this.#openSection(command.section);
         return;
       case "open-run":
         this.#openRun(command);
@@ -775,8 +792,16 @@ export class Desktop {
 
   // ── Selection and the dashboard view ──────────────────────────────────
 
+  #openSection(section: WorkspaceSection): void {
+    this.#returnTo = null;
+    this.#state.view = { kind: "section", section };
+    this.#update();
+  }
+
   async #select(selection: Selection): Promise<void> {
     this.#returnTo = null;
+    // In the new look, pressing a project in the sidebar leads from its dashboard back to its new pages.
+    if (this.#newLook && !this.#appShown && !this.#look.isOlder(selection.projectId)) this.#loaded = null;
     const wasSection = this.#state.view.kind === "section";
     this.#state.view = { kind: "dashboard" };
     if (!sameSelection(selection, this.#state.selection)) {
@@ -813,6 +838,32 @@ export class Desktop {
     this.#update();
   }
 
+  /** Load the selected project again: on `view`, or with null where the look opens it. */
+  #reopen(view: string | null): void {
+    this.#returnTo = null;
+    this.#state.view = { kind: "dashboard" };
+    this.#loaded = null;
+    this.#pendingView = view;
+    this.#update();
+  }
+
+  #openNewPages(): void {
+    const { selection } = this.#state;
+    if (selection) this.#look.forget(selection.projectId);
+    this.#reopen(null);
+  }
+
+  /** The other look for the same project; a monitor view stays until a project is opened. */
+  #setNewLook(on: boolean): void {
+    if (on === this.#newLook) return;
+    this.#newLook = on;
+    this.#savePrefs();
+    this.#forgetHistory = this.#loaded !== null;
+    this.#returnTo = null;
+    this.#loaded = null;
+    this.#update();
+  }
+
   /** Rebuild the sidebar, load the dashboard when the selection moved, place the view, publish. */
   #update(): void {
     this.#state.repositories = buildSidebar(this.#projects, this.#workspaces, this.#state.selection);
@@ -826,18 +877,36 @@ export class Desktop {
     this.#state.canGoBack = view.kind === "dashboard" && (this.#returnTo !== null || history.canGoBack());
     this.#state.canGoForward = view.kind === "dashboard" && history.canGoForward();
     this.#monitor.setVisible(view.kind === "section");
+    this.#fitFrame();
     this.#layout();
     this.#publish();
   }
 
-  async #loadDashboard(selection: Selection, view?: string): Promise<void> {
+  /**
+   * @param refusedAt the history index of a new page that was just refused: only an older project
+   *   moves on to its dashboard, since a worktree that is gone or a page that isn't signed in is refused too.
+   */
+  async #loadDashboard(selection: Selection, view?: string, refusedAt?: number): Promise<void> {
     const client = this.#client;
     if (!client) return;
+    const load = ++this.#loads;
     this.#loaded = selection;
+    const replaced = () => client !== this.#client || load !== this.#loads || !sameSelection(selection, this.#loaded);
+    if (this.#newLook && view === undefined) {
+      view = await this.#look.viewFor(client, selection.projectId, replaced);
+      if (replaced()) return;
+      if (refusedAt !== undefined && view !== undefined) return;
+    }
     const nonce = await client.mintNonce();
-    if (client !== this.#client || !sameSelection(selection, this.#loaded)) return;
+    if (replaced()) return;
     try {
       await this.#view.webContents.loadURL(dashboardUrl(client.port, selection, nonce, view));
+      const history = this.#view.webContents.navigationHistory;
+      if (refusedAt !== undefined && history.getActiveIndex() > refusedAt) {
+        // Back would land on the refused page and be sent here again.
+        history.removeEntryAtIndex(refusedAt);
+        this.#update();
+      }
     } catch (err) {
       // The error text quotes the URL, nonce included: report the code only.
       console.warn(`n-dx desktop: dashboard load failed (${errorCode(err)})`);
@@ -858,7 +927,23 @@ export class Desktop {
       if (shown) this.#loaded = shown;
       this.#update();
     };
-    wc.on("did-navigate", (_event, url) => onNavigated(url));
+    wc.on("did-navigate", (_event, url, status) => {
+      if (this.#forgetHistory) {
+        this.#forgetHistory = false;
+        wc.navigationHistory.clear();
+      }
+      // The hub's "starting" page and a refusal have no bar of their own, so they stay inside the shell.
+      const appPage = isAppPage(url, this.#origin());
+      this.#appShown = appPage && status < 400;
+      onNavigated(url);
+      const shown = appPage ? selectionFromUrl(url, this.#origin()) : null;
+      if (!shown) return;
+      if (this.#appShown) this.#look.forget(shown.projectId);
+      // A link between the new pages, or a server that was starting, can end at an older project unasked.
+      else if (mayBeOlder(status) && this.#newLook && this.#projects.some((p) => p.id === shown.projectId)) {
+        void this.#loadDashboard(shown, undefined, wc.navigationHistory.getActiveIndex());
+      }
+    });
     wc.on("did-navigate-in-page", (_event, url, isMainFrame) => {
       if (isMainFrame) onNavigated(url);
     });
@@ -867,13 +952,24 @@ export class Desktop {
       if (!isMainFrame || code === -3) return;
       console.warn(`n-dx desktop: the dashboard failed to load (error ${code})`);
       this.#loaded = null;
+      this.#leaveApp();
       this.#schedule(POLL_MS);
     });
     wc.on("render-process-gone", (_event, details) => {
       console.warn(`n-dx desktop: the dashboard renderer exited (${details.reason})`);
       this.#loaded = null;
+      this.#appShown = false;
       this.#update();
     });
+  }
+
+  /** The new pages are gone from the view: the shell's own strip and sidebar are needed again. */
+  #leaveApp(): void {
+    if (!this.#appShown) return;
+    this.#appShown = false;
+    this.#fitFrame();
+    this.#layout();
+    this.#publish();
   }
 
   #goBack(): void {
@@ -902,17 +998,37 @@ export class Desktop {
     this.#publish();
   }
 
+  /** Whether the view takes the whole window: only for the new pages, and only in the new look. */
+  #wholeWindow(): boolean {
+    return this.#newLook && this.#appShown;
+  }
+
+  /** Fit what surrounds the view, the frame's buttons and the menu, to the page that shows. */
+  #fitFrame(): void {
+    const fills = this.#state.dashboardVisible && this.#wholeWindow();
+    if (fills !== this.#state.pageFills) {
+      this.#state.pageFills = fills;
+      if (this.#chrome.kind === "mac") this.#window.setWindowButtonPosition(trafficLights(fills));
+      // The shell is out of reach under the page, so it may not keep the keyboard.
+      if (fills && this.#window.isFocused()) this.#view.webContents.focus();
+    }
+    if (this.#menuBuiltFor !== JSON.stringify(this.#menuFacts())) this.#installMenu();
+  }
+
   #layout(): void {
     const [width, height] = this.#window.getContentSize();
-    this.#view.setBounds(dashboardBounds(width, height, this.#state.sidebarOpen));
+    const { dashboardVisible, sidebarOpen } = this.#state;
+    this.#view.setBounds(this.#wholeWindow() ? wholeWindowBounds(width, height, dashboardVisible) : dashboardBounds(width, height, sidebarOpen));
     this.#view.setVisible(this.#state.dashboardVisible);
   }
 
   #publish(): void {
-    // Windows draws its caption buttons itself; keep them in the strip's colours.
-    if (this.#chrome.kind === "windows" && this.#overlayTheme !== this.#state.theme && !this.#window.isDestroyed()) {
-      this.#overlayTheme = this.#state.theme;
-      this.#window.setTitleBarOverlay(titleBarOverlay(this.#state.theme));
+    // Windows draws its caption buttons itself; keep them in the colours of the bar they are on.
+    const { theme, pageFills } = this.#state;
+    const overlay = `${theme} ${pageFills}`;
+    if (this.#chrome.kind === "windows" && this.#overlayDrawn !== overlay && !this.#window.isDestroyed()) {
+      this.#overlayDrawn = overlay;
+      this.#window.setTitleBarOverlay(titleBarOverlay(theme, pageFills));
     }
     const wc = this.#window.webContents;
     if (!wc.isDestroyed()) wc.send(IPC.state, this.#state);
@@ -929,6 +1045,7 @@ export class Desktop {
         installUpdates: this.#installMode,
         resumeHub: this.#resumeHub !== null,
         resumeHubPort: this.#resumeHub?.port ?? null,
+        newLook: this.#newLook,
       });
     } catch (err) {
       console.warn(`n-dx desktop: could not save ${this.#opts.prefsFile} (${errorCode(err)})`);
@@ -1057,7 +1174,14 @@ export class Desktop {
     });
   }
 
+  #menuFacts(): ViewMenuFacts {
+    const { pageFills, connection, selection } = this.#state;
+    return { newLook: this.#newLook, pageFills, hasProject: connection.kind === "connected" && selection !== null };
+  }
+
   #installMenu(): void {
+    const facts = this.#menuFacts();
+    this.#menuBuiltFor = JSON.stringify(facts);
     const template: MenuItemConstructorOptions[] = [
       {
         role: "appMenu",
@@ -1078,15 +1202,17 @@ export class Desktop {
       { role: "editMenu" },
       {
         label: "View",
-        submenu: [
-          { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+\\", click: () => this.#toggleSidebar() },
-          { type: "separator" },
-          { label: "Back", accelerator: "CmdOrCtrl+[", click: () => this.#goBack() },
-          { label: "Forward", accelerator: "CmdOrCtrl+]", click: () => this.#goForward() },
-          { label: "Reload Dashboard", accelerator: "CmdOrCtrl+R", click: () => this.#view.webContents.reload() },
-          { type: "separator" },
-          { label: "Developer Tools", accelerator: "Alt+CmdOrCtrl+I", click: () => this.#view.webContents.toggleDevTools() },
-        ],
+        submenu: viewMenuItems(facts, {
+          toggleSidebar: () => this.#toggleSidebar(),
+          back: () => this.#goBack(),
+          forward: () => this.#goForward(),
+          reload: () => this.#view.webContents.reload(),
+          developerTools: () => this.#view.webContents.toggleDevTools(),
+          setNewLook: (on) => this.#setNewLook(on),
+          openDashboard: () => this.#reopen(LANDING_VIEW),
+          openNewPages: () => this.#openNewPages(),
+          openSection: (section) => this.#openSection(section),
+        }),
       },
       { role: "windowMenu" },
     ];

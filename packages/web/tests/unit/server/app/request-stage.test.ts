@@ -55,6 +55,7 @@ describe("troubleOf", () => {
     expect(troubleOf({ status: "timeout" }, 3)).toEqual({
       trouble: "The build ran out of time.",
       troubleWhy: "It may be too much for one step. It has gone wrong 3 times in a row, so it won't be started again on its own.",
+      stuck: true,
     });
   });
 });

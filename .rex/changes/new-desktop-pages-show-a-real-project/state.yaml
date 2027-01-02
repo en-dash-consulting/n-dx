@@ -1,27 +1,70 @@
 schema: "rex/v2"
 items:
   "02f425fb-8b6f-4b4d-9fa9-12b3b8f7a10c":
-    lastModified: "2026-12-31T05:54:17.945Z"
+    status: "completed"
+    startedAt: "2026-12-31T10:19:54.554Z"
+    completedAt: "2026-12-31T10:30:34.357Z"
+    endedAt: "2026-12-31T10:30:34.357Z"
+    activeIntervals: [{"end":"2026-12-31T10:30:34.357Z","start":"2026-12-31T10:19:54.554Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Project health, Usage and This computer are drawn from the store, each tested with and without its records."
+    lastModified: "2026-12-31T10:30:34.357Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "0ed33e36-dd85-47c2-b1ea-6e14ba3856ec":
-    lastModified: "2026-12-31T05:54:13.828Z"
+    status: "completed"
+    startedAt: "2026-12-31T09:31:27.595Z"
+    completedAt: "2026-12-31T09:48:13.527Z"
+    endedAt: "2026-12-31T09:48:13.527Z"
+    activeIntervals: [{"end":"2026-12-31T09:48:13.527Z","start":"2026-12-31T09:31:27.595Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "About with its map, a part's page, correcting, What changed and Pending work (list and map) are drawn from the store and tested with 0, 1 and 24 parts. NOT verified: the layout at 1360 and 930 px, because the sandbox lets no browser start; somebody has to look."
+    lastModified: "2026-12-31T09:48:13.527Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "15c9289f-0a9b-4919-a538-4ac14d730977":
-    lastModified: "2026-12-31T05:54:09.564Z"
+    status: "completed"
+    startedAt: "2026-12-31T06:28:28.032Z"
+    completedAt: "2026-12-31T06:39:45.837Z"
+    endedAt: "2026-12-31T06:39:45.837Z"
+    activeIntervals: [{"end":"2026-12-31T06:39:45.837Z","start":"2026-12-31T06:28:28.032Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "packages/app reads its project's answer through src/source/live.ts, puts each one in the store whole, and sends acts through ActButton. A root test holds the server's records to the pages' schema."
+    lastModified: "2026-12-31T06:39:45.837Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "1e6ccdd8-a748-496c-bf0b-af09caff5c16":
-    lastModified: "2026-12-31T05:54:07.602Z"
+    status: "completed"
+    startedAt: "2026-12-31T05:57:41.300Z"
+    completedAt: "2026-12-31T06:24:28.062Z"
+    endedAt: "2026-12-31T06:24:28.062Z"
+    activeIntervals: [{"end":"2026-12-31T06:03:30.291Z","start":"2026-12-31T05:57:41.300Z"},{"end":"2026-12-31T06:24:28.062Z","start":"2026-12-31T06:07:27.670Z"}]
+    failureReason: "Blocked: `pnpm install` needs an approval this run does not have. The new workspace package @n-dx/app needs it for its node_modules links and pnpm-lock.yaml entry, so the pages cannot be built, typechecked or tested. Run `pnpm install` in this worktree (packages/app/package.json and web's devDependency are written, uncommitted), or allow it for runs, then retry."
+    resolutionType: "code-change"
+    resolutionDetail: "packages/app draws the window and Home from the contract's records; web copies its build to dist/app and serves it at /app/, directly and through the hub. Not looked at in a real browser: the run's sandbox blocks one, so text contrast and layout are unchecked."
+    lastModified: "2026-12-31T06:24:28.062Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "429b2683-cbca-4dbd-973b-45f851b46e8f":
     lastModified: "2026-12-31T05:54:19.796Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "c68a62c5-4673-4bb9-8699-0dca02180688":
-    lastModified: "2026-12-31T05:54:11.646Z"
+    status: "completed"
+    startedAt: "2026-12-31T06:47:20.274Z"
+    completedAt: "2026-12-31T08:58:11.877Z"
+    endedAt: "2026-12-31T08:58:11.877Z"
+    activeIntervals: [{"end":"2026-12-31T06:47:27.151Z","start":"2026-12-31T06:47:20.274Z"},{"end":"2026-12-31T08:58:11.877Z","start":"2026-12-31T08:42:36.994Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "Home, Needs you, notices, the first-change line, a request's own page, the Guide and the hub's projects are drawn from the project's records. Card heights are computed from the style sheet; no browser was available."
+    lastModified: "2026-12-31T08:58:17.781Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "d03e8813-8014-4684-b0da-ef3d61698baf":
     createdAt: "2026-12-31T05:54:05.677Z"
     lastModified: "2026-12-31T05:55:11.534Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"
   "e710e894-8b1e-4f80-a0a8-0e76d2a8db93":
-    lastModified: "2026-12-31T05:54:16.090Z"
+    status: "completed"
+    startedAt: "2026-12-31T09:56:01.677Z"
+    completedAt: "2026-12-31T10:13:45.711Z"
+    endedAt: "2026-12-31T10:13:45.711Z"
+    activeIntervals: [{"end":"2026-12-31T10:13:45.711Z","start":"2026-12-31T09:56:01.677Z"}]
+    resolutionType: "code-change"
+    resolutionDetail: "The list of builds and the page of a build are drawn from the records: Rex, the recorded stages, the reviewers with each outcome, trouble in the title, the story and earlier builds."
+    lastModified: "2026-12-31T10:13:45.711Z"
     lastModifiedBy: "Ryan Keith <ryan.k@endash.us>"

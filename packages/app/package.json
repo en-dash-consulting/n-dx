@@ -1,0 +1,55 @@
+{
+  "name": "@n-dx/app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The simplified desktop pages of n-dx, built on Graview and React. Never published: @n-dx/web ships them built, under /app/.",
+  "license": "Elastic-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/en-dash-consulting/n-dx.git",
+    "directory": "packages/app"
+  },
+  "type": "module",
+  "files": [
+    "dist",
+    "!dist/.build-stamp.json"
+  ],
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node ../../scripts/write-build-stamp.mjs",
+    "preview": "vite preview --strictPort --host 127.0.0.1",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:watch": "vitest",
+    "validate": "tsc -p tsconfig.json && vitest run",
+    "prepare": "pnpm run build"
+  },
+  "dependencies": {
+    "@graview/core": "0.4.14",
+    "@graview/layout": "0.4.14",
+    "@graview/pages": "0.4.14",
+    "@graview/primitives": "0.4.14",
+    "@graview/react": "0.4.14",
+    "@graview/render": "0.4.14",
+    "@graview/ship": "0.4.14",
+    "@graview/tools": "0.4.14",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "axe-core": "^4.14.1",
+    "jsdom": "^31.3.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

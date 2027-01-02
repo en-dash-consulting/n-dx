@@ -472,7 +472,7 @@ jobs:
           - group: root+lang
             suites: root-shard-2,lang-kit,lang-runtime,lang-java,lang-go,lang-sql,lang-terraform,lang-python,lang-php
           - group: rex+sourcevision
-            suites: rex,sourcevision,graview,graview-face,desktop
+            suites: rex,sourcevision,graview,graview-face,app,desktop
           - group: hench
             suites: hench
           - group: web
@@ -505,7 +505,7 @@ jobs:
           - os: ubuntu-latest
             node: 26
             group: rex+sourcevision
-            suites: rex,sourcevision,graview,graview-face,desktop
+            suites: rex,sourcevision,graview,graview-face,app,desktop
             runner: Linux, Node 26
             timeout: 15
           - os: ubuntu-latest

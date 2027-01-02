@@ -31,6 +31,7 @@ const WEB_PKG = resolve(import.meta.dirname!, "../..");
 const REQUIRED_BUILD_OUTPUTS = [
   "dist/viewer/index.html",
   "dist/landing/index.html",
+  "dist/app/index.html",
   "dist/server/index.js",
   "dist/server/index.d.ts",
 ];

@@ -32,6 +32,10 @@ async function fakeHub(healthPid: number, build?: unknown): Promise<{ port: numb
     if (req.url === "/api/hub/health") return send(200, { ok: true, pid: healthPid, port: 0, ...(build !== undefined && { build }) });
     if (req.url === "/api/auth/nonce" && req.method === "POST") return send(200, { nonce: "single-use" });
     if (req.url === "/api/hub/projects") return send(200, { apiVersion: 1, projects: [] });
+    if (req.url === "/p/new%20shop/app/") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return res.end("<!doctype html>");
+    }
     send(404, { error: "no" });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -48,6 +52,14 @@ describe("HubClient", () => {
     expect(hub.seen.every((s) => s.headers["x-ndx-token"] === TOKEN)).toBe(true);
     expect(JSON.stringify(client)).not.toContain(TOKEN);
     expect(Object.values(client)).not.toContain(TOKEN);
+  });
+
+  it("asks a project's server for its new pages with a GET, and reads 404 as having none", async () => {
+    const hub = await fakeHub(1);
+    const client = new HubClient(hub.port, TOKEN);
+    expect((await client.appPages("new shop")).status).toBe(200);
+    expect((await client.appPages("old")).status).toBe(404);
+    expect(hub.seen.map((s) => `${s.method} ${s.url}`)).toEqual(["GET /p/new%20shop/app/", "GET /p/old/app/"]);
   });
 
   it("mints no nonce without a token, and reports an unreachable hub as status 0", async () => {

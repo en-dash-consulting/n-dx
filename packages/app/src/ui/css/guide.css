@@ -1,0 +1,141 @@
+/* The Guide beside the page, the notices in the corner, and the line that leads to a first change. */
+.nx .nx-title .guide {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2rem;
+  padding: 0 .8rem;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  font-weight: 600;
+}
+.nx .nx-title .guide:hover { background: var(--lift); }
+.nx .nx-title .guide.on {
+  background: color-mix(in oklab, var(--press) 16%, var(--panel));
+  border-color: color-mix(in oklab, var(--press) 50%, var(--edge));
+}
+
+.guide-open .nx-body { grid-template-columns: 16.5rem minmax(0, 1fr) 23rem; }
+.is-rail.guide-open .nx-body { grid-template-columns: 3.6rem minmax(0, 1fr) 23rem; }
+.nx-guide {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  background: var(--graview-bar);
+  border-inline-start: 1px solid var(--edge);
+}
+.nx-guide header {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .45rem .6rem .45rem 1rem;
+  border-bottom: 1px solid var(--edge);
+}
+.nx .nx-guide header :is(h1, h2) { flex: 1; font: 700 .875rem/1.4 var(--graview-font-body); }
+.nx-guide .log { overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .9rem; scrollbar-width: thin; }
+.nx-guide .log:focus-visible { outline-offset: -2px; }
+.nx-guide .said { display: grid; gap: .6rem; min-width: 0; overflow-wrap: anywhere; }
+.nx-guide .said.you {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: .5rem .85rem;
+  border-radius: 14px 14px 4px;
+  background: color-mix(in oklab, var(--press) 14%, var(--panel));
+}
+.nx-guide .ways { display: grid; gap: .45rem; justify-items: start; }
+.nx .nx-guide .ways .nx-btn { max-width: 100%; padding-block: .3rem; white-space: normal; }
+.nx-guide .hello { display: grid; gap: .5rem; width: min(21rem, 100%); margin: auto; justify-items: center; text-align: center; }
+.nx-guide .hello .ask { font: 600 1.0625rem/1.35 var(--graview-font-display); overflow-wrap: anywhere; }
+.nx-guide .hello .nx-dim { margin-bottom: .5rem; text-wrap: balance; }
+.nx .nx-guide .hello button {
+  width: 100%;
+  padding: .6rem .9rem;
+  text-align: start;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+}
+.nx .nx-guide .hello button:hover { border-color: var(--press); }
+.nx-guide form { display: flex; gap: .5rem; padding: .8rem; border-top: 1px solid var(--edge); }
+.nx .nx-guide input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 .9rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--dim) 60%, var(--edge));
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.nx-guide input::placeholder { color: var(--dim); opacity: 1; }
+
+/* the notices, clear of the status bar and of the Guide */
+.nx-notices {
+  position: absolute;
+  z-index: 25;
+  bottom: 2.6rem;
+  inset-inline-end: 1rem;
+  width: min(22rem, 100% - 2rem);
+  display: grid;
+  gap: .6rem;
+}
+.guide-open .nx-notices { inset-inline-end: 24rem; }
+.nx-notices article {
+  display: grid;
+  gap: .4rem;
+  padding: .85rem 1rem;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid color-mix(in oklab, var(--ask) 45%, var(--edge));
+  box-shadow: 0 18px 50px #0007;
+  overflow-wrap: anywhere;
+}
+.nx-notices article.stop { border-color: color-mix(in oklab, var(--stop) 55%, var(--edge)); }
+.nx-notices b { font-weight: 600; }
+.nx-notices p { color: var(--dim); font-size: .8125rem; }
+
+/* the first change */
+.nx-first {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1.1rem;
+  background: color-mix(in oklab, var(--press) 9%, var(--panel));
+  border-bottom: 1px solid color-mix(in oklab, var(--press) 35%, var(--edge));
+}
+.nx .nx-first { padding: .6rem 3.25rem .6rem 2rem; }
+.nx-first > b { font-weight: 600; }
+.nx-first ol { display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+.nx-first li { display: flex; align-items: center; gap: .4rem; color: var(--dim); font-size: .8125rem; font-weight: 600; }
+.nx-first li i {
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in oklab, var(--dim) 55%, var(--edge));
+  font-style: normal;
+  font-size: .75rem;
+}
+.nx-first li.now { color: var(--ink); }
+.nx-first li.now i { background: var(--press); border-color: var(--press); color: var(--press-ink); }
+.nx-first li.past i { border-color: var(--go); color: var(--go); }
+.nx-first > p { flex: 1 1 14rem; min-width: 0; }
+.nx-first > .icon { position: absolute; top: .45rem; inset-inline-end: 1rem; }
+
+/* A narrow window has no room beside the page, so the Guide takes its place. */
+@media (max-width: 60rem) {
+  .nx.guide-open .nx-body { grid-template-columns: 3.6rem minmax(0, 1fr); }
+  .is-over .nx-guide { grid-column: 2; }
+  /* Above what is typed in the Guide. */
+  .guide-open .nx-notices { bottom: 6.5rem; inset-inline-end: 1rem; }
+}
+@container main (max-width: 46rem) {
+  .nx .nx-first { padding-inline: 1.1rem 3.25rem; }
+}

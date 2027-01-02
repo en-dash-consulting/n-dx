@@ -1,0 +1,233 @@
+/*
+ * THE APP'S OWN LOOK, over Graview's tokens: every color of the frame is one
+ * of the brand's (--graview-*) or mixed from them, so light and dark are
+ * Graview's two measured schemes and not a second palette.
+ */
+.nx {
+  --ground: var(--graview-ground);
+  --panel: var(--graview-panel);
+  --edge: var(--graview-edge);
+  --ink: var(--graview-ink);
+  --dim: var(--graview-ink-muted);
+  --go: var(--graview-good);
+  --ask: var(--graview-warn);
+  --stop: var(--graview-bad);
+  --press: var(--graview-accent);
+  --press-ink: var(--graview-accent-ink);
+  --lift: color-mix(in oklab, var(--panel) 92%, var(--ink) 8%);
+  position: relative;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: 2.9rem auto minmax(0, 1fr) 1.85rem;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 .875rem/1.5 var(--graview-font-body, system-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+.nx *, .nx *::before, .nx *::after { box-sizing: border-box; }
+.nx :is(h1, h2, h3, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
+.nx :is(ul, ol) { list-style: none; }
+.nx a { color: inherit; text-decoration: none; }
+.nx button { font: inherit; color: inherit; background: none; border: 0; padding: 0; box-shadow: none; cursor: pointer; text-align: start; }
+.nx button:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: .5; }
+.nx small { display: block; font-size: .8125rem; font-weight: 400; color: var(--dim); }
+.nx :focus-visible { outline: 2px solid var(--press); outline-offset: 2px; border-radius: 8px; }
+.nx .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* the top bar */
+.nx-title {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: 0 .75rem;
+  background: var(--graview-bar);
+  border-bottom: 1px solid var(--edge);
+}
+.nx .icon { display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; color: var(--dim); }
+.nx .icon:hover { background: var(--lift); color: var(--ink); }
+.nx-title .project { display: flex; align-items: center; gap: .5rem; min-height: 2rem; min-width: 0; padding: 0 .6rem; border-radius: 8px; }
+.nx-title .project:hover { background: var(--lift); }
+.nx-title .project b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-title .find { flex: 1; min-width: 0; display: flex; justify-content: center; }
+.nx-title .find > * { flex: 0 1 26rem; min-width: 0; }
+
+/* the project's menu, under its name */
+.nx-project { position: relative; min-width: 0; }
+.nx-title .project { max-width: 100%; }
+.nx-pop {
+  position: absolute;
+  top: calc(100% + .4rem);
+  inset-inline-start: 0;
+  width: 19rem;
+  max-height: calc(100dvh - 6rem);
+  overflow: hidden auto;
+  padding: .4rem;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--graview-float);
+  box-shadow: 0 24px 60px -12px #000a;
+}
+.nx-pop hr { border: 0; border-top: 1px solid var(--edge); margin: .4rem; }
+.nx-pop .nx-row > svg { margin-top: .2rem; color: var(--dim); }
+
+/* In n-dx Desktop this bar is the window's title bar (src/frame.ts): what can be pressed on it is not a place to drag by. */
+:root[data-chrome] .nx-title { -webkit-app-region: drag; }
+:root[data-chrome] .nx-title :is(button, a, input, .find > *, .nx-pop) { -webkit-app-region: no-drag; }
+:root[data-chrome="mac"] .nx-title { padding-left: var(--window-buttons); }
+:root[data-chrome="windows"] .nx-title { padding-right: calc(var(--window-buttons) + .75rem); }
+
+/* How it stands with the server, when there is something to say. A row of its own, so the page under it keeps its place. */
+.nx-line:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem 1rem;
+  padding: .4rem 1rem;
+  border-bottom: 1px solid var(--edge);
+  background: color-mix(in oklab, var(--ask) 8%, var(--panel));
+}
+
+/* the page beside the sidebar */
+.nx-body { position: relative; min-height: 0; display: grid; grid-template-columns: 16.5rem minmax(0, 1fr); }
+.is-rail .nx-body { grid-template-columns: 3.6rem minmax(0, 1fr); }
+.nx-main { min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-width: thin; container: main / inline-size; }
+.nx-main:focus-visible { outline-offset: -2px; }
+/* Graview's own pages, for a record these pages have none for, inside the same window. */
+.nx-main[hidden] { display: none; }
+.nx-main > :not(.nx-page, .nx-first) { padding: 1.4rem 2rem 3rem; max-width: 72rem; margin-inline: auto; }
+
+/* the sidebar */
+.nx-side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--graview-bar);
+  border-inline-end: 1px solid var(--edge);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+.nx-side nav { padding: .7rem .6rem .5rem; display: grid; gap: 1px; }
+.nx-side nav a {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  min-height: 2.15rem;
+  padding: 0 .65rem;
+  border-radius: 8px;
+  color: var(--dim);
+  font-weight: 500;
+  min-width: 0;
+}
+.nx-side nav a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-side nav a:hover { background: var(--lift); color: var(--ink); }
+.nx-side nav a[aria-current] { background: color-mix(in oklab, var(--press) 13%, var(--panel)); color: var(--ink); }
+.nx-side nav a[aria-current] svg { color: var(--press); }
+.nx-side .nx-empty { padding: .35rem .6rem; }
+
+.nx-sections { padding: .3rem .6rem 1rem; display: grid; gap: .5rem; align-content: start; }
+.nx-sections section { border-top: 1px solid var(--edge); padding-top: .45rem; min-width: 0; }
+.nx .nx-sections h2 { display: flex; align-items: center; font: 600 .75rem/1.3 var(--graview-font-body); color: var(--dim); }
+.nx-sections h2 > button { flex: 1; display: flex; align-items: center; gap: .5rem; min-height: 1.75rem; border-radius: 6px; }
+.nx .nx-sections h2 > button { padding: 0 .65rem; }
+.nx-sections h2 > button:hover { color: var(--ink); }
+.nx-sections .tools { display: flex; opacity: 0; }
+.nx-sections section:hover .tools, .nx-sections .tools:focus-within { opacity: 1; }
+.nx-sections .tools button { width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border-radius: 5px; }
+.nx-sections .tools button:hover { background: var(--lift); }
+
+.nx-row { display: flex; align-items: flex-start; gap: .6rem; padding: .4rem .65rem; border-radius: 8px; min-width: 0; }
+.nx-row:hover { background: var(--lift); }
+.nx-row > span:not(.nx-dot) { flex: 1; min-width: 0; }
+.nx-row b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.nx-row small { font-size: .75rem; }
+.nx-row .nx-dot { margin-top: .45rem; }
+.nx-row .nx-bar { margin-top: .4rem; }
+
+.nx-need {
+  display: block;
+  margin-top: .3rem;
+  padding: .55rem .7rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--ask) 34%, var(--edge));
+  background: color-mix(in oklab, var(--ask) 9%, var(--panel));
+  overflow-wrap: anywhere;
+}
+.nx-need.stop {
+  border-color: color-mix(in oklab, var(--stop) 45%, var(--edge));
+  background: color-mix(in oklab, var(--stop) 11%, var(--panel));
+}
+.nx-need:hover { border-color: var(--ink); }
+.nx-need b { font-weight: 600; }
+.nx-need small { font-size: .75rem; }
+
+.nx-use { display: grid; gap: .4rem; padding: .3rem .65rem; border-radius: 8px; }
+.nx-use:hover { background: var(--lift); }
+.nx-use b { font-size: 1.05rem; }
+
+.nx .nx-add { display: flex; align-items: center; gap: .45rem; min-height: 2rem; padding: 0 .65rem; color: var(--dim); border-radius: 8px; }
+.nx .nx-add:hover { background: var(--lift); color: var(--ink); }
+.nx-picker { padding: .35rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.nx .nx-picker button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 2rem;
+  padding: 0 .55rem;
+  border-radius: 7px;
+}
+.nx-picker button:hover { background: var(--lift); }
+
+/* the sidebar as a rail: the icons only, each still named for a screen reader and on hover */
+.is-rail .nx-side nav a span, .is-rail .nx-sections h2 span { display: none; }
+.is-rail .nx-side nav a, .nx.is-rail .nx-sections h2 > button {
+  justify-content: center;
+  padding: 0;
+  min-height: 2.3rem;
+  position: relative;
+}
+.is-rail .nx-sections .nx-badge { position: absolute; top: 0; inset-inline-end: 0; }
+.is-rail .nx-sections section { border: 0; padding: 0; }
+
+/* the status bar */
+.nx-status {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  padding: 0 .8rem;
+  background: var(--graview-bar);
+  border-top: 1px solid var(--edge);
+  font-size: .75rem;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.nx-status > * { display: inline-flex; align-items: center; gap: .4rem; }
+.nx-status > i { flex: 1; }
+.nx-status a:hover { color: var(--ink); }
+.nx-status .near { color: var(--ask); }
+.nx-status .over { color: var(--stop); }
+.nx-status button { width: 1.5rem; height: 1.5rem; justify-content: center; border-radius: 5px; }
+.nx-status button:hover { background: var(--lift); color: var(--ink); }
+
+/* A narrow window keeps the rail, and lays the whole sidebar over the page when it is asked for. */
+@media (max-width: 60rem) {
+  .nx .nx-body { grid-template-columns: 3.6rem minmax(0, 1fr); }
+  .is-over .nx-side {
+    position: absolute;
+    z-index: 20;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 16.5rem;
+    box-shadow: 0 18px 50px #0007;
+  }
+  .is-over .nx-main { grid-column: 2; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-body { transition: grid-template-columns .22s ease; }
+}
