@@ -7,6 +7,7 @@
  * @module hench/process/unsaved-messages
  */
 
+import type { DraftCopy } from "../schema/index.js";
 import { getCurrentHead } from "./exec.js";
 import { lostFromCopy } from "./unsaved-copy.js";
 import { keepUnsavedStart } from "./unsaved-start.js";
@@ -137,10 +138,32 @@ export function formatIgnoredFilesRefusal(uncommitted: readonly string[], commit
   return parts.join("\n");
 }
 
-/** New files that hold what a file held that was unsaved before; the run goes on. */
-export function formatDraftCopies(names: readonly string[]): string {
-  return "⚠ These new files hold the same as files that were unsaved before the build:\n" +
-    `${list(names)}\nThey count as the build's work, so its commit takes them along. Look at them before you share it.`;
+/** Files of the build that hold what a file held that was unsaved before. The run fails, and the person says what happens to them. */
+export function formatDraftCopies(copies: readonly DraftCopy[]): string {
+  const originals = (of: readonly DraftCopy[]): string => [...new Set(of.map(({ copyOf }) => copyOf))].join(", ");
+  const named = (of: readonly DraftCopy[]): string =>
+    list(of.map(({ path, copyOf, commit }) => sameAs(commit ? `${path} in commit ${commit.slice(0, 8)}` : path, copyOf)));
+  const committed = copies.filter(({ commit }) => commit);
+  const uncommitted = copies.filter(({ commit }) => !commit);
+  const parts: string[] = [];
+  if (committed.length > 0) {
+    parts.push(
+      "⚠ These files hold the same as files that were unsaved before the build, and they were committed while it was running:\n" +
+        `${named(committed)}\nThe commit was left as it is. Look at it before you share it.\n` +
+        `To keep it, save the originals in git as well: ${originals(committed)}.\n` +
+        "If you don't want it, take it back, save the originals and build again.",
+    );
+  }
+  if (uncommitted.length > 0) {
+    parts.push(
+      "⚠ These files hold the same as files that were unsaved before the build:\n" +
+        `${named(uncommitted)}\nn-dx did not commit, because the commit would hold what you have not saved in git yet. ` +
+        "The build's work is still in the folder.\n" +
+        `Save the originals in git first: ${originals(uncommitted)}.\n` +
+        "Then commit the build's work as well, or set it aside and build again.",
+    );
+  }
+  return parts.join("\n");
 }
 
 /** Files that stay staged at the end, because what is staged of them is nowhere else. */

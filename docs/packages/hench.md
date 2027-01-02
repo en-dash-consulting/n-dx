@@ -282,10 +282,14 @@ passwords.
   commit counts as somebody. One that stashes, or resets to where it is, does
   not. Git's reflog says so; without one, only a commit that follows n-dx's is
   recognized.
-- A new file that holds the same as one that was unsaved is part of the build's
-  work: it is committed, and the run names it and stays completed. Content git
-  had before the run does not count. One a commit hook adds is taken out of the
-  commit again.
+- A file of the build that holds the same as one that was unsaved stops the run
+  before its commit. The run fails and names both files, and its work stays in
+  the folder. Save the original in git first; then commit the build's work as
+  well, or set it aside and build again. When the agent committed such a copy
+  itself, the run fails and names the commit. Content git had before the run
+  does not count. The run record has `unsavedRefusal` then, with the code
+  `unsaved-draft-copied` and each copy's `path`, `copyOf` and, when it is in a
+  commit, `commit`.
 - n-dx looks at what its commit would hold after the `pre-commit` hooks and
   before git makes it. What a hook added of a file that was unsaved or ignored,
   also under another name, is taken out, and the run says so. A tracked file that

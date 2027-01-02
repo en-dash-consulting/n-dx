@@ -7,7 +7,7 @@
  */
 
 import { join } from "node:path";
-import type { RunRecord, UnsavedFile } from "../../schema/index.js";
+import type { DraftCopy, RunRecord, UnsavedFile } from "../../schema/index.js";
 import { busyIndex } from "../../process/busy-index.js";
 import { stashedSinceStart, unstageOwnWork } from "../../process/unsaved-commits.js";
 import { listDirtyEntries, recordedPaths, UnsavedFilesUncheckedError } from "../../process/unsaved-files.js";
@@ -120,28 +120,31 @@ export class KeepUnsavedChecks {
     return { ...history, tips: [...run.startHead ? [run.startHead] : [], ...history?.tips ?? []] };
   }
 
-  /** Name new files that hold what a recorded one held, each once. They are the build's work, so the run's outcome stays. */
-  private nameCopies(copies: ReadonlyMap<string, string>): void {
+  /**
+   * Files that hold what a recorded one held fail the run, each once. The
+   * person had not saved that, so only they can say whether git may have it.
+   */
+  private async refuseCopies(copies: readonly DraftCopy[]): Promise<void> {
     const { run } = this.opts;
-    const untold = [...copies].filter(([path]) => !this.toldCopies.has(path));
+    const untold = copies.filter(({ path }) => !this.toldCopies.has(path));
     if (untold.length === 0) return;
-    for (const [path] of untold) this.toldCopies.add(path);
-    run.unsavedTouched = [...new Set([...(run.unsavedTouched ?? []), ...untold.map(([path]) => path)])];
-    info(`\n${formatDraftCopies(untold.map(([, name]) => name))}`);
+    for (const { path } of untold) this.toldCopies.add(path);
+    run.unsavedRefusal = { code: "unsaved-draft-copied", files: [...(run.unsavedRefusal?.files ?? []), ...untold] };
+    await this.fail(formatDraftCopies(untold));
   }
 
-  /** Name the copies of recorded files that commits of this run hold. */
-  private async nameCommittedCopies(): Promise<void> {
+  /** {@link refuseCopies} for what commits of this run hold: the agent can commit for itself. */
+  private async refuseCommittedCopies(): Promise<void> {
     const { run, projectDir } = this.opts;
     if (!keepUnsavedStart(projectDir)?.theirs.size) return;
     const isTheirs = recordedPaths(run.unsavedBefore ?? []);
-    const copies = new Map<string, string>();
+    const copies = new Map<string, DraftCopy>();
     for (const { commit, path, object, old } of (await this.read(() => objectsCommittedSince(projectDir, this.before))) ?? []) {
       if (old || isTheirs(path) || this.toldCopies.has(path)) continue;
-      const original = await draftOf(projectDir, object);
-      if (original !== undefined) copies.set(path, inCommit(commit, path, original));
+      const copyOf = await draftOf(projectDir, object);
+      if (copyOf !== undefined) copies.set(path, { path, copyOf, commit });
     }
-    this.nameCopies(copies);
+    await this.refuseCopies([...copies.values()]);
   }
 
   /** Give recorded files their old permissions back. The paths where that failed are not as they were. */
@@ -151,11 +154,11 @@ export class KeepUnsavedChecks {
 
   /**
    * The recorded files a commit of this run holds. The agent can commit for
-   * itself, so the commits are read. A copy of one under a new name is only named.
+   * itself, so the commits are read. A copy of one in them fails the run here.
    */
   async committed(): Promise<string[]> {
     const { run, projectDir } = this.opts;
-    await this.nameCommittedCopies();
+    await this.refuseCommittedCopies();
     const theirs = keepUnsavedStart(projectDir)?.theirs;
     return (await this.read(() => committedUnsavedFiles(projectDir, this.before, run.unsavedBefore ?? [], theirs))) ?? [];
   }
@@ -177,7 +180,7 @@ export class KeepUnsavedChecks {
   /**
    * Before anything is staged or committed: a file git ignored at the start and
    * would now take fails the run, and nothing is committed. So does what it held
-   * under another name, in the folder or staged. A copy of an unsaved file is only named.
+   * under another name, in the folder or staged, and a copy of an unsaved file.
    */
   async refuseIgnored(): Promise<void> {
     const { run, projectDir } = this.opts;
@@ -187,24 +190,32 @@ export class KeepUnsavedChecks {
     const entries = await this.read(() => listDirtyEntries(projectDir));
     const { root } = await readTreeFacts(projectDir);
     const found: string[] = [];
-    const copies = new Map<string, string>();
+    const copies: DraftCopy[] = [];
     for (const { path, staged, index } of entries ?? []) {
       if (isTheirs(path)) continue;
       if (wasIgnored(ignored, path)) {
         found.push(path);
         continue;
       }
-      const object = await objectOf(join(root, path), ignored.format);
-      const original = ignored.held.get(object) ?? (staged ? ignored.held.get(index.split(" ")[1]!) : undefined);
-      const draft = original === undefined ? await draftOf(projectDir, object) : undefined;
-      if (original !== undefined) found.push(sameAs(path, original));
-      if (draft !== undefined) copies.set(path, sameAs(path, draft));
+      const inFolder = await objectOf(join(root, path), ignored.format);
+      const objects = staged ? [inFolder, index.split(" ")[1]!] : [inFolder];
+      const original = objects.map((object) => ignored.held.get(object)).find((name) => name !== undefined);
+      if (original !== undefined) {
+        found.push(sameAs(path, original));
+        continue;
+      }
+      for (const object of objects) {
+        const copyOf = await draftOf(projectDir, object);
+        if (copyOf === undefined) continue;
+        copies.push({ path, copyOf });
+        break;
+      }
     }
     const committed = await this.committedIgnored();
     if (found.length > 0 || committed.length > 0) {
       await this.fail(formatIgnoredFilesRefusal(found.filter((path) => !committed.includes(path)), committed));
     }
-    this.nameCopies(copies);
+    await this.refuseCopies(copies);
     await this.refuseElsewhere();
   }
 

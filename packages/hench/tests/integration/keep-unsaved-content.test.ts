@@ -199,28 +199,69 @@ describe("what the agent staged of a file git ignores, when the folder has somet
 });
 
 describe("a copy of an unsaved draft", () => {
-  const NAMED = /copy\.txt( in commit [0-9a-f]{8})? \(it holds the same as notes\.txt\)/g;
+  const copies = (): void => p.put("docs/copy.txt", DRAFT);
+  const WHAT_TO_DO = /Save the originals in git first: notes\.txt\.\nThen commit the build's work as well, or set it aside and build again\./;
 
   it.each([
-    ["n-dx commits", false],
-    ["the agent commits", true],
-  ])("that %s is named once, and the build stays completed", async (_, commits) => {
+    ["in the folder", "docs/copy.txt", copies],
+    ["staged and then deleted", "docs/copy.txt", () => { copies(); p.git("add", "docs/copy.txt"); p.remove("docs/copy.txt"); }],
+    ["in a file git tracks", "app.txt", () => p.put("app.txt", DRAFT)],
+  ])("stops the build before its commit, and both files are named: %s", async (_where, path, extra) => {
     p.leaveUnsavedFiles();
     const from = p.head();
+    p.cli.script(p.agent(extra));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, p.head()]).toEqual(["failed", from]);
+    expect(run.error).toContain(`  ${path} (it holds the same as notes.txt)`);
+    expect(run.error).toMatch(WHAT_TO_DO);
+    expect(p.output().split("(it holds the same as notes.txt)")).toHaveLength(2);
+    expect(run.unsavedRefusal).toEqual({ code: "unsaved-draft-copied", files: [{ path, copyOf: "notes.txt" }] });
+    expect(run).not.toHaveProperty("unsavedTouched");
+    expect([p.read("new.txt"), p.read("notes.txt")]).toEqual(["the run's new file\n", DRAFT]);
+    expect(p.copies()).toEqual([]);
+    // It is on the saved record, where the app reads it.
+    const { loadRun } = await import("../../src/store/runs.js");
+    expect((await loadRun(p.henchDir, run.id)).unsavedRefusal).toEqual(run.unsavedRefusal);
+  });
+
+  it("that the agent committed itself fails the build, which names the commit and leaves it", async () => {
+    p.leaveUnsavedFiles();
+    let commit = "";
     p.cli.script(p.agent(() => {
-      p.put("docs/copy.txt", DRAFT);
-      if (!commits) return;
+      copies();
       p.git("add", "new.txt", "docs/copy.txt");
       p.git("commit", "-qm", "feat: the app", "--", "app.txt", "new.txt", "docs/copy.txt");
-    }, commits ? null : undefined));
+      commit = p.head();
+    }, null));
+
+    const run = await p.run({ keepUnsaved: true });
+
+    expect([run.status, p.head()]).toEqual(["failed", commit]);
+    expect(run.error!.split(`docs/copy.txt in commit ${commit.slice(0, 8)} (it holds the same as notes.txt)`)).toHaveLength(2);
+    expect(run.unsavedRefusal).toEqual({
+      code: "unsaved-draft-copied", files: [{ path: "docs/copy.txt", copyOf: "notes.txt", commit }],
+    });
+  });
+
+  it.each([
+    ["committed", () => { p.git("add", "app.txt", "new.txt", "docs/copy.txt"); p.git("commit", "-qm", "the build's work"); }],
+    ["set aside", () => p.git("stash", "push", "-q", "-u", "--", "app.txt", "new.txt", "docs/copy.txt")],
+  ])("is none once the draft is saved and the build's work is %s: the same build passes", async (how, settle) => {
+    p.put("notes.txt", DRAFT);
+    p.cli.script(p.agent(copies), p.agent(() => { copies(); p.put("app.txt", `${how}\n`); p.git("add", "app.txt"); }));
+    expect((await p.run({ keepUnsaved: true })).status).toBe("failed");
+    p.git("add", "notes.txt");
+    p.git("commit", "-qm", "my notes", "--", "notes.txt");
+    settle();
 
     const run = await p.run({ keepUnsaved: true });
 
     expect([run.status, run.error]).toEqual(["completed", undefined]);
-    expect(p.committedSince(from)).toEqual(["app.txt", "docs/copy.txt", "new.txt"]);
-    expect(p.output().match(NAMED)).toHaveLength(1);
-    expect(run.unsavedTouched).toEqual(["docs/copy.txt"]);
-    expect(p.copies()).toEqual([]);
+    expect(run).not.toHaveProperty("unsavedRefusal");
+    expect(p.git("show", "HEAD:app.txt")).toBe(`${how}\n`);
+    expect(p.git("show", "HEAD:docs/copy.txt")).toBe(DRAFT);
   });
 
   it("that a hook adds is taken out of n-dx's commit, and named", async () => {

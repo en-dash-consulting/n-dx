@@ -204,8 +204,8 @@ async function amendOwnCommit(projectDir: string, made: string | undefined, env:
  *   version somebody staged meanwhile that is nowhere else: that one is named.
  *
  * @param before What HEAD was before the commit; undefined when there was none.
- * @param opts.own Repository paths n-dx meant to commit. A copy of an unsaved file
- *   among them is the build's work and stays; `KeepUnsavedChecks` names it.
+ * @param opts.own Planning files n-dx meant to commit. They were unsaved as well, so
+ *   one that holds the same as another unsaved file is no copy of it, and stays.
  * @param opts.staged What was staged before the commit.
  * @param opts.made The commit n-dx made.
  */
@@ -288,7 +288,7 @@ export async function commitStagedWork(
     });
     // The commit holds what n-dx staged over them.
     keepUnsavedStart(projectDir)?.stagedOver.clear();
-  }, recorded, { own: paths });
+  }, recorded);
 }
 
 const isStaged = (entry: DirtyEntry): boolean => entry.staged || entry.index === INTENT_TO_ADD;
