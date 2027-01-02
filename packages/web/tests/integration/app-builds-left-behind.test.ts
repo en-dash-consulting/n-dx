@@ -108,6 +108,30 @@ describe("what can't be set aside anymore", () => {
   });
 });
 
+describe("a file the person had just taken out of git", () => {
+  it("gets back what was staged for it, and is never said to be as it was", async () => {
+    p.repo.put("settings.json", "{}\n");
+    p.repo.commit("settings");
+    const { id, steps } = await p.ask("Gift cards", ["Only"]);
+    p.repo.git("rm", "-q", "--cached", "settings.json");
+    p.repo.put("settings.json", "my settings\n");
+    p.repo.put(".gitignore", `${p.repo.read(".gitignore")}settings.json\n`);
+    p.repo.put("notes.txt", "mine\n");
+    p.says({ steps: { [steps[0]!]: { writes: { "notes.txt": "the build's\n" }, then: "fails" } } });
+    expect(await p.act("build-now", { id, without: OVER })).toEqual({ ok: true, id });
+    await p.until(id, (r) => r.filesKept !== undefined);
+    p.repo.git("add", "-f", "settings.json");
+
+    expect(await p.act("files-back", { id })).toEqual({ ok: true, id });
+    expect(p.repo.read("notes.txt")).toBe("mine\n");
+    expect(p.repo.git("ls-files", "settings.json")).toBe("");
+    expect(p.repo.read("settings.json")).toBe("my settings\n");
+    expect((await p.request(id)).troubleWhy).toBe(
+      "What you had staged for settings.json is back. n-dx has no copy of the file itself, because git ignores it, so check that it is as you had it.",
+    );
+  });
+});
+
 describe("what the person did in the folder while a step was built", () => {
   const isOn = (): Promise<void> =>
     vi.waitFor(() => expect(p.runRecords().some((r) => r.status === "running")).toBe(true), { timeout: 40_000 });

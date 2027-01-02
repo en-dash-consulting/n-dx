@@ -22,7 +22,7 @@ const MOST_OUTPUT = 64 * 1024 * 1024;
 
 interface Copy extends KeptFiles {
   createdAt: string;
-  /** All it holds. */
+  /** All it was made for. */
   all: string[];
   /** Every file and its place in git's own list is as it was. */
   same: boolean;
@@ -31,7 +31,10 @@ interface Copy extends KeptFiles {
 /** Nothing was done, because n-dx is at work on the files of this folder already. */
 type Busy = "busy";
 
-/** hench's answer, or null when it gave none. `putBack` exits with an error when a file failed, and still answers. */
+/**
+ * hench's answer, or null when it gave none or refused. `put-back` exits with an
+ * error when a file failed, and still answers.
+ */
 async function hench(projectDir: string, args: string[]): Promise<Record<string, unknown> | Busy | null> {
   const cli = resolveOwnPackageCli("@n-dx/hench", "hench", "hench");
   const result = await exec(cli.bin, [...cli.args, "unsaved", ...args, "--format=json", projectDir], {
@@ -39,7 +42,11 @@ async function hench(projectDir: string, args: string[]): Promise<Record<string,
   });
   try {
     const answer: unknown = JSON.parse(result.stdout);
-    if (isRecord(answer)) return answer;
+    if (isRecord(answer) && answer.ok !== false) return answer;
+    if (isRecord(answer)) {
+      console.warn(`[app-build] hench unsaved ${args[0]} refused (${String(answer.code)}): ${String(answer.said)}`);
+      return answer.code === "build-running" ? "busy" : null;
+    }
   } catch {
     // Not an answer: said below, with what hench said instead.
   }
@@ -57,17 +64,21 @@ export const COMMIT_MESSAGE = ".hench-commit-msg.txt";
 const OURS = /(?:^|\/)(?:\.(?:rex|hench|sourcevision|ndx)\/|\.hench-commit-msg\.txt$|claude_commands\.log)/;
 export const isTheirs = (path: string): boolean => !OURS.test(path);
 
+const theirsIn = (value: unknown): Array<Record<string, unknown>> =>
+  records(value).filter((f) => typeof f.path === "string" && isTheirs(f.path));
+const pathsOf = (files: ReadonlyArray<Record<string, unknown>>): string[] => files.map((f) => String(f.path));
+
 async function copiesOf(projectDir: string): Promise<Copy[] | null> {
   const answer = await hench(projectDir, ["list"]);
   if (!isRecord(answer)) return null;
   return records(answer.copies).flatMap((copy): Copy[] => {
     if (typeof copy.run !== "string") return [];
-    const files = records(copy.files).filter((f) => typeof f.path === "string" && isTheirs(f.path));
+    const files = theirsIn(copy.files), notKept = theirsIn(copy.notKept);
     return [{
-      run: copy.run, createdAt: typeof copy.createdAt === "string" ? copy.createdAt : "", all: files.map((f) => String(f.path)),
-      files: files.filter((f) => f.file !== "same").map((f) => String(f.path)),
-      same: files.every((f) => f.file === "same" && f.index === "same"),
-      newer: [], replaced: Number(copy.replaced) > 0,
+      run: copy.run, createdAt: typeof copy.createdAt === "string" ? copy.createdAt : "", all: pathsOf([...files, ...notKept]),
+      files: pathsOf(files.filter((f) => f.file !== "same")),
+      same: files.every((f) => f.file === "same" && f.index === "same") && notKept.every((f) => f.index === "same"),
+      newer: [], replaced: Number(copy.replaced) > 0, ...(notKept.length > 0 ? { noCopy: pathsOf(notKept) } : {}),
     }];
   });
 }
@@ -96,6 +107,7 @@ export async function readKept(
     const isSettled = before !== undefined && before.replaced && before.files.length === 0;
     kept.push({
       ...copy, files: isSettled ? [] : copy.files, newer: before?.newer ?? [], ...(theirs.length > 0 ? { saved: theirs } : {}),
+      ...(before?.stagedBack ? { stagedBack: before.stagedBack } : {}),
     });
   }
   return kept;
@@ -107,12 +119,20 @@ export async function letGo(projectDir: string, run: string): Promise<boolean | 
   return answer === "busy" ? answer : answer?.deleted === true;
 }
 
+export interface PutBack extends Required<Pick<KeptFiles, "newer" | "stagedBack">> {
+  failed: string[];
+}
+
 /** Put every file of a copy back as it was. What stood there is kept in the same copy. */
-export async function putFilesBack(projectDir: string, run: string): Promise<{ failed: string[]; newer: string[] } | Busy | null> {
+export async function putFilesBack(projectDir: string, run: string): Promise<PutBack | Busy | null> {
   const answer = await hench(projectDir, ["put-back", run]);
   if (answer === "busy") return answer;
   if (!answer || !Array.isArray(answer.putBack)) return null;
-  return { failed: records(answer.failed).flatMap((f) => names([f.path])), newer: names(answer.newer) };
+  const notKept = theirsIn(answer.notKept), unknown = new Set(pathsOf(notKept));
+  return {
+    failed: records(answer.failed).flatMap((f) => names([f.path])), newer: names(answer.newer).filter((path) => !unknown.has(path)),
+    stagedBack: pathsOf(notKept.filter((f) => f.index === "put-back")),
+  };
 }
 
 /** Everything unsaved in the folder that is not n-dx's own and not in `mine`. Null when git did not say. */

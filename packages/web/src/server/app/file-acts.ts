@@ -12,7 +12,7 @@ import { inTheWay, wanted } from "./build-folder.js";
 import { mayStillWork } from "./build-refusals.js";
 import { buildOf, endBuild, putBuild, type Build, type BuildPhase, type KeptFiles } from "./build-store.js";
 import type { Through } from "./hub-link.js";
-import { letGo, putFilesBack, readKept } from "./own-files.js";
+import { letGo, putFilesBack, readKept, type PutBack } from "./own-files.js";
 import { listed } from "./plain.js";
 import { ActRefused } from "./refusal.js";
 import { filesOf, IN_FOLDER, leaveThem, putThemBack, savedAsWell, savedOf } from "./stop-refusals.js";
@@ -36,7 +36,7 @@ async function keptBy(ctx: ServerContext, through: Through, id: string): Promise
 export async function filesBack(ctx: ServerContext, through: Through, id: string): Promise<ActReply> {
   const build = await keptBy(ctx, through, id);
   if (!build) return { ok: true, id };
-  const failed: string[] = [], newer = new Map<string, string[]>();
+  const failed: string[] = [], back = new Map<string, PutBack>();
   // The oldest copy first, so the newest one decides about a file that is in both.
   for (const { run } of build.kept.filter((k) => k.files.length > 0)) {
     const result = await putFilesBack(ctx.projectDir, run);
@@ -46,12 +46,15 @@ export async function filesBack(ctx: ServerContext, through: Through, id: string
       throw new ActRefused(409, "n-dx could not put your files back. The copy of them is still kept.", ways);
     }
     failed.push(...result.failed);
-    newer.set(run, result.newer);
+    back.set(run, result);
   }
   // One the project has another version of was saved too, and that is what is said of it from here on.
   const known = build.kept.map((k) => {
-    const its = newer.get(k.run) ?? k.newer;
-    return { ...k, newer: its, ...(k.saved ? { saved: k.saved.filter((path) => !its.includes(path)) } : {}) };
+    const { newer, stagedBack } = back.get(k.run) ?? { newer: k.newer, stagedBack: [] };
+    return {
+      ...k, newer, ...(stagedBack.length > 0 ? { stagedBack } : {}),
+      ...(k.saved ? { saved: k.saved.filter((path) => !newer.includes(path)) } : {}),
+    };
   });
   const kept = await readKept(ctx.projectDir, known) ?? known;
   settle(ctx, build, kept, filesOf(kept).length === 0);

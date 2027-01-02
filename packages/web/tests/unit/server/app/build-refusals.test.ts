@@ -190,6 +190,7 @@ describe("a run that ended before it did anything", () => {
   it.each([
     "n-dx is already working on the files of this folder or on copies of them. Wait until that has ended, then try again.",
     "A build is running in this folder. Wait until it has ended, then try again.",
+    "A build is running in another project of this repository, /repo/shop. Wait until it has ended, then try again.",
   ])("knows that n-dx is at work in the folder: %s", (said) => {
     expect(refused(fromRunEnd(asked, `a line before\nError: [NDX_CLI_GENERIC] ${said}\n`))).toEqual(BUSY);
     // Somebody's own words about it are no refusal.
@@ -315,9 +316,21 @@ describe("the person's own files", () => {
     expect(refused(savedAsWell("R", one))).toMatchObject({
       said: "a is in the folder as you had it, but it is saved in the project too. n-dx can't undo that here.", ways: [{ act: "files-fine" }],
     });
+    // Without a copy nobody can say that it is as it was.
+    expect(refused(savedAsWell("R", [{ ...one[0]!, noCopy: ["a"] }])).said).toBe("a is saved in the project. n-dx can't undo that here.");
   });
   it("are said to be older than the project's when they are", () => {
     expect(keptSaid([{ ...kept[0]!, files: [], newer: ["a"] }]))
       .toBe("a is as you had it. The project has a newer version of it by now, so look at both before you save it.");
+  });
+  it("are said to be back only as far as n-dx knows, when git ignores them", () => {
+    const back = { ...kept[0]!, files: [], stagedBack: ["a"] };
+    expect(keptSaid([back])).toBe("What you had staged for a is back. n-dx has no copy of the file itself, because git ignores it, "
+      + "so check that it is as you had it.");
+    expect(keptSaid([{ ...back, newer: ["b"], stagedBack: ["a", "c"] }])).toBe(
+      "b is as you had it. The project has a newer version of it by now, so look at both before you save it. "
+        + "What you had staged for a and c is back. n-dx has no copies of the files themselves, because git ignores them, "
+        + "so check that they are as you had them.",
+    );
   });
 });

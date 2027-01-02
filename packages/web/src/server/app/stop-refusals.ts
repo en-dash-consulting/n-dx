@@ -141,19 +141,27 @@ export function keptSaid(kept: readonly KeptFiles[]): string | undefined {
     ...(files.length > 0 ? [`${theirs(files)} changed while this was being built. `
       + `n-dx kept a copy of ${verb(files, "it as it was", "them as they were")}, on this computer.`] : []),
   ];
-  if (said.length > 0) return said.join(" ");
-  const newer = [...new Set(kept.flatMap((k) => k.newer))];
-  if (newer.length === 0) return undefined;
-  return newer.length === 1
-    ? `${newer[0]} is as you had it. The project has a newer version of it by now, so look at both before you save it.`
-    : `${listed(newer)} are as you had them. The project has newer versions of them by now, so look at both before you save them.`;
+  const newer = [...new Set(kept.flatMap((k) => k.newer))], staged = [...new Set(kept.flatMap((k) => k.stagedBack ?? []))];
+  if (said.length === 0 && newer.length > 0) {
+    said.push(newer.length === 1
+      ? `${newer[0]} is as you had it. The project has a newer version of it by now, so look at both before you save it.`
+      : `${listed(newer)} are as you had them. The project has newer versions of them by now, so look at both before you save them.`);
+  }
+  if (staged.length > 0) {
+    said.push(`What you had staged for ${listed(staged)} is back. n-dx has ${verb(staged, "no copy of the file itself", "no copies of the files themselves")}, `
+      + `because git ignores ${verb(staged, "it", "them")}, so check that ${verb(staged, "it is as you had it", "they are as you had them")}.`);
+  }
+  return said.length > 0 ? said.join(" ") : undefined;
 }
 
 /** Putting them back does not take them out of the project again. */
 export function savedAsWell(id: string, kept: readonly KeptFiles[]): ActRefused {
-  const files = savedOf(kept);
-  return new ActRefused(409, `${listed(files)} ${verb(files, "is", "are")} in the folder as you had ${verb(files, "it", "them")}, `
-    + `but ${verb(files, "it is", "they are")} saved in the project too. n-dx can't undo that here.`, [leaveThem(id, kept)]);
+  const files = savedOf(kept), isKnown = !kept.some(({ noCopy = [] }) => noCopy.some((path) => files.includes(path)));
+  const said = isKnown
+    ? `${listed(files)} ${verb(files, "is", "are")} in the folder as you had ${verb(files, "it", "them")}, `
+      + `but ${verb(files, "it is", "they are")} saved in the project too.`
+    : `${listed(files)} ${verb(files, "is", "are")} saved in the project.`;
+  return new ActRefused(409, `${said} n-dx can't undo that here.`, [leaveThem(id, kept)]);
 }
 
 /** Setting aside is refused as long as the person's own files differ, so those come first. */

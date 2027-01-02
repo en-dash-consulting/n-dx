@@ -152,11 +152,14 @@ function unsavedWork(asked: Asked, files: readonly string[]): ActRefused {
 }
 
 /**
- * What hench prints when a build runs in this folder, and when it is at work on
- * the person's files or on copies of them already.
+ * What hench prints when a build runs in this folder or in another project of
+ * its repository, and when it is at work on the person's files or on copies of
+ * them already.
  */
-export const isAtWork = (printed: string): boolean =>
-  /^(?:Error: )?(?:\[\w+\] )?(?:A build is running in this folder|n-dx is already working on the files of this folder)\b/m.test(printed);
+export const isAtWork = (printed: string): boolean => (
+  /^(?:Error: )?(?:\[\w+\] )?(?:A build is running in (?:this folder|another project of this repository)|n-dx is already working on the files of this folder)\b/m
+    .test(printed)
+);
 
 const stillAtWork = (asked: Asked): ActRefused =>
   refuse("n-dx is still busy in this folder, so this did not start. Try again in a moment.", [again(asked)], "busy");

@@ -38,6 +38,10 @@ export interface KeptFiles {
   saved?: string[];
   /** Files put back that the project has a newer version of. */
   newer: string[];
+  /** Files git ignores, so it holds no copy of them, and nobody can say whether they are as they were. */
+  noCopy?: string[];
+  /** Those of them of which what was staged was put back. */
+  stagedBack?: string[];
   /** It also holds what stood there when files were put back. */
   replaced: boolean;
 }
