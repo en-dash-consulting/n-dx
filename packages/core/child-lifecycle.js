@@ -373,8 +373,16 @@ export function treeKillCommand(pid) {
  * Shared by the ChildProcess and PID paths so the Windows tree kill is invoked in
  * exactly one place. Never throws: a taskkill that cannot spawn leaves the caller
  * to fall back to signalling directly.
+ *
+ * Resolves taskkill's exit code (null when it closed without one), or undefined
+ * when it did not run or did not report back. A non-zero code usually means
+ * "process not found" (128), a normal shutdown race; the caller judges it
+ * against whether the target outlived taskkill ({@link taskkillExitFailure}).
+ *
+ * @returns {Promise<number | null | undefined>}
  */
 async function runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl) {
+  let exitCode;
   try {
     // Routed through win-spawn.js rather than a hand-built command line:
     // repo policy (the DEP0190 guard in tests/e2e/architecture-policy.test.js)
@@ -383,19 +391,65 @@ async function runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl) {
     const killer = spawnCliImpl(command, args, { stdio: "ignore", windowsHide: true });
 
     // Bounded: a taskkill that never reports back must not wedge shutdown.
-    // Any exit code counts as done — a non-zero status usually means
-    // "process not found" (128), which during shutdown is a normal race, not
-    // an error worth surfacing or throwing on.
+    // The first of `error` and `close` decides: one that cannot start emits
+    // `error`, then `close` with a negative code that is not taskkill's own.
+    let settled = false;
     await raceWithTimeout(
       new Promise((resolve) => {
-        killer.once("close", resolve);
-        killer.once("error", resolve);
+        killer.once("close", (code) => {
+          if (!settled) exitCode = code;
+          settled = true;
+          resolve();
+        });
+        killer.once("error", () => {
+          settled = true;
+          resolve();
+        });
       }),
       forceKillTimeoutMs,
     );
   } catch {
     // taskkill itself could not be spawned — caller falls back to a direct kill.
   }
+  return exitCode;
+}
+
+/**
+ * Why a taskkill that ran left the tree kill incomplete, or null when it did not.
+ *
+ * Incomplete only when taskkill exited non-zero AND the target was still running
+ * after the wait, which leaves only the direct fallback: the process tree may
+ * still be running. A non-zero exit after the target had exited is the usual
+ * "process not found" race and counts as complete.
+ *
+ * TWIN: mirrored by `taskkillExitFailure` in
+ * `packages/llm-client/src/process-tree.ts`; `tests/unit/tree-kill-parity.test.js`
+ * fails if they diverge.
+ *
+ * @param {number | null} exitCode
+ * @param {boolean} targetOutlivedTaskkill
+ * @returns {string | null}
+ */
+export function taskkillExitFailure(exitCode, targetOutlivedTaskkill) {
+  if (!targetOutlivedTaskkill || exitCode === 0) return null;
+  return exitCode === null ? "no exit code" : `exit ${exitCode}`;
+}
+
+/**
+ * Called when the target outlived taskkill, before the direct fallback runs, so
+ * the text must hold whether or not that fallback works. Warns, whatever the debug gate, when taskkill ran and failed — the
+ * core counterpart of llm-client's `describeIncompleteTreeKill`, since
+ * `terminateTree` resolves no result.
+ */
+function warnIfTaskkillFailed(pid, exitCode) {
+  if (exitCode === undefined) return;
+  const reason = taskkillExitFailure(exitCode, true);
+  if (!reason) return;
+  const { command, args } = treeKillCommand(pid);
+  process.stderr.write(
+    `[child-lifecycle] The process tree kill \`${[command, ...args].join(" ")}\` failed (${reason}); ` +
+      "the fallback targets only the direct child, and the process tree may still be running.\n",
+  );
 }
 
 /**
@@ -433,13 +487,14 @@ async function terminateWindowsTree(child, forceKillTimeoutMs, spawnCliImpl, env
   }
 
   traceStrategy(`taskkill /PID ${child.pid} /T /F`, env);
-  await runWindowsTreeKill(child.pid, forceKillTimeoutMs, spawnCliImpl);
+  const exitCode = await runWindowsTreeKill(child.pid, forceKillTimeoutMs, spawnCliImpl);
 
   await raceWithTimeout(waitForChildExit(child), forceKillTimeoutMs);
 
   if (!isChildRunning(child)) return;
 
   // taskkill did not get it (or never ran): still deal with the direct child.
+  warnIfTaskkillFailed(child.pid, exitCode);
   return terminateChildProcess(child, forceKillTimeoutMs);
 }
 
@@ -515,11 +570,12 @@ export async function terminateTreeByPid(pid, {
   }
 
   traceStrategy(`taskkill /PID ${pid} /T /F`, env);
-  await runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl);
+  const exitCode = await runWindowsTreeKill(pid, forceKillTimeoutMs, spawnCliImpl);
   await target.waitForExit(forceKillTimeoutMs);
   if (!target.isAlive()) return true;
 
   // taskkill did not get it (or never ran): fall back to signalling the pid.
+  warnIfTaskkillFailed(pid, exitCode);
   return escalateTermination(target, forceKillTimeoutMs);
 }
 
@@ -795,7 +851,20 @@ export function installTrackedChildProcessHandlers({
  */
 export const PARENT_PID_ENV = "NDX_PARENT_PID";
 
+/**
+ * The env var a parent sets, to its own pid again, only when it also gives the
+ * child an IPC channel: this channel is mine, so its close is my death.
+ * TWIN of `PARENT_CHANNEL_ENV` in `packages/llm-client/src/parent-watch.ts`,
+ * kept equal by the same test.
+ */
+export const PARENT_CHANNEL_ENV = "NDX_PARENT_CHANNEL";
+
 const DEFAULT_PARENT_POLL_MS = 500;
+
+/** EPIPE is the dead parent's pipe; anything else stays an uncaught exception. */
+function ignoreBrokenPipe(err) {
+  if (err.code !== "EPIPE") throw err;
+}
 
 /**
  * Run `onParentGone` once when the parent named by {@link PARENT_PID_ENV} is gone.
@@ -804,8 +873,9 @@ const DEFAULT_PARENT_POLL_MS = 500;
  * Windows, spawns them outside its job object: a server killed outright
  * (TerminateProcess) runs no cleanup, so the child must notice and stop its own
  * tree, which on Windows only a still-living child can walk. A no-op unless the
- * variable names this process's actual parent; removed from `env` once read so
- * this process's own children do not watch the same pid. The timer is unref'd.
+ * variable names this process's actual parent or the spawner marked the channel
+ * as its own (below). Both variables are removed from `env` once read, so this
+ * process's own children inherit neither. The timer is unref'd.
  * Returns the function that stops watching.
  *
  * The parent is also gone when this process's IPC channel closes: the server
@@ -814,6 +884,23 @@ const DEFAULT_PARENT_POLL_MS = 500;
  * the server's pid would make the poll read it as alive indefinitely; the
  * channel closes with the server whatever its pid becomes. Unref'd here, so it
  * never keeps this process alive.
+ *
+ * When {@link PARENT_CHANNEL_ENV} equals the pid and this process has a channel,
+ * the channel is the parent's own and decides whatever the pid says: already
+ * closed means gone, even if the dead parent is an unreaped zombie (POSIX) or its
+ * pid was reused (Windows) and still answers; open means the close is watched. An
+ * inherited copy cannot be mistaken for the mark: both variables are consumed on
+ * read, and only a spawner that also gives a channel sets it. Without the mark, a
+ * live pid that is not this process's parent is ignored.
+ *
+ * While the watch is installed, and during the shutdown it starts, EPIPE on
+ * stdout and stderr is ignored: the parent that died usually held their read
+ * ends, and an unhandled stream `error` would crash this process at the first
+ * line its shutdown logs. That protects the watching process itself only. A
+ * process it starts with inherited output writes to the same dead pipes without
+ * that protection: hench under `ndx work` is not covered, because `ndx` takes the
+ * variables, so hench's own watch is a no-op. Any other stream error is still
+ * uncaught. A no-op call adds no listener.
  *
  * TWIN of `watchParentProcess` in `packages/llm-client/src/parent-watch.ts` —
  * this tier cannot import it.
@@ -828,9 +915,14 @@ const DEFAULT_PARENT_POLL_MS = 500;
  *   The parent-lifetime channel; defaults to this process's IPC channel, if any.
  * @param {() => boolean} [options.channelClosed]
  *   Whether this process had an IPC channel that already closed; defaults to
- *   `process.connected === false`. With the channel, it is the evidence that a
- *   dead parent pid that is no longer this process's parent died while this
- *   process was still starting, rather than being inherited from further up.
+ *   `process.connected === false`. Without the mark it is the evidence that a
+ *   dead pid that is not this process's parent was its parent, and died while
+ *   this process was still starting. While the channel is open the pid may be a stale value a
+ *   living spawner passed on, so it stops nothing and only the channel's close
+ *   counts.
+ * @param {readonly Pick<NodeJS.EventEmitter, "on" | "removeListener">[]} [options.outputs]
+ *   The streams whose EPIPE is ignored while watching; defaults to
+ *   `process.stdout` and `process.stderr`.
  * @returns {() => void}
  */
 export function watchParentProcess({
@@ -841,31 +933,43 @@ export function watchParentProcess({
   isAlive = isPidAlive,
   channel = processChannel(),
   channelClosed = () => process.connected === false,
+  outputs = [process.stdout, process.stderr],
 }) {
   const raw = env[PARENT_PID_ENV];
+  const mark = env[PARENT_CHANNEL_ENV];
   delete env[PARENT_PID_ENV];
+  delete env[PARENT_CHANNEL_ENV];
   const parentPid = Number(raw);
   if (!raw || !Number.isInteger(parentPid) || parentPid <= 0) return () => {};
-  if (ppid() !== parentPid) {
-    // Reparented before this ran: the parent died while this process loaded.
-    if ((channel || channelClosed()) && !isAlive(parentPid)) {
-      void Promise.resolve().then(onParentGone).catch(() => {});
-    }
-    return () => {};
-  }
+  const closed = channelClosed();
+  const ownsChannel = mark === raw && (closed || channel !== null);
+  const namesParent = ppid() === parentPid;
+  if (!ownsChannel && !namesParent && isAlive(parentPid)) return () => {};
+  // The parent's own channel, or a dead pid that is not the parent's, about
+  // which only the channel can say more.
+  const alreadyGone = (ownsChannel || !namesParent) && closed;
+  if (!namesParent && !alreadyGone && !channel) return () => {};
+
+  for (const stream of outputs) stream.on("error", ignoreBrokenPipe);
 
   let watching = true;
+  let timer;
   const gone = () => {
     if (!watching) return;
     watching = false;
     clearInterval(timer);
     void Promise.resolve().then(onParentGone).catch(() => {});
   };
-  const timer = setInterval(() => {
-    if (ppid() === parentPid && isAlive(parentPid)) return;
+  if (alreadyGone) {
+    // The parent died while this process loaded.
     gone();
-  }, intervalMs);
-  timer.unref();
+  } else if (namesParent) {
+    timer = setInterval(() => {
+      if (ppid() === parentPid && isAlive(parentPid)) return;
+      gone();
+    }, intervalMs);
+    timer.unref();
+  }
   if (channel) {
     channel.unref();
     channel.once("disconnect", gone);
@@ -873,6 +977,7 @@ export function watchParentProcess({
   return () => {
     watching = false;
     clearInterval(timer);
+    for (const stream of outputs) stream.removeListener("error", ignoreBrokenPipe);
   };
 }
 

@@ -41,7 +41,7 @@ import { isBareCommandName, noCwdSearchEnv, pathOnlyEnv, resolveCommandOnPath } 
 import { forwardsInterrupts, processInterruptForwarder } from "./interrupt-forwarding.js";
 import { parentWatchSpawnOptions, terminateProcessTree, treeKillSpawnOptions } from "./process-tree.js";
 import type { TreeKillResult } from "./process-tree.js";
-import { PARENT_PID_ENV } from "./parent-watch.js";
+import { PARENT_CHANNEL_ENV, PARENT_PID_ENV } from "./parent-watch.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1357,8 +1357,11 @@ export interface SpawnToolOptions {
    * {@link spawnManaged} only: the child watches this process and, when it is
    * gone, terminates its own tree (`watchParentProcess`). Sets `NDX_PARENT_PID`,
    * gives a node child an IPC channel whose close is the death signal a reused
-   * pid cannot fake, and, on Windows, spawns the child outside libuv's job
-   * object so it lives to act on it. Pass it only for a child that installs the watch — an `ndx` or
+   * or unreaped pid cannot hide, marked as this process's own with
+   * `NDX_PARENT_CHANNEL` (never set without the channel; the child removes both
+   * variables on read, so its own children cannot inherit them), and, on
+   * Windows, spawns the child outside libuv's job object so it lives to act on
+   * it. Pass it only for a child that installs the watch — an `ndx` or
    * `sourcevision` CLI — since any other detached child would simply outlive
    * this process on Windows.
    */
@@ -1607,11 +1610,14 @@ export function spawnManaged(
       : stdio === "pipe"
         ? ["ignore", "pipe", "pipe"]
         : ipc ? ["inherit", "inherit", "inherit"] : "inherit";
+  const self = String(process.pid);
   let child: ChildProcess;
   try {
     child = spawn(command, args, {
       cwd,
-      env: watch ? { ...(env ?? process.env), [PARENT_PID_ENV]: String(process.pid) } : env,
+      env: watch
+        ? { ...(env ?? process.env), [PARENT_PID_ENV]: self, ...(ipc ? { [PARENT_CHANNEL_ENV]: self } : {}) }
+        : env,
       ...(watch ? parentWatchSpawnOptions() : {}),
       stdio: ipc && Array.isArray(streams) ? [...streams, "ipc"] : streams,
       windowsHide: opts.windowsHide ?? true,

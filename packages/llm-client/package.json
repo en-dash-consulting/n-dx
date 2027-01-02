@@ -1,6 +1,6 @@
 {
   "name": "@n-dx/llm-client",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
     "prepare": "pnpm run build"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.24.0"
+    "@anthropic-ai/sdk": "^1.25.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

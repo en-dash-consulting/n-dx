@@ -9,7 +9,9 @@
  *   "running".
  *
  * Either tool registers as `<tool>` with the test's liveness probe
- * (report.mjs), and its leaf as `<tool>-leaf`. Once a
+ * (report.mjs), and its leaf as `<tool>-leaf`; `web serve` registers as
+ * `web-serve` and exits when its connection is ended, and appends its exit code
+ * to the file NDX_TEST_SERVE_EXIT_FILE names, when set. Once a
  * SIGTERM or SIGINT arrives, exit is no longer held: analyze's stop handler
  * really exits with 128 + signal, and a backstop exits the same way when no
  * other handler does, so the watchdog's self-kill takes the tool down too.
@@ -19,6 +21,7 @@
  * where an orphaned vendor CLI or test runner lives (tests/shell-spawn-inventory.md).
  */
 import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { fileURLToPath } from "node:url";
 import { reportLiveness } from "./report.mjs";
@@ -30,6 +33,15 @@ const tool = /[\\/]hench[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry)
   : /[\\/]sourcevision[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry) && process.argv[2] === "analyze"
     ? "sourcevision"
     : null;
+
+// `web serve` itself registers as `web-serve`, so a test can stop a server it
+// holds no handle to (one whose starter it killed) by ending the connection.
+const serving = /[\\/]web[\\/]dist[\\/]cli[\\/]index\.js$/.test(entry) && process.argv[2] === "serve";
+if (dir && serving) reportLiveness("web-serve", (code) => process.exit(code));
+// Its own file, written synchronously: once its starter is dead, its stdout and
+// stderr have no reader and nobody else can collect the code.
+const exitFile = process.env.NDX_TEST_SERVE_EXIT_FILE;
+if (serving && exitFile) process.on("exit", (code) => appendFileSync(exitFile, `${code}\n`));
 
 if (dir && tool) {
   // Installed before the CLI's own handlers, so it runs first and marks the

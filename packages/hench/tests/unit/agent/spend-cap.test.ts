@@ -92,6 +92,30 @@ describe("checkSpendCaps", () => {
     expect(hit?.cap).toBe("maxCostUsdPerDay");
     expect(hit?.message).toContain("$21.50 of hench.maxCostUsdPerDay $20.00");
   });
+
+  it.each([
+    ["maxCostUsdPerRun", (spent: number) => ({ runUsd: spent })],
+    ["maxCostUsdPerDay", (spent: number) => ({ runUsd: 0, dayUsd: spent })],
+  ] as const)("forgives float drift at %s, but not one cheapest token", (cap, spend) => {
+    const drifted = 0.49999999999999994;
+    const cheapestTokenUsd = 1e-8;
+    expect(checkSpendCaps({ [cap]: 0.5 }, spend(drifted))).toMatchObject({ cap, limitUsd: 0.5, spentUsd: drifted });
+    expect(checkSpendCaps({ [cap]: 0.5 }, spend(0.5 - cheapestTokenUsd))).toBeUndefined();
+  });
+
+  it("stops a many-turn run at a cap of its exact cost when the summed turns fall below it", () => {
+    const turns = 200;
+    const exactUsd = 2.8; // 200 turns at $0.014
+    const runUsd = priceRunUsd({
+      model: "claude-opus-5-6",
+      tokenUsage: { input: turns * 3_000, output: turns * 100 },
+      turnTokenUsage: Array.from({ length: turns }, (_, i) => ({ turn: i + 1, input: 3_000, output: 100 })),
+    });
+    expect(runUsd, "no drift: pick counts whose summed price falls below the exact cost").toBeLessThan(exactUsd);
+    expect(runUsd, "prices changed: update the exact cost").toBeCloseTo(exactUsd, 10);
+
+    expect(checkSpendCaps({ maxCostUsdPerRun: exactUsd }, { runUsd })?.cap).toBe("maxCostUsdPerRun");
+  });
 });
 
 describe("the run ledger", () => {

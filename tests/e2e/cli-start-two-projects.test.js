@@ -17,12 +17,13 @@
  * @see tests/e2e/mcp-transport.test.js — the spawn/poll shape this follows
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createConnection, createServer } from "node:net";
 import { get as httpGet } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { terminateTreeByPid } from "../../packages/core/child-lifecycle.js";
 import {
   CLI_PATH,
@@ -371,5 +372,196 @@ describe("two projects start dashboards concurrently", { timeout: 120_000 }, () 
     expect(stopB.code, stopB.stderr).toBe(0);
     expect(await waitForPortClosed(portB)).toBe(true);
     expect(isProcessAlive(pidB)).toBe(false);
+  });
+});
+
+const PORT_THIEF = pathToFileURL(join(import.meta.dirname, "../fixtures/port-thief/preload.mjs")).href;
+
+/**
+ * `ndx start --here --background` whose server finds its port already taken.
+ * `lostPort` is the port the preload recorded taking, null if it never ran.
+ * Keeps stderr on success too, which {@link runStart} drops.
+ */
+async function startLosingPort(port, dir, extraEnv = {}) {
+  const thiefLog = join(dir, "port-thief.log");
+  const result = spawnSync("node", [CLI_PATH, "start", "--here", "--no-auth", `--port=${port}`, "--background", dir], {
+    encoding: "utf-8",
+    timeout: DEFAULT_TIMEOUT,
+    stdio: "pipe",
+    ...withHarnessEnv({
+      env: {
+        ...process.env,
+        NODE_OPTIONS: `--import=${PORT_THIEF}`,
+        NDX_TEST_PORT_THIEF_LOG: thiefLog,
+        ...extraEnv,
+      },
+    }),
+  });
+  const lostPort = await readJsonFile(thiefLog);
+  if (typeof lostPort === "string") throw new Error(lostPort);
+  return { stdout: result.stdout, stderr: result.stderr, code: result.status, lostPort };
+}
+
+/** Every port stdout says the server is starting on, in order. */
+function announcedPorts(stdout) {
+  return [...stdout.matchAll(/starting this one on :(\d+)/g)].map((m) => Number(m[1]));
+}
+
+describe("the chosen port is taken before the server binds it", { timeout: 120_000 }, () => {
+  const dirs = [];
+  let dirA;
+  let requestedPort;
+  let canBindPorts = true;
+
+  async function createProject(name) {
+    const dir = await createTmpDir(`ndx-lost-port-${name}-`);
+    dirs.push(dir);
+    await Promise.all([setupRexDir(dir, { project: name }), setupSourcevisionDir(dir)]);
+    return dir;
+  }
+
+  beforeAll(async () => {
+    try {
+      requestedPort = await findAvailablePort();
+    } catch (error) {
+      if (isListenPermissionError(error)) {
+        canBindPorts = false;
+        return;
+      }
+      throw error;
+    }
+    dirA = await createProject("a");
+    const startA = runStart([`--port=${requestedPort}`, "--background", dirA]);
+    expect(startA.code, startA.stderr).toBe(0);
+    await waitForWrittenValue(() => capturePid(dirA), `project A's ${PID_FILE}`);
+    await waitForStatus(requestedPort);
+  }, 90_000);
+
+  afterAll(async () => {
+    for (const pid of startedPids) {
+      await terminateTreeByPid(pid, { forceKillTimeoutMs: 2_000 }).catch(() => {});
+    }
+    startedPids.clear();
+    for (const dir of dirs) await removeTmpDir(dir);
+  });
+
+  it("names the port the server really bound when the fallback port is lost", async (ctx) => {
+    if (!canBindPorts) {
+      ctx.skip();
+      return;
+    }
+    const dirB = await createProject("b");
+    const startB = await startLosingPort(requestedPort, dirB);
+    await capturePid(dirB);
+    expect(startB.code, startB.stderr).toBe(0);
+    const portB = await waitForWrittenValue(() => readBoundPort(dirB), `project B's ${PORT_FILE}`);
+
+    // The loss really happened, and to the port n-dx chose.
+    expect(startB.lostPort).toBeTypeOf("number");
+    expect(startB.lostPort).not.toBe(requestedPort);
+    expect(portB).not.toBe(startB.lostPort);
+    const status = await waitForStatus(portB);
+    expect(canonical(status.projectDir)).toBe(canonical(dirB));
+
+    expect(startB.stdout).toContain(canonical(dirA));
+    expect(startB.stdout).toContain(`already on :${requestedPort}`);
+    expect(announcedPorts(startB.stdout)).toEqual([portB]);
+    expect(startB.stdout).not.toContain(`:${startB.lostPort}`);
+
+    // Nobody asked for the lost port, so the warning must not say so.
+    expect(startB.stderr).toContain(`port ${startB.lostPort}`);
+    expect(startB.stderr).toContain(`server bound to ${portB}`);
+    expect(startB.stderr).not.toContain("requested port");
+  });
+
+  it("still calls the user's own port the requested one when that is lost", async (ctx) => {
+    if (!canBindPorts) {
+      ctx.skip();
+      return;
+    }
+    const dirC = await createProject("c");
+    const ownPort = await findAvailablePort();
+    const startC = await startLosingPort(ownPort, dirC);
+    await capturePid(dirC);
+    expect(startC.code, startC.stderr).toBe(0);
+    const portC = await waitForWrittenValue(() => readBoundPort(dirC), `project C's ${PORT_FILE}`);
+
+    expect(startC.lostPort).toBe(ownPort);
+    expect(startC.stderr).toContain(`Warning: requested port ${ownPort} was taken; server bound to ${portC}.`);
+    expect(announcedPorts(startC.stdout)).toEqual([]);
+  });
+
+  it("says why it moved when the server then fails to start", async (ctx) => {
+    if (!canBindPorts) {
+      ctx.skip();
+      return;
+    }
+    const dirD = await createProject("d");
+    const startD = await startLosingPort(requestedPort, dirD, { NDX_TEST_PORT_THIEF_EXIT: "1" });
+    await capturePid(dirD);
+
+    expect(startD.lostPort).toBeTypeOf("number");
+    expect(startD.code).toBe(1);
+    expect(startD.stderr).toContain("failed to start");
+    expect(startD.stdout).toContain(canonical(dirA));
+    expect(startD.stdout).toContain(`already on :${requestedPort}`);
+    expect(announcedPorts(startD.stdout)).toEqual([]);
+  });
+
+  it("says where the server runs when its PID file cannot be written", async (ctx) => {
+    if (!canBindPorts) {
+      ctx.skip();
+      return;
+    }
+    const dirE = await createProject("e");
+    await mkdir(join(dirE, PID_FILE));
+    const startE = runStart([`--port=${requestedPort}`, "--background", dirE]);
+    const portE = await waitForWrittenValue(() => readBoundPort(dirE), `project E's ${PORT_FILE}`);
+    const { pid } = (await waitForStatus(portE)).server;
+    expect(pid).toBeTypeOf("number");
+    startedPids.add(pid);
+
+    expect(startE.code).toBe(1);
+    expect(startE.stdout).toContain(canonical(dirA));
+    expect(startE.stdout).toContain(`already on :${requestedPort}`);
+    expect(announcedPorts(startE.stdout)).toEqual([portE]);
+    expect(startE.stderr).toContain(`is running on :${portE} (PID ${pid})`);
+    expect(startE.stderr).toMatch(/EISDIR|EPERM|EACCES/);
+  });
+
+  it("has a port thief that waits for a port another process holds briefly", async (ctx) => {
+    if (!canBindPorts) {
+      ctx.skip();
+      return;
+    }
+    const dir = await createTmpDir("ndx-port-thief-");
+    dirs.push(dir);
+    const script = join(dir, "server.mjs");
+    const thiefLog = join(dir, "port-thief.log");
+    await writeFile(script, "");
+    const holder = createServer();
+    const port = await new Promise((done, reject) => {
+      holder.once("error", reject);
+      holder.listen(0, LOOPBACK_HOST, () => done(holder.address().port));
+    });
+
+    const child = spawn("node", [`--import=${PORT_THIEF}`, script, "serve", `--port=${port}`], {
+      stdio: ["ignore", "ignore", "pipe"],
+      ...withHarnessEnv({ env: { ...process.env, NDX_TEST_PORT_THIEF_LOG: thiefLog } }),
+    });
+    const closed = new Promise((done) => child.once("close", done));
+    let stderr = "";
+    child.stderr.setEncoding("utf-8");
+    // Released only once the thief has found the port taken.
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      if (holder.listening && stderr.includes(`waiting for port ${port}`)) holder.close();
+    });
+    const code = await closed;
+    if (holder.listening) holder.close();
+
+    expect(stderr).toContain(`waiting for port ${port}`);
+    expect(code, stderr).toBe(0);
+    expect(await readJsonFile(thiefLog)).toBe(port);
   });
 });

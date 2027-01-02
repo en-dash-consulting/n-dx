@@ -480,7 +480,7 @@ export type {
 } from "./process-tree.js";
 
 // A child that terminates its own tree when the process that spawned it is gone.
-export { PARENT_PID_ENV, watchParentProcess } from "./parent-watch.js";
+export { PARENT_CHANNEL_ENV, PARENT_PID_ENV, watchParentProcess } from "./parent-watch.js";
 export type { WatchParentOptions } from "./parent-watch.js";
 
 // Project feature toggles - read by the dashboard and by the run loop alike.
