@@ -83,12 +83,13 @@ export async function execCheckedGit(
 /**
  * `env` so that neither git nor a git command in its hooks starts the automatic
  * clean-up when git has an index of its own. The clean-up would take that one
- * for the real index, and delete what is only staged there. In the environment,
- * because the hook wrappers put the caller's settings back, `-c` ones left out.
+ * for the real index, and delete what is only staged there. One that a hook
+ * starts itself deletes nothing for its age. In the environment, because the
+ * hook wrappers put the caller's settings back, `-c` ones left out.
  */
 function withoutCleanUp(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv | undefined {
   if (!env?.GIT_INDEX_FILE) return env;
-  const settings = [env.GIT_CONFIG_PARAMETERS, "'maintenance.auto=false'", "'gc.auto=0'"];
+  const settings = [env.GIT_CONFIG_PARAMETERS, "'maintenance.auto=false'", "'gc.auto=0'", "'gc.pruneExpire=never'"];
   return { ...env, GIT_CONFIG_PARAMETERS: settings.filter(Boolean).join(" ") };
 }
 
